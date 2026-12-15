@@ -247,7 +247,7 @@ spawn_spark :: proc(sparks: ^Sparks, game: ^sim.Game, respawn: sim.Respawn) {
 // foot; in the horizontal superman jet it is nudged two units horizontally toward the
 // foot, away from the knee.
 @(private = "file")
-JET_SUPERMAN_STEP :: f32(4)
+JET_SUPERMAN_STEP :: f32(6)
 
 @(private = "file")
 jets_burn :: proc(sparks: ^Sparks, game: ^sim.Game) {
