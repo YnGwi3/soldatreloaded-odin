@@ -243,22 +243,24 @@ spawn_spark :: proc(sparks: ^Sparks, game: ^sim.Game, respawn: sim.Respawn) {
 }
 
 // From each foot, back along the shin, a flame in the jet's colour now and then, and
-// smoke now and then (SpriteEffects.pas JetEffects). At the drawn foot itself: the
-// airborne jet poses tuck the legs, so the old tick-behind offset put the flames at the
-// knees instead of the feet.
+// smoke now and then (SpriteEffects.pas JetEffects). At the lowest drawn point of the
+// foot: the airborne jet poses tuck the legs, so the ankle can sit at the knee; taking
+// the ankle or the toe, whichever is lower, keeps the flame on the foot itself.
 @(private = "file")
 jets_burn :: proc(sparks: ^Sparks, game: ^sim.Game) {
-	// each foot, and the leg it flames back along: from its knee up to its hip
+	// each foot, its toe, and the leg it flames back along: from its knee up to its hip
 	legs := [2]struct {
-		foot, knee, hip: int,
-	}{{1, 4, 5}, {2, 3, 6}}
+		foot, toe, knee, hip: int,
+	}{{1, 17, 4, 5}, {2, 18, 3, 6}}
 	for &soldier, id in game.world.soldiers {
 		if !soldier.active || soldier.vitals.dead || !soldier_jetting(&soldier) do continue
 		joints := drawn_pose(sparks, game, id)
 		jet := soldier.player.look.jet
 		jet.a = 255
 		for leg in legs {
-			at := joints[leg.foot - 1] + {-1, 3}
+			foot, toe := joints[leg.foot - 1], joints[leg.toe - 1]
+			sole := foot if foot.y > toe.y else toe
+			at := sole + {-1, 3}
 			back := utils.normalize(joints[leg.hip - 1] - joints[leg.knee - 1]) * -0.5
 			if below(sparks, 8) == 0 do spark_add(sparks, .Smoke, at, soldier.body.velocity, 75)
 			if below(sparks, 7) == 0 do spark_add(sparks, .Jet_Fire, at, back, 40, jet)
