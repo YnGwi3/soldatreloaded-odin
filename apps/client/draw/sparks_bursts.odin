@@ -243,12 +243,9 @@ spawn_spark :: proc(sparks: ^Sparks, game: ^sim.Game, respawn: sim.Respawn) {
 }
 
 // From each foot, back along the shin, a flame in the jet's colour now and then, and
-// smoke now and then (SpriteEffects.pas JetEffects). At the sole of the drawn jet boot:
-// the airborne jet poses tuck the legs so the ankle sits at the knee, and the boot
-// sprite itself reaches down to the foot from the ankle.
-@(private = "file")
-JET_FOOT_SOLE :: f32(15) // the boot sprite's height below the ankle point
-
+// smoke now and then (SpriteEffects.pas JetEffects). Exactly on the lowest drawn point
+// of the foot: the boot is only about five units tall at the gostek scale, so the flame
+// must sit on the foot, not below it.
 @(private = "file")
 jets_burn :: proc(sparks: ^Sparks, game: ^sim.Game) {
 	// each foot, its toe, and the leg it flames back along: from its knee up to its hip
@@ -263,7 +260,7 @@ jets_burn :: proc(sparks: ^Sparks, game: ^sim.Game) {
 		for leg in legs {
 			foot, toe := joints[leg.foot - 1], joints[leg.toe - 1]
 			sole := foot if foot.y > toe.y else toe
-			at := sole + {-1, JET_FOOT_SOLE}
+			at := sole + {-1, 0}
 			back := utils.normalize(joints[leg.hip - 1] - joints[leg.knee - 1]) * -0.5
 			if below(sparks, 8) == 0 do spark_add(sparks, .Smoke, at, soldier.body.velocity, 75)
 			if below(sparks, 7) == 0 do spark_add(sparks, .Jet_Fire, at, back, 40, jet)
