@@ -244,10 +244,10 @@ spawn_spark :: proc(sparks: ^Sparks, game: ^sim.Game, respawn: sim.Respawn) {
 
 // From each foot, back along the shin, a flame in the jet's colour now and then, and
 // smoke now and then (SpriteEffects.pas JetEffects). On the lowest drawn point of the
-// foot, then a little along the foot toward the toe: the boot is only about five units
-// tall at the gostek scale, so a small step lands on the boot, not below or at the knee.
+// foot; in the horizontal superman jet it is nudged two units horizontally toward the
+// foot, away from the knee.
 @(private = "file")
-JET_FOOT_STEP :: f32(2)
+JET_SUPERMAN_STEP :: f32(2)
 
 @(private = "file")
 jets_burn :: proc(sparks: ^Sparks, game: ^sim.Game) {
@@ -260,11 +260,17 @@ jets_burn :: proc(sparks: ^Sparks, game: ^sim.Game) {
 		joints := drawn_pose(sparks, game, id)
 		jet := soldier.player.look.jet
 		jet.a = 255
+		mode := air_mode(&soldier)
 		for leg in legs {
 			foot, toe := joints[leg.foot - 1], joints[leg.toe - 1]
 			sole := foot if foot.y > toe.y else toe
-			step := utils.normalize(toe - foot) * JET_FOOT_STEP
-			at := sole + step + {-1, 0}
+			at := sole + {-1, 0}
+			// The horizontal jet (the superman pose) tucks the legs: move the flame
+			// horizontally toward the foot, not lower.
+			if mode == 2 || mode == 3 {
+				if toe.x >= joints[leg.knee - 1].x do at.x += JET_SUPERMAN_STEP
+				else do at.x -= JET_SUPERMAN_STEP
+			}
 			back := utils.normalize(joints[leg.hip - 1] - joints[leg.knee - 1]) * -0.5
 			if below(sparks, 8) == 0 do spark_add(sparks, .Smoke, at, soldier.body.velocity, 75)
 			if below(sparks, 7) == 0 do spark_add(sparks, .Jet_Fire, at, back, 40, jet)
