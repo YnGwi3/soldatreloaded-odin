@@ -39,10 +39,10 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   release by them, then opens the game on the Gather page (or Online play, Offline play
   or the Gostek editor, chosen from its console menu).
 
-The game is capture the flag alone: deathmatch and the C game's other modes, the rope,
-the bonus kits, the flamer and the bows are left out. Gathers use the **WM-v4** weapon
-mod (`docs/wm-v4.weapons.ini`; the active numbers are `res.GATHER_WEAPONS` and
-`assets/weapons.ini`).
+The game is capture the flag alone: deathmatch and the C game's other modes, the bonus
+kits, the flamer and the bows are left out. The **shuriken** secondary and the **rope**
+boots are in. Gathers use the **WM-v4** weapon mod (`docs/wm-v4.weapons.ini`; the active
+numbers are `res.GATHER_WEAPONS` and `assets/weapons.ini`).
 
 ## Running it
 

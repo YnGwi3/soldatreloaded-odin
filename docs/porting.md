@@ -7,9 +7,10 @@ geometry rebuilt from its polygons (the note below), where the C game uses the f
 normals and sectors. It does not keep the C game's structure: the logic is ported line by
 line, into the organization described in `core/game/world.odin`.
 
-It plays capture the flag only, and has less than the C game: no deathmatch, no rope, no
-bonus kits (flamer, predator, berserker, vest, cluster), no flamer, bows or stationary
-gun, no cluster grenades. What it keeps plays as the C game plays it.
+It plays capture the flag only, and has less than the C game: no deathmatch, no bonus
+kits (flamer, predator, berserker, vest, cluster), no flamer, bows or stationary gun, no
+cluster grenades. The shuriken secondary and rope boots are Soldat Reloaded's own
+additions. What it keeps plays as the C game plays it.
 
 ## Checking it: tests/compare
 
