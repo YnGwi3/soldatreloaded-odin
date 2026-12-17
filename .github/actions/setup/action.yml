@@ -11,13 +11,13 @@ description: >
 # On Linux arm64, where the server alone is built, Lua too: Odin's is for amd64 alone.
 # SQLite, the scripts' databases (apps/server/db.odin), is built on both, from its
 # amalgamation: on Linux with the rest, on Windows as sqlite3.lib on the linker's path.
-# miniaudio, the game's voice chat (apps/client/sound/voice.odin), is built on Linux from
-# the source Odin's own vendor:miniaudio bindings are for: runners and players have no
-# system libminiaudio. On Windows raylib is built here from raylib 6.0, whose raudio.c
-# already carries the same miniaudio (v0.11.24) and exports its symbols; a tiny empty
-# miniaudio.lib only satisfies Odin's -lminiaudio, and the symbols come from raylib.lib
-# (linking a second miniaudio there duplicated every ma_* symbol). Both are copied into
-# Odin's vendor/miniaudio/lib, where Odin releases whose bindings link it by path look.
+# miniaudio, the game's voice chat (apps/client/sound/voice.odin), is already carried by
+# raylib 6.0's raudio.c: the Linux raylib Odin ships and the Windows raylib built here
+# both include miniaudio v0.11.24, the version Odin's vendor:miniaudio bindings are for,
+# and export its ma_* symbols. Linking a second miniaudio (or its stb_vorbis) duplicated
+# them, so both platforms get only a tiny empty miniaudio library to answer Odin's
+# -lminiaudio, and the real symbols come from raylib. Both are copied into Odin's
+# vendor/miniaudio/lib, where Odin releases whose bindings link it by path look.
 #
 # Windows' raylib is built here too, over Odin's: the one Odin ships is raylib's own
 # release, whose Visual Studio project asks for AVX2, and a game built on it dies at its
@@ -46,8 +46,7 @@ runs:
         release: dev-2026-09
         token: ${{ github.token }} # without one it can't download a release
 
-    # The Odin release, in the miniaudio caches' keys: on Linux its vendor source is what
-    # gets built, so a new Odin rebuilds the library with the bindings it ships.
+    # The Odin release, in the miniaudio caches' keys, so a new Odin rebuilds the stub.
     - name: miniaudio version
       shell: bash
       run: echo "ODIN_VERSION=$(odin version | awk 'NR == 1 {print $3}' | tr ':' '-' | tr -d '\r')" >> "$GITHUB_ENV"
@@ -226,7 +225,7 @@ runs:
       uses: actions/cache@v5
       with:
         path: ~/static-libs
-        key: static-libs-${{ runner.os }}-${{ runner.arch }}-enet${{ env.ENET_TAG }}-mbedtls${{ env.MBEDTLS_VERSION }}-curl${{ env.CURL_VERSION }}-sqlite${{ env.SQLITE_VERSION }}-lua${{ env.LUA_VERSION }}-miniaudio-${{ env.ODIN_VERSION }}
+        key: static-libs-${{ runner.os }}-${{ runner.arch }}-enet${{ env.ENET_TAG }}-mbedtls${{ env.MBEDTLS_VERSION }}-curl${{ env.CURL_VERSION }}-sqlite${{ env.SQLITE_VERSION }}-lua${{ env.LUA_VERSION }}-miniaudio-stub
 
     - name: packages
       if: runner.os == 'Linux'
@@ -235,7 +234,7 @@ runs:
         sudo apt-get update -q
         sudo apt-get install -yq libx11-dev libgl-dev zlib1g-dev
 
-    - name: build enet, mbedtls, curl, sqlite and miniaudio
+    - name: build enet, mbedtls, curl and sqlite
       if: runner.os == 'Linux' && steps.cache.outputs.cache-hit != 'true'
       shell: bash
       run: |
@@ -290,11 +289,11 @@ runs:
           cp "lua-$LUA_VERSION/src/liblua.a" "$STATIC_LIBS/lib/liblua5.4.a"
         fi
 
-        # miniaudio for the game's voice chat, from Odin's own vendor source (the version
-        # its bindings are for). Its Linux backends need only dl, pthread and m, which
-        # the game links already; static and position independent, as it goes into it.
-        cc -c -O2 -fPIC "$(odin root)/vendor/miniaudio/src/miniaudio.c" -o miniaudio.o
-        ar rcs "$STATIC_LIBS/lib/libminiaudio.a" miniaudio.o
+        # Only a stub for Odin's -lminiaudio: raylib's raudio already carries miniaudio
+        # v0.11.24 and its symbols, and a second copy duplicated every ma_* symbol.
+        printf '%s\n' 'void sr_miniaudio_stub(void) {}' > miniaudio_stub.c
+        cc -c -O2 -fPIC miniaudio_stub.c -o miniaudio_stub.o
+        ar rcs "$STATIC_LIBS/lib/libminiaudio.a" miniaudio_stub.o
 
     # ENet alone on macOS, fat: the game's other libraries are Odin's or the system's.
     - name: build enet (macOS)

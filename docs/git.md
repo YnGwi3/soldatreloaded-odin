@@ -153,10 +153,9 @@ hand.
 A player installs nothing: each program carries its libraries inside it, and asks the
 system only for what every machine has (the C library; on Linux, X11 and OpenGL). The
 setup action builds what Odin doesn't have as a static library from pinned sources
-(ENet, curl on mbedTLS and SQLite for Linux, and Lua too for arm64), and miniaudio for
-the game's voice chat on Linux from the source Odin's own bindings ship. On Windows
-raylib 6.0's raudio already carries the same miniaudio v0.11.24, so setup links an empty
-`miniaudio.lib` stub and the symbols come from raylib.
+(ENet, curl on mbedTLS and SQLite for Linux, and Lua too for arm64). The game's voice
+chat uses the miniaudio v0.11.24 already carried by raylib 6.0, so setup links only an
+empty `miniaudio` stub for Odin's `-lminiaudio` and the symbols come from raylib.
 The package action fails a release whose programs would look for any of them, or for
 the Visual C++ runtime, on a player's machine.
 

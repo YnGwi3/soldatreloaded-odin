@@ -96,15 +96,16 @@ Windows the server links `sqlite3.lib`, built once from SQLite's
 `odin run ../apps/server -extra-linker-flags:/LIBPATH:C:\path\to\it`. A release links its
 libraries in, so players install nothing (docs/git.md).
 
-The client's voice chat links miniaudio (`vendor:miniaudio`, `-lminiaudio`). On Linux,
-install a system libminiaudio if your distribution has one, or build Odin's own vendor
-source statically (`cc -c -O2 -fPIC "$(odin root)/vendor/miniaudio/src/miniaudio.c"` then
+The client's voice chat links miniaudio (`vendor:miniaudio`, `-lminiaudio`). Raylib 6.0
+already carries miniaudio v0.11.24 in `raudio` and exports its symbols, so the release
+and CI link only an empty `miniaudio` stub for Odin's flag and let raylib provide the
+symbols (a second miniaudio, including its `stb_vorbis`, duplicated every symbol). A
+local Linux build against a shared system raylib, which does not export them, instead
+needs a real libminiaudio: install your distribution's, or build Odin's vendor source
+statically (`cc -c -O2 -fPIC "$(odin root)/vendor/miniaudio/src/miniaudio.c"` then
 `ar rcs libminiaudio.a miniaudio.o`) and give the folder to the linker with
-`-extra-linker-flags:-L<folder>`. On Windows, raylib 6.0's `raudio` already carries the
-same miniaudio v0.11.24 and exports its symbols, so a second `miniaudio.lib` only
-duplicates every `ma_*` symbol; point Odin's `-lminiaudio` at an empty stub library
-(as CI does) and let raylib provide the symbols. CI does both (`.github/actions/setup`),
-so releases carry miniaudio inside the client.
+`-extra-linker-flags:-L<folder>`. CI does the stub (`.github/actions/setup`), so
+releases carry miniaudio inside the client.
 
 Every program runs from the install's root, which is `assets/` in this repository:
 
