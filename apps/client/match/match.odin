@@ -255,6 +255,7 @@ match_update :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.S
 	} else {
 		keys(match, config, sounds)
 	}
+	if match.mode == .Online && !held do gather_panel_input(match)
 	if match.request != nil do return match.request
 
 	if match.mode == .Demo && match.playback.seeking do demo_seek_run(match, sounds)
@@ -308,6 +309,7 @@ match_draw :: proc(match: ^Match, u: ^ui.Ui, config: ^res.Client_Config) {
 	rlgl.PushMatrix() // the HUD's units are from the view's top-left
 	rlgl.Translatef(area.x, area.y, 0)
 	hud.hud_draw(u, &match.hud, &data, &match.minimap)
+	gather_panel_draw(match, u)
 	rlgl.DrawRenderBatchActive()
 	rlgl.PopMatrix()
 }

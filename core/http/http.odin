@@ -65,6 +65,62 @@ get :: proc(url: string, agent: cstring, allocator := context.allocator, progres
 	return received.bytes[:], true
 }
 
+// A JSON request through libcurl: the response body and HTTP status are returned even
+// for a 4xx or 5xx, so the caller can read the API's error text. `bearer`, when not
+// empty, goes in the Authorization header. Supports GET, POST, DELETE.
+request_json :: proc(method, url, body, bearer: string, agent: cstring, allocator := context.allocator) -> (reply: []byte, status: int, ok: bool) {
+	start()
+	handle := curl.easy_init()
+	if handle == nil do return nil, 0, false
+	defer curl.easy_cleanup(handle)
+
+	received := Received{bytes = make([dynamic]byte, allocator)}
+	curl.easy_setopt(handle, .URL, strings.clone_to_cstring(url, context.temp_allocator))
+	curl.easy_setopt(handle, .USERAGENT, agent)
+	curl.easy_setopt(handle, .FOLLOWLOCATION, c.long(1))
+	curl.easy_setopt(handle, .FAILONERROR, c.long(0)) // read the API's error body too
+	curl.easy_setopt(handle, .CONNECTTIMEOUT, c.long(10))
+	curl.easy_setopt(handle, .LOW_SPEED_LIMIT, c.long(1))
+	curl.easy_setopt(handle, .LOW_SPEED_TIME, c.long(30))
+	curl.easy_setopt(handle, .NOSIGNAL, c.long(1))
+	curl.easy_setopt(handle, .WRITEFUNCTION, curl.write_callback(receive))
+	curl.easy_setopt(handle, .WRITEDATA, &received)
+	secure(handle)
+
+	method_text := strings.clone_to_cstring(method, context.temp_allocator)
+	curl.easy_setopt(handle, .CUSTOMREQUEST, method_text)
+	if body != "" || method == "POST" || method == "PUT" {
+		curl.easy_setopt(handle, .POST, c.long(1))
+		if body != "" {
+			curl.easy_setopt(handle, .POSTFIELDS, strings.clone_to_cstring(body, context.temp_allocator))
+			curl.easy_setopt(handle, .POSTFIELDSIZE, c.long(len(body)))
+		}
+	}
+
+	headers: ^curl.slist
+	if body != "" {
+		headers = curl.slist_append(headers, "Content-Type: application/json")
+	}
+	if bearer != "" {
+		auth := strings.concatenate({"Authorization: Bearer ", bearer}, context.temp_allocator)
+		headers = curl.slist_append(headers, strings.clone_to_cstring(auth, context.temp_allocator))
+	}
+	if headers != nil do curl.easy_setopt(handle, .HTTPHEADER, headers)
+	defer if headers != nil do curl.slist_free_all(headers)
+
+	if curl.easy_perform(handle) != .E_OK {
+		delete(received.bytes)
+		return nil, 0, false
+	}
+	code: c.long
+	if curl.easy_getinfo(handle, .RESPONSE_CODE, &code) != .E_OK {
+		status = 0
+	} else {
+		status = int(code)
+	}
+	return received.bytes[:], status, status >= 200 && status < 300
+}
+
 @(private = "file")
 Received :: struct {
 	bytes:    [dynamic]byte,

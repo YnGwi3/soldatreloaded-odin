@@ -55,6 +55,7 @@ VERSION :: #config(SOLDATRELOADED_VERSION, "dev") // the release build sets it
 VERSION_LABEL :: "dev build" when VERSION == "dev" else "v" + VERSION // as the rail shows it
 
 Page :: enum {
+	Gather,
 	Servers,
 	Offline,
 	Demos,
@@ -85,6 +86,7 @@ Menu :: struct {
 	offline:      Offline,
 	demos:        Demos,
 	mods:         Mods,
+	account:      Account_UI,     // the Gather page: account, profile and the gather server
 	taunts:       Taunt_Editor,
 	custom_size:  Custom_Size, // the Graphics tab's resolution typed
 	in_game:      bool, // over a game: its settings alone (IN_GAME_PAGES), and Back to game
@@ -150,7 +152,7 @@ FIRST_MAP :: "ctf_Ash"
 // it asks for anew as it opens, as the C client's does. The Mods page lists, and
 // installs from, the mods' `catalog`. `in_game`, it is the settings over a game, on its
 // Settings page.
-menu_init :: proc(menu: ^Menu, config: ^res.Client_Config, mod: res.Mod, last_map: string, n: ^online.Line, browser: ^online.Browser, catalog: ^online.Catalog, in_game := false) {
+menu_init :: proc(menu: ^Menu, config: ^res.Client_Config, mod: res.Mod, last_map: string, n: ^online.Line, browser: ^online.Browser, catalog: ^online.Catalog, in_game := false, page := Page.Gather) {
 	menu.config = config
 	menu.line = n
 	menu.browser = browser
@@ -162,13 +164,34 @@ menu_init :: proc(menu: ^Menu, config: ^res.Client_Config, mod: res.Mod, last_ma
 	hud.art_load(&menu.art, mod)
 	for info, weapon in sim.weapons_default() do menu.weapon_names[weapon] = info.name
 	offline_init(&menu.offline, last_map)
+	account_init(&menu.account, config)
 	menu.taunts.slot = -1
 	menu.taunts.modifier = taunts_modifier(menu.config) // the one the taunts are already on
-	go_page(menu, .Settings if in_game else .Servers)
+	go_page(menu, .Settings if in_game else page)
+}
+
+// The page a `-page:<name>` argument asks the client to open on (the launcher passes
+// -page:gather for its Gather choice). Gather is the first screen when none is given.
+page_from_args :: proc(args: []string) -> Page {
+	for arg in args {
+		if !strings.has_prefix(arg, "-page:") do continue
+		name := arg[len("-page:"):]
+		for page in Page {
+			if strings.equal_fold(PAGE_NAMES[page], name) do return page
+		}
+		switch {
+		case strings.equal_fold(name, "gather"):  return .Gather
+		case strings.equal_fold(name, "servers"), strings.equal_fold(name, "online"): return .Servers
+		case strings.equal_fold(name, "offline"): return .Offline
+		case strings.equal_fold(name, "player"), strings.equal_fold(name, "gostek"): return .Player
+		}
+	}
+	return .Gather
 }
 
 menu_destroy :: proc(menu: ^Menu) {
 	offline_destroy(&menu.offline)
+	account_destroy(&menu.account)
 	demos_destroy(&menu.demos)
 	mods_destroy(&menu.mods)
 	delete(menu.servers.search)
@@ -227,6 +250,7 @@ menu_draw :: proc(menu: ^Menu, u: ^ui.Ui) {
 	ui.kit_column(k, x, w, BODY_TOP, BODY_BOTTOM)
 	menu.bar_x = nil
 	switch menu.page {
+	case .Gather:   page_gather(menu)
 	case .Servers:  page_servers(menu)
 	case .Offline:  page_offline(menu)
 	case .Demos:    page_demos(menu)
@@ -274,6 +298,7 @@ RAIL_PAD :: 10
 
 @(rodata)
 PAGE_NAMES := [Page]string {
+	.Gather   = "Gather",
 	.Servers  = "Online play",
 	.Offline  = "Offline play",
 	.Demos    = "Demos",
@@ -286,6 +311,7 @@ PAGE_NAMES := [Page]string {
 
 @(rodata)
 PAGE_LINES := [Page]string {
+	.Gather   = "Sign in, see your record and join the 3v3 gather queue.",
 	.Servers  = "The games being played now, from the lobby; or a server by its address.",
 	.Offline  = "Capture the flag against bots, on this machine alone.",
 	.Demos    = "Games recorded here, to watch again.",

@@ -87,6 +87,10 @@ Line :: struct {
 	map_reply:   network.Msg_Map_Reply, // the server's answer to the map window's last question
 	map_replied: bool, // one has come since it was last taken
 	weapons:     Maybe(res.Weapon_Table), // the server's numbers, for every world made for its maps
+	gather:      network.Msg_Gather_State, // the gather server's queue, teams, vote and series state
+	gather_pool: network.Msg_Gather_Pool, // its ten maps, on joining it
+	gather_known: bool, // a Gather_State has come: this is the gather server
+	gather_pool_known: bool,
 	playback:    bool, // a demo plays: joined with no line
 	said:        sa.Small_Array(SAID_KEPT, Said), // for the HUD's console, oldest first; the oldest goes when full
 	status:      Said, // the last thing said, for the menu
@@ -128,6 +132,10 @@ line_connect :: proc(n: ^Line, address: string, hello: network.Msg_Hello) {
 	n.weapons = nil // a new server says its own
 	n.vote = {}
 	n.texts = {}
+	n.gather = {}
+	n.gather_pool = {}
+	n.gather_known = false
+	n.gather_pool_known = false
 	sa.clear(&n.inbox)
 	utils.short_string_set(&n.address, fmt.tprintf("%s:%d", host, port))
 	say(n, .Plain, "Connecting to %s...", utils.short_string_text(&n.address))
@@ -156,6 +164,7 @@ line_disconnect :: proc(n: ^Line) {
 		n.state = .Off
 		n.vote = {}
 		n.texts = {}
+		n.gather_known = false
 		return
 	}
 	if n.link.host == nil do return
@@ -164,6 +173,7 @@ line_disconnect :: proc(n: ^Line) {
 	n.state = .Off
 	n.vote = {}
 	n.texts = {}
+	n.gather_known = false
 	fetch_stop(&n.fetch)
 	say(n, .Plain, "Disconnected")
 }
@@ -234,6 +244,10 @@ line_play :: proc(n: ^Line, slot: sim.Soldier_Id) {
 	n.weapons = nil
 	n.vote = {}
 	n.texts = {}
+	n.gather = {}
+	n.gather_pool = {}
+	n.gather_known = false
+	n.gather_pool_known = false
 	n.vote_seq = 0
 	n.hostname = {}
 	sa.clear(&n.inbox)
@@ -427,6 +441,18 @@ heard :: proc(n: ^Line, game: ^sim.Game, data: []u8) {
 		if !network.buffer_done(&b) do return
 		n.weapons = m.weapons
 		if game != nil do line_weapons_apply(n, game)
+	case .Gather_Pool:
+		m: network.Msg_Gather_Pool
+		network.msg_gather_pool(&b, &m)
+		if !network.buffer_done(&b) do return
+		n.gather_pool = m
+		n.gather_pool_known = true
+	case .Gather_State:
+		m: network.Msg_Gather_State
+		network.msg_gather_state(&b, &m)
+		if !network.buffer_done(&b) do return
+		n.gather = m
+		n.gather_known = true
 	case .Map_Reply:
 		m: network.Msg_Map_Reply
 		network.msg_map_reply(&b, &m)
@@ -461,6 +487,14 @@ heard :: proc(n: ^Line, game: ^sim.Game, data: []u8) {
 			network.client_stream_hear(&n.stream, game, n.slot, data)
 		}
 	}
+}
+
+// A gather action to the server: join or leave its queue, or vote for a map. False if
+// there is no live server to tell.
+line_gather_action :: proc(n: ^Line, action: network.Gather_Action, map_index: u8 = 0) -> bool {
+	if !line_live(n) do return false
+	m := network.Msg_Gather_Action{action = action, map_index = map_index}
+	return network.net_send_message(n.link.peer, .Gather_Action, network.msg_gather_action, &m)
 }
 
 // Each frame: what the corrections of the others still have to show eases away, nine

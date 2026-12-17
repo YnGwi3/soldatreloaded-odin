@@ -63,6 +63,7 @@ Client :: struct {
 	catalog:       online.Catalog, // the mods' catalogue, and the mod being installed from it
 	settings:      ^menu.Menu, // the settings over a match, while they are up (the escape menu's Settings)
 	last_map:      string, // Offline Play's last, which the menu offers again
+	start_page:    menu.Page, // the menu page a start opens on: -page:gather, or Gather by default
 	discord:       online.Discord, // the pipe to the Discord app here
 	showing:       Maybe(Showing), // what Discord was last shown (discord_update), none before the first
 	showing_since: i64, // and since when, Unix seconds
@@ -98,6 +99,7 @@ main :: proc() {
 	client.config = res.client_config_load(CONFIG_PATH, OLD_CONFIG_PATH)
 	client.mod = res.mod_make(res.MODS_DIR, client.config.graphics.mods)
 	client.last_map = strings.clone(menu.FIRST_MAP)
+	client.start_page = menu.page_from_args(os.args[1:])
 	if !online.line_init(&client.line) do log.error("ENet wouldn't start: there is no playing online")
 	window_open(&client.window, &client.config.graphics)
 	ui.ui_init(&client.ui, client.mod) // first: the loading screen is written in its faces
@@ -305,7 +307,7 @@ settings_close :: proc(client: ^Client) {
 // The main menu, its Offline Play on the map played last.
 menu_open :: proc(client: ^Client) -> Screen {
 	m := new(menu.Menu)
-	menu.menu_init(m, client.config, client.mod, client.last_map, &client.line, &client.browser, &client.catalog)
+	menu.menu_init(m, client.config, client.mod, client.last_map, &client.line, &client.browser, &client.catalog, page = client.start_page)
 	return m
 }
 
@@ -359,6 +361,7 @@ connect :: proc(client: ^Client, target: string) {
 	}
 	utils.short_string_set(&hello.name, config.player.name)
 	utils.short_string_set(&hello.password, password)
+	utils.short_string_set(&hello.token, config.account.token) // public servers ignore it; the gather server checks it
 	online.line_connect(&client.line, address, hello)
 }
 

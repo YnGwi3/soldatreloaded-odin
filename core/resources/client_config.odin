@@ -34,6 +34,7 @@ Client_Config :: struct {
 	offline:   Offline_Settings `jsoncomment:"a game against bots on this machine, alone"`,
 	radio:     Radio_Settings `jsoncomment:"the radio menu's calls, and the places each can name"`,
 	mutes:     Mute_Settings `jsoncomment:"the chat kept off your screen: kinds of it, and players by name"`,
+	account:   Account_Settings `jsoncomment:"your optional Soldat Reloaded account: the session token the Gather and Account page keeps"`,
 	binds:     map[string]string `jsoncomment:"your keys: a key to a command; an empty command lets one of the game's own go (client_config_bind)"`,
 
 	arena:     virtual.Arena `json:"-"`, // everything the config's strings and binds are allocated in
@@ -331,9 +332,18 @@ Network_Settings :: struct {
 	server:     string `jsoncomment:"the server the main menu joins, host:port"`,
 	password:   string `jsoncomment:"the password the main menu joins with; empty for none"`,
 	lobby:      string `jsoncomment:"the lobby the server browser asks for its list"`,
+	platform:   string `jsoncomment:"the Soldat Reloaded website and account API, https://soldat.c0ns.gripe"`,
+	gather:     string `jsoncomment:"the gather server the Gather page joins, host:port"`,
 	mods_index: string `jsoncomment:"the mods' catalogue the Mods page lists, a mods.json"`,
 	smooth:     i32 `jsoncomment:"milliseconds a correction of another player is smoothed over; 0 snaps"`,
 	interp:     i32 `jsoncomment:"ticks the others are shown behind the newest snapshot, at least, so jitter doesn't show; raised by itself while snapshots come late"`,
+}
+
+// Your account: the username and session token the client keeps between starts. The
+// token is what the gather server verifies; the password is never kept by the client.
+Account_Settings :: struct {
+	username: string `jsoncomment:"your account's username, as the website knows it"`,
+	token:    string `jsoncomment:"the session token from signing in on the Gather page; empty for signed out or a guest"`,
 }
 
 Demo_Settings :: struct {
@@ -384,8 +394,11 @@ Mute_Settings :: struct {
 	players:      []string `jsoncomment:"these players', by name in any case, until unmuted"`,
 }
 
-LOBBY_URL :: "https://sr-lobby.fly.dev"
-OLD_LOBBY_URL :: "https://soldatreloaded-lobby.fly.dev" // the lobby before; a config naming it is moved to LOBBY_URL as it is read
+LOBBY_URL :: "https://soldat.c0ns.gripe"
+OLD_LOBBY_URL :: "https://soldatreloaded-lobby.fly.dev" // the lobbies before; a config naming one is moved to LOBBY_URL as it is read
+OLD_LOBBY_URL_2 :: "https://sr-lobby.fly.dev"
+PLATFORM_URL :: "https://soldat.c0ns.gripe"
+GATHER_URL :: "soldat.c0ns.gripe:23073"
 MODS_INDEX_URL :: "https://github.com/soldatreloaded/soldatreloaded-mods/releases/download/index/mods.json"
 
 @(rodata)
@@ -448,7 +461,7 @@ DEFAULT_CLIENT_CONFIG := Client_Config {
 	},
 	sound = {volume = 50, levels = SOUND_LEVELS_DEFAULT},
 	demos = {clip_seconds = 15},
-	network = {server = "127.0.0.1:23073", lobby = LOBBY_URL, mods_index = MODS_INDEX_URL, smooth = 100},
+	network = {server = "127.0.0.1:23073", lobby = LOBBY_URL, platform = PLATFORM_URL, gather = GATHER_URL, mods_index = MODS_INDEX_URL, smooth = 100},
 	offline = {time_limit = 15, capture_limit = 10, respawn_time = 2, max_grenades = 2, shuriken = true, aimbot_miss_chance = 5, bots = {difficulty = 100, chat = true}},
 	radio = {
 		call_1 = {"Enemy flagger", {"up!", "middle!", "down!"}},
@@ -576,9 +589,12 @@ mod_carried :: proc(path: string, config: ^Client_Config) -> bool {
 // (OLD_LOBBY_URL, with or without its last slash). True if it was. The client's and the
 // server's alike.
 lobby_moved :: proc(url: ^string) -> bool {
-	if url^ != OLD_LOBBY_URL && url^ != OLD_LOBBY_URL + "/" do return false
-	url^ = LOBBY_URL
-	return true
+	for old in ([2]string{OLD_LOBBY_URL, OLD_LOBBY_URL_2}) {
+		if url^ != old && url^ != strings.concatenate({old, "/"}, context.temp_allocator) do continue
+		url^ = LOBBY_URL
+		return true
+	}
+	return false
 }
 
 // The keys bound to `toggle r_swapeffect` let go: a stray press turned vsync on, and the

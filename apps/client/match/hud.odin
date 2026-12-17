@@ -322,7 +322,11 @@ limbo_tick :: proc(match: ^Match) {
 	menus := &match.hud.menus
 	world := &match.game.world
 	me := &world.soldiers[match.me]
-	if match.mode != .Demo && me.active && me.team == .Spectator && !limbo.team_asked && .Escape not_in menus.open {
+	// A gather server's vote and result screens own the screen; the ordinary weapons
+	// menu waits until the map starts (a player's first spawn of it opens it then).
+	gather_waiting := match.mode == .Online && match.line != nil && match.line.gather_known && match.line.gather.phase != .Playing
+	if gather_waiting && .Weapons in menus.open do hud.menus_show(menus, .Weapons, false)
+	if match.mode != .Demo && me.active && me.team == .Spectator && !limbo.team_asked && .Escape not_in menus.open && !(match.mode == .Online && match.line != nil && match.line.gather_known) {
 		hud.menus_show(menus, .Team, true)
 		limbo.team_asked = true
 	}
@@ -352,7 +356,7 @@ limbo_tick :: proc(match: ^Match) {
 	if !ended do limbo.placed = true
 	died_at, dying := limbo.died_at.?
 	due := first_life || (dying && world.tick - died_at >= sim.TICK_RATE)
-	if due && !ended && !limbo.locked && menus.open & {.Weapons, .Escape} == {} && any_primary(match) {
+	if due && !ended && !limbo.locked && menus.open & {.Weapons, .Escape} == {} && any_primary(match) && !gather_waiting {
 		weapons_show(match)
 		limbo.died_at = nil
 	}

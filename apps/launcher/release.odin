@@ -13,7 +13,10 @@ import "core:fmt"
 import "../../core/http"
 import res "../../core/resources"
 
-REPOSITORY :: "soldatreloaded/soldatreloaded"
+// The GitHub repository releases are fetched from. A rebranded build passes
+// -define:SOLDATRELOADED_REPOSITORY=<owner>/<repo> (the release workflow does, from
+// github.repository), so the launcher updates from the repository that built it.
+REPOSITORY :: #config(SOLDATRELOADED_REPOSITORY, "soldatreloaded/soldatreloaded")
 LATEST_URL :: "https://github.com/" + REPOSITORY + "/releases/latest/download/"
 MANIFEST :: "manifest." + PLATFORM + ".json"
 ARCHIVE :: "soldatreloaded-" + PLATFORM + ".zip"

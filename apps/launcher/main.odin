@@ -58,9 +58,11 @@ main :: proc() {
 	fmt.println()
 	check_and_update()
 	fmt.println()
-	wait_enter("Press Enter to launch Soldat Reloaded.")
+	page := choose_page()
+	fmt.println()
+	fmt.println("Launching Soldat Reloaded...")
 
-	if !launch_game() {
+	if !launch_game(page) {
 		fmt.printfln("Could not start %s. Reinstalling the game may help.", GAME)
 		wait_enter("Press Enter to close.")
 		os.exit(1)
@@ -185,10 +187,34 @@ enter_install :: proc() {
 	if err == nil do os.change_directory(dir)
 }
 
-// The game started on its own; the launcher doesn't wait for it.
-launch_game :: proc() -> bool {
+// Which page the game opens on. The launcher is a console program: Enter, or anything
+// it doesn't know, opens Gather, where an account is made and the queue joined. Online
+// play, Offline play and the Gostek editor are one number away.
+choose_page :: proc() -> string {
+	fmt.println("Where should Soldat Reloaded open?")
+	fmt.println("  1. Gather      sign in or create an account, see your record, join the queue")
+	fmt.println("  2. Online play public servers, as a guest or signed in")
+	fmt.println("  3. Offline play capture the flag against bots")
+	fmt.println("  4. Player      your soldier's look and loadout")
+	fmt.println()
+	fmt.print("Choose 1-4 [1]: ")
+	buf: [64]byte
+	n, read_err := os.read(os.stdin, buf[:])
+	if read_err != nil || n <= 0 do return "-page:gather"
+	choice := strings.trim_space(string(buf[:n]))
+	switch choice {
+	case "2", "online", "servers": return "-page:servers"
+	case "3", "offline":           return "-page:offline"
+	case "4", "player", "gostek":  return "-page:player"
+	}
+	return "-page:gather"
+}
+
+// The game started on its own, on `page` (one of the client's -page arguments); the
+// launcher doesn't wait for it.
+launch_game :: proc(page: string) -> bool {
 	if !os.exists(GAME) do return false
-	fmt.println("Launching Soldat Reloaded...")
-	_, err := os.process_start({command = {"./" + GAME}})
+	command := [2]string{"./" + GAME, page}
+	_, err := os.process_start({command = command[:]})
 	return err == nil
 }
