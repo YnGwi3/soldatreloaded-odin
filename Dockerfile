@@ -14,7 +14,8 @@ RUN apt-get update \
 RUN curl -fsSL "https://github.com/odin-lang/Odin/releases/download/${ODIN_VERSION}/odin-linux-amd64-${ODIN_VERSION}.tar.gz" \
         | tar -xz -C /opt \
     && mv /opt/odin-linux-amd64-* /opt/odin \
-    && ln -s /opt/odin/odin /usr/local/bin/odin
+    && ln -s /opt/odin/odin /usr/local/bin/odin \
+    && bash /opt/odin/vendor/stb/src/build_stb.sh unix
 
 WORKDIR /src
 COPY core ./core
