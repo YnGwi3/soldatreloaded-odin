@@ -1,11 +1,10 @@
 name: ci
 
-# Every push to main and every pull request: the programs build and the tests pass, on
-# Windows and Linux. A release runs this first (release.yml).
+# Pull requests, and a release (which runs this first, release.yml): the programs build
+# and the tests pass, on Windows and Linux. Pushing main or a tag does not run this on
+# its own, so a release is one run, not two.
 
 on:
-  push:
-    branches: [main]
   pull_request:
   workflow_call:
 

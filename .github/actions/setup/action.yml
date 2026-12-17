@@ -181,6 +181,16 @@ runs:
         root="${root//\\//}"; root="${root%/}"
         inc="$(cygpath -m "$root/vendor/miniaudio/src")"
         cat > miniaudio_voice.c <<'CEOF'
+        #ifdef _MSC_VER
+        #include <stdio.h>
+        #include <wchar.h>
+        #include <errno.h>
+        /* The client links the hybrid C runtime; the secure stdio wrappers are inline in
+           the UCRT headers and have no import symbol, so the unused VFS open helpers use
+           the standard calls. */
+        #define fopen_s(pf, path, mode) (*(pf) = fopen((path), (mode)), *(pf) ? 0 : errno)
+        #define _wfopen_s(pf, path, mode) (*(pf) = _wfopen((path), (mode)), *(pf) ? 0 : errno)
+        #endif
         #define MINIAUDIO_IMPLEMENTATION
         #define MA_NO_JACK
         #define MA_NO_DECODING
@@ -313,6 +323,16 @@ runs:
         # vendor header (the version its bindings are for). Raylib's raudio carries the
         # same version and symbols; --allow-multiple-definition lets the linker keep one.
         cat > miniaudio_voice.c <<'CEOF'
+        #ifdef _MSC_VER
+        #include <stdio.h>
+        #include <wchar.h>
+        #include <errno.h>
+        /* The client links the hybrid C runtime; the secure stdio wrappers are inline in
+           the UCRT headers and have no import symbol, so the unused VFS open helpers use
+           the standard calls. */
+        #define fopen_s(pf, path, mode) (*(pf) = fopen((path), (mode)), *(pf) ? 0 : errno)
+        #define _wfopen_s(pf, path, mode) (*(pf) = _wfopen((path), (mode)), *(pf) ? 0 : errno)
+        #endif
         #define MINIAUDIO_IMPLEMENTATION
         #define MA_NO_JACK
         #define MA_NO_DECODING
