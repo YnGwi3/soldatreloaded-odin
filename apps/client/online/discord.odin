@@ -28,8 +28,8 @@ import "core:unicode/utf8"
 import "../../../core/utils"
 
 DISCORD_APP_ID :: "1555217040036339732"
-DISCORD_ICON :: "https://raw.githubusercontent.com/soldatreloaded/soldatreloaded/main/assets/data/icon.png"
-DISCORD_BUTTON :: `{"label":"Get Soldat Reloaded","url":"https://github.com/soldatreloaded/soldatreloaded/releases/latest"}`
+DISCORD_ICON :: "https://raw.githubusercontent.com/tin0ob/soldatreloaded/main/assets/data/icon.png"
+DISCORD_BUTTON :: `{"label":"Get Soldat Reloaded","url":"https://github.com/tin0ob/soldatreloaded/releases/latest"}`
 // A server's join link as Discord takes one, https alone: the page that opens the game's
 // own (soldatreloaded://join/..., link.odin) from there (the soldatreloaded.github.io
 // repository).

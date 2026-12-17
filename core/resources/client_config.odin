@@ -398,7 +398,7 @@ LOBBY_URL :: "https://soldat.c0ns.gripe"
 OLD_LOBBY_URL :: "https://soldatreloaded-lobby.fly.dev" // the lobbies before; a config naming one is moved to LOBBY_URL as it is read
 OLD_LOBBY_URL_2 :: "https://sr-lobby.fly.dev"
 PLATFORM_URL :: "https://soldat.c0ns.gripe"
-GATHER_URL :: "soldat.c0ns.gripe:23073"
+GATHER_URL :: "soldat.c0ns.gripe:23074"
 MODS_INDEX_URL :: "https://github.com/soldatreloaded/soldatreloaded-mods/releases/download/index/mods.json"
 
 @(rodata)

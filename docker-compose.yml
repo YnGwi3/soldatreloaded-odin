@@ -20,8 +20,8 @@ services:
       DATABASE_PATH: /data/gather.db
       PUBLIC_URL: ${PUBLIC_URL:-https://soldat.c0ns.gripe}
       GAME_ADDRESS: ${GAME_ADDRESS:-soldat.c0ns.gripe:23073}
-      GATHER_ADDRESS: ${GATHER_ADDRESS:-soldat.c0ns.gripe:23073}
-      GITHUB_REPOSITORY: ${GITHUB_REPOSITORY:-soldatreloaded/soldatreloaded}
+      GATHER_ADDRESS: ${GATHER_ADDRESS:-soldat.c0ns.gripe:23074}
+      GITHUB_REPOSITORY: ${GITHUB_REPOSITORY:-tin0ob/soldatreloaded}
       TRUST_PROXY: "true"
       COOKIE_SECURE: "false"
     volumes:
@@ -52,7 +52,7 @@ services:
     volumes:
       - sr-data:/data
     ports:
-      - "${GATHER_PORT:-23073}:23073/udp"
+      - "${GATHER_PORT:-23074}:23073/udp"
     expose:
       - "23073/udp"
 

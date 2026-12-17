@@ -296,7 +296,7 @@ page_gather :: proc(menu: ^Menu) {
 	}
 
 	ui.section(k, "GATHER SERVER")
-	ui.text_row(k, "Address", &menu.config.network.gather, 63, "soldat.c0ns.gripe:23073", config_allocator(menu))
+	ui.text_row(k, "Address", &menu.config.network.gather, 63, "soldat.c0ns.gripe:23074", config_allocator(menu))
 	ui.text_row(k, "Account website", &menu.config.network.platform, 95, "https://soldat.c0ns.gripe", config_allocator(menu))
 	account_note(menu, "Queue alone; the first six signed-in players form the gather.", ui.MUTED)
 	account_note(menu, "The captain picks, the team votes on the map for one minute.", ui.MUTED)

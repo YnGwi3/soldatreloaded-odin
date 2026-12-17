@@ -45,9 +45,9 @@ clean shutdown.
 | `SITE_ADDRESS` | `soldat.c0ns.gripe` | Caddy site address; `:80` for an HTTP-only local run |
 | `PUBLIC_URL` | `https://soldat.c0ns.gripe` | links in the site and footer |
 | `GAME_ADDRESS` | `soldat.c0ns.gripe:23073` | shown on the Servers page |
-| `GATHER_ADDRESS` | `soldat.c0ns.gripe:23073` | shown on the Servers/How to play pages |
-| `GITHUB_REPOSITORY` | `soldatreloaded/soldatreloaded` | release repository the Download page points at |
-| `GATHER_PORT` | `23073` | host UDP port forwarded to the gather server |
+| `GATHER_ADDRESS` | `soldat.c0ns.gripe:23074` | shown on the Servers/How to play pages |
+| `GITHUB_REPOSITORY` | `tin0ob/soldatreloaded` | release repository the Download page points at |
+| `GATHER_PORT` | `23074` | host UDP port forwarded to the gather server (the public server keeps 23073) |
 | `WEB_PORT` | `8080` | host loopback-only port for the web service (local debugging) |
 
 The public web service is not published directly except on `127.0.0.1:8080`; Caddy is
@@ -62,7 +62,7 @@ The game's launcher already follows GitHub's latest release over fixed URLs. The
 release repository is now a build setting:
 
 ```odin
-REPOSITORY :: #config(SOLDATRELOADED_REPOSITORY, "soldatreloaded/soldatreloaded")
+REPOSITORY :: #config(SOLDATRELOADED_REPOSITORY, "tin0ob/soldatreloaded")
 ```
 
 The release workflow passes `-define:SOLDATRELOADED_REPOSITORY=${GITHUB_REPOSITORY}` when

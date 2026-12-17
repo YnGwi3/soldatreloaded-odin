@@ -92,7 +92,7 @@ cd assets && ../build/soldatreloaded-server -gather -gather-db:../build/gather.d
 ```
 
 The client's **Gather** page defaults to `https://soldat.c0ns.gripe` and
-`soldat.c0ns.gripe:23073`; both addresses can be changed there for a local run. Accounts
+`soldat.c0ns.gripe:23074`; both addresses can be changed there for a local run. Accounts
 are required for gathers and optional for public servers. The launcher chooses the page
 the game opens on: Gather (the default), Online play, Offline play or the player editor.
 

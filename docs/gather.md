@@ -153,12 +153,12 @@ cd platform && go run ./cmd/platform   # DATABASE_PATH, LISTEN_ADDR, PUBLIC_URL 
 
 ```bash
 cd assets
-../build/soldatreloaded-server -gather -gather-db:../build/gather.db -port:23073
+../build/soldatreloaded-server -gather -gather-db:../build/gather.db -port:23074
 ```
 
 The client's Gather page defaults to `https://soldat.c0ns.gripe` for accounts and
-`soldat.c0ns.gripe:23073` for the server; both addresses are editable on that page for
-local testing (`http://127.0.0.1:8080` and `127.0.0.1:23073`).
+`soldat.c0ns.gripe:23074` for the server; both addresses are editable on that page for
+local testing (`http://127.0.0.1:8080` and `127.0.0.1:23074`).
 
 ### Docker
 

@@ -16,7 +16,7 @@ import res "../../core/resources"
 // The GitHub repository releases are fetched from. A rebranded build passes
 // -define:SOLDATRELOADED_REPOSITORY=<owner>/<repo> (the release workflow does, from
 // github.repository), so the launcher updates from the repository that built it.
-REPOSITORY :: #config(SOLDATRELOADED_REPOSITORY, "soldatreloaded/soldatreloaded")
+REPOSITORY :: #config(SOLDATRELOADED_REPOSITORY, "tin0ob/soldatreloaded")
 LATEST_URL :: "https://github.com/" + REPOSITORY + "/releases/latest/download/"
 MANIFEST :: "manifest." + PLATFORM + ".json"
 ARCHIVE :: "soldatreloaded-" + PLATFORM + ".zip"

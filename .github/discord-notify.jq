@@ -33,7 +33,7 @@ def downloads:
 . as $r
 # the files as the release's tag has them, not main's: the URL is new with each release,
 # so neither GitHub's raw cache nor Discord's can hand back an older icon
-| ($ENV.REPO_RAW // "https://raw.githubusercontent.com/soldatreloaded/soldatreloaded/\($r.tagName)") as $raw
+| ($ENV.REPO_RAW // "https://raw.githubusercontent.com/tin0ob/soldatreloaded/\($r.tagName)") as $raw
 | (if ($ENV.NOTES // "") != "" then $ENV.NOTES else $r.body end) as $body
 | (if ($ENV.TITLE // "") != "" then $ENV.TITLE
    else "Soldat Reloaded \($r.tagName)\(if $r.isPrerelease then " (pre-release)" else "" end) is out" end) as $title
@@ -51,7 +51,7 @@ def downloads:
                 + (if ($ENV.DOWNLOAD // "") != "" then $ENV.DOWNLOAD
                    else "Already playing? Run soldatreloaded-launcher: it updates the game to this version." end))
       }],
-      footer: {text: "soldatreloaded/soldatreloaded"},
+      footer: {text: "tin0ob/soldatreloaded"},
       timestamp: $r.publishedAt
     }]
   }
