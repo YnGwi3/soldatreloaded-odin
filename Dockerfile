@@ -20,7 +20,7 @@ RUN curl -fsSL "https://github.com/odin-lang/Odin/releases/download/${ODIN_VERSI
 WORKDIR /src
 COPY core ./core
 COPY apps/server ./apps/server
-RUN odin build apps/server -o:speed -out:/out/soldatreloaded-server
+RUN mkdir -p /out && odin build apps/server -o:speed -out:/out/soldatreloaded-server
 
 FROM ubuntu:24.04
 
