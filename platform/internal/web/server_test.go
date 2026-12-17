@@ -174,6 +174,23 @@ func TestAPIRegisterLoginMeLogout(t *testing.T) {
 	}
 }
 
+func TestDownloadsOffersWindowsAndLinuxOnly(t *testing.T) {
+	ts, _, _ := newTestServer(t)
+	resp := get(t, ts.Client(), ts.URL+"/downloads")
+	text := body(t, resp)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	for _, want := range []string{"soldatreloaded-windows.zip", "soldatreloaded-linux.zip"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("downloads page is missing %q", want)
+		}
+	}
+	if strings.Contains(text, "soldatreloaded-macos.zip") || strings.Contains(text, `data-platform="macos"`) {
+		t.Errorf("downloads page still offers macOS")
+	}
+}
+
 func TestWebRegisterUsesCSRFAndCookie(t *testing.T) {
 	ts, _, _ := newTestServer(t)
 	jar, _ := cookiejar.New(nil)

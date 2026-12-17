@@ -1,8 +1,7 @@
 name: release linux and windows
 
-# A quick release of the game and the server for Windows and Linux, without waiting for a
-# macOS runner. `release.yml` is the full release, macOS included; this is for a candidate
-# or a hotfix that must be downloadable now.
+# A quick release of the game and the server for Windows and Linux, without waiting for the
+# full release's CI or arm64 server package. `release.yml` is the tag-triggered release.
 on:
   workflow_dispatch:
     inputs:

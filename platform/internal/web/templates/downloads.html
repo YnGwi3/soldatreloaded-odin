@@ -23,14 +23,8 @@
         <a class="button button-block" href="{{.ArchiveLinux}}" data-download-link>Download .zip</a>
         <small>Unpack, run <code>./soldatreloaded-launcher</code>. Needs X11 and OpenGL, which desktops already have.</small>
       </article>
-      <article class="download-card" data-platform="macos">
-        <div class="os-mark">MAC</div>
-        <h2>macOS</h2>
-        <p class="os-sub">macOS 11 or newer · universal</p>
-        <a class="button button-block" href="{{.ArchiveMacOS}}" data-download-link>Download .zip</a>
-        <small>The community build is unsigned. Allow it once in System Settings → Privacy &amp; Security → Open Anyway.</small>
-      </article>
     </div>
+    <p class="download-latest" data-macos-wine>Playing on macOS? The Windows build runs under Wine (for example Whisky or CrossOver).</p>
     <p class="download-latest" data-release-line data-repo="{{.GitHubRepository}}">The buttons always point at the newest release on GitHub. <a href="{{.ReleasesURL}}" rel="noreferrer noopener" target="_blank">See all releases and manifests</a>.</p>
 
     <div class="panel download-notes">
@@ -58,7 +52,7 @@
     <div class="panel requirements">
       <h2>Before you play</h2>
       <ul class="check-list">
-        <li><strong>System:</strong> a 64-bit Windows, Linux or macOS desktop with OpenGL 3.3 and a mouse. A keyboard is strongly recommended.</li>
+        <li><strong>System:</strong> a 64-bit Windows or Linux desktop with OpenGL 3.3 and a mouse. A keyboard is strongly recommended. On macOS, run the Windows build with Wine.</li>
         <li><strong>For gathers:</strong> a Soldat Reloaded account, created on this site. Guests can still play on public servers.</li>
         <li><strong>For updates:</strong> access to GitHub releases for the configured repository, or a package your community mirrors.</li>
         <li><strong>For hosting:</strong> the server and website deploy with Docker Compose. See the repository's deployment notes.</li>

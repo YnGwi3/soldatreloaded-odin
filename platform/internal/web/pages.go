@@ -120,7 +120,6 @@ type downloadsData struct {
 	Base
 	ArchiveLinux   string
 	ArchiveWindows string
-	ArchiveMacOS   string
 	ReleasesURL    string
 	Launcher       string
 }
@@ -128,10 +127,9 @@ type downloadsData struct {
 func (s *Server) pageDownloads(w http.ResponseWriter, r *http.Request) {
 	base := "https://github.com/" + s.cfg.GitHubRepository + "/releases/latest/download/"
 	s.render(w, r, "downloads", http.StatusOK, downloadsData{
-		Base:           s.baseFor(w, r, "Download — Soldat Reloaded", "Download the latest Soldat Reloaded client for Windows, Linux or macOS. It ships the account and gather screens and updates itself."),
+		Base:           s.baseFor(w, r, "Download — Soldat Reloaded", "Download the latest Soldat Reloaded client for Windows or Linux. It ships the account and gather screens and updates itself."),
 		ArchiveLinux:   base + "soldatreloaded-linux.zip",
 		ArchiveWindows: base + "soldatreloaded-windows.zip",
-		ArchiveMacOS:   base + "soldatreloaded-macos.zip",
 		ReleasesURL:    "https://github.com/" + s.cfg.GitHubRepository + "/releases",
 		Launcher:       base + "soldatreloaded-launcher",
 	})

@@ -15,7 +15,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const ua = navigator.userAgent.toLowerCase();
     let current = "";
     if (ua.includes("windows")) current = "windows";
-    else if (ua.includes("mac")) current = "macos";
+    else if (ua.includes("mac")) current = "windows"; // macOS players use the Windows build with Wine
     else if (ua.includes("linux") || ua.includes("x11")) current = "linux";
     if (current) {
       const card = downloads.querySelector(`[data-platform="${current}"]`);

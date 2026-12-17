@@ -78,7 +78,7 @@ To move to a new repo:
 1. Create the new repository and push this branch/tag history to it. Keep the
    `vMAJOR.MINOR.PATCH` release-tag convention (`docs/git.md`).
 2. Push an annotated tag, for example `v0.2.0`. The existing release workflow tests,
-   packages the client for Windows/Linux/macOS, packages the server, and publishes the
+   packages the client for Windows/Linux, packages the server, and publishes the
    release and manifests. The launcher built by that tag points at the new repository.
 3. On the server, set `GITHUB_REPOSITORY` and `SITE_ADDRESS` in `.env`, point DNS at the
    host and run `docker compose up -d --build`.
