@@ -390,6 +390,7 @@ map_collide :: proc(world: ^World, resources: ^Resources, id: Bullet_Id, at: uti
 				bullet.stuck = true
 				bullet.stuck_normal = -dir
 				bullet.velocity = {}
+				bullet.timeout = SHURIKEN_STUCK_TIME
 				wall_hit(id, bullet, pos, incoming, out)
 			}
 			return result
@@ -432,6 +433,7 @@ collider_collide :: proc(
 			bullet.stuck = true
 			bullet.stuck_normal = normal
 			bullet.velocity = {}
+			bullet.timeout = SHURIKEN_STUCK_TIME
 			emit(out, Collider_Hit{bullet = id, pos = p, velocity = incoming})
 		case .Frag_Grenade:
 			// not stopped by cover it was thrown from right next to
@@ -870,27 +872,44 @@ shuriken_pick_up :: proc(world: ^World, resources: ^Resources, pickup: Shuriken_
 	if !bullet.active do return
 	bullet.active = false
 	soldier := &world.soldiers[pickup.soldier]
+	full := resources.weapons[.Shuriken].stats.ammo
+	// Top up a shuriken already in either hand; with neither, take it into an empty
+	// primary hand, as a dropped gun is taken. Never replace the other hand's weapon.
 	if soldier.arsenal.primary.weapon == .Shuriken {
-		full := resources.weapons[.Shuriken].stats.ammo
 		soldier.arsenal.primary.ammo = min(soldier.arsenal.primary.ammo + 1, full)
-	} else {
+	} else if soldier.arsenal.secondary.weapon == .Shuriken {
+		soldier.arsenal.secondary.ammo = min(soldier.arsenal.secondary.ammo + 1, full)
+	} else if soldier.arsenal.primary.weapon == .Punch {
 		soldier.arsenal.primary = weapon_state(resources, .Shuriken)
 		soldier.arsenal.primary.ammo = 1
 	}
 }
 
-// The nearest living soldier within reach, empty-handed or topping up a shuriken in hand,
-// takes a stuck shuriken, on the server's word.
+// The nearest living soldier within reach takes a stuck shuriken, on the server's word:
+// one with a shuriken in either hand tops it up; one with an empty primary hand takes it
+// there. A soldier with both hands full of other weapons is passed over, not robbed of
+// the other hand's weapon.
 judge_shuriken_pickup :: proc(world: ^World, resources: ^Resources, id: Bullet_Id, authority: ^Authority, out: ^Tick_Output) {
 	if authority == nil do return
 	bullet := &world.bullets[id]
+	full := resources.weapons[.Shuriken].stats.ammo
 	for &soldier, i in world.soldiers {
 		if !soldier.active || soldier.vitals.dead || soldier.team == .Spectator do continue
 		if utils.length(soldier.body.pos - bullet.pos) > SHURIKEN_PICKUP_RADIUS do continue
-		if soldier.arsenal.primary.weapon != .Punch && soldier.arsenal.primary.weapon != .Shuriken do continue
-		if soldier.arsenal.primary.weapon == .Shuriken && soldier.arsenal.primary.ammo >= resources.weapons[.Shuriken].stats.ammo do continue
-		rule(world, resources, Shuriken_Pickup{soldier = Soldier_Id(i), bullet = id}, out)
-		return
+		in_hand := soldier.arsenal.primary.weapon == .Shuriken
+		in_other := soldier.arsenal.secondary.weapon == .Shuriken
+		if in_hand && soldier.arsenal.primary.ammo < full {
+			rule(world, resources, Shuriken_Pickup{soldier = Soldier_Id(i), bullet = id}, out)
+			return
+		}
+		if in_other && soldier.arsenal.secondary.ammo < full {
+			rule(world, resources, Shuriken_Pickup{soldier = Soldier_Id(i), bullet = id}, out)
+			return
+		}
+		if !in_hand && !in_other && soldier.arsenal.primary.weapon == .Punch {
+			rule(world, resources, Shuriken_Pickup{soldier = Soldier_Id(i), bullet = id}, out)
+			return
+		}
 	}
 }
 

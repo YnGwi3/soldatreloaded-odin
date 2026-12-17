@@ -176,11 +176,18 @@ bullet_update :: proc(world: ^World, resources: ^Resources, id: Bullet_Id, autho
 	if !bullet.active do return
 
 	bullet.timeout -= 1
+	// A shuriken left stuck, or spent and lying, goes after ten seconds: it is not a
+	// thing in the snapshot, so nothing may keep it there for ever.
+	if bullet.style == .Shuriken && (bullet.stuck || bullet.lost_momentum) && bullet.timeout <= 0 {
+		bullet_end(world, id, out)
+		return
+	}
 	if bullet.timeout == 0 {
 		// a shuriken has no timeout: its air time spent, it loses its momentum and falls
 		if bullet.style == .Shuriken && !bullet.stuck && !bullet.lost_momentum {
 			bullet.lost_momentum = true
 			bullet.velocity = {}
+			bullet.timeout = SHURIKEN_STUCK_TIME
 		} else if bullet.style != .Shuriken {
 			#partial switch bullet.style {
 			case .Frag_Grenade, .M79, .LAW:

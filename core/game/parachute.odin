@@ -85,7 +85,7 @@ parachute_update :: proc(world: ^World, resources: ^Resources, id: Thing_Id) {
 
 // Before the soldier's integration: a canopy that turned over catches the fall a tick.
 parachute_catch :: proc(world: ^World, soldier: ^Soldier) {
-	if thing := parachute_of(world, soldier); thing != nil && thing.flipped do soldier.body.forces.y = world.gravity
+	if thing := parachute_of(world, soldier); thing != nil && thing.flipped do soldier.body.forces.y = world.gravity * SOLDIER_GRAVITY
 }
 
 // After the soldier's step: the lift, for the next, and whether it hangs from one, which

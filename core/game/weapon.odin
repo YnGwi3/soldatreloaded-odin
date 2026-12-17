@@ -36,6 +36,7 @@ BULLET_TIMEOUT :: 60 * 7
 GRENADE_TIMEOUT :: 60 * 3
 MELEE_TIMEOUT :: 1
 SHURIKEN_AIR_TIME :: 15 // how long a shuriken flies before its momentum is spent: a quarter second
+SHURIKEN_STUCK_TIME :: 10 * 60 // ticks a stuck or spent shuriken lies before it is gone: ten seconds
 
 // A weapon in a soldier's hands.
 Weapon_State :: struct {

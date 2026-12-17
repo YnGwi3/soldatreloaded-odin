@@ -1,0 +1,68 @@
+name: release linux and windows
+
+# A quick release of the game and the server for Windows and Linux, without waiting for a
+# macOS runner. `release.yml` is the full release, macOS included; this is for a candidate
+# or a hotfix that must be downloadable now.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to release, for example v0.31.0-rc.3"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { app: client, os: windows-latest }
+          - { app: client, os: ubuntu-latest }
+          - { app: server, os: windows-latest }
+          - { app: server, os: ubuntu-latest }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/package
+        with:
+          app: ${{ matrix.app }}
+          version: ${{ inputs.tag }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.app }}-${{ matrix.os }}
+          path: |
+            build/dist/*.zip
+            build/dist/manifest.*.json
+          if-no-files-found: error
+
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: List the packages
+        run: ls -lh dist
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          pre=""
+          case "$TAG" in *-*) pre="--prerelease" ;; esac
+          gh release create "$TAG" dist/*.zip dist/*.json --title "$TAG" --notes-from-tag $pre

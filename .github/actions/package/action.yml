@@ -136,6 +136,7 @@ runs:
           cp -r assets/mods/classic "$stage/mods/" # the game's own look and sound; a player's mods sit beside it
         else
           cp assets/server.config.mjson assets/weapons.ini "$stage/" # its config and weapons at their defaults, each setting explained
+          cp -r scripts "$stage/" # the scripts it ships, the map command among them
         fi
         cp license.md "$stage/"
         printf '%s\n' "$VERSION" > "$stage/version.txt"

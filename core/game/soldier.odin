@@ -280,12 +280,14 @@ soldier_update :: proc(world: ^World, resources: ^Resources, id: Soldier_Id, com
 	}
 }
 
+// Original Soldat's body constants: 1.0 times the world's gravity, 0.99 damping.
+SOLDIER_GRAVITY :: f32(1.0)
 SOLDIER_DAMPING :: f32(0.99)
 
 // Euler on the body's one particle, before the controls.
 soldier_integrate :: proc(soldier: ^Soldier, gravity: f32) {
 	body := &soldier.body
-	body.forces.y += gravity
+	body.forces.y += gravity * SOLDIER_GRAVITY
 	previous := body.pos
 	body.velocity += body.forces
 	body.pos += body.velocity

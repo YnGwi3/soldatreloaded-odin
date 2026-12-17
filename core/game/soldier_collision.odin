@@ -149,7 +149,7 @@ apply_ground_friction :: proc(world: ^World, soldier: ^Soldier, polygon: ^res.Po
 	case .Stand, .Crouch, .Prone, .Prone_Move, .Get_Up, .Fall, .Mercy, .Mercy2, .Own, .Yeah:
 		if body.velocity.x < SLIDE_LIMIT && body.velocity.x > -SLIDE_LIMIT && normal.y > SLIDE_LIMIT {
 			body.pos = body.old_pos
-			body.forces.y -= world.gravity
+			body.forces.y -= world.gravity * SOLDIER_GRAVITY
 		}
 		if normal.y > SLIDE_LIMIT && polygon.type != .Ice && polygon.type != .Bouncy {
 			#partial switch legs.id {
