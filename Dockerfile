@@ -8,7 +8,7 @@ ARG ODIN_VERSION=dev-2026-10
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates curl xz-utils clang \
-        libsqlite3-dev libenet-dev libcurl4-openssl-dev \
+        libsqlite3-dev libenet-dev libcurl4-openssl-dev zlib1g-dev \
     && rm -rf /var/lib/apt/lists/*
 
 RUN curl -fsSL "https://github.com/odin-lang/Odin/releases/download/${ODIN_VERSION}/odin-linux-amd64-${ODIN_VERSION}.tar.gz" \
