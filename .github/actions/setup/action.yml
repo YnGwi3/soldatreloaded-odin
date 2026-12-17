@@ -11,11 +11,12 @@ description: >
 # On Linux arm64, where the server alone is built, Lua too: Odin's is for amd64 alone.
 # SQLite, the scripts' databases (apps/server/db.odin), is built on both, from its
 # amalgamation: on Linux with the rest, on Windows as sqlite3.lib on the linker's path.
-# miniaudio, the game's voice chat (apps/client/sound/voice.odin), is built on both from
-# the source Odin's own vendor:miniaudio bindings are for: neither runners nor players
-# have a system libminiaudio. On Linux it is libminiaudio.a with the rest; on Windows it
-# is miniaudio.lib on the linker's path beside sqlite3.lib, with the game's C runtime
-# (/MD), which only the game uses (SQLite's is /MT, the server's). It is also copied into
+# miniaudio, the game's voice chat (apps/client/sound/voice.odin), is built on Linux from
+# the source Odin's own vendor:miniaudio bindings are for: runners and players have no
+# system libminiaudio. On Windows raylib is built here from raylib 6.0, whose raudio.c
+# already carries the same miniaudio (v0.11.24) and exports its symbols; a tiny empty
+# miniaudio.lib only satisfies Odin's -lminiaudio, and the symbols come from raylib.lib
+# (linking a second miniaudio there duplicated every ma_* symbol). Both are copied into
 # Odin's vendor/miniaudio/lib, where Odin releases whose bindings link it by path look.
 #
 # Windows' raylib is built here too, over Odin's: the one Odin ships is raylib's own
@@ -45,8 +46,8 @@ runs:
         release: dev-2026-09
         token: ${{ github.token }} # without one it can't download a release
 
-    # The Odin release, in the miniaudio caches' keys: its vendor source is what gets
-    # built, so a new Odin rebuilds the library with the bindings it ships.
+    # The Odin release, in the miniaudio caches' keys: on Linux its vendor source is what
+    # gets built, so a new Odin rebuilds the library with the bindings it ships.
     - name: miniaudio version
       shell: bash
       run: echo "ODIN_VERSION=$(odin version | awk 'NR == 1 {print $3}' | tr ':' '-' | tr -d '\r')" >> "$GITHUB_ENV"
@@ -163,23 +164,22 @@ runs:
       uses: actions/cache@v5
       with:
         path: ~/miniaudio-lib
-        key: miniaudio-${{ runner.os }}-${{ runner.arch }}-${{ env.ODIN_VERSION }}-md
+        key: miniaudio-${{ runner.os }}-${{ runner.arch }}-${{ env.ODIN_VERSION }}-md-stub
 
-    # The game's voice chat links miniaudio (vendor:miniaudio); neither the runners nor
-    # players have a system libminiaudio, so it is built from Odin's own vendor source.
-    # /MD, the C runtime raylib and the game's C libraries use; the server's SQLite is
-    # /MT in its own folder, and the server never links miniaudio.
-    - name: build miniaudio
+    # raylib 6.0's raudio.c includes miniaudio v0.11.24, the same version Odin's
+    # vendor:miniaudio bindings are for, and exports every ma_* symbol the game uses.
+    # Linking a second miniaudio.lib duplicated them (LNK2005); this stub only answers
+    # Odin's -lminiaudio, and the real symbols come from raylib.lib. /MD, the runtime
+    # raylib and the game's C libraries use; the server never links miniaudio.
+    - name: build miniaudio stub
       if: runner.os == 'Windows' && steps.miniaudio-cache.outputs.cache-hit != 'true'
       shell: bash
       run: |
         set -euo pipefail
-        mkdir -p "$HOME/miniaudio-lib" "$RUNNER_TEMP/miniaudio-src" && cd "$RUNNER_TEMP/miniaudio-src"
-        root="$(odin root)"
-        root="${root//\\//}"; root="${root%/}"
-        src="$(cygpath -m "$root/vendor/miniaudio/src/miniaudio.c")"
-        printf '%s\n' 'cmake_minimum_required(VERSION 3.16)' 'project(miniaudio C)' \
-          "add_library(miniaudio STATIC \"$src\")" > CMakeLists.txt
+        mkdir -p "$HOME/miniaudio-lib" "$RUNNER_TEMP/miniaudio-stub" && cd "$RUNNER_TEMP/miniaudio-stub"
+        printf '%s\n' 'void sr_miniaudio_stub(void) {}' > miniaudio_stub.c
+        printf '%s\n' 'cmake_minimum_required(VERSION 3.16)' 'project(miniaudio_stub C)' \
+          'add_library(miniaudio STATIC miniaudio_stub.c)' > CMakeLists.txt
         cmake -S . -B build -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL
         cmake --build build --config Release -j
         cp build/Release/miniaudio.lib "$HOME/miniaudio-lib/"
@@ -190,10 +190,10 @@ runs:
         cp "$HOME/miniaudio-lib/miniaudio.lib" "$HOME/miniaudio-lib/miniaudio"
 
     # Both folders are on the linker's path. Odin releases that link miniaudio by vendor
-    # path look for vendor/miniaudio/lib/miniaudio.lib instead, so the library is put
-    # there too. miniaudio loads the audio DLLs itself (WASAPI's ole32, WinMM,
-    # DirectSound), but name the import libraries its backends use as well, in case
-    # runtime linking is ever turned off.
+    # path look for vendor/miniaudio/lib/miniaudio.lib instead, so the stub is put there
+    # too. raylib's miniaudio loads audio DLLs itself (WASAPI's ole32, WinMM, DirectSound),
+    # but name the import libraries its backends use as well, in case runtime linking is
+    # ever turned off.
     - name: link sqlite and miniaudio
       if: runner.os == 'Windows'
       shell: bash

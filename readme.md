@@ -100,10 +100,11 @@ The client's voice chat links miniaudio (`vendor:miniaudio`, `-lminiaudio`). On 
 install a system libminiaudio if your distribution has one, or build Odin's own vendor
 source statically (`cc -c -O2 -fPIC "$(odin root)/vendor/miniaudio/src/miniaudio.c"` then
 `ar rcs libminiaudio.a miniaudio.o`) and give the folder to the linker with
-`-extra-linker-flags:-L<folder>`. On Windows, build `miniaudio.lib` the same way as
-`sqlite3.lib` above, from that source with `/MD` (the C runtime raylib and the client's
-other C libraries use), and add its folder to the linker's `/LIBPATH`. CI does both
-(`.github/actions/setup`), so releases carry miniaudio inside the client.
+`-extra-linker-flags:-L<folder>`. On Windows, raylib 6.0's `raudio` already carries the
+same miniaudio v0.11.24 and exports its symbols, so a second `miniaudio.lib` only
+duplicates every `ma_*` symbol; point Odin's `-lminiaudio` at an empty stub library
+(as CI does) and let raylib provide the symbols. CI does both (`.github/actions/setup`),
+so releases carry miniaudio inside the client.
 
 Every program runs from the install's root, which is `assets/` in this repository:
 
