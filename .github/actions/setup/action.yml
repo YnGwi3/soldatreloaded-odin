@@ -133,7 +133,9 @@ runs:
         mkdir -p "$HOME/sqlite-lib" && cd "$RUNNER_TEMP"
         curl -fsSL "https://www.sqlite.org/$SQLITE_YEAR/sqlite-amalgamation-$SQLITE_VERSION.zip" -o sqlite.zip
         echo "$SQLITE_SHA256  sqlite.zip" | sha256sum -c -
-        unzip -q sqlite.zip
+        # CMake's extractor rather than unzip: the Windows runner's Git for Windows
+        # no longer ships unzip.exe, so a cache miss failed with exit 127.
+        cmake -E tar xf sqlite.zip
         cd "sqlite-amalgamation-$SQLITE_VERSION"
         printf '%s\n' 'cmake_minimum_required(VERSION 3.16)' 'project(sqlite3 C)' \
           'add_library(sqlite3 STATIC sqlite3.c)' \
@@ -218,7 +220,7 @@ runs:
 
         curl -fsSL "https://www.sqlite.org/$SQLITE_YEAR/sqlite-amalgamation-$SQLITE_VERSION.zip" -o sqlite.zip
         echo "$SQLITE_SHA256  sqlite.zip" | sha256sum -c -
-        unzip -q sqlite.zip
+        cmake -E tar xf sqlite.zip
         gcc -c -O2 -fPIC -DSQLITE_THREADSAFE=1 -DSQLITE_OMIT_LOAD_EXTENSION \
           "sqlite-amalgamation-$SQLITE_VERSION/sqlite3.c" -o sqlite3.o
         ar rcs "$STATIC_LIBS/lib/libsqlite3.a" sqlite3.o
