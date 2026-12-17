@@ -66,6 +66,9 @@ services:
     # The shell form lets PUBLIC_IP stay out of the command when it is unset, which the
     # server's flag parser needs (it refuses an empty -lobby-ip).
     entrypoint: ["/bin/sh", "-c"]
+    environment:
+      PUBLIC_PORT: ${PUBLIC_PORT:-23073}
+      PUBLIC_IP: ${PUBLIC_IP:-}
     command:
       - >-
         exec /app/soldatreloaded-server -port:23073 -lobby-port:$${PUBLIC_PORT:-23073}
