@@ -1,0 +1,69 @@
+{{define "header"}}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.Title}}</title>
+  <meta name="description" content="{{.Description}}">
+  <meta name="theme-color" content="#0b1220">
+  <link rel="icon" type="image/png" href="/static/icon.png">
+  <link rel="stylesheet" href="/static/site.css">
+  <script src="/static/site.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="/" aria-label="Soldat Reloaded home">
+        <img src="/static/icon.png" width="36" height="36" alt="">
+        <span>Soldat <b>Reloaded</b></span>
+      </a>
+      <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
+      <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/tutorial"{{if eq .Path "/tutorial"}} aria-current="page"{{end}}>How to play</a>
+        <a href="/servers"{{if eq .Path "/servers"}} aria-current="page"{{end}}>Servers</a>
+        <a href="/leaderboard"{{if eq .Path "/leaderboard"}} aria-current="page"{{end}}>Leaderboard</a>
+        <a href="/downloads"{{if eq .Path "/downloads"}} aria-current="page"{{end}}>Download</a>
+      </nav>
+      <div class="account-nav">
+        {{if .Account}}
+          <a class="account-link" href="/player/{{.Account.Username}}">{{.Account.Username}}</a>
+          <form method="post" action="/logout">
+            <input type="hidden" name="csrf" value="{{.CSRF}}">
+            <button class="link-button" type="submit">Sign out</button>
+          </form>
+        {{else}}
+          <a href="/login">Sign in</a>
+          <a class="button button-small" href="/register">Create account</a>
+        {{end}}
+      </div>
+    </div>
+  </header>
+  <main id="main">
+{{end}}
+
+{{define "footer"}}
+  </main>
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div>
+        <a class="brand brand-footer" href="/"><img src="/static/icon.png" width="28" height="28" alt=""><span>Soldat <b>Reloaded</b></span></a>
+        <p>A community rewrite of the classic 2D capture-the-flag shooter. Gathers are 3v3, best of three, 10 minutes and 10 captures per map.</p>
+      </div>
+      <div class="footer-links">
+        <a href="/tutorial">How to play</a>
+        <a href="/leaderboard">Leaderboard</a>
+        <a href="/servers">Servers</a>
+        <a href="/downloads">Download</a>
+        <a href="{{.PublicURL}}/v1/servers.txt">Lobby feed</a>
+      </div>
+      <div class="footer-note">
+        <p>Soldat Reloaded is open source under the MIT licence. Map and art credits are in the game's NOTICE files.</p>
+        <p>The competitive guide on this site draws on the <a href="https://wiki.soldat.pl/index.php/Soldat%27s_Comprehensive_Competitive_CTF_Tutorial" rel="noreferrer noopener" target="_blank">Soldat Community Wiki</a> (CC BY 3.0).</p>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
+{{end}}

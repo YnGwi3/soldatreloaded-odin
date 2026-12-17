@@ -1,0 +1,197 @@
+package web
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"soldatreloaded/platform/internal/auth"
+	"soldatreloaded/platform/internal/store"
+)
+
+type credentials struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+type authResponse struct {
+	Token     string        `json:"token"`
+	ExpiresAt int64         `json:"expires_at"`
+	Account   store.Account `json:"account"`
+}
+
+type leaderEntry struct {
+	Account store.Account `json:"account"`
+	Stats   store.Stats   `json:"stats"`
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, map[string]string{"error": message})
+}
+
+func decodeCredentials(w http.ResponseWriter, r *http.Request) (credentials, bool) {
+	var c credentials
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&c); err != nil {
+		writeError(w, http.StatusBadRequest, "send a JSON object with username and password")
+		return c, false
+	}
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusBadRequest, "send one JSON object")
+		return c, false
+	}
+	c.Username = strings.TrimSpace(c.Username)
+	return c, true
+}
+
+func (s *Server) apiRegister(w http.ResponseWriter, r *http.Request) {
+	if !s.limiter.allow(s.clientIP(r), time.Now()) {
+		writeError(w, http.StatusTooManyRequests, "too many attempts, try again later")
+		return
+	}
+	c, ok := decodeCredentials(w, r)
+	if !ok {
+		return
+	}
+	if !auth.ValidUsername(c.Username) {
+		writeError(w, http.StatusBadRequest, "username is 3 to 20 letters, digits, underscore, dot or hyphen")
+		return
+	}
+	if err := auth.CheckPassword(c.Password); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	hash, err := auth.HashPassword(c.Password)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not create the account")
+		return
+	}
+	now := time.Now().Unix()
+	account, err := s.store.CreateAccount(r.Context(), c.Username, hash, now)
+	if errors.Is(err, store.ErrUsernameTaken) {
+		writeError(w, http.StatusConflict, "that username is taken")
+		return
+	}
+	if err != nil {
+		s.log.Error("create account", "err", err)
+		writeError(w, http.StatusInternalServerError, "could not create the account")
+		return
+	}
+	raw, expires, err := s.issueSession(r.Context(), r, account.ID)
+	if err != nil {
+		s.log.Error("create session", "err", err)
+		writeError(w, http.StatusInternalServerError, "account made, but signing in failed")
+		return
+	}
+	writeJSON(w, http.StatusCreated, authResponse{Token: raw, ExpiresAt: expires.Unix(), Account: account})
+}
+
+func (s *Server) apiLogin(w http.ResponseWriter, r *http.Request) {
+	if !s.limiter.allow(s.clientIP(r), time.Now()) {
+		writeError(w, http.StatusTooManyRequests, "too many attempts, try again later")
+		return
+	}
+	c, ok := decodeCredentials(w, r)
+	if !ok {
+		return
+	}
+	id, hash, err := s.store.PasswordHash(r.Context(), c.Username)
+	if err != nil {
+		// Spend the same work as a real verification so a missing account doesn't answer
+		// faster than a wrong password.
+		auth.VerifyPassword(s.dummy, c.Password)
+		writeError(w, http.StatusUnauthorized, "wrong username or password")
+		return
+	}
+	if !auth.VerifyPassword(hash, c.Password) {
+		writeError(w, http.StatusUnauthorized, "wrong username or password")
+		return
+	}
+	account, err := s.store.AccountByID(r.Context(), id)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not read the account")
+		return
+	}
+	_ = s.store.TouchAccount(r.Context(), id, time.Now().Unix())
+	account.LastSeenAt = time.Now().Unix()
+	raw, expires, err := s.issueSession(r.Context(), r, id)
+	if err != nil {
+		s.log.Error("create session", "err", err)
+		writeError(w, http.StatusInternalServerError, "could not sign in")
+		return
+	}
+	writeJSON(w, http.StatusOK, authResponse{Token: raw, ExpiresAt: expires.Unix(), Account: account})
+}
+
+func (s *Server) apiLogout(w http.ResponseWriter, r *http.Request) {
+	header := r.Header.Get("Authorization")
+	if strings.HasPrefix(header, "Bearer ") {
+		raw := strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))
+		if raw != "" {
+			_ = s.store.DeleteSession(r.Context(), auth.TokenHash(raw))
+		}
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) apiMe(w http.ResponseWriter, r *http.Request) {
+	a, err := s.bearerAccount(r)
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "sign in first")
+		return
+	}
+	profile, err := s.store.ProfileByID(r.Context(), a.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not read the profile")
+		return
+	}
+	writeJSON(w, http.StatusOK, profile)
+}
+
+func (s *Server) apiPlayer(w http.ResponseWriter, r *http.Request) {
+	username := strings.TrimSpace(r.PathValue("username"))
+	if !auth.ValidUsername(username) {
+		writeError(w, http.StatusNotFound, "no such player")
+		return
+	}
+	profile, err := s.store.ProfileByUsername(r.Context(), username)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "no such player")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not read the profile")
+		return
+	}
+	writeJSON(w, http.StatusOK, profile)
+}
+
+func (s *Server) apiLeaderboard(w http.ResponseWriter, r *http.Request) {
+	accounts, err := s.store.Leaderboard(r.Context(), 50)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not read the leaderboard")
+		return
+	}
+	players := make([]leaderEntry, 0, len(accounts))
+	for _, a := range accounts {
+		st, err := s.store.StatsFor(r.Context(), a.ID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "could not read the leaderboard")
+			return
+		}
+		players = append(players, leaderEntry{Account: a, Stats: st})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"players": players})
+}

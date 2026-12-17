@@ -1,0 +1,209 @@
+{{template "header" .}}
+<section class="page-head">
+  <div class="wrap narrow">
+    <p class="eyebrow">The gather handbook</p>
+    <h1>How to play Soldat Reloaded gathers</h1>
+    <p class="lede">A complete, practical guide to the 3v3 format: getting an account, queueing, picking maps with your team, winning rounds of capture the flag and reading your stats afterwards.</p>
+    <p class="source-note">Much of the competitive wisdom here follows the <a href="https://wiki.soldat.pl/index.php/Soldat%27s_Comprehensive_Competitive_CTF_Tutorial" target="_blank" rel="noreferrer noopener">Soldat Community Wiki's Comprehensive Competitive CTF Tutorial</a> (CC BY 3.0), rewritten for Soldat Reloaded's gather server.</p>
+  </div>
+</section>
+
+<div class="wrap tutorial-layout">
+  <aside class="toc" aria-label="On this page">
+    <p class="toc-title">On this page</p>
+    <ol>
+      <li><a href="#format">Format at a glance</a></li>
+      <li><a href="#setup">Account and setup</a></li>
+      <li><a href="#queue">Queue and teams</a></li>
+      <li><a href="#voting">Map voting</a></li>
+      <li><a href="#ctf">How a map plays</a></li>
+      <li><a href="#movement">Movement</a></li>
+      <li><a href="#aim">Aiming</a></li>
+      <li><a href="#roles">Roles and routes</a></li>
+      <li><a href="#comms">Communication</a></li>
+      <li><a href="#weapons">Weapons in WM-v4</a></li>
+      <li><a href="#maps">The map pool</a></li>
+      <li><a href="#faq">FAQ</a></li>
+    </ol>
+  </aside>
+
+  <article class="article">
+    <section id="format">
+      <h2>Format at a glance</h2>
+      <div class="fact-grid">
+        <div><b>3v3</b><span>two teams of three</span></div>
+        <div><b>Best of 3</b><span>first to two map wins</span></div>
+        <div><b>10:00</b><span>per map</span></div>
+        <div><b>10 caps</b><span>capture limit</span></div>
+      </div>
+      <p>A <strong>gather</strong> is a short, organised match between six players. Two teams of three play Capture the Flag. Each map lasts at most ten minutes or ends when a team reaches ten captures. A map ends in a draw when the clock runs out with both teams on the same number of captures.</p>
+      <p>The series is best of three. Alpha picks map one, Bravo picks map two. If one team wins both opening maps the series ends there. Otherwise the third map is chosen at random from the maps neither team picked and is played as a full ten-minute map. After three maps, the team with more map wins takes the series; equal map wins means the gather is a draw.</p>
+      <div class="callout">
+        <h3>One gather at a time</h3>
+        <p>The gather server hosts a single match so everyone gets a consistent game. The queue reopens when the previous gather has finished.</p>
+      </div>
+    </section>
+
+    <section id="setup">
+      <h2>Account and setup</h2>
+      <ol class="numbered">
+        <li><strong>Create an account</strong> on this website with a username and password. Your username is the name you play under in a gather.</li>
+        <li><strong>Download the latest client</strong> from the <a href="/downloads">download page</a>. The package includes the launcher, which checks for a newer release and updates your install before starting the game.</li>
+        <li><strong>Sign in on the Gather page</strong> inside the game. The client asks the site for a session token and keeps it for next time. You never type your password into a game server.</li>
+      </ol>
+      <p>An account is optional for ordinary play. Public servers do not require a login, and guests can join them normally. An account is required for gathers because the server needs to know who is queueing, balance the teams by MMR and save everyone's stats.</p>
+      <p>The launcher offers the same entry point: its console menu opens <strong>Gather</strong> by default, with Online play, Offline play and the Gostek editor one number away. The website is there for profiles, the ladder and the tutorial, but it is not required to play.</p>
+      <p>Your password is stored only as a salted PBKDF2 hash. Sessions expire after 30 days and can be revoked by signing out. Use a password you do not use anywhere else.</p>
+    </section>
+
+    <section id="queue">
+      <h2>Queue and teams</h2>
+      <p>Connect to the gather server from the Gather page in the client. While no gather is running, the queue is open. Select <strong>Join queue</strong> and wait for the count to reach six. The first six signed-in players in the queue form the next gather; you can leave the queue at any time before it starts.</p>
+      <p>When the sixth player joins, the server splits the queue into two teams of three. It chooses the split that makes the two teams' average MMR as close as possible, then names one team Alpha and the other Bravo. On each team, the highest-MMR player is the captain for that gather.</p>
+      <ul class="check-list">
+        <li>Your queue place is first come, first served. MMR only decides how the six are split.</li>
+        <li>Only one gather runs at a time; additional players wait for the next queue.</li>
+        <li>If someone disconnects before the gather finishes, the gather is voided. No stats or MMR change.</li>
+      </ul>
+    </section>
+
+    <section id="voting">
+      <h2>Map voting</h2>
+      <p>Map choice belongs to the team whose turn it is. A one-minute vote window opens for map one (Alpha) and then map two (Bravo). During your team's window, a voting panel appears over the game. Select a map to cast your vote; you may change it any time before the timer reaches zero.</p>
+      <ul class="check-list">
+        <li><strong>Only the team whose turn it is votes.</strong> The other team watches the count.</li>
+        <li><strong>Highest vote wins.</strong> The map with the most votes from the three players starts when the minute ends.</li>
+        <li><strong>Captains break ties.</strong> If two maps are level, the captain's vote decides. If the captain's vote is not among the tied maps, one of the tied maps is picked at random.</li>
+        <li><strong>No repeats.</strong> Map two is chosen from the pool without map one.</li>
+        <li><strong>Decider is random.</strong> If no team has two map wins after two maps, the server draws map three from the eight maps neither team picked. There is no vote for the decider.</li>
+      </ul>
+      <p>Use the minute well. It is the natural time to agree on a first route, decide who takes the alternative route, remind each other which side starts with the flag and settle who is defending first. The vote is binding once the timer ends; the map switches immediately.</p>
+    </section>
+
+    <section id="ctf">
+      <h2>How a map plays</h2>
+      <p>Capture the Flag is decided by captures, not kills. Each team defends its own flag and tries to carry the enemy flag home. To score, your team must have its own flag at base: if your flag has been taken, you have to recover it before your carrier can capture.</p>
+      <p>The team with more captures when the map ends wins the map. Ten captures ends a map early; the ten-minute clock otherwise decides. A flag that is dropped can be picked up by either team, thrown to a teammate or returned home by its own team. The flag carrier is marked on the HUD, so everyone knows who to protect or chase.</p>
+      <div class="callout callout-warn">
+        <h3>Captures first</h3>
+        <p>A great kill/death ratio does not win a map. If you can choose between chasing a kill and stopping a flag carrier or supporting your own carrier, the flag is almost always the better play.</p>
+      </div>
+      <p>Three rules of thumb from the competitive guide:</p>
+      <ul class="check-list">
+        <li><strong>Stopping a cap beats scoring one.</strong> If the enemy has your flag, get onto the escape route before chasing a fight.</li>
+        <li><strong>Protect your carrier.</strong> When a teammate takes the flag, escort them home. Do not leave the base to hunt kills unless the cap is already safe.</li>
+        <li><strong>Slow the enemy carrier.</strong> Even a small delay gives your team time to return the flag and reset.</li>
+      </ul>
+    </section>
+
+    <section id="movement">
+      <h2>Movement</h2>
+      <p>Default controls: <kbd>A</kbd>/<kbd>D</kbd> move, <kbd>W</kbd> jump, <kbd>S</kbd> crouch, <kbd>X</kbd> prone, <kbd>Mouse&nbsp;2</kbd> use jet boots, <kbd>Mouse&nbsp;1</kbd> fire and <kbd>Space</kbd> throw the flag. <kbd>E</kbd> also throws the flag, <kbd>R</kbd> reloads, <kbd>Q</kbd> switches weapon, <kbd>F</kbd> drops your weapon, <kbd>Tab</kbd> opens the weapons menu and <kbd>F1</kbd> shows the scoreboard. Rebind everything on the Keybinds page.</p>
+      <p>Movement in Soldat is momentum. Jetting sideways or backwards while moving lets you turn and extend jumps; tapping the jets is usually better than holding them because fuel is limited and an empty tank leaves you falling in the open. Prone and crouch change your hitbox and your stability, and a jump or jet in the wrong moment makes your aim worse.</p>
+      <p>Learn two things on every map: the <strong>fast route</strong> from your spawn to the enemy flag and the <strong>escape route</strong> back to your own base. Then learn one alternative route for the times the fast route is covered. A route you cannot escape from is not a route.</p>
+      <p>Practice offline on an empty server before you queue. Play the same map until you can traverse it without thinking, including the one-way drops, the jet extensions and the spots where a flag throw lands safely. Knowing the map is worth more than raw aim in a first gather.</p>
+    </section>
+
+    <section id="aim">
+      <h2>Aiming</h2>
+      <p>Put the crosshair where the enemy will be, not where they are. Bullets take time to arrive and some weapons — the Ruger, Barrett, M79 and LAW — punish a rushed shot more than the automatic rifles. Keep your crosshair at head or chest height as you move through a map and let the enemy walk into it.</p>
+      <ul class="check-list">
+        <li><strong>Lead the shot.</strong> Aim further ahead of a fast target at long range. A jetting enemy is both fast and easier to predict.</li>
+        <li><strong>Respect bink.</strong> Being hit disturbs your aim; firing a Barrett while binked wastes the shot. Break contact, land or use cover before taking a long shot.</li>
+        <li><strong>Move with purpose.</strong> Movement affects accuracy. A short stop or crouch before a precise shot is often worth more than spraying while flying.</li>
+        <li><strong>Use the right range.</strong> Automatic weapons win close and mid range duels; the Ruger and Barrett want distance and a clear line; the Spas and M79 want a wall or a doorway.</li>
+        <li><strong>Practice one thing at a time.</strong> Ten minutes of aiming duels on one map teaches more than an hour of queueing for gathers you are not ready for.</li>
+      </ul>
+    </section>
+
+    <section id="roles">
+      <h2>Roles and routes</h2>
+      <p>Three players rarely cover a map by all doing the same thing. A useful default is two players on the main route and one on the alternative route, then adjust as the map and the score demand.</p>
+      <div class="role-grid">
+        <div class="role-card">
+          <h3>Rusher</h3>
+          <p>Attacks the enemy base and takes the flag. A rusher does not ignore the fight on the way in, but the flag is the objective. Spas and M79 can boost movement; automatic rifles clear the base.</p>
+        </div>
+        <div class="role-card">
+          <h3>Defender</h3>
+          <p>Stays near home, covers the routes to the flag and cleans up attackers that get through. A defender should still pressure the enemy base when the team is attacking, rather than sitting in one corner for ten minutes.</p>
+        </div>
+        <div class="role-card">
+          <h3>All-rounder</h3>
+          <p>Reads the game and fills the gap. If a defender is down, cover the base; if the carrier needs help, escort. This is the role that wins close maps.</p>
+        </div>
+      </div>
+      <p>Call your route before the map starts. If you die, say which route you failed to hold. If you see the enemy flag carrier, say where they are going. Do not silently double a route unless you have decided as a team that the other route is safe; leaving a route uncovered is how a map leaks.</p>
+    </section>
+
+    <section id="comms">
+      <h2>Communication</h2>
+      <p>Use team chat (<kbd>Y</kbd>), the radio menu (<kbd>V</kbd>) and the default team taunts (<kbd>Alt</kbd>+another key). Short, current information is better than a paragraph written after the fight.</p>
+      <div class="callout">
+        <h3>Useful calls</h3>
+        <p><strong>EFC</strong> — enemy flag carrier, with a route if you can see it. <strong>FFC</strong> — friendly flag carrier. <strong>Low</strong> or <strong>high</strong> — where the flag or carrier is. <strong>Base clear</strong> — the enemy base has no defender. <strong>I'm dead, mid</strong> — the route you could not hold. <strong>Re</strong> — the enemy carrier is returning your flag. <strong>One / two / three up</strong> — how many enemies are alive and relevant.</p>
+      </div>
+      <p>Keep it calm and keep it useful. A team that shares positions and respawn timers beats a team of three silent mechanical aimers. If the chat gets heated, mute the player and keep playing; the report and ignore tools exist so you can focus on the map.</p>
+    </section>
+
+    <section id="weapons">
+      <h2>Weapons in WM-v4</h2>
+      <p>Gathers use the <strong>WM-v4</strong> weapon mod, the current competitive balance set. The numbers are sent by the server to every client when you connect, so everyone plays by the same weapons. All guns are available; you spawn with one grenade, and your knife is the default secondary.</p>
+      <ul class="check-list">
+        <li><strong>Desert Eagles, MP5, AK-74, Steyr AUG, FN Minimi</strong> — reliable mid-range damage. Learn one automatic rifle well before trying to master all of them.</li>
+        <li><strong>Spas-12, M79</strong> — burst damage, boosts and close-range surprises. Their reload is long; missing in the open is expensive.</li>
+        <li><strong>Ruger 77, Barrett M82A1</strong> — precise, slower shots for players who can hold an angle and predict movement.</li>
+        <li><strong>Combat Knife, USSOCOM, Chainsaw, M72 LAW</strong> — secondary tools with very different jobs. The knife is also a thrown weapon; the LAW and Chainsaw are specialist choices.</li>
+        <li><strong>Grenades</strong> — one at spawn. Use them to clear a defender, force a reposition or boost a jump; do not throw them blindly across the map.</li>
+      </ul>
+      <p>You can change your loadout at a respawn. Pick the weapon for the map and the role, not the other way around. On fast maps a Minimi or AUG is usually more useful than a long-range rifle; on open maps a rifle and a safe sightline can control half the play area.</p>
+    </section>
+
+    <section id="maps">
+      <h2>The map pool</h2>
+      <p>The pool holds ten maps. These are the only maps that can be voted for or randomly drawn as a decider.</p>
+      <div class="map-list">
+        {{range .Pool}}
+        <div class="map-row">
+          <h3>{{.Name}}</h3>
+          <p>{{.Blurb}}</p>
+        </div>
+        {{end}}
+      </div>
+      <p>Learn the callouts before you learn the shortcuts. A route you can describe to a teammate in three words is worth more than a clever trick nobody else knows about.</p>
+    </section>
+
+    <section id="faq">
+      <h2>FAQ</h2>
+      <details>
+        <summary>Do I need an account to play?</summary>
+        <p>No. Public servers are open to guests. You need an account to join a gather, because teams are balanced by account MMR and stats are saved per account.</p>
+      </details>
+      <details>
+        <summary>How long does a gather take?</summary>
+        <p>Two or three maps, up to ten minutes each, plus the one-minute map votes. Most gathers finish in 25 to 40 minutes.</p>
+      </details>
+      <details>
+        <summary>Can a map end in a draw?</summary>
+        <p>Yes. If the clock runs out with both teams on the same number of captures, neither team gets the map win. The series can therefore also end in a draw after the decider.</p>
+      </details>
+      <details>
+        <summary>What happens if the score is 1–0 after two maps?</summary>
+        <p>The series is not over. A team needs two map wins. Map three is drawn at random from the maps neither team picked and is played in full. The same applies at 0–0 or 0–1.</p>
+      </details>
+      <details>
+        <summary>Why can't I vote in the enemy team's minute?</summary>
+        <p>Each team chooses its own map. Only the three players on the team whose turn it is can vote; everyone can see the count and the timer.</p>
+      </details>
+      <details>
+        <summary>Is there voice chat built in?</summary>
+        <p>The game has text chat, radio calls and the scoreboard mute tools. For voice, use whatever voice chat your group already has open alongside the game.</p>
+      </details>
+      <details>
+        <summary>My stats are not updating.</summary>
+        <p>Stats are written when a map or gather is completed. A voided gather, or one played as a guest on a public server, does not count toward your profile. Check that you signed in before queueing.</p>
+      </details>
+    </section>
+  </article>
+</div>
+{{template "footer" .}}

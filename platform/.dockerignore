@@ -1,0 +1,7 @@
+.gopath
+.gocache
+.gomodcache
+build
+*.db
+*.db-wal
+*.db-shm

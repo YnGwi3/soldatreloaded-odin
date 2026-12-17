@@ -10,3 +10,10 @@ assets/demos/
 assets/screenshots
 assets/mods/*
 !assets/mods/classic/
+platform/.gopath/
+platform/.gocache/
+platform/.gomodcache/
+*.db
+*.db-wal
+*.db-shm
+.env

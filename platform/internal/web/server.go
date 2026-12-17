@@ -1,0 +1,328 @@
+package web
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"embed"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"html/template"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+
+	"soldatreloaded/platform/internal/auth"
+	"soldatreloaded/platform/internal/store"
+)
+
+//go:embed templates/*.html
+var templateFiles embed.FS
+
+//go:embed static
+var staticFiles embed.FS
+
+var pageNames = []string{
+	"home", "tutorial", "leaderboard", "player", "downloads", "servers", "login", "register", "notfound",
+}
+
+type Server struct {
+	cfg     Config
+	store   *store.Store
+	log     *slog.Logger
+	pages   map[string]*template.Template
+	mux     *http.ServeMux
+	limiter *authLimiter
+	lobby   *lobbyRegistry
+	dummy   string // a hash verified for unknown usernames, so a miss costs a login
+}
+
+func New(cfg Config, st *store.Store, log *slog.Logger) (*Server, error) {
+	if log == nil {
+		log = slog.Default()
+	}
+	if cfg.SessionTTL <= 0 {
+		cfg.SessionTTL = 30 * 24 * time.Hour
+	}
+	if cfg.LobbyTTL <= 0 {
+		cfg.LobbyTTL = 95 * time.Second
+	}
+	if cfg.LobbyHeartbeat <= 0 {
+		cfg.LobbyHeartbeat = 30 * time.Second
+	}
+	if cfg.LobbyMaxPerIP <= 0 {
+		cfg.LobbyMaxPerIP = 16
+	}
+	s := &Server{
+		cfg:     cfg,
+		store:   st,
+		log:     log,
+		pages:   map[string]*template.Template{},
+		mux:     http.NewServeMux(),
+		limiter: newAuthLimiter(24, 15*time.Minute),
+		lobby:   newLobbyRegistry(cfg.LobbyTTL, cfg.LobbyMaxPerIP),
+	}
+	dummy, err := auth.HashPassword("a dummy password used only for timing")
+	if err != nil {
+		return nil, err
+	}
+	s.dummy = dummy
+	funcs := template.FuncMap{
+		"date":         formatDate,
+		"datetime":     formatDateTime,
+		"pct":          formatPercent,
+		"ratio":        formatRatio,
+		"mapLabel":     mapLabel,
+		"mapName":      mapDisplayName,
+		"team":         teamLabel,
+		"initial":      initial,
+		"add":          func(a, b int) int { return a + b },
+		"seq":          seq,
+		"mapPool":      mapPool,
+		"outcome":      outcome,
+		"outcomeClass": outcomeClass,
+		"serverName":   func() string { return "Soldat Reloaded" },
+	}
+	for _, name := range pageNames {
+		t, err := template.New(name).Funcs(funcs).ParseFS(templateFiles, "templates/partials.html", "templates/"+name+".html")
+		if err != nil {
+			return nil, fmt.Errorf("parse template %s: %w", name, err)
+		}
+		s.pages[name] = t
+	}
+	staticFS, err := fs.Sub(staticFiles, "static")
+	if err != nil {
+		return nil, err
+	}
+	s.routes(http.StripPrefix("/static/", http.FileServer(http.FS(staticFS))))
+	if err := st.PurgeExpiredSessions(context.Background(), time.Now().Unix()); err != nil {
+		log.Warn("purge sessions", "err", err)
+	}
+	return s, nil
+}
+
+func (s *Server) Handler() http.Handler {
+	return s.security(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.mux.ServeHTTP(w, r)
+	}))
+}
+
+func (s *Server) routes(static http.Handler) {
+	s.mux.Handle("GET /static/", static)
+
+	s.mux.HandleFunc("GET /{$}", s.pageHome)
+	s.mux.HandleFunc("GET /tutorial", s.pageTutorial)
+	s.mux.HandleFunc("GET /leaderboard", s.pageLeaderboard)
+	s.mux.HandleFunc("GET /player/{username}", s.pagePlayer)
+	s.mux.HandleFunc("GET /downloads", s.pageDownloads)
+	s.mux.HandleFunc("GET /servers", s.pageServers)
+	s.mux.HandleFunc("GET /login", s.pageLogin)
+	s.mux.HandleFunc("POST /login", s.loginPost)
+	s.mux.HandleFunc("GET /register", s.pageRegister)
+	s.mux.HandleFunc("POST /register", s.registerPost)
+	s.mux.HandleFunc("POST /logout", s.logoutPost)
+	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = w.Write([]byte("ok\n"))
+	})
+
+	// The client's JSON API. Tokens are Bearer tokens; the website uses cookies and
+	// server-rendered forms, so neither mixes CSRF with token auth.
+	s.mux.HandleFunc("POST /api/auth/register", s.apiRegister)
+	s.mux.HandleFunc("POST /api/auth/login", s.apiLogin)
+	s.mux.HandleFunc("POST /api/auth/logout", s.apiLogout)
+	s.mux.HandleFunc("GET /api/me", s.apiMe)
+	s.mux.HandleFunc("GET /api/players/{username}", s.apiPlayer)
+	s.mux.HandleFunc("GET /api/leaderboard", s.apiLeaderboard)
+
+	// The lobby the game server browser and game servers speak (the same protocol as
+	// the soldatreloaded-lobby service).
+	s.mux.HandleFunc("POST /v1/servers", s.lobbyHeartbeat)
+	s.mux.HandleFunc("DELETE /v1/servers", s.lobbyGoodbye)
+	s.mux.HandleFunc("GET /v1/servers", s.lobbyServers)
+	s.mux.HandleFunc("GET /v1/servers.txt", s.lobbyServersText)
+}
+
+func (s *Server) security(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if rec := recover(); rec != nil {
+				s.log.Error("panic serving request", "path", r.URL.Path, "panic", rec)
+				http.Error(w, "internal server error", http.StatusInternalServerError)
+			}
+		}()
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) clientIP(r *http.Request) string {
+	if s.cfg.TrustProxy {
+		if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
+			first := strings.TrimSpace(strings.Split(forwarded, ",")[0])
+			if net.ParseIP(first) != nil {
+				return first
+			}
+		}
+		if real := strings.TrimSpace(r.Header.Get("X-Real-IP")); net.ParseIP(real) != nil {
+			return real
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+// ---------------------------------------------------------------------------------
+// Sessions and CSRF for the website's plain HTML forms
+
+const (
+	sessionCookie = "sr_session"
+	csrfCookie    = "sr_csrf"
+)
+
+func (s *Server) secureRequest(r *http.Request) bool {
+	if s.cfg.CookieSecure {
+		return true
+	}
+	if r.TLS != nil {
+		return true
+	}
+	return strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+}
+
+func randomToken(n int) (string, error) {
+	buf := make([]byte, n)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(buf), nil
+}
+
+func (s *Server) csrfToken(w http.ResponseWriter, r *http.Request) string {
+	if c, err := r.Cookie(csrfCookie); err == nil && len(c.Value) >= 16 {
+		return c.Value
+	}
+	token, err := randomToken(24)
+	if err != nil {
+		return ""
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     csrfCookie,
+		Value:    token,
+		Path:     "/",
+		MaxAge:   int((24 * time.Hour).Seconds()),
+		HttpOnly: true,
+		Secure:   s.secureRequest(r),
+		SameSite: http.SameSiteLaxMode,
+	})
+	return token
+}
+
+func (s *Server) validCSRF(r *http.Request) bool {
+	c, err := r.Cookie(csrfCookie)
+	if err != nil || c.Value == "" {
+		return false
+	}
+	if err := r.ParseForm(); err != nil {
+		return false
+	}
+	sent := r.PostForm.Get("csrf")
+	if len(sent) != len(c.Value) {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(sent), []byte(c.Value)) == 1
+}
+
+func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, raw string, expires time.Time) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookie,
+		Value:    raw,
+		Path:     "/",
+		Expires:  expires,
+		MaxAge:   int(time.Until(expires).Seconds()),
+		HttpOnly: true,
+		Secure:   s.secureRequest(r),
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func (s *Server) clearSessionCookie(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookie,
+		Value:    "",
+		Path:     "/",
+		Expires:  time.Unix(0, 0),
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   s.secureRequest(r),
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+// webAccount is the account a browser session cookie names, nil for a visitor.
+func (s *Server) webAccount(r *http.Request) *store.Account {
+	c, err := r.Cookie(sessionCookie)
+	if err != nil || c.Value == "" {
+		return nil
+	}
+	a, err := s.store.SessionAccount(r.Context(), auth.TokenHash(c.Value), time.Now().Unix())
+	if err != nil {
+		return nil
+	}
+	return &a
+}
+
+func (s *Server) bearerAccount(r *http.Request) (*store.Account, error) {
+	header := r.Header.Get("Authorization")
+	if !strings.HasPrefix(header, "Bearer ") {
+		return nil, errors.New("missing bearer token")
+	}
+	raw := strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))
+	if raw == "" {
+		return nil, errors.New("missing bearer token")
+	}
+	a, err := s.store.SessionAccount(r.Context(), auth.TokenHash(raw), time.Now().Unix())
+	if err != nil {
+		return nil, err
+	}
+	return &a, nil
+}
+
+func (s *Server) issueSession(ctx context.Context, r *http.Request, accountID int64) (raw string, expires time.Time, err error) {
+	raw, hash, err := auth.NewToken()
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	now := time.Now()
+	expires = now.Add(s.cfg.SessionTTL)
+	if err := s.store.CreateSession(ctx, accountID, hash, now.Unix(), expires.Unix(), truncate(r.UserAgent(), 200)); err != nil {
+		return "", time.Time{}, err
+	}
+	return raw, expires, nil
+}
+
+func (s *Server) newCSRF(w http.ResponseWriter, r *http.Request) string { return s.csrfToken(w, r) }
+
+func truncate(text string, max int) string {
+	if len(text) > max {
+		return text[:max]
+	}
+	return text
+}
+
+func hashOf(text string) []byte {
+	sum := sha256.Sum256([]byte(text))
+	return sum[:]
+}

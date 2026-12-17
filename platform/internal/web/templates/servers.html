@@ -1,0 +1,36 @@
+{{template "header" .}}
+<section class="page-head page-head-small">
+  <div class="wrap">
+    <p class="eyebrow">Server browser</p>
+    <h1>Public servers</h1>
+    <p class="lede">These servers heartbeat to the Soldat Reloaded lobby. Public servers are open to guests. To find a gather, connect to <strong>{{.GatherAddress}}</strong> from the Gather page in the client with your account.</p>
+  </div>
+</section>
+<section class="section section-tight">
+  <div class="wrap">
+    <div class="server-toolbar">
+      <div>
+        <h2>Live server list</h2>
+        <p class="muted">The list refreshes from the lobby feed. Copy an address into Online play → Join, or pick it from the in-game browser.</p>
+      </div>
+      <button class="button button-ghost" type="button" data-servers-refresh>Refresh</button>
+    </div>
+    <div class="server-list" data-servers>
+      <p class="muted loading-line">Loading servers…</p>
+    </div>
+    <noscript><p class="muted">JavaScript is off. The raw lobby feed is at <a href="/v1/servers.txt">/v1/servers.txt</a>.</p></noscript>
+
+    <div class="panel gather-callout">
+      <div>
+        <p class="eyebrow">Competitive</p>
+        <h2>Gather server</h2>
+        <p>One gather at a time. Six signed-in players, MMR-balanced teams, team map votes and a best-of-three series. <strong>{{.GameAddress}}</strong></p>
+      </div>
+      <div class="cta-actions">
+        <a class="button" href="/downloads">Get the client</a>
+        <a class="button button-ghost" href="/tutorial">Read the format</a>
+      </div>
+    </div>
+  </div>
+</section>
+{{template "footer" .}}

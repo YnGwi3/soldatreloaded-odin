@@ -1,0 +1,4 @@
+{$SITE_ADDRESS:soldat.c0ns.gripe} {
+	encode zstd gzip
+	reverse_proxy web:8080
+}

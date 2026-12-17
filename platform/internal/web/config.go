@@ -1,0 +1,37 @@
+// Package web is the platform's public surface: the marketing and tutorial pages, the
+// account system, player profiles and stats, and the server list. It is also the HTTP
+// API the game client signs in through.
+package web
+
+import "time"
+
+type Config struct {
+	Addr             string
+	DatabasePath     string
+	PublicURL        string
+	GameAddress      string
+	GatherAddress    string
+	GitHubRepository string
+	TrustProxy       bool
+	CookieSecure     bool // false: secure only when the request arrived over HTTPS
+	SessionTTL       time.Duration
+	LobbyTTL         time.Duration
+	LobbyHeartbeat   time.Duration
+	LobbyMaxPerIP    int
+}
+
+func DefaultConfig() Config {
+	return Config{
+		Addr:             ":8080",
+		DatabasePath:     "gather.db",
+		PublicURL:        "https://soldat.c0ns.gripe",
+		GameAddress:      "soldat.c0ns.gripe:23073",
+		GatherAddress:    "soldat.c0ns.gripe:23073",
+		GitHubRepository: "soldatreloaded/soldatreloaded",
+		TrustProxy:       true,
+		SessionTTL:       30 * 24 * time.Hour,
+		LobbyTTL:         95 * time.Second,
+		LobbyHeartbeat:   30 * time.Second,
+		LobbyMaxPerIP:    16,
+	}
+}

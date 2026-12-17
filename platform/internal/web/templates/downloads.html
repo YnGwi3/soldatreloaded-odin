@@ -1,0 +1,69 @@
+{{template "header" .}}
+<section class="page-head page-head-small">
+  <div class="wrap">
+    <p class="eyebrow">Get the game</p>
+    <h1>Download Soldat Reloaded</h1>
+    <p class="lede">The latest client includes the account and gather screens, the WM-v4 weapons and the map pool. Unpack it, start the launcher, and it keeps your install on the newest release.</p>
+  </div>
+</section>
+<section class="section section-tight">
+  <div class="wrap">
+    <div class="download-grid" data-downloads data-repo="{{.GitHubRepository}}">
+      <article class="download-card" data-platform="windows">
+        <div class="os-mark">WIN</div>
+        <h2>Windows</h2>
+        <p class="os-sub">Windows 10 or newer · 64-bit</p>
+        <a class="button button-block" href="{{.ArchiveWindows}}" data-download-link>Download .zip</a>
+        <small>Launcher included. Windows may ask once to allow the unsigned community build.</small>
+      </article>
+      <article class="download-card" data-platform="linux">
+        <div class="os-mark">LIN</div>
+        <h2>Linux</h2>
+        <p class="os-sub">X11 desktop · 64-bit</p>
+        <a class="button button-block" href="{{.ArchiveLinux}}" data-download-link>Download .zip</a>
+        <small>Unpack, run <code>./soldatreloaded-launcher</code>. Needs X11 and OpenGL, which desktops already have.</small>
+      </article>
+      <article class="download-card" data-platform="macos">
+        <div class="os-mark">MAC</div>
+        <h2>macOS</h2>
+        <p class="os-sub">macOS 11 or newer · universal</p>
+        <a class="button button-block" href="{{.ArchiveMacOS}}" data-download-link>Download .zip</a>
+        <small>The community build is unsigned. Allow it once in System Settings → Privacy &amp; Security → Open Anyway.</small>
+      </article>
+    </div>
+    <p class="download-latest" data-release-line data-repo="{{.GitHubRepository}}">The buttons always point at the newest release on GitHub. <a href="{{.ReleasesURL}}" rel="noreferrer noopener" target="_blank">See all releases and manifests</a>.</p>
+
+    <div class="panel download-notes">
+      <h2>What you get</h2>
+      <div class="feature-list">
+        <div>
+          <h3>The full game</h3>
+          <p>Online play, Offline Play against bots, demos, the weapons menu, mods, the Gostek editor and the classic map set, plus the gather maps.</p>
+        </div>
+        <div>
+          <h3>Accounts in the client</h3>
+          <p>Sign in once on the Gather page. The client keeps the session token, joins the gather server with it and remembers your account between sessions.</p>
+        </div>
+        <div>
+          <h3>An automatic launcher</h3>
+          <p>The launcher compares your install with the newest release's manifest, downloads only what changed and repairs missing or damaged files. Your configs and mods are never touched.</p>
+        </div>
+        <div>
+          <h3>No dependencies to install</h3>
+          <p>The release links its libraries in. On Linux you need only X11, OpenGL and what the desktop already provides.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel requirements">
+      <h2>Before you play</h2>
+      <ul class="check-list">
+        <li><strong>System:</strong> a 64-bit Windows, Linux or macOS desktop with OpenGL 3.3 and a mouse. A keyboard is strongly recommended.</li>
+        <li><strong>For gathers:</strong> a Soldat Reloaded account, created on this site. Guests can still play on public servers.</li>
+        <li><strong>For updates:</strong> access to GitHub releases for the configured repository, or a package your community mirrors.</li>
+        <li><strong>For hosting:</strong> the server and website deploy with Docker Compose. See the repository's deployment notes.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+{{template "footer" .}}

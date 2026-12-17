@@ -1,0 +1,15 @@
+.git
+.github
+build
+research
+platform
+ref-opensoldat
+ref-soldank
+tests
+screenshots
+demos
+logs
+assets/mods
+assets/downloads
+*.exe
+*.zip

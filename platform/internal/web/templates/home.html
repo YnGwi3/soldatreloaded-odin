@@ -1,0 +1,184 @@
+{{template "header" .}}
+<section class="hero">
+  <div class="wrap hero-grid">
+    <div class="hero-copy">
+      <p class="eyebrow">3v3 gather · best of three · 10-minute maps</p>
+      <h1>Fast hands. Smart routes.<br><span>One flag at a time.</span></h1>
+      <p class="lede">Soldat Reloaded is a fast 2D capture-the-flag shooter with jet boots, a dozen weapons and a competitive gather ladder. Queue with five other players, vote on the map with your team and make every cap count.</p>
+      <div class="hero-actions">
+        {{if .Account}}
+          <a class="button" href="/downloads">Open the game</a>
+          <a class="button button-ghost" href="/player/{{.Account.Username}}">Your profile</a>
+        {{else}}
+          <a class="button" href="/register">Create a free account</a>
+          <a class="button button-ghost" href="/tutorial">How gathers work</a>
+        {{end}}
+      </div>
+      <ul class="hero-points">
+        <li><strong>MMR-balanced</strong> teams of three</li>
+        <li><strong>Team map votes</strong>, Alpha then Bravo</li>
+        <li><strong>Every stat</strong> saved to your profile</li>
+      </ul>
+    </div>
+    <div class="hero-visual">
+      <div class="screenshot-frame">
+        <img src="/static/hero.jpg" alt="Soldat Reloaded gameplay: a soldier carrying the flag through a dark cave map" width="1600" height="900">
+        <div class="frame-chip chip-alpha">ALPHA <b>3</b></div>
+        <div class="frame-chip chip-bravo">BRAVO <b>2</b></div>
+      </div>
+      <div class="hero-card">
+        <span class="live-dot" aria-hidden="true"></span>
+        <div>
+          <strong>One gather at a time.</strong>
+          <p>Six players queue. Teams are balanced by MMR, each team votes on its map, and the series runs until someone reaches two map wins or the decider settles it.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="stat-band" aria-label="Soldat Reloaded totals">
+  <div class="wrap stat-grid">
+    <div><b>{{.Overview.Players}}</b><span>registered players</span></div>
+    <div><b>{{.Overview.Matches}}</b><span>completed gathers</span></div>
+    <div><b>{{.Overview.MapsPlayed}}</b><span>maps played</span></div>
+    <div><b>{{.Overview.Captures}}</b><span>flags captured</span></div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="eyebrow">How a gather runs</p>
+      <h2>From queue to final score in four steps</h2>
+      <p class="section-lede">No lobby admin, no spreadsheet. The gather server runs the format for you, while you focus on routes, aim and keeping your flag home.</p>
+    </div>
+    <ol class="steps">
+      <li>
+        <span class="step-num">01</span>
+        <h3>Sign in and download</h3>
+        <p>Create a username and password on the site, then download the latest client. The launcher keeps it updated. Your account works on the site and in the game.</p>
+      </li>
+      <li>
+        <span class="step-num">02</span>
+        <h3>Queue with your account</h3>
+        <p>Open the Gather page in the client and connect to the gather server. When six signed-in players are in the queue, the match forms. Guests can still play public servers; gathers need an account.</p>
+      </li>
+      <li>
+        <span class="step-num">03</span>
+        <h3>Pick the maps</h3>
+        <p>Teams are balanced by MMR. Alpha votes on map one, Bravo on map two. Each team gets a one-minute window and the highest vote wins; the team captain breaks a tie.</p>
+      </li>
+      <li>
+        <span class="step-num">04</span>
+        <h3>Play and climb</h3>
+        <p>Every map is 10 minutes with a 10-capture limit. A 2–0 ends the series; otherwise a random unpicked map decides it. Kills, damage, caps, flags and MMR all go to your profile.</p>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<section class="section section-alt">
+  <div class="wrap">
+    <div class="section-head section-head-split">
+      <div>
+        <p class="eyebrow">The map pool</p>
+        <h2>Ten maps. Every one can decide a series.</h2>
+      </div>
+      <a class="text-link" href="/tutorial#maps">Read the map notes</a>
+    </div>
+    <div class="map-grid">
+      {{range .Pool}}
+      <article class="map-card">
+        <span class="map-tag">CTF</span>
+        <h3>{{.Name}}</h3>
+        <p>{{.Blurb}}</p>
+      </article>
+      {{end}}
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="wrap two-col">
+    <div>
+      <div class="section-head">
+        <p class="eyebrow">The ladder</p>
+        <h2>Top of the gather ladder</h2>
+        <p class="section-lede">MMR starts at 1000 and moves after every completed gather. Draws count as half a win for both teams.</p>
+      </div>
+      {{if .Leaders}}
+      <div class="table-wrap">
+        <table class="data-table compact">
+          <thead>
+            <tr><th>#</th><th>Player</th><th class="num">MMR</th><th class="num">Win%</th><th class="num">K/D</th></tr>
+          </thead>
+          <tbody>
+          {{range $i, $p := .Leaders}}
+            <tr>
+              <td class="rank">{{add $i 1}}</td>
+              <td><a class="player-cell" href="/player/{{$p.Account.Username}}"><span class="avatar">{{initial $p.Account.Username}}</span>{{$p.Account.Username}}</a></td>
+              <td class="num strong">{{$p.Account.MMR}}</td>
+              <td class="num">{{pct $p.Stats.WinRate}}</td>
+              <td class="num">{{ratio $p.Stats.KDRatio}}</td>
+            </tr>
+          {{end}}
+          </tbody>
+        </table>
+      </div>
+      <p class="after-table"><a class="text-link" href="/leaderboard">See the full leaderboard</a></p>
+      {{else}}
+      <div class="empty-state">
+        <h3>The ladder is waiting.</h3>
+        <p>No gathers have been completed yet. Create an account, join the queue and the first match will put a name on this table.</p>
+        <a class="button" href="/register">Create your account</a>
+      </div>
+      {{end}}
+    </div>
+    <div>
+      <div class="section-head">
+        <p class="eyebrow">Recent gathers</p>
+        <h2>Latest results</h2>
+      </div>
+      {{if .Recent}}
+      <div class="result-list">
+        {{range .Recent}}
+        <article class="result-card">
+          <div class="result-head">
+            <span class="result-id">Gather #{{.ID}}</span>
+            <span class="tag tag-{{.Winner}}">{{team .Winner}}</span>
+          </div>
+          <div class="result-score">
+            <span>Alpha <b>{{.AlphaWins}}</b></span>
+            <span class="dash">—</span>
+            <span><b>{{.BravoWins}}</b> Bravo</span>
+          </div>
+          <p class="result-maps">{{range $i, $m := .Maps}}{{if $i}} · {{end}}{{mapLabel $m}}{{end}}{{if .DrawnMaps}} · {{.DrawnMaps}} drawn{{end}}</p>
+          <time datetime="{{.EndedAt}}">{{date .EndedAt}}</time>
+        </article>
+        {{end}}
+      </div>
+      {{else}}
+      <div class="empty-state">
+        <h3>No results yet.</h3>
+        <p>Completed gathers will appear here with their series score and maps.</p>
+      </div>
+      {{end}}
+    </div>
+  </div>
+</section>
+
+<section class="section section-cta">
+  <div class="wrap cta-box">
+    <div>
+      <p class="eyebrow">Ready up</p>
+      <h2>Your next gather starts with six players.</h2>
+      <p>Download the client, sign in with your account and join the queue. Public servers stay open to guests, so there is always a way to warm up.</p>
+    </div>
+    <div class="cta-actions">
+      <a class="button" href="/register">Create account</a>
+      <a class="button button-ghost" href="/downloads">Download the game</a>
+    </div>
+  </div>
+</section>
+{{template "footer" .}}

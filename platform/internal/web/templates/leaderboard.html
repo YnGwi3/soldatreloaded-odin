@@ -1,0 +1,58 @@
+{{template "header" .}}
+<section class="page-head page-head-small">
+  <div class="wrap">
+    <p class="eyebrow">The ladder</p>
+    <h1>Gather leaderboard</h1>
+    <p class="lede">Every completed gather moves MMR. Players are ordered by MMR, then by the number of rated games. A draw moves both teams halfway.</p>
+  </div>
+</section>
+<section class="section section-tight">
+  <div class="wrap">
+    {{if .Entries}}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Player</th>
+            <th class="num">MMR</th>
+            <th class="num">Gathers</th>
+            <th class="num">W–D–L</th>
+            <th class="num">Win%</th>
+            <th class="num">K/D</th>
+            <th class="num">Damage ratio</th>
+            <th class="num">Caps / map</th>
+            <th class="num">Kills</th>
+            <th class="num">Deaths</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range $i, $e := .Entries}}
+          <tr>
+            <td class="rank">{{add $i 1}}</td>
+            <td><a class="player-cell" href="/player/{{$e.Account.Username}}"><span class="avatar">{{initial $e.Account.Username}}</span>{{$e.Account.Username}}</a></td>
+            <td class="num strong">{{$e.Account.MMR}}</td>
+            <td class="num">{{$e.Stats.Matches}}</td>
+            <td class="num"><span class="wdl"><b>{{$e.Stats.MatchWins}}</b>–{{$e.Stats.MatchDraws}}–<span>{{$e.Stats.MatchLosses}}</span></span></td>
+            <td class="num">{{pct $e.Stats.WinRate}}</td>
+            <td class="num">{{ratio $e.Stats.KDRatio}}</td>
+            <td class="num">{{ratio $e.Stats.DamageRatio}}</td>
+            <td class="num">{{ratio $e.Stats.CapsPerMap}}</td>
+            <td class="num">{{$e.Stats.Kills}}</td>
+            <td class="num">{{$e.Stats.Deaths}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    <p class="table-note">Ratios: K/D = kills ÷ deaths, win% = match wins ÷ matches, damage ratio = damage dealt ÷ damage taken, caps/map = captures ÷ maps played. A zero denominator shows the numerator for kills/caps and 0 for the rest.</p>
+    {{else}}
+    <div class="empty-state">
+      <h2>No rated gathers yet.</h2>
+      <p>Once six players finish a gather, the ladder fills in automatically. Everyone starts at 1000 MMR.</p>
+      <a class="button" href="/register">Create an account</a>
+    </div>
+    {{end}}
+  </div>
+</section>
+{{template "footer" .}}

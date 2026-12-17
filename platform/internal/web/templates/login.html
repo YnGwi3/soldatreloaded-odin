@@ -1,0 +1,28 @@
+{{template "header" .}}
+<section class="auth-section">
+  <div class="wrap auth-wrap">
+    <div class="auth-aside">
+      <p class="eyebrow">Welcome back</p>
+      <h1>Sign in to your account</h1>
+      <p>Your account holds your gather record, MMR and every map stat. Sign in here to see your profile, or sign in on the Gather page inside the client to queue.</p>
+      <ul class="check-list">
+        <li>Your username is your gather name.</li>
+        <li>The same password works on the website and in the client.</li>
+        <li>No account yet? <a href="/register">Create one for free</a>.</li>
+      </ul>
+    </div>
+    <form class="auth-card" method="post" action="/login">
+      <h2>Sign in</h2>
+      {{if .Error}}<p class="form-error" role="alert">{{.Error}}</p>{{end}}
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="next" value="{{.Next}}">
+      <label for="login-username">Username</label>
+      <input id="login-username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required minlength="3" maxlength="20" placeholder="Your gather name">
+      <label for="login-password">Password</label>
+      <input id="login-password" name="password" type="password" autocomplete="current-password" required maxlength="72" placeholder="Your password">
+      <button class="button button-block" type="submit">Sign in</button>
+      <p class="form-note">Problems signing in? Accounts are created here, not in the game. <a href="/register">Register</a> if you have not played a gather before.</p>
+    </form>
+  </div>
+</section>
+{{template "footer" .}}

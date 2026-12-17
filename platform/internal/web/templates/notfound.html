@@ -1,0 +1,13 @@
+{{template "header" .}}
+<section class="auth-section">
+  <div class="wrap narrow error-page">
+    <p class="eyebrow">404</p>
+    <h1>That page is not here.</h1>
+    <p class="lede">{{.Message}}</p>
+    <div class="hero-actions">
+      <a class="button" href="/">Back to the homepage</a>
+      <a class="button button-ghost" href="/leaderboard">See the leaderboard</a>
+    </div>
+  </div>
+</section>
+{{template "footer" .}}
