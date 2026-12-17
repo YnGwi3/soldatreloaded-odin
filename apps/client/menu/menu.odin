@@ -331,6 +331,19 @@ PAGE_NOTES := #partial [Page]string {
 	.Settings = "Changes take effect at once, and are saved in client.config.mjson when the game closes.",
 }
 
+// The rail's groups, top to bottom. Every Page must be in exactly one group, or it can
+// never be chosen again once the menu leaves it; the test in tests/client checks that.
+Rail_Group :: struct {
+	name:        string,
+	first, last: Page,
+}
+
+@(rodata)
+RAIL_GROUPS := [?]Rail_Group{
+	{"PLAY", .Gather, .Demos},
+	{"CUSTOMIZE", .Player, .Mods},
+}
+
 // And over a game, which saves the config as it is gone back to.
 @(rodata)
 IN_GAME_NOTES := #partial [Page]string {
@@ -466,13 +479,8 @@ rail :: proc(menu: ^Menu) {
 	y += logo(k, x, y, RAIL_W - 2 * x) + 28
 
 	focus_rail := !k.in_page
-	Group :: struct {
-		name:        string,
-		first, last: Page,
-	}
-	groups := [?]Group{{"PLAY", .Servers, .Demos}, {"CUSTOMIZE", .Player, .Mods}}
 	pages := rail_pages(menu)
-	for group in groups {
+	for group in RAIL_GROUPS {
 		shown := false
 		for page in sa.slice(&pages) do shown ||= page >= group.first && page <= group.last
 		if !shown do continue
