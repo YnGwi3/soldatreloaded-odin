@@ -44,6 +44,8 @@ GTest_Client :: struct {
 	state:       net.Msg_Gather_State,
 	has_pool:    bool,
 	pool:        net.Msg_Gather_Pool,
+	has_summary: bool,
+	summary:     net.Msg_Gather_Summary,
 	maps:        int,
 	map_mode:    game.Game_Mode,
 	map_limit:   u16,
@@ -109,14 +111,19 @@ gtest_pump_client :: proc(c: ^GTest_Client) {
 				net.msg_gather_state(&b, &m)
 				c.state = m
 				c.has_state = true
+			case .Gather_Summary:
+				m: net.Msg_Gather_Summary
+				net.msg_gather_summary(&b, &m)
+				c.summary = m
+				c.has_summary = true
 			case .Chat, .Weapons, .Snapshot, .Text, .Vote, .Map_Change, .Map_Art, .Map_Part, .Map_Reply:
 			}
 		}
 	}
 }
 
-gtest_action :: proc(c: ^GTest_Client, action: net.Gather_Action, map_index: u8) {
-	m := net.Msg_Gather_Action{action = action, map_index = map_index}
+gtest_action :: proc(c: ^GTest_Client, action: net.Gather_Action, map_index: u8, target: u8 = 0) {
+	m := net.Msg_Gather_Action{action = action, map_index = map_index, target = target}
 	net.net_send_message(c.link.peer, .Gather_Action, net.msg_gather_action, &m)
 }
 
@@ -329,6 +336,17 @@ gather_flow :: proc(t: ^testing.T) {
 	testing.expect_value(t, utils.short_string_text(&sv.gather.map_names[1]), "ctf_Blade")
 	testing.expect_value(t, sv.gather.map_number, 2)
 
+	// One more tick of events on map 2, for the other side, so the stats screen's totals
+	// have to add both maps together.
+	sa.clear(&sv.game.output.events)
+	sa.clear(&sv.game.output.rulings)
+	sa.push_back(&sv.game.output.events, game.Fired{soldier = bravo0, weapon = .AK74})
+	sa.push_back(&sv.game.output.rulings, game.Damage{attacker = bravo0, target = alpha0, weapon = .AK74, amount = 40, part = 2, health_before = 100})
+	sa.push_back(&sv.game.output.rulings, game.Kill{killer = bravo0, target = alpha0, weapon = .AK74, part = 0})
+	gather_observe_tick(sv)
+	testing.expect_value(t, sv.gather.stats[bravo0].kills, i64(1))
+	testing.expect_value(t, sv.gather.stats[alpha0].deaths, i64(1))
+
 	// Bravo takes map 2. At 1-1, the decider is drawn from the maps no one picked.
 	sv.game.round.captures[.Bravo] = 10
 	gtest_pump(sv, live, 8)
@@ -346,7 +364,7 @@ gather_flow :: proc(t: ^testing.T) {
 	// Alpha takes the decider; the series and the six accounts are written.
 	sv.game.round.captures[.Alpha] = 10
 	gtest_pump(sv, live, 8)
-	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Results)
+	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Honour)
 	testing.expect_value(t, sv.gather.final_winner, net.Gather_Side.Alpha)
 	testing.expect_value(t, sv.gather.alpha_wins, 2)
 	testing.expect_value(t, sv.gather.bravo_wins, 1)
@@ -402,6 +420,88 @@ gather_flow :: proc(t: ^testing.T) {
 		WHERE match_id = ? AND mmr_after IS NOT NULL`, {match_id})
 	testing.expect(t, rated_ok)
 	testing.expect_value(t, rated, i64(6))
+
+	// Honour after the series: each of the six can honour one and dishonour one of the
+	// other five. The five are shown by the client; here the server takes picks from both
+	// teams, clears the opposite pick when it names the same target, and only opens the
+	// stats screen once the last player is ready.
+	roster := sv.gather.roster
+	c0 := gtest_find_client(live, roster[0])
+	honour_next := u8(roster[1])
+	dishonour_prev := u8(roster[5])
+	gtest_action(c0, .Honour, 0, honour_next)
+	gtest_pump(sv, live, 8)
+	testing.expect_value(t, c0.state.honour_pick, honour_next)
+	gtest_action(c0, .Dishonour, 0, honour_next)
+	gtest_pump(sv, live, 8)
+	testing.expect_value(t, c0.state.honour_pick, u8(net.GATHER_HONOUR_NONE))
+	testing.expect_value(t, c0.state.dishonour_pick, honour_next)
+	gtest_action(c0, .Honour, 0, honour_next)
+	gtest_pump(sv, live, 8)
+	testing.expect_value(t, c0.state.honour_pick, honour_next)
+	testing.expect_value(t, c0.state.dishonour_pick, u8(net.GATHER_HONOUR_NONE))
+	gtest_action(c0, .Dishonour, 0, dishonour_prev)
+	gtest_pump(sv, live, 8)
+	testing.expect_value(t, c0.state.honour_pick, honour_next)
+	testing.expect_value(t, c0.state.dishonour_pick, dishonour_prev)
+	testing.expect_value(t, c0.state.honour_ready_count, u8(0))
+	for i in 1 ..< 6 {
+		c := gtest_find_client(live, roster[i])
+		gtest_action(c, .Honour, 0, u8(roster[(i + 1) % 6]))
+		gtest_action(c, .Dishonour, 0, u8(roster[(i + 5) % 6]))
+	}
+	gtest_pump(sv, live, 12)
+	for c in clients do gtest_action(c, .Honour_Ready, 0)
+	gtest_pump(sv, live, 12)
+	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Results)
+	testing.expect_value(t, c0.state.honour_ready_count, u8(6))
+	for c in clients do testing.expectf(t, c.has_summary, "%s received the stats summary", c.name)
+	honour_rows, _, honour_rows_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM gather_honours WHERE match_id = ?", {match_id})
+	testing.expect(t, honour_rows_ok)
+	testing.expect_value(t, honour_rows, i64(12))
+	for s in roster {
+		account := sv.players[s].account_id
+		h, _, h_ok := gtest_scalar(&sv.gather.db, `
+			SELECT COUNT(*) FROM gather_honours
+			WHERE match_id = ? AND target_account_id = ? AND kind = 'honour'`, {match_id, account})
+		d, _, d_ok := gtest_scalar(&sv.gather.db, `
+			SELECT COUNT(*) FROM gather_honours
+			WHERE match_id = ? AND target_account_id = ? AND kind = 'dishonour'`, {match_id, account})
+		testing.expect(t, h_ok && d_ok)
+		testing.expect_value(t, h, i64(1))
+		testing.expect_value(t, d, i64(1))
+	}
+
+	summary := c0.summary
+	testing.expect_value(t, summary.count, u8(6))
+	found_alpha0, found_bravo0 := false, false
+	for i in 0 ..< int(summary.count) {
+		e := summary.players[i]
+		testing.expect_value(t, e.honour, u8(1))
+		testing.expect_value(t, e.dishonour, u8(1))
+		if e.slot == u8(alpha0) {
+			found_alpha0 = true
+			testing.expect_value(t, e.kills, u32(1))
+			testing.expect_value(t, e.deaths, u32(1))
+			testing.expect_value(t, e.damage_dealt, u32(70))
+			testing.expect_value(t, e.damage_taken, u32(40))
+			testing.expect_value(t, e.captures, u32(1))
+			testing.expect_value(t, e.flag_grabs, u32(1))
+			testing.expect_value(t, e.flag_returns, u32(1))
+			testing.expect_value(t, e.headshots, u32(1))
+			testing.expect_value(t, e.shots_fired, u32(1))
+		}
+		if e.slot == u8(bravo0) {
+			found_bravo0 = true
+			testing.expect_value(t, e.kills, u32(1))
+			testing.expect_value(t, e.deaths, u32(1))
+			testing.expect_value(t, e.damage_dealt, u32(40))
+			testing.expect_value(t, e.damage_taken, u32(70))
+			testing.expect_value(t, e.flag_drops, u32(1))
+			testing.expect_value(t, e.shots_fired, u32(1))
+		}
+	}
+	testing.expect(t, found_alpha0 && found_bravo0, "the summary covers the series' recorded stats")
 
 	// After the results have stood, the gather server returns to an open queue.
 	sv.gather.deadline = sv.ticks
@@ -510,7 +610,7 @@ gather_two_zero_then_abort :: proc(t: ^testing.T) {
 	testing.expect_value(t, utils.short_string_text(&sv.gather.map_names[1]), "ctf_Rotten")
 	sv.game.round.captures[.Alpha] = 10
 	gtest_pump(sv, live, 8)
-	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Results)
+	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Honour)
 	testing.expect_value(t, sv.gather.alpha_wins, 2)
 	testing.expect_value(t, sv.gather.maps_played, 2)
 	testing.expect_value(t, sv.gather.map_names[2].length, u8(0))
@@ -520,6 +620,18 @@ gather_two_zero_then_abort :: proc(t: ^testing.T) {
 	testing.expect_value(t, played, i64(2))
 
 	// The next gather: five stay, one disconnects on its first map. It is voided.
+	sv.gather.deadline = sv.ticks
+	gtest_pump(sv, live, 8)
+	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Results)
+	for c in clients do testing.expectf(t, c.has_summary, "%s received the stats summary", c.name)
+	zero_honours, _, zero_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM gather_honours WHERE match_id = ?", {first_match})
+	testing.expect(t, zero_ok)
+	testing.expect_value(t, zero_honours, i64(0))
+	for i in 0 ..< int(clients[0].summary.count) {
+		e := clients[0].summary.players[i]
+		testing.expect_value(t, e.honour, u8(0))
+		testing.expect_value(t, e.dishonour, u8(0))
+	}
 	sv.gather.deadline = sv.ticks
 	gtest_pump(sv, live, 8)
 	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Idle)

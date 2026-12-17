@@ -270,4 +270,4 @@ menu. See the website's tutorial for the full default key list.
 | `apps/server/gather_schema.odin` | Odin copy of the schema |
 | `apps/server/gather_test.odin` | real-socket integration tests |
 | `apps/client/menu/account.odin` | account and gather page |
-| `apps/client/match/gather.odin` | queue, vote and result overlay |
+| `apps/client/match/gather.odin` | queue, vote, honour grid and post-gather stats overlays |

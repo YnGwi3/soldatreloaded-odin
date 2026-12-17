@@ -4,18 +4,22 @@ import "core:fmt"
 import "core:strings"
 
 import rl "vendor:raylib"
+import rlgl "vendor:raylib/rlgl"
 
 import sim "../../../core/game"
 import net "../../../core/network"
+import res "../../../core/resources"
 import "../../../core/utils"
+import "../draw"
 import "../hud"
 import "../online"
 import "../ui"
 
-// The gather panel, drawn over the HUD while connected to a gather server: the queue,
-// the team map vote, the series score and (briefly) the result. It is deliberately a
-// plain panel rather than a HUD menu: the map vote is the one thing every player has to
-// find at once, and the vote candidates are clickable wherever the cursor is.
+// The gather panels, drawn over the HUD while connected to a gather server: the queue,
+// the team map vote, the series score, the Honour screen and (at the end) the stats.
+// They are deliberately plain panels rather than HUD menus: the map vote and the Honour
+// picks are things every player has to find at once, and their targets are clickable
+// wherever the cursor is.
 //
 //   match/gather.odin   this: the panel, its hit boxes and the clicks that send actions
 
@@ -25,6 +29,16 @@ GATHER_VIEW_Y :: f32(480)
 GATHER_BLUE :: rl.Color{84, 150, 255, 255}
 
 GATHER_DM_BUTTON_W :: 136
+
+HONOUR_MODE_HONOUR_W :: f32(112)
+HONOUR_MODE_DISHONOUR_W :: f32(132)
+HONOUR_READY_W :: f32(172)
+HONOUR_CONTROLS_Y :: f32(398)
+HONOUR_CONTROLS_H :: f32(32)
+HONOUR_CARDS_TOP :: f32(68)
+HONOUR_CARDS_BOTTOM :: f32(386)
+HONOUR_CARD_GAP :: f32(12)
+HONOUR_MAX_CARD_W :: f32(230)
 
 // A deathmatch is played while the gather stays idle: its map is a deathmatch and its
 // round is running (or standing at the end). A paused round is the waiting room, where
@@ -100,6 +114,39 @@ gather_button_style :: proc(u: ^ui.Ui, x, y, w, h: f32, label: string, primary, 
 	gather_text_mid(u, ui.BOLD, label, x + w / 2, cy, ui.TEXT if primary else text)
 }
 
+@(private = "file")
+gather_honour_mode_button :: proc(u: ^ui.Ui, x, y, w, h: f32, label: string, active, enabled, hovered: bool, color: rl.Color) {
+	fill, border, text := ui.CONTROL, ui.BORDER_HOT, ui.TEXT
+	if active {
+		fill = {color.r, color.g, color.b, 48}
+		border = color
+	} else if !enabled {
+		fill, border, text = ui.DISABLED, ui.DISABLED_EDGE, ui.FAINT
+	} else if hovered {
+		fill, border = ui.CONTROL_HOT, ui.BORDER_HOT
+	}
+	ui.box(u, x, y, w, h, fill, border)
+	cy := y + (h - ui.height_of(u, ui.BOLD)) / 2
+	gather_text_mid(u, ui.BOLD, label, x + w / 2, cy, text)
+}
+
+// `text` cut to fit `width` in `style`, "..." where it was cut.
+@(private = "file")
+gather_fit :: proc(u: ^ui.Ui, style: ui.Style, text: string, width: f32) -> string {
+	if ui.width_of(u, style, text) <= width do return text
+	for n := len(text); n > 0; n -= 1 {
+		cut := strings.concatenate({text[:n], "..."}, context.temp_allocator)
+		if ui.width_of(u, style, cut) <= width do return cut
+	}
+	return "..."
+}
+
+@(private = "file")
+gather_text_mid_fit :: proc(u: ^ui.Ui, style: ui.Style, text: string, cx, y, width: f32, color: rl.Color) {
+	fitted := gather_fit(u, style, text, width)
+	ui.write(u, style, fitted, {cx - ui.width_of(u, style, fitted) / 2, y}, color)
+}
+
 // ---------------------------------------------------------------------------------
 // Geometry, shared by drawing and clicks (all in HUD units)
 
@@ -118,6 +165,99 @@ gather_queue_button_rect :: proc(view_w: f32) -> (x, y, w, h: f32) {
 gather_queue_dm_button_rect :: proc(view_w: f32) -> (x, y, w, h: f32) {
 	px, py, pw, _ := gather_queue_rect(view_w)
 	return px + pw - 14 - GATHER_DM_BUTTON_W, py + 52, GATHER_DM_BUTTON_W, 24
+}
+
+gather_margin :: proc(view_w: f32) -> f32 {
+	return clamp(view_w * 0.03, 16, 32)
+}
+
+Honour_Grid :: struct {
+	x, y, w, h:           f32, // the cards' region
+	card_w, card_h, gap:  f32,
+	columns, rows, count: int,
+}
+
+// The Honour screen's cards: the five other players in one row across the screen; a
+// spectator, who has no card of their own, sees the six in two rows of three. Every card
+// is the same width, centered in its row.
+gather_honour_grid :: proc(view_w: f32, count: int) -> (g: Honour_Grid) {
+	m := gather_margin(view_w)
+	g = {
+		x       = m,
+		y       = HONOUR_CARDS_TOP,
+		w       = view_w - 2 * m,
+		h       = HONOUR_CARDS_BOTTOM - HONOUR_CARDS_TOP,
+		gap     = HONOUR_CARD_GAP,
+		count   = count,
+	}
+	if count <= 0 do return
+	g.columns = count if count <= 5 else 3
+	g.rows = (count + g.columns - 1) / g.columns
+	g.card_w = min((g.w - g.gap * f32(g.columns - 1)) / f32(g.columns), HONOUR_MAX_CARD_W)
+	g.card_h = (g.h - g.gap * f32(g.rows - 1)) / f32(g.rows)
+	return
+}
+
+gather_honour_card_rect :: proc(view_w: f32, count, index: int) -> (x, y, w, h: f32) {
+	if count <= 0 || index < 0 || index >= count do return
+	g := gather_honour_grid(view_w, count)
+	col := index %% g.columns
+	row := index / g.columns
+	row_count := min(g.columns, count - row * g.columns)
+	row_w := f32(row_count) * g.card_w + f32(row_count - 1) * g.gap
+	row_x := g.x + (g.w - row_w) / 2
+	x = row_x + f32(col) * (g.card_w + g.gap)
+	y = g.y + f32(row) * (g.card_h + g.gap)
+	w, h = g.card_w, g.card_h
+	return
+}
+
+gather_honour_mode_rect :: proc(view_w: f32, dishonour: bool) -> (x, y, w, h: f32) {
+	m := gather_margin(view_w)
+	if dishonour {
+		x = m + HONOUR_MODE_HONOUR_W + 8
+		w = HONOUR_MODE_DISHONOUR_W
+	} else {
+		x = m
+		w = HONOUR_MODE_HONOUR_W
+	}
+	y, h = HONOUR_CONTROLS_Y, HONOUR_CONTROLS_H
+	return
+}
+
+gather_honour_ready_rect :: proc(view_w: f32) -> (x, y, w, h: f32) {
+	x = view_w - gather_margin(view_w) - HONOUR_READY_W
+	y, h = HONOUR_CONTROLS_Y, HONOUR_CONTROLS_H
+	w = HONOUR_READY_W
+	return
+}
+
+// The roster's entries as cards, the player's own slot left out: a participant sees the
+// other five; a spectator, with no entry in the roster, sees all of them.
+Gather_Cards :: struct {
+	count: int,
+	index: [net.GATHER_ROSTER_MAX]int, // into state.roster
+}
+
+gather_honour_cards :: proc(state: ^net.Msg_Gather_State, my_slot: u8) -> (cards: Gather_Cards) {
+	for i in 0 ..< int(state.roster_count) {
+		if state.roster[i].slot == my_slot do continue
+		cards.index[cards.count] = i
+		cards.count += 1
+	}
+	return
+}
+
+gather_participating :: proc(state: ^net.Msg_Gather_State) -> bool {
+	return state.my_team == .Alpha || state.my_team == .Bravo
+}
+
+gather_pick_name :: proc(state: ^net.Msg_Gather_State, pick: u8) -> string {
+	if pick == net.GATHER_HONOUR_NONE do return "None"
+	for i in 0 ..< int(state.roster_count) {
+		if state.roster[i].slot == pick do return utils.short_string_text(&state.roster[i].name)
+	}
+	return "—"
 }
 
 gather_vote_rect :: proc(view_w: f32) -> (x, y, w, h: f32) {
@@ -142,12 +282,6 @@ gather_between_rect :: proc(view_w: f32) -> (x, y, w, h: f32) {
 	return
 }
 
-gather_results_rect :: proc(view_w: f32) -> (x, y, w, h: f32) {
-	w, h = 420, 122
-	x, y = (view_w - w) / 2, 76
-	return
-}
-
 @(private = "file")
 gather_inside :: proc(point: [2]f32, x, y, w, h: f32) -> bool {
 	return point.x >= x && point.x < x + w && point.y >= y && point.y < y + h
@@ -160,6 +294,15 @@ gather_inside :: proc(point: [2]f32, x, y, w, h: f32) -> bool {
 // targets. While a map is played the panel is a scoreboard, so it never takes a click.
 gather_panel_input :: proc(match: ^Match) {
 	if match.mode != .Online || match.line == nil || !match.line.gather_known do return
+	// The full-screen Honour and stats screens cover the HUD: close the round-end
+	// scoreboard and stats under them so their controls take no clicks meant for the
+	// cards.
+	if match.line.gather.phase == .Honour || match.line.gather.phase == .Results {
+		match.hud.scoreboard = false
+		match.hud.stats = false
+	}
+	// Each gather's Honour screen starts on the honour pick.
+	if match.line.gather.phase != .Honour do match.gather_honour_mode = .Honour
 	// The ordinary team menu has no meaning on a gather server; close it if the first
 	// tick after joining opened it before the gather state arrived.
 	if .Team in match.hud.menus.open do hud.menus_show(&match.hud.menus, .Team, false)
@@ -199,7 +342,52 @@ gather_panel_input :: proc(match: ^Match) {
 				return
 			}
 		}
+	case .Honour:
+		gather_honour_input(match, &state, point, view_w)
 	case .Playing, .Between, .Results:
+	}
+}
+
+// A click on the Honour screen: the mode toggle, the ready button, or a card. Only a
+// player in the gather whose picks are not locked in can act; a spectator only watches.
+@(private = "file")
+gather_honour_input :: proc(match: ^Match, state: ^net.Msg_Gather_State, point: [2]f32, view_w: f32) {
+	if !gather_participating(state) || state.honour_ready do return
+	x, y, w, h := gather_honour_mode_rect(view_w, false)
+	if gather_inside(point, x, y, w, h) {
+		match.gather_honour_mode = .Honour
+		return
+	}
+	x, y, w, h = gather_honour_mode_rect(view_w, true)
+	if gather_inside(point, x, y, w, h) {
+		match.gather_honour_mode = .Dishonour
+		return
+	}
+	x, y, w, h = gather_honour_ready_rect(view_w)
+	if gather_inside(point, x, y, w, h) {
+		online.line_gather_action(match.line, .Honour_Ready)
+		return
+	}
+	cards := gather_honour_cards(state, u8(match.me))
+	for i in 0 ..< cards.count {
+		x, y, w, h = gather_honour_card_rect(view_w, cards.count, i)
+		if !gather_inside(point, x, y, w, h) do continue
+		entry := state.roster[cards.index[i]]
+		switch match.gather_honour_mode {
+		case .Honour:
+			if state.honour_pick == entry.slot {
+				online.line_gather_action(match.line, .Honour, target = net.GATHER_HONOUR_NONE)
+			} else {
+				online.line_gather_action(match.line, .Honour, target = entry.slot)
+			}
+		case .Dishonour:
+			if state.dishonour_pick == entry.slot {
+				online.line_gather_action(match.line, .Dishonour, target = net.GATHER_HONOUR_NONE)
+			} else {
+				online.line_gather_action(match.line, .Dishonour, target = entry.slot)
+			}
+		}
+		return
 	}
 }
 
@@ -224,8 +412,10 @@ gather_panel_draw :: proc(match: ^Match, u: ^ui.Ui) {
 		gather_draw_playing(u, view_w, state)
 	case .Between:
 		gather_draw_between(match, u, view_w)
+	case .Honour:
+		gather_draw_honour(match, u, &state)
 	case .Results:
-		gather_draw_results(match, u, view_w)
+		gather_draw_stats(match, u, &state)
 	}
 }
 
@@ -344,29 +534,421 @@ gather_draw_between :: proc(match: ^Match, u: ^ui.Ui, view_w: f32) {
 	gather_text_mid(u, ui.BODY, "Random, from the maps neither team picked.", view_w / 2, y + 58, ui.MUTED)
 }
 
+// ---------------------------------------------------------------------------------
+// Honour: the five other players' cards, with their gosteks, and the picks.
+
 @(private = "file")
-gather_draw_results :: proc(match: ^Match, u: ^ui.Ui, view_w: f32) {
-	state := match.line.gather
-	x, y, w, h := gather_results_rect(view_w)
-	gather_panel_box(u, x, y, w, h)
-	gather_text_mid(u, ui.SECTION, fmt.tprintf("GATHER #%d COMPLETE", state.match_id), view_w / 2, y + 12, ui.ACCENT)
-	title: string
-	switch state.my_team {
-	case .Alpha, .Bravo:
-		title = "YOUR TEAM WON" if (state.alpha_wins > state.bravo_wins && state.my_team == .Alpha) || (state.bravo_wins > state.alpha_wins && state.my_team == .Bravo) else "YOUR TEAM LOST" if state.alpha_wins != state.bravo_wins else "DRAW"
-	case .Draw, .None:
-		title = "ALPHA WON" if state.alpha_wins > state.bravo_wins else "BRAVO WON" if state.bravo_wins > state.alpha_wins else "DRAW"
+gather_fallback_look :: proc(match: ^Match) -> sim.Look {
+	p := &match.config.player
+	return {
+		gostek      = p.gostek,
+		shirt       = p.shirt,
+		pants       = p.pants,
+		skin        = p.skin,
+		hair        = p.hair,
+		jet         = p.jet,
+		hair_style  = p.hair_style,
+		hair_custom = p.hair_custom,
+		head_style  = p.head_style,
+		chain_style = p.chain_style,
+		eyewear     = p.eyewear,
 	}
-	gather_text_mid(u, ui.BOLD, title, view_w / 2, y + 34, ui.TEXT)
-	gather_text_mid(u, ui.BOLD, fmt.tprintf("ALPHA %d  -  %d BRAVO", state.alpha_wins, state.bravo_wins), view_w / 2, y + 58, ui.TEXT)
-	names: [3]string
-	count := 0
-	for i in 0 ..< 3 {
-		if state.map_names[i].length > 0 {
-			names[count] = gather_map_title(utils.short_string_text(&state.map_names[i]))
-			count += 1
+}
+
+// A card's soldier: the player's own look and weapons from the last map's world, or the
+// local player's look with empty hands if that slot isn't in the world any more.
+@(private = "file")
+gather_card_dress :: proc(match: ^Match, slot: u8) -> (dress: draw.Dress, weapon: res.Weapon) {
+	dress = {
+		look          = gather_fallback_look(match),
+		primary       = .Punch,
+		secondary     = .Punch,
+		grenade_color = match.config.graphics.grenade_color,
+	}
+	if int(slot) < sim.MAX_PLAYERS {
+		soldier := &match.game.world.soldiers[slot]
+		if soldier.active {
+			dress.look = soldier.player.look
+			primary := soldier.loadout.primary
+			secondary := soldier.loadout.secondary
+			if primary == .Punch && secondary == .Punch {
+				// nothing chosen for the spawn: whatever the hands last held
+				primary = soldier.arsenal.primary.weapon
+				secondary = soldier.arsenal.secondary.weapon
+			}
+			if primary == .Punch && secondary != .Punch {
+				primary, secondary = secondary, .Punch // no primary picked: show the one in hand
+			}
+			dress.primary = primary
+			dress.secondary = secondary
 		}
 	}
-	gather_text_mid(u, ui.BODY, strings.join(names[:count], "  ·  "), view_w / 2, y + 84, ui.MUTED)
-	gather_text_mid(u, ui.TINY, fmt.tprintf("Queue reopens in %d seconds.", state.vote_seconds), view_w / 2, y + 104, ui.FAINT)
+	weapon = dress.primary
+	return
+}
+
+@(private = "file")
+gather_weapon_name :: proc(match: ^Match, weapon: res.Weapon) -> string {
+	name := match.game.resources.weapons[weapon].name
+	return name if name != "" else "—"
+}
+
+@(private = "file")
+gather_draw_pointer :: proc(match: ^Match, u: ^ui.Ui) {
+	c := &match.config.graphics
+	hud.pointer_draw(u, &match.hud.art, match.input.cursor, rl.Color(c.cursor_color), f32(clamp(c.cursor_size, 50, 200)) / 100)
+}
+
+@(private = "file")
+gather_draw_honour_card :: proc(
+	match: ^Match,
+	u: ^ui.Ui,
+	state: ^net.Msg_Gather_State,
+	entry: ^net.Gather_Roster_Entry,
+	x, y, w, h: f32,
+	point: [2]f32,
+	clickable: bool,
+) {
+	honoured := state.honour_pick == entry.slot
+	dishonoured := state.dishonour_pick == entry.slot
+	hover := clickable && gather_inside(point, x, y, w, h)
+	border := ui.BORDER_HOT
+	fill := rl.Color{15, 19, 29, 255}
+	if honoured {
+		border = ui.ACCENT
+		fill = {38, 25, 20, 255}
+	} else if dishonoured {
+		border = ui.BAD
+		fill = {38, 19, 21, 255}
+	} else if hover {
+		border = rl.Color{255, 255, 255, 96}
+		fill = {21, 26, 39, 255}
+	}
+	ui.box(u, x, y, w, h, fill, border)
+
+	pad := f32(8)
+	inner := w - 2 * pad
+	if team := gather_team_name(entry.team); team != "" {
+		gather_text_mid(u, ui.TINY, team, x + w / 2, y + 9, gather_side_color(entry.team))
+	}
+	gather_text_mid_fit(u, ui.BOLD, utils.short_string_text(&entry.name), x + w / 2, y + 21, inner, ui.TEXT)
+
+	// the soldier standing with its weapon, between the name and the weapon's name
+	dress, weapon := gather_card_dress(match, entry.slot)
+	region_top, region_bottom := y + 40, y + h - 40
+	avail_w, avail_h := w - 16, region_bottom - region_top
+	if avail_w > 8 && avail_h > 8 && match.honour_previewed && match.honour_preview.animations != nil {
+		scale := clamp(min((avail_w - 4) / 30, (avail_h - 6) / 28), 0.8, 7)
+		fig_h := 26 * scale
+		feet_x := x + w / 2 - 2 * scale
+		feet_y := region_top + (avail_h + fig_h) / 2
+		// a little ground under it, as on the menu's stand
+		ui.rrect(u, x + w / 2 - 5 * scale, feet_y - 1.5 * scale, 10 * scale, 3 * scale, 1.5 * scale, {0, 0, 0, 110})
+		at := [2]f32{u.origin.x + feet_x * u.scale, u.origin.y + feet_y * u.scale}
+		// the preview resets the modelview: keep the HUD's translate for what follows
+		rlgl.PushMatrix()
+		draw.draw_preview(&match.honour_preview, dress, at, scale * u.scale)
+		rlgl.PopMatrix()
+		rlgl.DisableBackfaceCulling() // the overlay's shapes are wound either way
+	}
+	gather_text_mid_fit(u, ui.TINY, gather_weapon_name(match, weapon), x + w / 2, y + h - 19, inner, ui.MUTED)
+
+	if honoured || dishonoured {
+		label := "HONOUR" if honoured else "DISHONOUR"
+		color := ui.ACCENT if honoured else ui.BAD
+		bw := ui.width_of(u, ui.TINY, label) + 14
+		bx, by := x + (w - bw) / 2, y + h - 38
+		ui.rrect(u, bx, by, bw, 16, 8, color)
+		gather_text_mid(u, ui.TINY, label, x + w / 2, by + (16 - ui.height_of(u, ui.TINY)) / 2, {255, 255, 255, 255})
+	}
+}
+
+@(private = "file")
+gather_draw_honour :: proc(match: ^Match, u: ^ui.Ui, state: ^net.Msg_Gather_State) {
+	view_w := u.width
+	m := gather_margin(view_w)
+	rlgl.DisableBackfaceCulling() // the overlay's shapes are wound either way, as the menu's
+	ui.rect(u, 0, 0, view_w, ui.VIEW_HEIGHT, {8, 10, 17, 255}) // the full screen, over the HUD
+	ui.write(u, ui.SECTION, fmt.tprintf("GATHER #%d  ·  HONOUR", state.match_id), {m, 12}, ui.ACCENT)
+	timer := fmt.tprintf("CLOSES IN  %d:%02d", state.vote_seconds / 60, state.vote_seconds % 60)
+	gather_text_right(u, ui.BOLD, timer, view_w - m, 12, ui.WARN if state.vote_seconds <= 10 else ui.TEXT)
+
+	participating := gather_participating(state)
+	subtitle: string
+	switch {
+	case !participating:
+		subtitle = "Spectating — the players are choosing who to honour and dishonour."
+	case state.honour_ready:
+		subtitle = "Ready — waiting for the other players to finish choosing."
+	case:
+		subtitle = "Pick one player to honour and one to dishonour — both optional. Click a pick again to clear."
+	}
+	ui.write(u, ui.BODY, gather_fit(u, ui.BODY, subtitle, view_w - 2 * m), {m, 38}, ui.MUTED)
+
+	if !match.honour_previewed {
+		draw.preview_load(&match.honour_preview, match.mod)
+		match.honour_previewed = true
+	}
+	point := match.input.cursor
+	cards := gather_honour_cards(state, u8(match.me))
+	clickable := participating && !state.honour_ready
+	for i in 0 ..< cards.count {
+		entry := &state.roster[cards.index[i]]
+		x, y, w, h := gather_honour_card_rect(view_w, cards.count, i)
+		gather_draw_honour_card(match, u, state, entry, x, y, w, h, point, clickable)
+	}
+	if cards.count == 0 {
+		gather_text_mid(u, ui.BOLD, "The roster is on its way...", view_w / 2, HONOUR_CARDS_TOP + 140, ui.MUTED)
+	}
+
+	if participating {
+		x, y, w, h := gather_honour_mode_rect(view_w, false)
+		active := match.gather_honour_mode == .Honour
+		hot := clickable && gather_inside(point, x, y, w, h)
+		gather_honour_mode_button(u, x, y, w, h, "HONOUR", active, !state.honour_ready, hot, ui.ACCENT)
+		x, y, w, h = gather_honour_mode_rect(view_w, true)
+		hot = clickable && gather_inside(point, x, y, w, h)
+		gather_honour_mode_button(u, x, y, w, h, "DISHONOUR", !active, !state.honour_ready, hot, ui.BAD)
+		rx, ry, rw, rh := gather_honour_ready_rect(view_w)
+		gather_button_style(u, rx, ry, rw, rh, "WAITING..." if state.honour_ready else "READY", !state.honour_ready, state.honour_ready, !state.honour_ready)
+	} else {
+		ui.write(u, ui.TINY, "SPECTATING", {m, HONOUR_CONTROLS_Y + 12}, ui.FAINT)
+	}
+
+	if participating {
+		summary := fmt.tprintf("Your honour: %s   ·   Your dishonour: %s", gather_pick_name(state, state.honour_pick), gather_pick_name(state, state.dishonour_pick))
+		ui.write(u, ui.BODY, gather_fit(u, ui.BODY, summary, view_w - 2 * m - 120), {m, 440}, ui.MUTED)
+	} else {
+		ui.write(u, ui.BODY, "Waiting for the players to finish...", {m, 440}, ui.MUTED)
+	}
+	total := max(int(state.roster_count), 1)
+	ready_count := min(int(state.honour_ready_count), total)
+	gather_text_right(u, ui.BOLD, fmt.tprintf("%d/%d READY", ready_count, total), view_w - m, 438, ui.ACCENT if state.honour_ready else ui.MUTED)
+	gather_draw_pointer(match, u)
+	rlgl.EnableBackfaceCulling()
+}
+
+// ---------------------------------------------------------------------------------
+// Stats: the series, the two teams' totals and players, and the queue's return.
+
+@(private = "file")
+Gather_Stats :: struct {
+	kills, deaths, dealt, taken, cap, grab, ret, hs, hit, fired, hon, dis: u32,
+}
+
+@(private = "file")
+gather_stats_of :: proc(e: ^net.Gather_Summary_Entry) -> Gather_Stats {
+	return {
+		kills  = e.kills,
+		deaths = e.deaths,
+		dealt  = e.damage_dealt,
+		taken  = e.damage_taken,
+		cap    = e.captures,
+		grab   = e.flag_grabs,
+		ret    = e.flag_returns,
+		hs     = e.headshots,
+		hit    = e.shots_hit,
+		fired  = e.shots_fired,
+		hon    = u32(e.honour),
+		dis    = u32(e.dishonour),
+	}
+}
+
+@(private = "file")
+gather_stats_add :: proc(total: ^Gather_Stats, s: Gather_Stats) {
+	total.kills += s.kills
+	total.deaths += s.deaths
+	total.dealt += s.dealt
+	total.taken += s.taken
+	total.cap += s.cap
+	total.grab += s.grab
+	total.ret += s.ret
+	total.hs += s.hs
+	total.hit += s.hit
+	total.fired += s.fired
+	total.hon += s.hon
+	total.dis += s.dis
+}
+
+@(private = "file")
+gather_kd_text :: proc(kills, deaths: u32) -> string {
+	if deaths > 0 do return fmt.tprintf("%.2f", f32(kills) / f32(deaths))
+	return "INF" if kills > 0 else "0.00"
+}
+
+@(private = "file")
+gather_acc_text :: proc(hits, fired: u32) -> string {
+	if fired == 0 do return "—"
+	pct := min(int(f32(hits) * 100 / f32(fired) + 0.5), 100)
+	return fmt.tprintf("%d%%", pct)
+}
+
+// The stats table's columns, anchored from the panel's right edge so a narrow view keeps
+// every number and a wide one gives the names room.
+@(private = "file")
+Stats_Cols :: struct {
+	name_x, name_w: f32,
+	k, d, kd:       f32,
+	dealt, taken:   f32,
+	cap, grab:      f32,
+	hs, acc, hon:   f32,
+}
+
+@(private = "file")
+gather_stats_cols :: proc(x, w: f32) -> (c: Stats_Cols) {
+	right := x + w - 12
+	c.hon = right
+	right -= 42 + 6
+	c.acc = right
+	right -= 36 + 6
+	c.hs = right
+	right -= 22 + 6
+	c.grab = right
+	right -= 50 + 6
+	c.cap = right
+	right -= 26 + 6
+	c.taken = right
+	right -= 42 + 6
+	c.dealt = right
+	right -= 42 + 6
+	c.kd = right
+	right -= 34 + 6
+	c.d = right
+	right -= 22 + 6
+	c.k = right
+	right -= 22 + 6
+	c.name_x = x + 12
+	c.name_w = max(right - c.name_x, 40)
+	return
+}
+
+@(private = "file")
+gather_draw_stats_values :: proc(u: ^ui.Ui, cols: Stats_Cols, y: f32, style: ui.Style, color: rl.Color, s: Gather_Stats) {
+	gather_text_right(u, style, fmt.tprintf("%d", s.kills), cols.k, y, color)
+	gather_text_right(u, style, fmt.tprintf("%d", s.deaths), cols.d, y, color)
+	gather_text_right(u, style, gather_kd_text(s.kills, s.deaths), cols.kd, y, color)
+	gather_text_right(u, style, fmt.tprintf("%d", s.dealt), cols.dealt, y, color)
+	gather_text_right(u, style, fmt.tprintf("%d", s.taken), cols.taken, y, color)
+	gather_text_right(u, style, fmt.tprintf("%d", s.cap), cols.cap, y, color)
+	gather_text_right(u, style, fmt.tprintf("%d/%d", s.grab, s.ret), cols.grab, y, color)
+	gather_text_right(u, style, fmt.tprintf("%d", s.hs), cols.hs, y, color)
+	gather_text_right(u, style, gather_acc_text(s.hit, s.fired), cols.acc, y, color)
+	gather_text_right(u, style, fmt.tprintf("%d/%d", s.hon, s.dis), cols.hon, y, color)
+}
+
+@(private = "file")
+gather_draw_stats_row :: proc(u: ^ui.Ui, cols: Stats_Cols, y: f32, entry: ^net.Gather_Summary_Entry, my_slot: u8) {
+	name := utils.short_string_text(&entry.name)
+	color := ui.ACCENT if entry.slot == my_slot else ui.TEXT
+	ui.write(u, ui.BODY, gather_fit(u, ui.BODY, name, cols.name_w), {cols.name_x, y}, color)
+	gather_draw_stats_values(u, cols, y, ui.BODY, ui.TEXT, gather_stats_of(entry))
+}
+
+@(private = "file")
+gather_draw_stats_panel :: proc(
+	u: ^ui.Ui,
+	state: ^net.Msg_Gather_State,
+	summary: ^net.Msg_Gather_Summary,
+	team: net.Gather_Side,
+	x, y, w, h: f32,
+	my_slot: u8,
+) {
+	ui.box(u, x, y, w, h, {12, 15, 24, 255}, ui.BORDER_HOT)
+	wins := state.alpha_wins if team == .Alpha else state.bravo_wins
+	ui.write(u, ui.BOLD, fmt.tprintf("%s  ·  %d", gather_team_name(team), wins), {x + 12, y + 8}, gather_side_color(team))
+
+	cols := gather_stats_cols(x, w)
+	hy := y + 29
+	ui.write(u, ui.TINY, "PLAYER", {cols.name_x, hy}, ui.FAINT)
+	gather_text_right(u, ui.TINY, "K", cols.k, hy, ui.FAINT)
+	gather_text_right(u, ui.TINY, "D", cols.d, hy, ui.FAINT)
+	gather_text_right(u, ui.TINY, "K/D", cols.kd, hy, ui.FAINT)
+	gather_text_right(u, ui.TINY, "DEALT", cols.dealt, hy, ui.FAINT)
+	gather_text_right(u, ui.TINY, "TAKEN", cols.taken, hy, ui.FAINT)
+	gather_text_right(u, ui.TINY, "CAP", cols.cap, hy, ui.FAINT)
+	gather_text_right(u, ui.TINY, "GRAB/RET", cols.grab, hy, ui.FAINT)
+	gather_text_right(u, ui.TINY, "HS", cols.hs, hy, ui.FAINT)
+	gather_text_right(u, ui.TINY, "ACC", cols.acc, hy, ui.FAINT)
+	gather_text_right(u, ui.TINY, "HON/DIS", cols.hon, hy, ui.FAINT)
+	ui.rule(u, x + 10, x + w - 10, y + 42, ui.LINE)
+
+	row_y := y + 48
+	shown := 0
+	total: Gather_Stats
+	for i in 0 ..< int(summary.count) {
+		entry := &summary.players[i]
+		if entry.team != team do continue
+		gather_draw_stats_row(u, cols, row_y, entry, my_slot)
+		gather_stats_add(&total, gather_stats_of(entry))
+		row_y += 23
+		shown += 1
+	}
+	if shown == 0 do ui.write(u, ui.BODY, "No players", {cols.name_x, row_y}, ui.FAINT)
+	ui.rule(u, x + 10, x + w - 10, y + h - 35, ui.LINE)
+	ty := y + h - 29
+	ui.write(u, ui.BOLD, "TEAM TOTAL", {cols.name_x, ty}, ui.MUTED)
+	gather_draw_stats_values(u, cols, ty, ui.BOLD, ui.TEXT, total)
+}
+
+@(private = "file")
+gather_draw_stats_maps :: proc(u: ^ui.Ui, state: ^net.Msg_Gather_State, x, y, width: f32) {
+	px := x
+	ui.write(u, ui.BODY, "MAPS", {px, y}, ui.FAINT)
+	px += ui.width_of(u, ui.BODY, "MAPS") + 12
+	shown := 0
+	for i in 0 ..< 3 {
+		if state.map_names[i].length == 0 && state.map_results[i] == .None do continue
+		if shown > 0 {
+			ui.write(u, ui.BODY, "  ·  ", {px, y}, ui.FAINT)
+			px += ui.width_of(u, ui.BODY, "  ·  ")
+		}
+		name := gather_map_title(utils.short_string_text(&state.map_names[i]))
+		ui.write(u, ui.BODY, name, {px, y}, ui.MUTED)
+		px += ui.width_of(u, ui.BODY, name)
+		if result := state.map_results[i]; result != .None {
+			label := fmt.tprintf(" — %s", gather_team_name(result))
+			ui.write(u, ui.BODY, label, {px, y}, gather_side_color(result))
+			px += ui.width_of(u, ui.BODY, label)
+		}
+		shown += 1
+		if px > x + width do break
+	}
+}
+
+@(private = "file")
+gather_draw_stats :: proc(match: ^Match, u: ^ui.Ui, state: ^net.Msg_Gather_State) {
+	view_w := u.width
+	m := gather_margin(view_w)
+	rlgl.DisableBackfaceCulling() // the overlay's shapes are wound either way, as the menu's
+	ui.rect(u, 0, 0, view_w, ui.VIEW_HEIGHT, {8, 10, 17, 255}) // the full screen, over the HUD
+	ui.write(u, ui.SECTION, fmt.tprintf("GATHER #%d  ·  STATS", state.match_id), {m, 12}, ui.ACCENT)
+	timer := fmt.tprintf("QUEUE REOPENS IN  %d:%02d", state.vote_seconds / 60, state.vote_seconds % 60)
+	gather_text_right(u, ui.BOLD, timer, view_w - m, 12, ui.WARN if state.vote_seconds <= 10 else ui.TEXT)
+
+	alpha, bravo := state.alpha_wins, state.bravo_wins
+	winner: string
+	winner_color := ui.TEXT
+	switch {
+	case alpha > bravo: winner, winner_color = "ALPHA WINS", gather_side_color(.Alpha)
+	case bravo > alpha: winner, winner_color = "BRAVO WINS", gather_side_color(.Bravo)
+	case:               winner = "DRAW"
+	}
+	ui.write(u, ui.BOLD, winner, {m, 32}, winner_color)
+	ui.write(u, ui.BOLD, fmt.tprintf("%d - %d", alpha, bravo), {m + ui.width_of(u, ui.BOLD, winner) + 12, 32}, ui.TEXT)
+	gather_draw_stats_maps(u, state, m, 52, view_w - 2 * m)
+
+	summary := &match.line.gather_summary
+	if !match.line.gather_summary_known || summary.count == 0 {
+		msg := "Loading stats..." if !match.line.gather_summary_known else "No stats were recorded."
+		gather_text_mid(u, ui.BOLD, msg, view_w / 2, 210, ui.MUTED)
+		if !match.line.gather_summary_known do gather_text_mid(u, ui.TINY, "The gather's summary is on its way.", view_w / 2, 234, ui.FAINT)
+	} else {
+		panel_h := f32(150)
+		gather_draw_stats_panel(u, state, summary, .Alpha, m, 70, view_w - 2 * m, panel_h, u8(match.me))
+		gather_draw_stats_panel(u, state, summary, .Bravo, m, 226, view_w - 2 * m, panel_h, u8(match.me))
+	}
+	gather_text_mid(u, ui.BODY, fmt.tprintf("Queue reopens in %d seconds.", state.vote_seconds), view_w / 2, 400, ui.MUTED)
+	legend := "DEALT/TAKEN damage  ·  GRAB/RET flag grabs/returns  ·  ACC shots hit/fired  ·  HON/DIS honour/dishonour received"
+	gather_text_mid_fit(u, ui.TINY, legend, view_w / 2, 428, view_w - 2 * m, ui.FAINT)
+	rlgl.EnableBackfaceCulling()
 }

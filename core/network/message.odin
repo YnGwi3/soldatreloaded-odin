@@ -10,7 +10,7 @@ import "../utils"
 // sent over and over, unreliably, a lost one replaced by the next; news goes once, in
 // order. The two streams' messages are stream.odin's.
 
-VERSION :: 19 // of the wire: a client of another can't join
+VERSION :: 20 // of the wire: a client of another can't join
 DEFAULT_PORT :: 23073
 
 Name :: utils.Short_String(24)     // a player's
@@ -45,6 +45,7 @@ Msg_Kind :: enum u8 {
 	Gather_Pool,  // server -> client: the gather map pool, on joining a gather server
 	Gather_State, // server -> client: queue, teams, votes, series score and timer
 	Gather_Action,// client -> server: join or leave the queue, or vote for a map
+	Gather_Summary, // server -> client: the series' player stats, for the post-gather screen
 }
 
 // Every kind but the two streams, which are state sent anew every tick; so a kind added
@@ -357,13 +358,15 @@ msg_text :: proc(b: ^Buffer, m: ^Msg_Text) {
 
 GATHER_POOL_MAX :: 10
 GATHER_ROSTER_MAX :: 6
+GATHER_HONOUR_NONE :: 0xFF
 
 Gather_Phase :: enum u8 {
 	Idle,    // no match; the queue is open
 	Vote,    // one team is choosing the next map
 	Playing, // a map is being played
 	Between, // the random decider has been drawn and is about to start
-	Results, // the series is decided; the score stands for a few seconds
+	Honour,  // the series is decided; players give honour and dishonour
+	Results, // the stats screen after honour, before the queue reopens
 }
 
 // A side, or a map result: Draw is only a result.
@@ -380,6 +383,9 @@ Gather_Action :: enum u8 {
 	Vote,
 	Join_Deathmatch,
 	Leave_Deathmatch,
+	Honour,
+	Dishonour,
+	Honour_Ready,
 }
 
 // The ten maps a gather can be played on, sent once on joining.
@@ -432,6 +438,10 @@ Msg_Gather_State :: struct {
 	dm_joined:   bool,   // this player is in the waiting-room deathmatch
 	dm_count:    u8,     // players currently in it
 	dm_map:      Map_Name, // the map it is on, while the gather is idle
+	honour_pick: u8,     // this player's chosen target slot, or GATHER_HONOUR_NONE
+	dishonour_pick: u8,  // and this player's dishonour target, or GATHER_HONOUR_NONE
+	honour_ready: bool,  // this player has finished choosing
+	honour_ready_count: u8, // how many of the six have finished
 }
 
 msg_gather_state :: proc(b: ^Buffer, m: ^Msg_Gather_State) {
@@ -469,16 +479,79 @@ msg_gather_state :: proc(b: ^Buffer, m: ^Msg_Gather_State) {
 	net_bool(b, &m.dm_joined)
 	net_u8(b, &m.dm_count)
 	net_string(b, &m.dm_map)
+	net_u8(b, &m.honour_pick)
+	net_u8(b, &m.dishonour_pick)
+	net_bool(b, &m.honour_ready)
+	net_u8(b, &m.honour_ready_count)
 }
 
 Msg_Gather_Action :: struct {
 	action:    Gather_Action,
 	map_index: u8, // for Vote: 0 to 9, the pool index
+	target:    u8, // for Honour/Dishonour: a roster slot, or GATHER_HONOUR_NONE
 }
 
 msg_gather_action :: proc(b: ^Buffer, m: ^Msg_Gather_Action) {
 	net_enum(b, &m.action)
 	net_u8(b, &m.map_index)
+	net_u8(b, &m.target)
+}
+
+// One player's totals for the whole gather, sent when the stats screen opens: every
+// map's stats added up, and the honour and dishonour that player received.
+Gather_Summary_Entry :: struct {
+	slot:          u8,
+	team:          Gather_Side,
+	name:          Name,
+	mmr:           u16,
+	kills:         u32,
+	deaths:        u32,
+	damage_dealt:  u32,
+	damage_taken:  u32,
+	captures:      u32,
+	flag_grabs:    u32,
+	flag_returns:  u32,
+	flag_drops:    u32,
+	flag_throws:   u32,
+	headshots:     u32,
+	shots_fired:   u32,
+	shots_hit:     u32,
+	honour:        u8,
+	dishonour:     u8,
+}
+
+Msg_Gather_Summary :: struct {
+	count:   u8,
+	players: [GATHER_ROSTER_MAX]Gather_Summary_Entry,
+}
+
+msg_gather_summary :: proc(b: ^Buffer, m: ^Msg_Gather_Summary) {
+	net_u8(b, &m.count)
+	if m.count > GATHER_ROSTER_MAX {
+		b.bad = true
+		return
+	}
+	for i in 0 ..< int(m.count) {
+		e := &m.players[i]
+		net_u8(b, &e.slot)
+		net_enum(b, &e.team)
+		net_string(b, &e.name)
+		net_u16(b, &e.mmr)
+		net_u32(b, &e.kills)
+		net_u32(b, &e.deaths)
+		net_u32(b, &e.damage_dealt)
+		net_u32(b, &e.damage_taken)
+		net_u32(b, &e.captures)
+		net_u32(b, &e.flag_grabs)
+		net_u32(b, &e.flag_returns)
+		net_u32(b, &e.flag_drops)
+		net_u32(b, &e.flag_throws)
+		net_u32(b, &e.headshots)
+		net_u32(b, &e.shots_fired)
+		net_u32(b, &e.shots_hit)
+		net_u8(b, &e.honour)
+		net_u8(b, &e.dishonour)
+	}
 }
 
 // ---------------------------------------------------------------------------------

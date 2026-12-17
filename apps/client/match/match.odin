@@ -55,6 +55,12 @@ Mode :: enum {
 	Demo,
 }
 
+// Which pick the Honour screen is making: one player to honour, or one to dishonour.
+Gather_Honour_Mode :: enum {
+	Honour,
+	Dishonour,
+}
+
 Match :: struct {
 	mode:       Mode,
 	config:     ^res.Client_Config, // the client's, which outlives the match
@@ -83,6 +89,9 @@ Match :: struct {
 	limbo:      Limbo,
 	weapons_up: bool, // the weapons menu was up as the last frame's keys were read
 	loadout:    sim.Loadout, // the weapons menu's picks: no primary (the fists) till one is this round; the secondary last picked, the config's till one is
+	honour_preview: draw.Preview, // the Honour screen's gosteks, loaded as it is first shown
+	honour_previewed: bool,
+	gather_honour_mode: Gather_Honour_Mode, // which pick the Honour screen is making
 	team_asked: Maybe(res.Team), // offline, chosen in the team menu, for the next tick to place me on
 	suicide:    Maybe(bool), // offline, /kill or /brutalkill (true) said: my death, asked of the world at the next tick
 	bots:       ai.Bots,
@@ -212,6 +221,12 @@ match_end :: proc(match: ^Match) {
 	draw.minimap_destroy(&match.minimap)
 	draw.canvas_destroy(&match.canvas)
 	draw.art_destroy(&match.art)
+	if match.honour_previewed {
+		draw.preview_destroy(&match.honour_preview)
+		match.honour_previewed = false
+		match.honour_preview = {}
+	}
+	match.gather_honour_mode = .Honour
 	hud.hud_destroy(&match.hud)
 	timezone.region_destroy(match.zone)
 	delete(match.profiles)

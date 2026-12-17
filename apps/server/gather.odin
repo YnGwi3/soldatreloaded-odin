@@ -22,15 +22,17 @@ import "../../core/utils"
 // forms.
 //
 //   Idle -> Vote (Alpha, map 1) -> Playing -> Vote (Bravo, map 2) -> Playing
-//        -> 2-0: Results; else Between (random decider) -> Playing map 3 -> Results -> Idle
+//        -> 2-0: Honour; else Between (random decider) -> Playing map 3 -> Honour
+//   Honour (45 s, all six ready ends it early) -> Results (30 s stats) -> Idle
 //
-// A match is locked once the sixth player queues. A disconnect before Results voids it:
-// no stats or MMR are kept. The queue reopens after Results has stood for a while.
+// A match is locked once the sixth player queues. A disconnect before the series is
+// decided voids it: no stats or MMR are kept. The queue reopens after the stats screen.
 
 GATHER_QUEUE_SIZE :: 6
 GATHER_PICK_SECONDS :: 60
 GATHER_BETWEEN_SECONDS :: 6
-GATHER_RESULTS_SECONDS :: 15
+GATHER_HONOUR_SECONDS :: 45
+GATHER_STATS_SECONDS :: 30
 GATHER_ELO_K :: 32.0
 GATHER_DM_POOL_MAX :: 5
 
@@ -107,6 +109,16 @@ Gather :: struct {
 	dm_player_count: int,
 	dm_started_at:  i64,
 	dm_recorded:    bool,
+	series_accounts: [MAX_PLAYERS]i64,
+	series_names:    [MAX_PLAYERS]net.Name,
+	series_teams:    [MAX_PLAYERS]net.Gather_Side,
+	series_mmr:      [MAX_PLAYERS]i32,
+	series_stats:    [MAX_PLAYERS]Gather_Map_Stats,
+	honour_pick:     [MAX_PLAYERS]u8,
+	dishonour_pick:  [MAX_PLAYERS]u8,
+	honour_ready:    [MAX_PLAYERS]bool,
+	honour_received: [MAX_PLAYERS]u8,
+	dishonour_received: [MAX_PLAYERS]u8,
 	map_number:     int, // the map being played, 0 before the first
 	picking_map:    int, // the map the open vote is choosing
 	map_names:      [3]net.Map_Name,
@@ -234,6 +246,7 @@ gather_hello :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	if player.peer == nil do return
 	gather_tell_pool(sv, player.peer)
 	gather_tell_state(sv, player.peer, slot)
+	if sv.gather.phase == .Results do gather_tell_summary(sv, player.peer)
 }
 
 gather_tell_pool :: proc(sv: ^Server, peer: net.Peer) {
@@ -266,6 +279,12 @@ gather_action :: proc(sv: ^Server, slot: game.Soldier_Id, e: ^net.Event) {
 		gather_dm_join(sv, slot)
 	case .Leave_Deathmatch:
 		gather_dm_leave(sv, slot)
+	case .Honour:
+		gather_honour_set(sv, slot, m.target, true)
+	case .Dishonour:
+		gather_honour_set(sv, slot, m.target, false)
+	case .Honour_Ready:
+		gather_honour_ready_action(sv, slot)
 	}
 }
 
@@ -304,7 +323,8 @@ gather_queue_remove :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	if slot < MAX_PLAYERS do sv.players[slot].gather_queued = false
 }
 
-// A player gone before the match is voided; one gone after Results doesn't matter.
+// A player gone before the match is voided; one gone once the series is decided doesn't
+// matter. Honour picks made before leaving still count.
 gather_player_left :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	g := &sv.gather
 	if !g.enabled do return
@@ -317,6 +337,7 @@ gather_player_left :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	if g.active && player.gather_in_match && (g.phase == .Vote || g.phase == .Playing || g.phase == .Between) {
 		gather_abort(sv, "a player left before the gather finished")
 	}
+	if g.active && (g.phase == .Honour || g.phase == .Results) do g.dirty = true
 }
 
 // ---------------------------------------------------------------------------------
@@ -374,6 +395,16 @@ gather_start_match :: proc(sv: ^Server) {
 	g.roster = roster
 	g.roster_count = GATHER_QUEUE_SIZE
 	g.active = true
+	g.series_accounts = {}
+	g.series_names = {}
+	g.series_teams = {}
+	g.series_mmr = {}
+	g.series_stats = {}
+	for &pick in g.honour_pick do pick = net.GATHER_HONOUR_NONE
+	for &pick in g.dishonour_pick do pick = net.GATHER_HONOUR_NONE
+	g.honour_ready = {}
+	g.honour_received = {}
+	g.dishonour_received = {}
 	g.match_started = i64(time.to_unix_seconds(time.now()))
 	g.map_number = 0
 	g.picking_map = 1
@@ -392,6 +423,10 @@ gather_start_match :: proc(sv: ^Server) {
 		player.chose_team = true
 		player_place(sv, slot, team)
 		g.mmr_before[slot] = player.mmr
+		g.series_accounts[slot] = player.account_id
+		g.series_names[slot] = player.name
+		g.series_teams[slot] = .Alpha if team == res.Team.Alpha else .Bravo
+		g.series_mmr[slot] = player.mmr
 		g.stats[slot] = {}
 	}
 	// Clear the queue (its six are now the roster; no one else could join while active).
@@ -807,6 +842,16 @@ gather_reset_idle :: proc(sv: ^Server) {
 	g.vote_team = .None
 	g.final_winner = .None
 	g.stats = {}
+	g.series_accounts = {}
+	g.series_names = {}
+	g.series_teams = {}
+	g.series_mmr = {}
+	g.series_stats = {}
+	for &pick in g.honour_pick do pick = net.GATHER_HONOUR_NONE
+	for &pick in g.dishonour_pick do pick = net.GATHER_HONOUR_NONE
+	g.honour_ready = {}
+	g.honour_received = {}
+	g.dishonour_received = {}
 	g.dirty = true
 	if !gather_start_idle_round(sv) do log.error("gather: the idle map couldn't be loaded")
 }
@@ -839,6 +884,7 @@ gather_map_finished :: proc(sv: ^Server) {
 	case .None:
 	}
 	g.maps_played += 1
+	gather_series_add_map(g)
 	if !gather_db_map_finished(g, sv, map_number, winner, alpha_caps, bravo_caps, duration) {
 		log.errorf("gather: map %d of gather %d couldn't be saved", map_number, g.match_id)
 	}
@@ -885,6 +931,26 @@ gather_map_finished :: proc(sv: ^Server) {
 }
 
 @(private = "file")
+gather_series_add_map :: proc(g: ^Gather) {
+	for i in 0 ..< g.roster_count {
+		slot := g.roster[i]
+		dst, src := &g.series_stats[slot], &g.stats[slot]
+		dst.kills += src.kills
+		dst.deaths += src.deaths
+		dst.damage_dealt += src.damage_dealt
+		dst.damage_taken += src.damage_taken
+		dst.captures += src.captures
+		dst.grabs += src.grabs
+		dst.returns += src.returns
+		dst.drops += src.drops
+		dst.throws += src.throws
+		dst.headshots += src.headshots
+		dst.shots_fired += src.shots_fired
+		dst.shots_hit += src.shots_hit
+	}
+}
+
+@(private = "file")
 gather_finish_match :: proc(sv: ^Server) {
 	g := &sv.gather
 	winner: net.Gather_Side
@@ -897,8 +963,17 @@ gather_finish_match :: proc(sv: ^Server) {
 	if !gather_db_finish_match(g, sv, winner) {
 		log.errorf("gather: gather %d couldn't be completed", g.match_id)
 	}
-	g.phase = .Results
-	g.deadline = sv.ticks + u32(GATHER_RESULTS_SECONDS * game.TICK_RATE)
+	for i in 0 ..< g.roster_count {
+		slot := g.roster[i]
+		if sv.players[slot].joined do g.series_mmr[slot] = sv.players[slot].mmr
+	}
+	for &pick in g.honour_pick do pick = net.GATHER_HONOUR_NONE
+	for &pick in g.dishonour_pick do pick = net.GATHER_HONOUR_NONE
+	g.honour_ready = {}
+	g.honour_received = {}
+	g.dishonour_received = {}
+	g.phase = .Honour
+	g.deadline = sv.ticks + u32(GATHER_HONOUR_SECONDS * game.TICK_RATE)
 	g.votes = {}
 	g.vote_candidates = 0
 	g.vote_team = .None
@@ -912,12 +987,105 @@ gather_finish_match :: proc(sv: ^Server) {
 		gather_say(sv, "Gather #%d complete: a draw at %d-%d. MMR updated.", g.match_id, g.alpha_wins, g.bravo_wins)
 	case .None:
 	}
+	gather_say(sv, "Honour: pick one player to honour and one to dishonour before the stats screen.")
+}
+
+@(private = "file")
+gather_roster_has :: proc(g: ^Gather, slot: int) -> bool {
+	if slot < 0 || slot >= MAX_PLAYERS do return false
+	for i in 0 ..< g.roster_count do if int(g.roster[i]) == slot do return true
+	return false
+}
+
+@(private = "file")
+gather_honour_ready_count :: proc(g: ^Gather) -> int {
+	n := 0
+	for i in 0 ..< g.roster_count do if g.honour_ready[g.roster[i]] do n += 1
+	return n
+}
+
+// Whether every player who is still in the gather has finished their honour picks.
+@(private = "file")
+gather_honour_all_ready :: proc(sv: ^Server) -> bool {
+	g := &sv.gather
+	present := 0
+	for i in 0 ..< g.roster_count {
+		slot := g.roster[i]
+		if !sv.players[slot].joined || !sv.players[slot].gather_in_match do continue
+		present += 1
+		if !g.honour_ready[slot] do return false
+	}
+	return present > 0
+}
+
+// A pick from the Honour screen: one honour or dishonour target, or GATHER_HONOUR_NONE
+// to clear it. Choosing the player already picked for the other category clears that
+// other pick, so a voter never honours and dishonours the same soldier.
+@(private = "file")
+gather_honour_set :: proc(sv: ^Server, slot: game.Soldier_Id, target: u8, as_honour: bool) {
+	g := &sv.gather
+	if g.phase != .Honour || !g.active do return
+	player := &sv.players[slot]
+	if !player.joined || !player.gather_in_match || g.honour_ready[slot] do return
+	if target != net.GATHER_HONOUR_NONE {
+		if int(target) >= MAX_PLAYERS || int(target) == int(slot) || !gather_roster_has(g, int(target)) do return
+	}
+	if as_honour {
+		g.honour_pick[slot] = target
+		if target != net.GATHER_HONOUR_NONE && g.dishonour_pick[slot] == target do g.dishonour_pick[slot] = net.GATHER_HONOUR_NONE
+	} else {
+		g.dishonour_pick[slot] = target
+		if target != net.GATHER_HONOUR_NONE && g.honour_pick[slot] == target do g.honour_pick[slot] = net.GATHER_HONOUR_NONE
+	}
+	g.dirty = true
+}
+
+@(private = "file")
+gather_honour_ready_action :: proc(sv: ^Server, slot: game.Soldier_Id) {
+	g := &sv.gather
+	if g.phase != .Honour || !g.active do return
+	player := &sv.players[slot]
+	if !player.joined || !player.gather_in_match || g.honour_ready[slot] do return
+	g.honour_ready[slot] = true
+	g.dirty = true
+}
+
+@(private = "file")
+gather_honour_award :: proc(g: ^Gather) {
+	g.honour_received = {}
+	g.dishonour_received = {}
+	for i in 0 ..< g.roster_count {
+		voter := g.roster[i]
+		if pick := g.honour_pick[voter]; pick != net.GATHER_HONOUR_NONE {
+			target := int(pick)
+			if gather_roster_has(g, target) && target != int(voter) do g.honour_received[target] += 1
+		}
+		if pick := g.dishonour_pick[voter]; pick != net.GATHER_HONOUR_NONE {
+			target := int(pick)
+			if gather_roster_has(g, target) && target != int(voter) do g.dishonour_received[target] += 1
+		}
+	}
+}
+
+// The honour timer ran out, or everyone is ready: write the picks, open the stats screen
+// and send the aggregated summary.
+@(private = "file")
+gather_finish_honour :: proc(sv: ^Server) {
+	g := &sv.gather
+	if g.phase != .Honour do return
+	gather_honour_award(g)
+	if !gather_db_save_honours(g) do log.error("gather: the honour picks couldn't be saved")
+	g.phase = .Results
+	g.deadline = sv.ticks + u32(GATHER_STATS_SECONDS * game.TICK_RATE)
+	g.dirty = true
+	gather_say(sv, "Honour saved. Gather #%d stats are on screen.", g.match_id)
+	gather_broadcast_summary(sv)
 }
 
 gather_abort :: proc(sv: ^Server, why: string) {
 	g := &sv.gather
 	if !g.active do return
-	if g.phase != .Results do gather_db_set_aborted(g, why)
+	if g.phase != .Honour && g.phase != .Results do gather_db_set_aborted(g, why)
 	gather_say(sv, "Gather #%d voided: %s. No stats or MMR changed.", g.match_id, why)
 	gather_reset_idle(sv)
 }
@@ -1041,6 +1209,8 @@ gather_tick :: proc(sv: ^Server) {
 			if i64(sv.ticks) >= i64(g.deadline) {
 				gather_begin_map(sv, g.decider_index, 3, .None, true)
 			}
+		case .Honour:
+			if gather_honour_all_ready(sv) || i64(sv.ticks) >= i64(g.deadline) do gather_finish_honour(sv)
 		case .Results:
 			if i64(sv.ticks) >= i64(g.deadline) do gather_reset_idle(sv)
 		}
@@ -1062,6 +1232,7 @@ gather_seconds_left :: proc(g: ^Gather, now: u32) -> int {
 	#partial switch g.phase {
 	case .Vote:    deadline = g.vote_deadline
 	case .Between: deadline = g.deadline
+	case .Honour:  deadline = g.deadline
 	case .Results: deadline = g.deadline
 	case:          return 0
 	}
@@ -1085,6 +1256,58 @@ gather_broadcast :: proc(sv: ^Server) {
 		m := gather_state_of(sv, game.Soldier_Id(i))
 		bytes := net.build(buf[:], .Gather_State, net.msg_gather_state, &m)
 		if bytes != nil do net.net_send(player.peer, .Gather_State, bytes)
+	}
+}
+
+// The whole gather's per-player totals, for the stats screen: every map's stats added
+// up and the honour and dishonour received. Built from the six-player series snapshot,
+// so it still covers a player who left after the series was decided.
+@(private = "file")
+gather_summary_of :: proc(sv: ^Server) -> net.Msg_Gather_Summary {
+	g := &sv.gather
+	m: net.Msg_Gather_Summary
+	for i in 0 ..< g.roster_count {
+		slot := g.roster[i]
+		if g.series_accounts[slot] == 0 do continue
+		e := &m.players[int(m.count)]
+		e.slot = u8(slot)
+		e.team = g.series_teams[slot]
+		e.name = g.series_names[slot]
+		e.mmr = u16(clamp(g.series_mmr[slot], 0, 65535))
+		st := &g.series_stats[slot]
+		e.kills = u32(max(st.kills, i64(0)))
+		e.deaths = u32(max(st.deaths, i64(0)))
+		e.damage_dealt = u32(max(i64(st.damage_dealt + 0.5), i64(0)))
+		e.damage_taken = u32(max(i64(st.damage_taken + 0.5), i64(0)))
+		e.captures = u32(max(st.captures, i64(0)))
+		e.flag_grabs = u32(max(st.grabs, i64(0)))
+		e.flag_returns = u32(max(st.returns, i64(0)))
+		e.flag_drops = u32(max(st.drops, i64(0)))
+		e.flag_throws = u32(max(st.throws, i64(0)))
+		e.headshots = u32(max(st.headshots, i64(0)))
+		e.shots_fired = u32(max(st.shots_fired, i64(0)))
+		e.shots_hit = u32(max(st.shots_hit, i64(0)))
+		e.honour = g.honour_received[slot]
+		e.dishonour = g.dishonour_received[slot]
+		m.count += 1
+	}
+	return m
+}
+
+@(private = "file")
+gather_tell_summary :: proc(sv: ^Server, peer: net.Peer) {
+	m := gather_summary_of(sv)
+	net.net_send_message(peer, .Gather_Summary, net.msg_gather_summary, &m)
+}
+
+@(private = "file")
+gather_broadcast_summary :: proc(sv: ^Server) {
+	buf: [net.MTU]u8
+	for &player in sv.players {
+		if !player.joined do continue
+		m := gather_summary_of(sv)
+		bytes := net.build(buf[:], .Gather_Summary, net.msg_gather_summary, &m)
+		if bytes != nil do net.net_send(player.peer, .Gather_Summary, bytes)
 	}
 }
 
@@ -1138,6 +1361,14 @@ gather_state_of :: proc(sv: ^Server, slot: game.Soldier_Id) -> net.Msg_Gather_St
 	m.dm_joined = player.dm_joined
 	m.dm_count = u8(clamp(gather_dm_count(sv), 0, 255))
 	if g.phase == .Idle && g.dm_map_count > 0 do m.dm_map = sv.map_name
+	m.honour_pick = net.GATHER_HONOUR_NONE
+	m.dishonour_pick = net.GATHER_HONOUR_NONE
+	if player.gather_in_match {
+		m.honour_pick = g.honour_pick[slot]
+		m.dishonour_pick = g.dishonour_pick[slot]
+		m.honour_ready = g.honour_ready[slot]
+	}
+	m.honour_ready_count = u8(clamp(gather_honour_ready_count(g), 0, 255))
 	return m
 }
 
@@ -1465,6 +1696,50 @@ gather_db_record_dm :: proc(g: ^Gather, sv: ^Server, reason: string) -> bool {
 			gdb_finalize(stmt)
 			if !good { ok = false; break }
 		}
+	}
+	if ok do ok = gather_db_commit(&g.db)
+	if !ok do gather_db_rollback(&g.db)
+	return ok
+}
+
+// ---------------------------------------------------------------------------------
+// Writing a gather's honour picks
+
+// One row per pick: the voter's account, the target's account and which category.
+// Optional picks write nothing; the pair is unique per match by the table's primary key.
+@(private = "file")
+gather_db_save_honours :: proc(g: ^Gather) -> bool {
+	if g.db.conn == nil || g.match_id == 0 do return false
+	if !gather_db_begin(&g.db) do return false
+	ok := true
+	now := i64(time.to_unix_seconds(time.now()))
+	for i in 0 ..< g.roster_count {
+		voter := g.roster[i]
+		voter_account := g.series_accounts[voter]
+		if voter_account == 0 do continue
+		for category in 0 ..< 2 {
+			as_honour := category == 0
+			pick := g.honour_pick[voter] if as_honour else g.dishonour_pick[voter]
+			if pick == net.GATHER_HONOUR_NONE do continue
+			target := int(pick)
+			if target >= MAX_PLAYERS || target == int(voter) || !gather_roster_has(g, target) do continue
+			target_account := g.series_accounts[target]
+			if target_account == 0 do continue
+			kind := "honour" if as_honour else "dishonour"
+			stmt, prepared := gdb_prepare(g.db.conn, `
+				INSERT INTO gather_honours (match_id, voter_account_id, target_account_id, kind, created_at)
+				VALUES (?, ?, ?, ?, ?)`)
+			if !prepared { ok = false; break }
+			good := gdb_bind_i64(stmt, 1, g.match_id) &&
+				gdb_bind_i64(stmt, 2, voter_account) &&
+				gdb_bind_i64(stmt, 3, target_account) &&
+				gdb_bind_text(stmt, 4, kind) &&
+				gdb_bind_i64(stmt, 5, now)
+			if good do _, good = gdb_step(stmt)
+			gdb_finalize(stmt)
+			if !good { ok = false; break }
+		}
+		if !ok do break
 	}
 	if ok do ok = gather_db_commit(&g.db)
 	if !ok do gather_db_rollback(&g.db)

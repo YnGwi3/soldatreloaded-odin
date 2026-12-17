@@ -92,6 +92,8 @@ Line :: struct {
 	gather_pool: network.Msg_Gather_Pool, // its ten maps, on joining it
 	gather_known: bool, // a Gather_State has come: this is the gather server
 	gather_pool_known: bool,
+	gather_summary: network.Msg_Gather_Summary, // the series' player totals, for the stats screen
+	gather_summary_known: bool, // a Gather_Summary has come
 	playback:    bool, // a demo plays: joined with no line
 	said:        sa.Small_Array(SAID_KEPT, Said), // for the HUD's console, oldest first; the oldest goes when full
 	status:      Said, // the last thing said, for the menu
@@ -138,6 +140,8 @@ line_connect :: proc(n: ^Line, address: string, hello: network.Msg_Hello) {
 	n.gather_pool = {}
 	n.gather_known = false
 	n.gather_pool_known = false
+	n.gather_summary = {}
+	n.gather_summary_known = false
 	sa.clear(&n.inbox)
 	utils.short_string_set(&n.address, fmt.tprintf("%s:%d", host, port))
 	say(n, .Plain, "Connecting to %s...", utils.short_string_text(&n.address))
@@ -167,6 +171,8 @@ line_disconnect :: proc(n: ^Line) {
 		n.vote = {}
 		n.texts = {}
 		n.gather_known = false
+		n.gather_summary = {}
+		n.gather_summary_known = false
 		return
 	}
 	if n.link.host == nil do return
@@ -176,6 +182,8 @@ line_disconnect :: proc(n: ^Line) {
 	n.vote = {}
 	n.texts = {}
 	n.gather_known = false
+	n.gather_summary = {}
+	n.gather_summary_known = false
 	fetch_stop(&n.fetch)
 	say(n, .Plain, "Disconnected")
 }
@@ -251,6 +259,8 @@ line_play :: proc(n: ^Line, slot: sim.Soldier_Id) {
 	n.gather_pool = {}
 	n.gather_known = false
 	n.gather_pool_known = false
+	n.gather_summary = {}
+	n.gather_summary_known = false
 	n.vote_seq = 0
 	n.hostname = {}
 	sa.clear(&n.inbox)
@@ -457,6 +467,12 @@ heard :: proc(n: ^Line, game: ^sim.Game, data: []u8) {
 		if !network.buffer_done(&b) do return
 		n.gather = m
 		n.gather_known = true
+	case .Gather_Summary:
+		m: network.Msg_Gather_Summary
+		network.msg_gather_summary(&b, &m)
+		if !network.buffer_done(&b) do return
+		n.gather_summary = m
+		n.gather_summary_known = true
 	case .Map_Reply:
 		m: network.Msg_Map_Reply
 		network.msg_map_reply(&b, &m)
@@ -493,11 +509,12 @@ heard :: proc(n: ^Line, game: ^sim.Game, data: []u8) {
 	}
 }
 
-// A gather action to the server: join or leave its queue, or vote for a map. False if
-// there is no live server to tell.
-line_gather_action :: proc(n: ^Line, action: network.Gather_Action, map_index: u8 = 0) -> bool {
+// A gather action to the server: join or leave its queue, vote for a map, pick an honour
+// or dishonour target (a roster slot, or GATHER_HONOUR_NONE to clear the pick), or say
+// ready. False if there is no live server to tell.
+line_gather_action :: proc(n: ^Line, action: network.Gather_Action, map_index: u8 = 0, target: u8 = network.GATHER_HONOUR_NONE) -> bool {
 	if !line_live(n) do return false
-	m := network.Msg_Gather_Action{action = action, map_index = map_index}
+	m := network.Msg_Gather_Action{action = action, map_index = map_index, target = target}
 	return network.net_send_message(n.link.peer, .Gather_Action, network.msg_gather_action, &m)
 }
 
