@@ -284,6 +284,20 @@ summary { cursor: pointer; font-weight: 700; color: var(--text); }
 summary::marker { color: var(--accent); }
 details p { margin: 10px 0 0; color: var(--muted); font-size: 0.93rem; }
 
+/* Roadmap */
+.roadmap-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.roadmap-card { display: flex; flex-direction: column; gap: 8px; background: linear-gradient(160deg, var(--surface-2), var(--surface)); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 20px 18px; }
+.roadmap-card:hover { border-color: var(--line-strong); }
+.roadmap-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.roadmap-head h3 { margin: 0; font-size: 1.05rem; }
+.roadmap-card p { margin: 0; color: var(--muted); font-size: 0.9rem; line-height: 1.55; }
+.roadmap-card .roadmap-note { margin-top: auto; padding-top: 4px; color: var(--faint); font-size: 0.78rem; }
+.status-badge { display: inline-flex; align-items: center; flex: none; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line-strong); background: rgba(255, 255, 255, 0.04); font-size: 0.66rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
+.status-next { color: var(--green); border-color: rgba(61, 220, 151, 0.35); background: rgba(61, 220, 151, 0.1); }
+.status-progress { color: var(--accent); border-color: rgba(246, 189, 65, 0.35); background: rgba(246, 189, 65, 0.1); }
+.status-planned { color: var(--muted); }
+.status-insights { color: var(--cyan); border-color: rgba(76, 201, 240, 0.35); background: rgba(76, 201, 240, 0.1); }
+
 /* Profile */
 .profile-head { display: flex; align-items: center; gap: 20px; }
 .profile-title { min-width: 0; }
@@ -427,6 +441,7 @@ details p { margin: 10px 0 0; color: var(--muted); font-size: 0.93rem; }
   .map-card { min-height: 0; }
   .fact-grid { grid-template-columns: 1fr 1fr; }
   .role-grid, .map-list { grid-template-columns: 1fr; }
+  .roadmap-grid { grid-template-columns: 1fr; }
   .player-grid { grid-template-columns: 1fr; }
   .metric-grid { grid-template-columns: 1fr 1fr; }
   .profile-head { flex-wrap: wrap; }

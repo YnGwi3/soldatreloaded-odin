@@ -136,3 +136,18 @@ CREATE TABLE IF NOT EXISTS deathmatch_stats (
 );
 
 CREATE INDEX IF NOT EXISTS deathmatch_stats_account ON deathmatch_stats(account_id);
+
+-- Honour votes cast at the end of a completed gather. Each voter can pick one player to
+-- honour and one to dishonour; the primary key allows at most one vote of each kind per
+-- voter per gather. A player's honour score is the honours they received minus the
+-- dishonours they received.
+CREATE TABLE IF NOT EXISTS gather_honours (
+	match_id          INTEGER NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+	voter_account_id  INTEGER NOT NULL REFERENCES accounts(id),
+	target_account_id INTEGER NOT NULL REFERENCES accounts(id),
+	kind              TEXT NOT NULL CHECK (kind IN ('honour', 'dishonour')),
+	created_at        INTEGER NOT NULL,
+	PRIMARY KEY (match_id, voter_account_id, kind)
+);
+
+CREATE INDEX IF NOT EXISTS gather_honours_target ON gather_honours(target_account_id, kind);

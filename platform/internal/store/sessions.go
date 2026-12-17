@@ -19,14 +19,15 @@ func (s *Store) CreateSession(ctx context.Context, accountID int64, tokenHash []
 // one that expired (which is deleted on the way out).
 func (s *Store) SessionAccount(ctx context.Context, tokenHash []byte, now int64) (Account, error) {
 	row := s.db.QueryRowContext(ctx, `
-		SELECT a.id, a.username, a.mmr, a.mmr_games, a.created_at, a.last_seen_at, s.expires_at
+		SELECT `+accountColumns+`, s.expires_at
 		FROM sessions s JOIN accounts a ON a.id = s.account_id
+		`+accountHonourJoin+`
 		WHERE s.token_hash = ?`, tokenHash)
 	var (
 		a       Account
 		expires int64
 	)
-	if err := row.Scan(&a.ID, &a.Username, &a.MMR, &a.MMRGames, &a.CreatedAt, &a.LastSeenAt, &expires); err != nil {
+	if err := row.Scan(accountScanTargets(&a, &expires)...); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Account{}, ErrSessionGone
 		}
@@ -36,6 +37,7 @@ func (s *Store) SessionAccount(ctx context.Context, tokenHash []byte, now int64)
 		_, _ = s.db.ExecContext(ctx, `DELETE FROM sessions WHERE token_hash = ?`, tokenHash)
 		return Account{}, ErrSessionGone
 	}
+	a.HonourScore = a.Honour - a.Dishonour
 	return a, nil
 }
 

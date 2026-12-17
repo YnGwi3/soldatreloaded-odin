@@ -42,32 +42,66 @@ func (s *Store) Close() error { return s.db.Close() }
 
 func (s *Store) DB() *sql.DB { return s.db }
 
-// Account is a player's login and rating. Username is unique case-insensitively.
+// Account is a player's login, rating and received honour totals. Username is unique
+// case-insensitively. Honour and Dishonour count the votes received, and HonourScore is
+// honour minus dishonour.
 type Account struct {
-	ID         int64  `json:"id"`
-	Username   string `json:"username"`
-	MMR        int    `json:"mmr"`
-	MMRGames   int    `json:"mmr_games"`
-	CreatedAt  int64  `json:"created_at"`
-	LastSeenAt int64  `json:"last_seen_at"`
+	ID          int64  `json:"id"`
+	Username    string `json:"username"`
+	MMR         int    `json:"mmr"`
+	MMRGames    int    `json:"mmr_games"`
+	CreatedAt   int64  `json:"created_at"`
+	LastSeenAt  int64  `json:"last_seen_at"`
+	Honour      int    `json:"honour"`
+	Dishonour   int    `json:"dishonour"`
+	HonourScore int    `json:"honour_score"`
+}
+
+// accountColumns is the SELECT list every query feeding Account uses. Such queries alias
+// accounts to a and include accountHonourJoin, so the honour totals are always filled in.
+const accountColumns = `a.id, a.username, a.mmr, a.mmr_games, a.created_at, a.last_seen_at,
+		COALESCE(h.honours, 0), COALESCE(h.dishonours, 0)`
+
+// accountHonourJoin sums each account's received honours and dishonours over
+// gather_honours. Accounts with no votes get zeroes from the COALESCEs in accountColumns.
+const accountHonourJoin = `LEFT JOIN (
+		SELECT target_account_id,
+		       SUM(CASE WHEN kind = 'honour' THEN 1 ELSE 0 END) AS honours,
+		       SUM(CASE WHEN kind = 'dishonour' THEN 1 ELSE 0 END) AS dishonours
+		FROM gather_honours
+		GROUP BY target_account_id
+	) h ON h.target_account_id = a.id`
+
+// accountScanTargets is the scan order matching accountColumns, followed by the extra
+// columns a query selects after them.
+func accountScanTargets(a *Account, extra ...any) []any {
+	targets := []any{&a.ID, &a.Username, &a.MMR, &a.MMRGames, &a.CreatedAt, &a.LastSeenAt, &a.Honour, &a.Dishonour}
+	return append(targets, extra...)
 }
 
 func scanAccount(row interface{ Scan(...any) error }) (Account, error) {
 	var a Account
-	err := row.Scan(&a.ID, &a.Username, &a.MMR, &a.MMRGames, &a.CreatedAt, &a.LastSeenAt)
-	return a, err
+	if err := row.Scan(accountScanTargets(&a)...); err != nil {
+		return Account{}, err
+	}
+	a.HonourScore = a.Honour - a.Dishonour
+	return a, nil
 }
 
 func (s *Store) AccountByID(ctx context.Context, id int64) (Account, error) {
 	return scanAccount(s.db.QueryRowContext(ctx, `
-		SELECT id, username, mmr, mmr_games, created_at, last_seen_at
-		FROM accounts WHERE id = ?`, id))
+		SELECT `+accountColumns+`
+		FROM accounts a
+		`+accountHonourJoin+`
+		WHERE a.id = ?`, id))
 }
 
 func (s *Store) AccountByUsername(ctx context.Context, username string) (Account, error) {
 	return scanAccount(s.db.QueryRowContext(ctx, `
-		SELECT id, username, mmr, mmr_games, created_at, last_seen_at
-		FROM accounts WHERE username = ? COLLATE NOCASE`, username))
+		SELECT `+accountColumns+`
+		FROM accounts a
+		`+accountHonourJoin+`
+		WHERE a.username = ? COLLATE NOCASE`, username))
 }
 
 // CreateAccount returns ErrUsernameTaken when the name is already held.
@@ -104,9 +138,10 @@ func (s *Store) Leaderboard(ctx context.Context, limit int) ([]Account, error) {
 		limit = 50
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, username, mmr, mmr_games, created_at, last_seen_at
-		FROM accounts
-		ORDER BY mmr DESC, mmr_games DESC, username COLLATE NOCASE
+		SELECT `+accountColumns+`
+		FROM accounts a
+		`+accountHonourJoin+`
+		ORDER BY a.mmr DESC, a.mmr_games DESC, a.username COLLATE NOCASE
 		LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
@@ -141,7 +176,7 @@ func (s *Store) DeathmatchLeaderboard(ctx context.Context, limit int) ([]Deathma
 		limit = 50
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT a.id, a.username, a.mmr, a.mmr_games, a.created_at, a.last_seen_at,
+		SELECT `+accountColumns+`,
 		       totals.kills, totals.deaths, totals.rounds
 		FROM (
 			SELECT account_id,
@@ -151,6 +186,7 @@ func (s *Store) DeathmatchLeaderboard(ctx context.Context, limit int) ([]Deathma
 			GROUP BY account_id
 		) totals
 		JOIN accounts a ON a.id = totals.account_id
+		`+accountHonourJoin+`
 		ORDER BY totals.kills DESC, totals.deaths ASC, a.username COLLATE NOCASE
 		LIMIT ?`, limit)
 	if err != nil {
@@ -160,10 +196,10 @@ func (s *Store) DeathmatchLeaderboard(ctx context.Context, limit int) ([]Deathma
 	out := make([]DeathmatchEntry, 0)
 	for rows.Next() {
 		var e DeathmatchEntry
-		if err := rows.Scan(&e.Account.ID, &e.Account.Username, &e.Account.MMR, &e.Account.MMRGames,
-			&e.Account.CreatedAt, &e.Account.LastSeenAt, &e.Kills, &e.Deaths, &e.Rounds); err != nil {
+		if err := rows.Scan(accountScanTargets(&e.Account, &e.Kills, &e.Deaths, &e.Rounds)...); err != nil {
 			return nil, err
 		}
+		e.Account.HonourScore = e.Account.Honour - e.Account.Dishonour
 		e.KDRatio = ratio(e.Kills, e.Deaths)
 		out = append(out, e)
 	}

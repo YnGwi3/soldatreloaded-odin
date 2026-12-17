@@ -5,7 +5,8 @@ of three, best of three maps, with a team map vote and a full stat sheet saved t
 shared database. While the gather is idle, signed-in players can also play the
 **waiting-room deathmatch**, a teamless free-for-all with no kill limit, five minutes
 per random map and its own kills-ranked ladder. This document is the reference for both
-formats and for how the server implements them.
+formats, the post-gather **honour** and **stats** screens, and how the server implements
+them.
 
 The in-game version of this guide, with the map notes and competitive advice, is the
 website's **How to play** page (`platform/internal/web/templates/tutorial.html`).
@@ -28,7 +29,9 @@ website's **How to play** page (`platform/internal/web/templates/tutorial.html`)
 
 The gather server hosts **one gather at a time**. While the queue is open, a signed-in
 player can join or leave it. The first six in the queue form the next gather; the queue
-is then closed until the gather has finished and its result has stood for 15 seconds.
+is then closed until the gather has finished and its 45-second honour screen and
+30-second stats screen have run. All six ready on the honour screen ends that wait
+early.
 
 The server splits the six into teams of three by choosing the split whose two MMR sums
 are closest. The highest-MMR player on each team is that team's captain. One team is
@@ -57,9 +60,35 @@ Only completed gathers count toward profiles and MMR.
 
 If a player disconnects while the gather is in its vote, a map, or the decider
 transition, the gather is **voided**: no stats and no MMR changes count, and the queue
-opens again. Disconnecting after the result has been written (the 15-second results
-screen) does not void it. A queue player who leaves before the six are locked in is
-simply removed from the queue.
+opens again. Disconnecting after the series is decided, when the honour screen opens,
+does not void it. Honour picks a player made before leaving still count. A queue player
+who leaves before the six are locked in is simply removed from the queue.
+
+### Honour and the stats screen
+
+When the series is decided, the server opens a 45-second **honour** screen instead of
+returning to the queue. Each player sees the other five players as gosteks with the
+weapons they finished with, and can give one **honour** and one **dishonour** to any of
+them, teammate or opponent. Both picks are optional; a player cannot give both to the
+same person. Clicking another player in the Honour or Dishonour mode selects them, and
+clicking them again clears the pick. **Continue** locks the picks. The screen moves on
+as soon as every player still in the gather has continued, or when the 45 seconds run
+out.
+
+The picks are written to `gather_honours`, one row per honour or dishonour given. The
+website's gather leaderboard shows a separate **Honour** score: honours received minus
+dishonours received. Player profiles show the received counts and the score, and
+`/api/me`, `/api/players/{username}` and the leaderboard API include `honour`,
+`dishonour` and `honour_score` on the account. Honour does not affect MMR or the
+leaderboard order.
+
+The **stats screen** follows for 30 seconds. It shows the series result and maps, each
+team's totals, and every player's series totals for kills, deaths, K/D, damage
+dealt/taken, captures, flag grabs and returns, headshots, accuracy and the honour and
+dishonour they received. The numbers are every map's `player_map_stats` added up, sent
+to the clients in a `Gather_Summary` message. MVP selection is not part of this screen
+yet; the roadmap covers it. When the stats screen ends the queue reopens, and the
+waiting room returns to a paused deathmatch map.
 
 ### Waiting-room deathmatch
 
@@ -148,6 +177,10 @@ The waiting-room deathmatch records its own round and player rows:
 account and round). The DM ranking and profile block sum those rows; no gather queries or
 MMR touch them.
 
+The honour screen writes `gather_honours` (the match, voter, target, `honour` or
+`dishonour`, and when it was given). The gather leaderboard's Honour column and the
+profile's honour counts aggregate those rows; they never change MMR.
+
 ### MMR
 
 Every account starts at **1000 MMR**. After a completed gather:
@@ -180,6 +213,9 @@ with `CREATE TABLE IF NOT EXISTS` so it can also start alone. Keep the two in st
   duration and why it ended.
 - `deathmatch_stats` — one row per player per deathmatch round, with kills, deaths,
   damage, headshots and shots.
+- `gather_honours` — one row per honour or dishonour given after a gather, with the
+  match, voter, target, category and time. At most one honour and one dishonour per
+  voter per match; picks are optional.
 
 Only `completed` matches count in profile queries. Stale `live` rows are marked
 `aborted` when a gather server starts, and a voided gather is marked `aborted`
@@ -218,7 +254,7 @@ commands. Two things differ:
 
 - `/team` is refused; teams are set by the gather.
 - The ordinary team menu is closed on a gather server; the gather panel is the
-  queue/vote/results interface.
+  queue, vote, honour and stats interface.
 
 Use `Y` for team chat, `V` for radio, `F1` for the scoreboard and `Tab` for the weapons
 menu. See the website's tutorial for the full default key list.
@@ -227,9 +263,9 @@ menu. See the website's tutorial for the full default key list.
 
 | File | Role |
 |---|---|
-| `core/network/message.odin` | wire messages: `Gather_Pool`, `Gather_State`, `Gather_Action`, and the account token in `Hello` |
+| `core/network/message.odin` | wire messages: `Gather_Pool`, `Gather_State`, `Gather_Action`, `Gather_Summary`, and the account token in `Hello` |
 | `platform/internal/store/schema.sql` | shared database schema |
-| `apps/server/gather.odin` | queue, team balancing, votes, Bo3/decider, stats, MMR, database writes |
+| `apps/server/gather.odin` | queue, team balancing, votes, Bo3/decider, honour, stats, MMR, database writes |
 | `apps/server/gather_db.odin` | direct SQLite helpers and session authentication |
 | `apps/server/gather_schema.odin` | Odin copy of the schema |
 | `apps/server/gather_test.odin` | real-socket integration tests |

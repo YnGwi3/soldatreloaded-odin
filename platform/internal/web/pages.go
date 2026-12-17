@@ -63,6 +63,16 @@ func (s *Server) pageTutorial(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+type roadmapData struct {
+	Base
+}
+
+func (s *Server) pageRoadmap(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, "roadmap", http.StatusOK, roadmapData{
+		Base: s.baseFor(w, r, "Roadmap — Soldat Reloaded", "Everything requested for Soldat Reloaded and where it stands: rope and shuriken in gathers, the honour system, the post-gather stats screen, clans and friends, new weapons, waiting-room modes and more."),
+	})
+}
+
 type leaderboardData struct {
 	Base
 	Entries    []leaderEntry

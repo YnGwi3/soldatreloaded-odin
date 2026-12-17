@@ -318,8 +318,12 @@ func TestSchemaUpgradesExistingDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Simulate a database created before the waiting-room deathmatch existed.
-	for _, stmt := range []string{`DROP TABLE deathmatch_stats`, `DROP TABLE deathmatch_rounds`} {
+	bob, err := st.CreateAccount(ctx, "Bob", "hash", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Simulate a database created before deathmatch and honours existed.
+	for _, stmt := range []string{`DROP TABLE gather_honours`, `DROP TABLE deathmatch_stats`, `DROP TABLE deathmatch_rounds`} {
 		if _, err := st.DB().ExecContext(ctx, stmt); err != nil {
 			t.Fatalf("%s: %v", stmt, err)
 		}
@@ -348,6 +352,16 @@ func TestSchemaUpgradesExistingDatabase(t *testing.T) {
 	if err != nil || dm.Rounds != 1 || dm.Kills != 3 || dm.Deaths != 1 || dm.KDRatio != 3 {
 		t.Fatalf("deathmatch totals after upgrade: %+v %v", dm, err)
 	}
+	if _, err := st.DB().ExecContext(ctx, `INSERT INTO matches (id, started_at, ended_at, status) VALUES (1, ?, ?, 'completed')`, now, now+1800); err != nil {
+		t.Fatalf("insert match after upgrade: %v", err)
+	}
+	if _, err := st.DB().ExecContext(ctx, `INSERT INTO gather_honours (match_id, voter_account_id, target_account_id, kind, created_at) VALUES (1, ?, ?, 'honour', ?)`, bob.ID, alice.ID, now+1810); err != nil {
+		t.Fatalf("insert honour after upgrade: %v", err)
+	}
+	upgraded, err := st.AccountByID(ctx, alice.ID)
+	if err != nil || upgraded.Honour != 1 || upgraded.Dishonour != 0 || upgraded.HonourScore != 1 {
+		t.Fatalf("honour totals after upgrade: %+v %v", upgraded, err)
+	}
 }
 
 func TestOdinSchemaCopyMatchesSQL(t *testing.T) {
@@ -367,17 +381,19 @@ func TestOdinSchemaCopyMatchesSQL(t *testing.T) {
 	if got != want {
 		t.Fatal("apps/server/gather_schema.odin is out of step with platform/internal/store/schema.sql")
 	}
-	for _, table := range []string{"deathmatch_rounds", "deathmatch_stats"} {
+	for _, table := range []string{"deathmatch_rounds", "deathmatch_stats", "gather_honours"} {
 		if !strings.Contains(got, "CREATE TABLE IF NOT EXISTS "+table+" (") {
 			t.Fatalf("Odin schema copy is missing table %s", table)
 		}
 	}
-	// The DM tables must be present with their indexes in the Go schema too.
+	// The DM and honour tables must be present with their indexes in the Go schema too.
 	for _, want := range []string{
 		"CREATE TABLE IF NOT EXISTS deathmatch_rounds (",
 		"CREATE TABLE IF NOT EXISTS deathmatch_stats (",
 		"CREATE INDEX IF NOT EXISTS deathmatch_rounds_ended ON deathmatch_rounds(ended_at DESC);",
 		"CREATE INDEX IF NOT EXISTS deathmatch_stats_account ON deathmatch_stats(account_id);",
+		"CREATE TABLE IF NOT EXISTS gather_honours (",
+		"CREATE INDEX IF NOT EXISTS gather_honours_target ON gather_honours(target_account_id, kind);",
 	} {
 		if !containsSchemaLine(want) {
 			t.Fatalf("schema.sql is missing %q", want)
@@ -410,4 +426,206 @@ func normalizeSchema(sqlText string) string {
 		lines = append(lines, line)
 	}
 	return strings.Join(lines, "\n")
+}
+
+func TestHonourTotalsOnAccountQueries(t *testing.T) {
+	st := openTest(t)
+	ctx := context.Background()
+	now := int64(1_800_000_000)
+	mustExec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := st.DB().ExecContext(ctx, sql, args...); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	mustCreate := func(name string) Account {
+		t.Helper()
+		a, err := st.CreateAccount(ctx, name, "hash", now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	alice := mustCreate("Alice")
+	bob := mustCreate("Bob")
+	carol := mustCreate("Carol")
+	dave := mustCreate("Dave")
+	eve := mustCreate("Eve")
+	if alice.Honour != 0 || alice.Dishonour != 0 || alice.HonourScore != 0 {
+		t.Fatalf("new account honour: %+v", alice)
+	}
+	// Bob tops the ladder on MMR even though he has the worst honour score, so the
+	// tests below prove honour does not disturb the gather ordering.
+	mustExec(`UPDATE accounts SET mmr = 1250 WHERE id = ?`, bob.ID)
+
+	// Votes hang off completed gathers. A voter may cast one honour and one dishonour
+	// per gather, so Alice and Carol each cast both kinds in match 1.
+	mustExec(`INSERT INTO matches (id, started_at, ended_at, status, maps_played, winner_team) VALUES
+		(1, ?, ?, 'completed', 2, 'alpha'), (2, ?, ?, 'completed', 2, 'bravo')`,
+		now, now+1800, now+3600, now+5400)
+	mustExec(`INSERT INTO gather_honours (match_id, voter_account_id, target_account_id, kind, created_at) VALUES
+		(1, ?, ?, 'honour', ?),
+		(1, ?, ?, 'honour', ?),
+		(1, ?, ?, 'honour', ?),
+		(1, ?, ?, 'dishonour', ?),
+		(1, ?, ?, 'dishonour', ?),
+		(1, ?, ?, 'dishonour', ?),
+		(2, ?, ?, 'honour', ?),
+		(2, ?, ?, 'honour', ?),
+		(2, ?, ?, 'dishonour', ?),
+		(2, ?, ?, 'honour', ?)`,
+		bob.ID, alice.ID, now,
+		carol.ID, alice.ID, now,
+		alice.ID, carol.ID, now,
+		dave.ID, alice.ID, now,
+		alice.ID, bob.ID, now,
+		carol.ID, bob.ID, now,
+		bob.ID, alice.ID, now,
+		dave.ID, bob.ID, now,
+		carol.ID, bob.ID, now,
+		alice.ID, dave.ID, now)
+
+	// Alice 3/1 (+2), Bob 1/3 (-2), Carol 1/0 (+1), Dave 1/0 (+1), Eve 0/0 (0).
+	type wantHonour struct{ honour, dishonour, score int }
+	want := map[string]wantHonour{
+		"Alice": {3, 1, 2},
+		"Bob":   {1, 3, -2},
+		"Carol": {1, 0, 1},
+		"Dave":  {1, 0, 1},
+		"Eve":   {0, 0, 0},
+	}
+	check := func(where string, a Account) {
+		t.Helper()
+		w := want[a.Username]
+		if a.Honour != w.honour || a.Dishonour != w.dishonour || a.HonourScore != w.score {
+			t.Fatalf("%s honour totals for %s: got %d/%d/%d, want %d/%d/%d",
+				where, a.Username, a.Honour, a.Dishonour, a.HonourScore, w.honour, w.dishonour, w.score)
+		}
+	}
+
+	for _, a := range []Account{alice, bob, carol, dave, eve} {
+		got, err := st.AccountByID(ctx, a.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check("AccountByID", got)
+	}
+	got, err := st.AccountByUsername(ctx, "aLiCe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("AccountByUsername", got)
+
+	// The ladder is still ordered by MMR, with honour totals filled in for every row.
+	board, err := st.Leaderboard(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(board) != 5 {
+		t.Fatalf("leaderboard accounts: %d", len(board))
+	}
+	if board[0].Username != "Bob" || board[1].Username != "Alice" {
+		t.Fatalf("leaderboard order: %+v", board)
+	}
+	for _, a := range board {
+		check("Leaderboard", a)
+	}
+
+	// SessionAccount feeds the account used by the site header and /api/me.
+	tokenHash := []byte("01234567890123456789012345678901")
+	if err := st.CreateSession(ctx, alice.ID, tokenHash, now, now+600, "test"); err != nil {
+		t.Fatal(err)
+	}
+	session, err := st.SessionAccount(ctx, tokenHash, now+1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("SessionAccount", session)
+
+	// Profiles carry the account, so /api/me, /api/players and the player page do too.
+	profile, err := st.ProfileByID(ctx, bob.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("ProfileByID", profile.Account)
+	profile, err = st.ProfileByUsername(ctx, "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("ProfileByUsername", profile.Account)
+
+	// Deathmatch leaderboard entries include the account fields, honours included.
+	mustExec(`INSERT INTO deathmatch_rounds (id, map_name, started_at, ended_at, reason) VALUES (1, 'Arena', ?, ?, 'time')`, now, now+300)
+	mustExec(`INSERT INTO deathmatch_stats (round_id, account_id, username, kills, deaths) VALUES (1, ?, 'Alice', 5, 1), (1, ?, 'Bob', 2, 4)`, alice.ID, bob.ID)
+	dm, err := st.DeathmatchLeaderboard(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(dm) != 2 {
+		t.Fatalf("deathmatch leaderboard: %+v", dm)
+	}
+	check("DeathmatchLeaderboard", dm[0].Account)
+	check("DeathmatchLeaderboard", dm[1].Account)
+
+	// The JSON contract the APIs expose.
+	raw, err := json.Marshal(dm[0].Account)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"honour":3,"dishonour":1,"honour_score":2`) {
+		t.Fatalf("account JSON missing honour fields: %s", raw)
+	}
+}
+
+func TestGatherHonoursSchemaConstraints(t *testing.T) {
+	st := openTest(t)
+	ctx := context.Background()
+	now := int64(1_800_000_000)
+	alice, err := st.CreateAccount(ctx, "Alice", "hash", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob, err := st.CreateAccount(ctx, "Bob", "hash", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := st.DB().ExecContext(ctx, sql, args...); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	mustExec(`INSERT INTO matches (id, started_at, ended_at, status) VALUES (1, ?, ?, 'completed')`, now, now+1800)
+
+	// kind only accepts honour and dishonour.
+	if _, err := st.DB().ExecContext(ctx, `INSERT INTO gather_honours (match_id, voter_account_id, target_account_id, kind, created_at) VALUES (1, ?, ?, 'bogus', ?)`, bob.ID, alice.ID, now); err == nil {
+		t.Fatal("invalid honour kind was accepted")
+	}
+	// One honour per voter per match: the primary key rejects a second one ...
+	mustExec(`INSERT INTO gather_honours (match_id, voter_account_id, target_account_id, kind, created_at) VALUES (1, ?, ?, 'honour', ?)`, bob.ID, alice.ID, now)
+	if _, err := st.DB().ExecContext(ctx, `INSERT INTO gather_honours (match_id, voter_account_id, target_account_id, kind, created_at) VALUES (1, ?, ?, 'honour', ?)`, bob.ID, bob.ID, now); err == nil {
+		t.Fatal("a second honour from the same voter in the same match was accepted")
+	}
+	// ... while the same voter can still cast one dishonour in that match.
+	mustExec(`INSERT INTO gather_honours (match_id, voter_account_id, target_account_id, kind, created_at) VALUES (1, ?, ?, 'dishonour', ?)`, bob.ID, alice.ID, now)
+	// Missing matches and accounts are refused by the foreign keys.
+	if _, err := st.DB().ExecContext(ctx, `INSERT INTO gather_honours (match_id, voter_account_id, target_account_id, kind, created_at) VALUES (99, ?, ?, 'honour', ?)`, bob.ID, alice.ID, now); err == nil {
+		t.Fatal("honour for a missing match was accepted")
+	}
+	if _, err := st.DB().ExecContext(ctx, `INSERT INTO gather_honours (match_id, voter_account_id, target_account_id, kind, created_at) VALUES (1, ?, 999, 'honour', ?)`, bob.ID, now); err == nil {
+		t.Fatal("honour for a missing target was accepted")
+	}
+	// Deleting the gather removes its votes and zeroes the totals.
+	mustExec(`DELETE FROM matches WHERE id = 1`)
+	var count int
+	if err := st.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM gather_honours`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("honour rows left after match delete: %d", count)
+	}
+	after, err := st.AccountByID(ctx, alice.ID)
+	if err != nil || after.Honour != 0 || after.Dishonour != 0 || after.HonourScore != 0 {
+		t.Fatalf("totals after cascade: %+v %v", after, err)
+	}
 }

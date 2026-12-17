@@ -50,7 +50,11 @@
           <div><dt>Maps played</dt><dd>{{$p.Stats.MapsPlayed}}</dd></div>
           <div><dt>Map record</dt><dd>{{$p.Stats.MapWins}}W – {{$p.Stats.MapDraws}}D – {{$p.Stats.MapLosses}}L</dd></div>
           <div><dt>Rated MMR games</dt><dd>{{$p.Account.MMRGames}}</dd></div>
+          <div><dt>Honours received</dt><dd>{{$p.Account.Honour}}</dd></div>
+          <div><dt>Dishonours received</dt><dd>{{$p.Account.Dishonour}}</dd></div>
+          <div><dt>Honour score</dt><dd>{{$p.Account.HonourScore}}</dd></div>
         </dl>
+        <p class="table-note">Honour score is honours received minus dishonours received from post-gather votes.</p>
       </section>
       <section class="panel">
         <h2>Totals</h2>

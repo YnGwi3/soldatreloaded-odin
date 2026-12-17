@@ -28,7 +28,7 @@ var templateFiles embed.FS
 var staticFiles embed.FS
 
 var pageNames = []string{
-	"home", "tutorial", "leaderboard", "player", "downloads", "servers", "login", "register", "notfound",
+	"home", "tutorial", "leaderboard", "roadmap", "player", "downloads", "servers", "login", "register", "notfound",
 }
 
 type Server struct {
@@ -118,6 +118,7 @@ func (s *Server) routes(static http.Handler) {
 	s.mux.HandleFunc("GET /{$}", s.pageHome)
 	s.mux.HandleFunc("GET /tutorial", s.pageTutorial)
 	s.mux.HandleFunc("GET /leaderboard", s.pageLeaderboard)
+	s.mux.HandleFunc("GET /roadmap", s.pageRoadmap)
 	s.mux.HandleFunc("GET /player/{username}", s.pagePlayer)
 	s.mux.HandleFunc("GET /downloads", s.pageDownloads)
 	s.mux.HandleFunc("GET /servers", s.pageServers)

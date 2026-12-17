@@ -16,6 +16,7 @@
       <li><a href="#setup">Account and setup</a></li>
       <li><a href="#queue">Queue and teams</a></li>
       <li><a href="#voting">Map voting</a></li>
+      <li><a href="#after-gather">Honour and stats</a></li>
       <li><a href="#ctf">How a map plays</a></li>
       <li><a href="#movement">Movement</a></li>
       <li><a href="#aim">Aiming</a></li>
@@ -63,7 +64,7 @@
       <ul class="check-list">
         <li>Your queue place is first come, first served. MMR only decides how the six are split.</li>
         <li>Only one gather runs at a time; additional players wait for the next queue.</li>
-        <li>If someone disconnects before the gather finishes, the gather is voided. No stats or MMR change.</li>
+        <li>If someone disconnects before the series is decided, the gather is voided. No stats or MMR change.</li>
       </ul>
     </section>
 
@@ -91,6 +92,18 @@
         <li><strong>Decider is random.</strong> If no team has two map wins after two maps, the server draws map three from the eight maps neither team picked. There is no vote for the decider.</li>
       </ul>
       <p>Use the minute well. It is the natural time to agree on a first route, decide who takes the alternative route, remind each other which side starts with the flag and settle who is defending first. The vote is binding once the timer ends; the map switches immediately.</p>
+    </section>
+
+    <section id="after-gather">
+      <h2>After a gather: honour and stats</h2>
+      <p>When the series is decided, the gather opens a 45-second <strong>honour</strong> screen instead of returning you straight to the queue. You see the other five players as gosteks with the weapons they finished with. Pick one player to <strong>honour</strong> and one to <strong>dishonour</strong>, from either team. Both picks are optional, and you cannot give both to the same player.</p>
+      <ul class="check-list">
+        <li><strong>Honour</strong> marks someone who stood out; <strong>dishonour</strong> marks someone who let the side down. Click a gostek to select it, click it again to clear, then press <strong>Continue</strong>.</li>
+        <li><strong>Everyone ready moves on early.</strong> Otherwise the screen waits for the 45-second timer. Picks still count if the timer runs out.</li>
+        <li><strong>Honour score.</strong> The <a href="/leaderboard">leaderboard</a> has a separate Honour column: honours received minus dishonours received. Your profile lists both counts. Honour never changes MMR.</li>
+      </ul>
+      <p>The <strong>stats screen</strong> follows for 30 seconds. It shows the series score and maps, each team's totals, and every player's totals across the series: kills, deaths, K/D, damage dealt and taken, captures, flag grabs and returns, headshots, accuracy, and the honour and dishonour they received. Use it to see where the game was won and who did the dirty work. MVP selection is coming later; see the <a href="/roadmap">roadmap</a>.</p>
+      <p>Leaving after the series is decided does not void the gather. The queue reopens when the stats screen ends, and the waiting room returns to a paused deathmatch map.</p>
     </section>
 
     <section id="ctf">
@@ -215,6 +228,10 @@
       <details>
         <summary>My stats are not updating.</summary>
         <p>Stats are written when a map or gather is completed. A voided gather, or one played as a guest on a public server, does not count toward your profile. Check that you signed in before queueing.</p>
+      </details>
+      <details>
+        <summary>What is coming next?</summary>
+        <p>The <a href="/roadmap">roadmap</a> lists what is being built and what is planned: rope and shuriken in gathers, the honour system and stats screen, MVP selection, clans and friends, waiting-room run and climb modes, new weapons and more.</p>
       </details>
     </section>
   </article>

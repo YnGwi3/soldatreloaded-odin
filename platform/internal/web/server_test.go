@@ -71,6 +71,7 @@ func TestPagesRender(t *testing.T) {
 		{"/tutorial", "How to play Soldat Reloaded gathers"},
 		{"/leaderboard", "Gather leaderboard"},
 		{"/leaderboard", "Deathmatch ranking"},
+		{"/roadmap", "Roadmap"},
 		{"/downloads", "https://github.com/example/soldat/releases/latest/download/soldatreloaded-linux.zip"},
 		{"/servers", "Public servers"},
 		{"/login", "Sign in to your account"},
@@ -477,5 +478,280 @@ func TestLeaderboardAndPlayerShowDeathmatch(t *testing.T) {
 	carol := body(t, resp)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(carol, "No deathmatch rounds yet.") {
 		t.Errorf("player page without rounds: %d", resp.StatusCode)
+	}
+}
+
+// seedHonourMatch inserts completed gather #1 and four votes: Bob and Carol honour
+// Alice, while Alice and Carol dishonour Bob. Alice ends on 2 honours and 0 dishonours
+// (+2), Bob on 0 honours and 2 dishonours (-2), Carol on nothing (0).
+func seedHonourMatch(t *testing.T, st *store.Store, aliceID, bobID, carolID int64) {
+	t.Helper()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := st.DB().Exec(sql, args...); err != nil {
+			t.Fatalf("seed honour: %v", err)
+		}
+	}
+	exec(`INSERT INTO matches (id, started_at, ended_at, status, maps_played, winner_team) VALUES (1, 1800000000, 1800001800, 'completed', 2, 'alpha')`)
+	exec(`INSERT INTO gather_honours (match_id, voter_account_id, target_account_id, kind, created_at) VALUES
+		(1, ?, ?, 'honour', 1800001810),
+		(1, ?, ?, 'honour', 1800001811),
+		(1, ?, ?, 'dishonour', 1800001812),
+		(1, ?, ?, 'dishonour', 1800001813)`,
+		bobID, aliceID, carolID, aliceID, aliceID, bobID, carolID, bobID)
+}
+
+func TestHonourScoreOnLeaderboardProfileAndAPI(t *testing.T) {
+	ts, _, st := newTestServer(t)
+	client := ts.Client()
+	alice := registerAccount(t, ts, "Alice", "correct horse battery")
+	bob := registerAccount(t, ts, "Bob", "correct horse battery")
+	carol := registerAccount(t, ts, "Carol", "correct horse battery")
+	seedHonourMatch(t, st, alice.Account.ID, bob.Account.ID, carol.Account.ID)
+	// Bob keeps the top MMR despite the worst honour score, so the gather ladder order
+	// is still by MMR and not by honour.
+	if _, err := st.DB().Exec(`UPDATE accounts SET mmr = 1300 WHERE id = ?`, bob.Account.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB().Exec(`UPDATE accounts SET mmr = 1200 WHERE id = ?`, alice.Account.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// /api/leaderboard: the account objects carry honour, dishonour and net score.
+	resp := get(t, client, ts.URL+"/api/leaderboard")
+	text := body(t, resp)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("leaderboard API: %d %s", resp.StatusCode, text)
+	}
+	var lb struct {
+		Players []struct {
+			Account store.Account `json:"account"`
+		} `json:"players"`
+	}
+	if err := json.Unmarshal([]byte(text), &lb); err != nil {
+		t.Fatalf("leaderboard API JSON: %v: %s", err, text)
+	}
+	if len(lb.Players) != 3 {
+		t.Fatalf("leaderboard players: %d %s", len(lb.Players), text)
+	}
+	if lb.Players[0].Account.Username != "Bob" || lb.Players[0].Account.Honour != 0 ||
+		lb.Players[0].Account.Dishonour != 2 || lb.Players[0].Account.HonourScore != -2 {
+		t.Fatalf("leaderboard first account: %+v", lb.Players[0].Account)
+	}
+	if lb.Players[1].Account.Username != "Alice" || lb.Players[1].Account.Honour != 2 ||
+		lb.Players[1].Account.Dishonour != 0 || lb.Players[1].Account.HonourScore != 2 {
+		t.Fatalf("leaderboard second account: %+v", lb.Players[1].Account)
+	}
+	if lb.Players[2].Account.Username != "Carol" || lb.Players[2].Account.Honour != 0 ||
+		lb.Players[2].Account.Dishonour != 0 || lb.Players[2].Account.HonourScore != 0 {
+		t.Fatalf("leaderboard third account: %+v", lb.Players[2].Account)
+	}
+	for _, want := range []string{
+		`"honour":2,"dishonour":0,"honour_score":2`,
+		`"honour":0,"dishonour":2,"honour_score":-2`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("leaderboard JSON missing %q: %s", want, text)
+		}
+	}
+
+	// /api/me and /api/players/{username} carry the same fields through Account.
+	meReq, _ := http.NewRequest("GET", ts.URL+"/api/me", nil)
+	meReq.Header.Set("Authorization", "Bearer "+alice.Token)
+	meResp, err := client.Do(meReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meText := body(t, meResp)
+	var me struct {
+		Account store.Account `json:"account"`
+	}
+	if err := json.Unmarshal([]byte(meText), &me); err != nil {
+		t.Fatalf("me JSON: %v: %s", err, meText)
+	}
+	if meResp.StatusCode != http.StatusOK || me.Account.Honour != 2 || me.Account.Dishonour != 0 || me.Account.HonourScore != 2 {
+		t.Fatalf("me account honour: %d %+v", meResp.StatusCode, me.Account)
+	}
+	resp = get(t, client, ts.URL+"/api/players/Bob")
+	playerText := body(t, resp)
+	var player struct {
+		Account store.Account `json:"account"`
+	}
+	if err := json.Unmarshal([]byte(playerText), &player); err != nil {
+		t.Fatalf("player API JSON: %v: %s", err, playerText)
+	}
+	if resp.StatusCode != http.StatusOK || player.Account.Honour != 0 || player.Account.Dishonour != 2 || player.Account.HonourScore != -2 {
+		t.Fatalf("player account honour: %d %+v", resp.StatusCode, player.Account)
+	}
+
+	// Deathmatch entries include the account fields too.
+	seedDeathmatch(t, st, alice.Account.ID, bob.Account.ID)
+	resp = get(t, client, ts.URL+"/api/deathmatch")
+	dmText := body(t, resp)
+	var dmBoard struct {
+		Entries []struct {
+			Account store.Account `json:"account"`
+		} `json:"entries"`
+	}
+	if err := json.Unmarshal([]byte(dmText), &dmBoard); err != nil {
+		t.Fatalf("deathmatch API JSON: %v: %s", err, dmText)
+	}
+	if resp.StatusCode != http.StatusOK || len(dmBoard.Entries) != 2 ||
+		dmBoard.Entries[0].Account.HonourScore != 2 || dmBoard.Entries[1].Account.HonourScore != -2 {
+		t.Fatalf("deathmatch account honour: %d %+v", resp.StatusCode, dmBoard.Entries)
+	}
+
+	// /leaderboard: an Honour column and note, with the MMR order untouched.
+	resp = get(t, client, ts.URL+"/leaderboard")
+	text = body(t, resp)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("leaderboard page: %d", resp.StatusCode)
+	}
+	dmAt := strings.Index(text, "Deathmatch ranking")
+	if dmAt < 0 {
+		t.Fatal("leaderboard page lost the deathmatch ranking")
+	}
+	gather := text[:dmAt]
+	for _, want := range []string{
+		`<th class="num">Honour</th>`,
+		"honours received",
+		"dishonours received",
+		`<td class="num">2</td>`,
+		`<td class="num">-2</td>`,
+	} {
+		if !strings.Contains(gather, want) {
+			t.Errorf("gather leaderboard missing %q", want)
+		}
+	}
+	bobAt := strings.Index(gather, `href="/player/Bob"`)
+	aliceAt := strings.Index(gather, `href="/player/Alice"`)
+	if bobAt < 0 || aliceAt < 0 || bobAt > aliceAt {
+		t.Errorf("gather leaderboard is no longer ordered by MMR: bob=%d alice=%d", bobAt, aliceAt)
+	}
+
+	// The player profile shows honours received, dishonours received and the net score.
+	resp = get(t, client, ts.URL+"/player/Alice")
+	profile := body(t, resp)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("Alice page: %d", resp.StatusCode)
+	}
+	for _, want := range []string{
+		"<dt>Honours received</dt><dd>2</dd>",
+		"<dt>Dishonours received</dt><dd>0</dd>",
+		"<dt>Honour score</dt><dd>2</dd>",
+		"honours received minus dishonours received",
+	} {
+		if !strings.Contains(profile, want) {
+			t.Errorf("Alice page missing %q", want)
+		}
+	}
+	resp = get(t, client, ts.URL+"/player/Bob")
+	bobText := body(t, resp)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("Bob page: %d", resp.StatusCode)
+	}
+	for _, want := range []string{
+		"<dt>Honours received</dt><dd>0</dd>",
+		"<dt>Dishonours received</dt><dd>2</dd>",
+		"<dt>Honour score</dt><dd>-2</dd>",
+	} {
+		if !strings.Contains(bobText, want) {
+			t.Errorf("Bob page missing %q", want)
+		}
+	}
+}
+
+func TestRoadmapPageContentAndNav(t *testing.T) {
+	ts, _, _ := newTestServer(t)
+	client := ts.Client()
+
+	// Every page has the Roadmap link in the header navigation and the footer.
+	resp := get(t, client, ts.URL+"/")
+	home := body(t, resp)
+	if got := strings.Count(home, `href="/roadmap"`); got != 2 {
+		t.Errorf("home page has %d Roadmap links, want nav and footer", got)
+	}
+
+	resp = get(t, client, ts.URL+"/roadmap")
+	text := body(t, resp)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("roadmap status: %d", resp.StatusCode)
+	}
+	if strings.Contains(text, "{{") || strings.Contains(text, "%!") {
+		t.Fatal("roadmap page has unfinished template output")
+	}
+	for _, want := range []string{
+		"<title>Roadmap — Soldat Reloaded</title>",
+		`<a href="/roadmap" aria-current="page">Roadmap</a>`,
+		"<h1>Roadmap</h1>",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("roadmap page missing %q", want)
+		}
+	}
+	// Groups appear in priority order.
+	last := -1
+	for _, marker := range []string{`id="next"`, `id="in-progress"`, `id="planned"`, `id="needs-insights"`} {
+		at := strings.Index(text, marker)
+		if at < 0 {
+			t.Fatalf("roadmap missing group %s", marker)
+		}
+		if at < last {
+			t.Fatalf("roadmap group %s is out of order", marker)
+		}
+		last = at
+	}
+	// Every requested item is present, with its status and player-facing details.
+	for _, want := range []string{
+		"Run mode in the waiting room", "Climb mode in the waiting room",
+		"Playable alone", "last priority", "needs design insights", "leaderboard",
+		"Factions, clans and friends", "Communists", "Fascists", "in-game chat",
+		"Clan gather queue", "Friend gather queue",
+		"Profile customization", "picture", "hobbies", "gender", "LGBTQIA+ friendly",
+		"Player pause commands", "!p", "!up", "Only the pauser can unpause",
+		"Admin panel", "soldat.c0ns.gripe/adminpanel", "ban players", "administer accounts",
+		"Rope and shuriken in gathers", "enabled in gathers", "First to add", "Next",
+		"New weapons", "homing missile", "land mines", "community-driven weapons",
+		"Dragonflies",
+		"Honour system", "post-gather honour and dishonour", "separate honour score", "In progress",
+		"Post-gather stats screen", "team and player stats",
+		"MVP selection", "Planned next", "formula",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("roadmap missing %q", want)
+		}
+	}
+	// The waiting-room solo modes sit in the needs-insights group.
+	insights := text[strings.Index(text, `id="needs-insights"`):]
+	for _, want := range []string{"Run mode in the waiting room", "Climb mode in the waiting room", "Playable alone · last priority."} {
+		if !strings.Contains(insights, want) {
+			t.Errorf("needs-insights group missing %q", want)
+		}
+	}
+	// Rope and shuriken is the first item in Next; the honour and stats work is in progress.
+	next := text[strings.Index(text, `id="next"`):strings.Index(text, `id="in-progress"`)]
+	if !strings.Contains(next, "Rope and shuriken in gathers") || strings.Contains(next, "MVP selection") {
+		t.Error("Next group should hold the first item only")
+	}
+	progress := text[strings.Index(text, `id="in-progress"`):strings.Index(text, `id="planned"`)]
+	for _, want := range []string{"Honour system", "Post-gather stats screen"} {
+		if !strings.Contains(progress, want) {
+			t.Errorf("in-progress group missing %q", want)
+		}
+	}
+	// The remaining requested features sit in Planned with their own badges.
+	planned := text[strings.Index(text, `id="planned"`):strings.Index(text, `id="needs-insights"`)]
+	for _, want := range []string{
+		"MVP selection", "Factions, clans and friends", "Clan gather queue", "Friend gather queue",
+		"Profile customization", "Player pause commands", "Admin panel", "New weapons", "Dragonflies",
+	} {
+		if !strings.Contains(planned, want) {
+			t.Errorf("planned group missing %q", want)
+		}
+	}
+	for _, badge := range []string{"status-next", "status-progress", "status-planned", "status-insights"} {
+		if !strings.Contains(text, badge) {
+			t.Errorf("roadmap has no %s badge", badge)
+		}
 	}
 }

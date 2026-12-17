@@ -16,6 +16,7 @@
             <th>#</th>
             <th>Player</th>
             <th class="num">MMR</th>
+            <th class="num">Honour</th>
             <th class="num">Gathers</th>
             <th class="num">W–D–L</th>
             <th class="num">Win%</th>
@@ -32,6 +33,7 @@
             <td class="rank">{{add $i 1}}</td>
             <td><a class="player-cell" href="/player/{{$e.Account.Username}}"><span class="avatar">{{initial $e.Account.Username}}</span>{{$e.Account.Username}}</a></td>
             <td class="num strong">{{$e.Account.MMR}}</td>
+            <td class="num">{{$e.Account.HonourScore}}</td>
             <td class="num">{{$e.Stats.Matches}}</td>
             <td class="num"><span class="wdl"><b>{{$e.Stats.MatchWins}}</b>–{{$e.Stats.MatchDraws}}–<span>{{$e.Stats.MatchLosses}}</span></span></td>
             <td class="num">{{pct $e.Stats.WinRate}}</td>
@@ -45,7 +47,7 @@
         </tbody>
       </table>
     </div>
-    <p class="table-note">Ratios: K/D = kills ÷ deaths, win% = match wins ÷ matches, damage ratio = damage dealt ÷ damage taken, caps/map = captures ÷ maps played. A zero denominator shows the numerator for kills/caps and 0 for the rest.</p>
+    <p class="table-note">Ratios: K/D = kills ÷ deaths, win% = match wins ÷ matches, damage ratio = damage dealt ÷ damage taken, caps/map = captures ÷ maps played. A zero denominator shows the numerator for kills/caps and 0 for the rest. Honour = honours received − dishonours received from post-gather votes; the gather table stays ordered by MMR.</p>
     {{else}}
     <div class="empty-state">
       <h2>No rated gathers yet.</h2>
