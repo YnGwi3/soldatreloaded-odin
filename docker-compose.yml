@@ -56,6 +56,21 @@ services:
     expose:
       - "23073/udp"
 
+  # A normal public server for guests. PUBLIC_PORT is the host UDP port and is also what
+  # the lobby lists, so it can differ from the port inside the container.
+  public-server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command:
+      - "-port:23073"
+      - "-lobby-port:${PUBLIC_PORT:-23073}"
+      - "-hostname:Soldat Reloaded Public"
+      - "-public"
+    ports:
+      - "${PUBLIC_PORT:-23073}:23073/udp"
+
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped

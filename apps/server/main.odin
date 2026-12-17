@@ -49,6 +49,8 @@ Arguments :: struct {
 	ip:       string `usage:"the address to listen on, over server.config.mjson's (on fly.io, fly-global-services')"`,
 	hostname: string `usage:"the game's name, over server.config.mjson's"`,
 	lobby_ip: string `usage:"the IPv4 address the lobby lists, over server.config.mjson's (on fly.io, the app's dedicated one)"`,
+	lobby_port: u16 `args:"name=lobby-port" usage:"the port the lobby lists this server at, when a container publishes it on another port"`,
+	public:   bool `usage:"list this server publicly with its lobby, over the config's lobby.public"`,
 	rcon_ip:  string `usage:"the address rcon listens on over TCP; else the game's (on fly.io 0.0.0.0, as TCP comes to the machine's own address, not fly-global-services)"`,
 	gather:   bool `usage:"host gathers only: accounts required, one 3v3 best-of-three at a time, with the map votes and stats in a shared SQLite database"`,
 	gather_db: string `args:"name=gather-db" usage:"the shared SQLite database gather mode reads and writes (default gather.db, in the install's root)"`,
@@ -115,6 +117,7 @@ start :: proc(app: ^App, args: Arguments) -> bool {
 	app.config = res.server_config_load(SERVER_CONFIG, OLD_SERVER_CONFIG)
 	// its file whole, as it stands; the command line is the server's (Options), not the file's
 	if !res.server_config_save(app.config, SERVER_CONFIG) do log.errorf("could not write %s", SERVER_CONFIG)
+	if args.public do app.config.lobby.public = true
 	app.weapons = weapons_load(WEAPONS_INI)
 
 	if !net.net_init() {
@@ -179,7 +182,8 @@ weapons_load :: proc(path: string) -> res.Weapon_Table {
 lobby_settings :: proc(app: ^App) -> lobby.Settings {
 	l := &app.config.lobby
 	address := app.args.lobby_ip if app.args.lobby_ip != "" else l.ip
-	return {public = l.public, url = l.url if l.url != "" else lobby.DEFAULT_URL, address = address, port = server_port(&app.sv)}
+	port := app.args.lobby_port if app.args.lobby_port != 0 else server_port(&app.sv)
+	return {public = l.public, url = l.url if l.url != "" else lobby.DEFAULT_URL, address = address, port = port}
 }
 
 // ---------------------------------------------------------------------------------

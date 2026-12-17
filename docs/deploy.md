@@ -48,6 +48,7 @@ clean shutdown.
 | `GATHER_ADDRESS` | `soldat.c0ns.gripe:23074` | shown on the Servers/How to play pages |
 | `GITHUB_REPOSITORY` | `tin0ob/soldatreloaded` | release repository the Download page points at |
 | `GATHER_PORT` | `23074` | host UDP port forwarded to the gather server (the public server keeps 23073) |
+| `PUBLIC_PORT` | `23073` | host UDP port of the guest public server; on a host where 23073 is already taken, set another port (the server tells the lobby that port with `-lobby-port`) |
 | `WEB_PORT` | `8080` | host loopback-only port for the web service (local debugging) |
 
 The public web service is not published directly except on `127.0.0.1:8080`; Caddy is

@@ -73,7 +73,8 @@ setting with a comment saying what it does. The server's weapons are `weapons.in
 Soldat's are. `assets/` holds the server's two at their defaults. The server takes
 `-map:<name>`, `-port:<port>`, `-ip:<address>`, `-hostname:<name>`, `-lobby-ip:<IPv4>` and
 `-rcon-ip:<address>` over its config, plus `-gather` and `-gather-db:<path>` for gather
-mode, and commands typed at its console
+mode, and `-public` and `-lobby-port:<port>` for a public server whose advertised port
+differs from its listen port, and commands typed at its console
 (`apps/server/console.odin` lists them).
 
 ### Gathers and the website
