@@ -80,8 +80,9 @@ runs:
         # On Windows each program carries its resources (apps/resources): the icon, the
         # manifest, and what it is and its version, the release's numbers written into
         # version.h first (0.2.0-beta is 0,2,0,0 and says "0.2.0-beta").
-        flags=(-o:speed -vet -define:SOLDATRELOADED_VERSION="$VERSION" ${ODIN_FLAGS:-})
-        launcher_flags=(-o:speed -vet -define:SOLDATRELOADED_REPOSITORY="${GITHUB_REPOSITORY:-tin0ob/soldatreloaded}" ${ODIN_FLAGS:-})
+        # ODIN_FLAGS is one argument (it may hold several linker flags): quoted.
+        flags=(-o:speed -vet -define:SOLDATRELOADED_VERSION="$VERSION" ${ODIN_FLAGS:+"$ODIN_FLAGS"})
+        launcher_flags=(-o:speed -vet -define:SOLDATRELOADED_REPOSITORY="${GITHUB_REPOSITORY:-tin0ob/soldatreloaded}" ${ODIN_FLAGS:+"$ODIN_FLAGS"})
         programs=("$program")
         if [ "$APP" = client ] && [ "$platform" = windows ]; then
           IFS=. read -r major minor patch _ <<< "${VERSION%%[-+]*}"
@@ -123,7 +124,7 @@ runs:
             *) deps=$(llvm-objdump -p "$stage/$p" | grep 'DLL Name') ;;
           esac
           echo "$p:"; echo "$deps"
-          if grep -iE 'raylib|enet|curl|mbed|libz\.|lua|sqlite|vcruntime|msvcp' <<< "$deps"; then
+          if grep -iE 'raylib|enet|curl|mbed|libz\.|lua|sqlite|miniaudio|vcruntime|msvcp' <<< "$deps"; then
             echo "::error::$p links a library a player would need installed"
             exit 1
           fi

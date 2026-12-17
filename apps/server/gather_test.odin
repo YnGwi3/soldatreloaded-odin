@@ -49,6 +49,16 @@ GTest_Client :: struct {
 	has_pause:   bool,
 	pause:       net.Msg_Pause,
 	pauses:      int,
+	has_party:   bool,
+	party:       net.Msg_Gather_Party,
+	parties:     int,
+	has_ssf3_state: bool,
+	ssf3_state:     net.Msg_SSF3_State,
+	ssf3_states:    int,
+	has_ssf3_frame: bool,
+	ssf3_frame:     net.Msg_SSF3_Frame,
+	ssf3_frames:    int,
+	ssf3_frame_log: sa.Small_Array(64, net.Msg_SSF3_Frame),
 	chat_lines:  sa.Small_Array(32, net.Msg_Chat),
 	maps:        int,
 	map_mode:    game.Game_Mode,
@@ -130,10 +140,39 @@ gtest_pump_client :: proc(c: ^GTest_Client) {
 				c.pause = m
 				c.has_pause = true
 				c.pauses += 1
+			case .Gather_Party:
+				m: net.Msg_Gather_Party
+				net.msg_gather_party(&b, &m)
+				c.party = m
+				c.has_party = true
+				c.parties += 1
+			case .SSF3_State:
+				m: net.Msg_SSF3_State
+				net.msg_ssf3_state(&b, &m)
+				c.ssf3_state = m
+				c.has_ssf3_state = true
+				c.ssf3_states += 1
+			case .SSF3_Frame:
+				m: net.Msg_SSF3_Frame
+				net.msg_ssf3_frame(&b, &m)
+				c.ssf3_frame = m
+				c.has_ssf3_frame = true
+				c.ssf3_frames += 1
+				sa.append(&c.ssf3_frame_log, m)
 			case .Weapons, .Snapshot, .Text, .Vote, .Map_Change, .Map_Art, .Map_Part, .Map_Reply:
 			}
 		}
 	}
+}
+
+gtest_ssf3_action :: proc(c: ^GTest_Client, action: net.SSF3_Action_Kind, fighter: net.SSF3_Fighter = .Ryu) {
+	m := net.Msg_SSF3_Action{action = action, fighter = fighter}
+	net.net_send_message(c.link.peer, .SSF3_Action, net.msg_ssf3_action, &m)
+}
+
+gtest_ssf3_input :: proc(c: ^GTest_Client, dir: u8 = 0, buttons: u8 = 0) {
+	m := net.Msg_SSF3_Input{dir = dir, buttons = buttons}
+	net.net_send_message(c.link.peer, .SSF3_Input, net.msg_ssf3_input, &m)
 }
 
 gtest_say :: proc(c: ^GTest_Client, text: string) {

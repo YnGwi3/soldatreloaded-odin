@@ -140,6 +140,9 @@ track_shot :: proc(match: ^Match, scoped: bool) {
 // free, or chasing whom it follows where the tick left them and leading toward the
 // cursor.
 camera_tick :: proc(match: ^Match) {
+	// The SSF3 fighting screen covers the world and owns the mouse: the camera stays where
+	// it was until the overlay goes.
+	if ssf3_overlay_active(match) do return
 	w := &match.watch
 	camera := &match.camera
 	followed := match.me
@@ -300,7 +303,7 @@ watch_zoom :: proc(match: ^Match, dt: f32, held: bool) {
 		return
 	}
 	if w.zoom <= 0 do w.zoom, w.zoom_to = 1, 1
-	if !held && !prompt_up(match) && !hud.menus_any_open(&match.hud.menus) && rl.IsWindowFocused() {
+	if !held && !prompt_up(match) && !hud.menus_any_open(&match.hud.menus) && !ssf3_overlay_active(match) && rl.IsWindowFocused() {
 		if notches := rl.GetMouseWheelMove(); notches != 0 {
 			w.zoom_to = clamp(w.zoom_to * math.pow(f32(ZOOM_STEP), notches), ZOOM_OUT, ZOOM_IN)
 		}

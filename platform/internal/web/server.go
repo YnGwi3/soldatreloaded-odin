@@ -28,7 +28,7 @@ var templateFiles embed.FS
 var staticFiles embed.FS
 
 var pageNames = []string{
-	"home", "tutorial", "leaderboard", "clans", "clan", "factions", "roadmap", "player", "social", "settings", "downloads", "servers", "login", "register", "notfound",
+	"home", "tutorial", "leaderboard", "ssf3", "clans", "clan", "factions", "roadmap", "player", "social", "settings", "downloads", "servers", "login", "register", "notfound",
 }
 
 type Server struct {
@@ -121,6 +121,7 @@ func (s *Server) routes(static http.Handler) {
 	s.mux.HandleFunc("GET /{$}", s.pageHome)
 	s.mux.HandleFunc("GET /tutorial", s.pageTutorial)
 	s.mux.HandleFunc("GET /leaderboard", s.pageLeaderboard)
+	s.mux.HandleFunc("GET /ssf3", s.pageSSF3)
 	s.mux.HandleFunc("GET /clans", s.pageClans)
 	s.mux.HandleFunc("GET /clans/{tag}", s.pageClan)
 	s.mux.HandleFunc("GET /factions", s.pageFactions)
@@ -160,6 +161,7 @@ func (s *Server) routes(static http.Handler) {
 	s.mux.HandleFunc("GET /api/players/{username}", s.apiPlayer)
 	s.mux.HandleFunc("GET /api/leaderboard", s.apiLeaderboard)
 	s.mux.HandleFunc("GET /api/deathmatch", s.apiDeathmatch)
+	s.mux.HandleFunc("GET /api/ssf3", s.apiSSF3)
 	s.mux.HandleFunc("GET /api/social", s.apiSocial)
 	s.mux.HandleFunc("GET /api/social/chat", s.apiSocialChatGet)
 	s.mux.HandleFunc("POST /api/social/chat", s.apiSocialChatPost)

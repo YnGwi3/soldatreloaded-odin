@@ -205,6 +205,15 @@ func (s *Server) apiDeathmatch(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"entries": entries})
 }
 
+func (s *Server) apiSSF3(w http.ResponseWriter, r *http.Request) {
+	entries, err := s.store.SSF3Leaderboard(r.Context(), 50)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not read the SSF3 leaderboard")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"entries": entries})
+}
+
 // apiAccount accepts either an Authorization: Bearer token or the website's session
 // cookie, so /api/social works for clients and for the signed-in website alike.
 func (s *Server) apiAccount(r *http.Request) (*store.Account, error) {

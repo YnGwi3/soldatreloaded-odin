@@ -32,7 +32,7 @@ jobs:
           for app in $apps; do
             # the game's and the launcher's Windows resources too, as a release builds them
             res=""; if [ "$RUNNER_OS" = Windows ] && [ -f apps/resources/$app.rc ]; then res=-resource:apps/resources/$app.rc; fi
-            odin build apps/$app -vet $ODIN_FLAGS $res -out:build/ci/$app$ext
+            odin build apps/$app -vet ${ODIN_FLAGS:+"$ODIN_FLAGS"} $res -out:build/ci/$app$ext
           done
 
       - name: platform
@@ -50,8 +50,8 @@ jobs:
       - name: test
         run: |
           for suite in air-animation bots configs launcher lists lobby mods network poahair script; do
-            odin test tests/$suite $ODIN_FLAGS
+            odin test tests/$suite ${ODIN_FLAGS:+"$ODIN_FLAGS"}
           done
-          odin test apps/server -define:ODIN_TEST_THREADS=1 $ODIN_FLAGS # the gather flow, with a real database and sockets
-          odin test tests/server -define:ODIN_TEST_THREADS=1 $ODIN_FLAGS # real sockets, one at a time
-          odin test tests/client -define:ODIN_TEST_THREADS=1 $ODIN_FLAGS
+          odin test apps/server -define:ODIN_TEST_THREADS=1 ${ODIN_FLAGS:+"$ODIN_FLAGS"} # the gather flow, with a real database and sockets
+          odin test tests/server -define:ODIN_TEST_THREADS=1 ${ODIN_FLAGS:+"$ODIN_FLAGS"} # real sockets, one at a time
+          odin test tests/client -define:ODIN_TEST_THREADS=1 ${ODIN_FLAGS:+"$ODIN_FLAGS"}

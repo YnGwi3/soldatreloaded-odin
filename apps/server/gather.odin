@@ -107,6 +107,12 @@ Gather :: struct {
 	queue_kind:     net.Gather_Queue_Kind, // Open, Clan (same clan) or Friends (the host's friends)
 	queue_clan:     net.Clan_Name,         // the clan of a clan queue's host; empty otherwise
 	queue_clan_id:  i64,                   // its id, for checking who may join
+	// Waiting-room parties: one active party per leader slot, the leader a member belongs
+	// to (nil when none), and the pending invite a target slot has received (at most one).
+	parties:        [MAX_PLAYERS]Gather_Party_State,
+	party_of:       [MAX_PLAYERS]Maybe(game.Soldier_Id),
+	invites:        [MAX_PLAYERS]Gather_Party_Invite_State,
+	ssf3:           SSF3, // the waiting room's 1v1 fighting minigame (ssf3.odin)
 	maps:           [net.GATHER_POOL_MAX]net.Map_Name,
 	map_count:      int,
 	dm_maps:        [GATHER_DM_POOL_MAX]net.Map_Name,
@@ -185,6 +191,8 @@ gather_init :: proc(sv: ^Server) -> bool {
 		return false
 	}
 	g.db = db
+	gather_parties_reset(g) // no parties before the first player joins
+	ssf3_reset(sv)          // SSF3 is inactive until someone joins it
 	if !gather_db_abort_stale(&g.db) {
 		log.error("gather: stale live matches couldn't be marked aborted")
 	}
@@ -264,7 +272,11 @@ gather_hello :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	if player.peer == nil do return
 	gather_tell_pool(sv, player.peer)
 	gather_tell_state(sv, player.peer, slot)
+	gather_tell_party(sv, player.peer, slot)
+	ssf3_tell_state(sv, player.peer)
 	if sv.gather.phase == .Results do gather_tell_summary(sv, player.peer)
+	// A new online player changes the leaders' candidate lists; broadcast to everyone.
+	sv.gather.dirty = true
 }
 
 gather_tell_pool :: proc(sv: ^Server, peer: net.Peer) {
@@ -287,10 +299,22 @@ gather_action :: proc(sv: ^Server, slot: game.Soldier_Id, e: ^net.Event) {
 	player := &sv.players[slot]
 	if !player.joined || player.account_id == 0 do return
 	switch m.action {
-	case .Join_Queue, .Join_Clan_Queue, .Join_Friend_Queue:
-		gather_queue_join(sv, slot, m.action)
+	case .Join_Queue:
+		gather_public_queue_join(sv, slot)
+	case .Join_Clan_Queue:
+		gather_clan_queue_action(sv, slot)
+	case .Join_Friend_Queue, .Start_Friend_Party:
+		gather_party_start_friends(sv, slot)
 	case .Leave_Queue:
 		gather_queue_leave(sv, slot)
+	case .Party_Invite:
+		gather_party_invite(sv, slot, m.target)
+	case .Party_Accept:
+		gather_party_accept(sv, slot, m.target)
+	case .Party_Decline:
+		gather_party_decline(sv, slot, m.target)
+	case .Party_Leave:
+		gather_party_leave(sv, slot)
 	case .Vote:
 		gather_vote(sv, slot, m.map_index)
 	case .Join_Deathmatch:
@@ -306,114 +330,6 @@ gather_action :: proc(sv: ^Server, slot: game.Soldier_Id, e: ^net.Event) {
 	}
 }
 
-// The queue is back to an empty open one.
-@(private = "file")
-gather_queue_reset_mode :: proc(g: ^Gather) {
-	g.queue_kind = .Open
-	g.queue_clan = {}
-	g.queue_clan_id = 0
-}
-
-// Join the queue in the mode the action asks for: open (anyone signed in), clan (the same
-// clan as the host) or friends (a friend of the host). The first queued player picks the
-// mode; when the queue is empty a player eligible for that mode starts it. A wrong-mode
-// action is refused with a word to the player. The open queue behaves exactly as before.
-gather_queue_join :: proc(sv: ^Server, slot: game.Soldier_Id, action := net.Gather_Action.Join_Queue) {
-	g := &sv.gather
-	player := &sv.players[slot]
-	if player.gather_queued || player.gather_in_match do return
-	if g.active || g.phase != .Idle {
-		tell(sv, slot, "A gather is already in progress. The queue opens when it finishes.")
-		return
-	}
-	if g.queue_count >= GATHER_QUEUE_SIZE do return
-	if !player.joined || player.account_id == 0 do return
-
-	kind: net.Gather_Queue_Kind
-	switch action {
-	case .Join_Queue:        kind = .Open
-	case .Join_Clan_Queue:   kind = .Clan
-	case .Join_Friend_Queue: kind = .Friends
-	case .Leave_Queue, .Vote, .Join_Deathmatch, .Leave_Deathmatch, .Honour, .Dishonour, .Honour_Ready:
-		return
-	}
-
-	// The mode belongs to the queue that is already open: another mode's action is refused.
-	if g.queue_count > 0 && kind != g.queue_kind {
-		switch g.queue_kind {
-		case .Open:
-			tell(sv, slot, "The queue is open. Join it with the normal queue action.")
-		case .Clan:
-			tell(sv, slot, "A clan queue is active. Join it with the clan queue action.")
-		case .Friends:
-			tell(sv, slot, "A friend queue is active. Join it with the friend queue action.")
-		}
-		return
-	}
-
-	switch kind {
-	case .Open:
-		if g.queue_count == 0 do gather_queue_reset_mode(g)
-	case .Clan:
-		clan, has_clan := social_account_clan(&g.db, player.account_id)
-		if g.queue_count == 0 {
-			if !has_clan {
-				tell(sv, slot, "You need to be in a clan to start a clan queue.")
-				return
-			}
-			g.queue_kind = .Clan
-			g.queue_clan_id = clan.id
-			utils.short_string_set(&g.queue_clan, clan.name)
-		} else if !has_clan || clan.id != g.queue_clan_id {
-			name := utils.short_string_text(&g.queue_clan)
-			if name == "" do name = "the host's clan"
-			tell(sv, slot, fmt.tprintf("This clan queue is only for members of %s.", name))
-			return
-		}
-	case .Friends:
-		if g.queue_count == 0 {
-			if !social_account_has_friends(&g.db, player.account_id) {
-				tell(sv, slot, "You need at least one friend to start a friend queue.")
-				return
-			}
-			g.queue_kind = .Friends
-		} else {
-			// The host is the first queued player; only their friends may join.
-			host := &sv.players[g.queue[0]]
-			if host.account_id == 0 || !social_accounts_friends(&g.db, player.account_id, host.account_id) {
-				tell(sv, slot, fmt.tprintf("This friend queue is only for %s's friends.", utils.short_string_text(&host.name)))
-				return
-			}
-		}
-	}
-
-	g.queue[g.queue_count] = slot
-	g.queue_count += 1
-	player.gather_queued = true
-	g.dirty = true
-	if g.queue_count == GATHER_QUEUE_SIZE do gather_start_match(sv)
-}
-
-gather_queue_leave :: proc(sv: ^Server, slot: game.Soldier_Id) {
-	g := &sv.gather
-	if !sv.players[slot].gather_queued do return
-	gather_queue_remove(sv, slot)
-	g.dirty = true
-}
-
-@(private = "file")
-gather_queue_remove :: proc(sv: ^Server, slot: game.Soldier_Id) {
-	g := &sv.gather
-	for i in 0 ..< g.queue_count {
-		if g.queue[i] != slot do continue
-		for j in i ..< g.queue_count - 1 do g.queue[j] = g.queue[j + 1]
-		g.queue_count -= 1
-		break
-	}
-	if slot < MAX_PLAYERS do sv.players[slot].gather_queued = false
-	if g.queue_count == 0 do gather_queue_reset_mode(g)
-}
-
 // A player gone before the match is voided; one gone once the series is decided doesn't
 // matter. Honour picks made before leaving still count.
 gather_player_left :: proc(sv: ^Server, slot: game.Soldier_Id) {
@@ -421,35 +337,49 @@ gather_player_left :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	if !g.enabled do return
 	player := &sv.players[slot]
 	player.dm_joined = false
-	if player.gather_queued {
+	ssf3_player_left(sv, slot)
+	// Party membership first: a leader disbands (unqueuing everyone), a member is removed
+	// (and unqueued or the clan wait cancelled). A solo queued player is removed here.
+	handled := gather_party_player_left(sv, slot)
+	if !handled && player.gather_queued {
 		gather_queue_remove(sv, slot)
-		g.dirty = true
 	}
 	if g.active && player.gather_in_match && (g.phase == .Vote || g.phase == .Playing || g.phase == .Between) {
 		gather_abort(sv, "a player left before the gather finished")
 	}
-	if g.active && (g.phase == .Honour || g.phase == .Results) do g.dirty = true
+	// Leaving changes the leaders' candidate lists and party/queue state for everyone.
+	g.dirty = true
 }
 
 // ---------------------------------------------------------------------------------
 // Starting a gather and balancing the teams
 
+// Public-queue start: six queued players (solos and/or whole friend parties) split into
+// two balanced teams keeping every party whole. A clan match starts directly in
+// gather_clan_queue_action with its two parties as the teams.
 gather_start_match :: proc(sv: ^Server) {
 	g := &sv.gather
 	if g.queue_count != GATHER_QUEUE_SIZE || g.active do return
-	gather_dm_interrupt(sv, "gather")
-	slots := g.queue
-	// Load the account's current MMR; the player's session carried a value that may be
-	// from before this server started.
+	if g.queue_kind != .Open do return
+	// A queued player gone (normally leaving removed them already): drop the stale entry
+	// (and its party, which can no longer be whole) and reopen the queue.
 	for i in 0 ..< GATHER_QUEUE_SIZE {
-		slot := slots[i]
-		if !player_present(&sv.players[slot]) {
+		slot := g.queue[i]
+		if player_present(&sv.players[slot]) do continue
+		if party, in_party := gather_party_of(g, slot); in_party {
+			if party.leader == slot {
+				gather_party_dissolve(sv, slot, "")
+			} else {
+				gather_party_remove_member(sv, slot, "")
+			}
+		} else {
 			gather_queue_remove(sv, slot)
-			g.dirty = true
-			return
 		}
+		g.dirty = true
+		return
 	}
-	alpha_mask := gather_balance(slots, &sv.players)
+	slots := g.queue
+	alpha_mask := gather_balance(slots, &sv.players, &g.party_of)
 	roster: [net.GATHER_ROSTER_MAX]game.Soldier_Id
 	alpha_count, bravo_count := 0, 0
 	for i in 0 ..< GATHER_QUEUE_SIZE {
@@ -464,6 +394,11 @@ gather_start_match :: proc(sv: ^Server) {
 			bravo_count += 1
 		}
 	}
+	if alpha_count != 3 || bravo_count != 3 {
+		log.error("gather: the queued parties can't be split into two teams of three")
+		gather_say(sv, "The queued parties can't be split into two teams of three; the queue stays open.")
+		return
+	}
 	// Captains: the highest MMR on each team, the lower queue order breaking a tie.
 	alpha_captain, bravo_captain := -1, -1
 	for i in 0 ..< GATHER_QUEUE_SIZE {
@@ -472,7 +407,21 @@ gather_start_match :: proc(sv: ^Server) {
 		captain := &alpha_captain if team == .Alpha else &bravo_captain
 		if captain^ < 0 || sv.players[slot].mmr > sv.players[roster[captain^]].mmr do captain^ = i
 	}
-	// Mark the six before the database is touched; on failure this is undone below.
+	gather_launch_match(sv, roster, alpha_count, alpha_captain, bravo_captain)
+}
+
+// Start a gather from the six roster slots, Alpha's three first and Bravo's three after.
+// The caller picked the teams (MMR-balanced public, or the two clans of a clan match) and
+// the captains' roster indexes. Writes the match row; on success sets up the series, clears
+// the queue and dissolves all parties. False (nothing entered) if the database write fails.
+gather_launch_match :: proc(sv: ^Server, roster: [net.GATHER_ROSTER_MAX]game.Soldier_Id, alpha_count, alpha_captain, bravo_captain: int) -> bool {
+	g := &sv.gather
+	if g.active do return false
+	for i in 0 ..< GATHER_QUEUE_SIZE {
+		if !player_present(&sv.players[roster[i]]) do return false
+	}
+	gather_dm_interrupt(sv, "gather")
+	// Mark the six before the database is touched; on failure the queue stays open.
 	begin_ok := gather_db_begin(&g.db)
 	if begin_ok {
 		begin_ok = gather_db_start_match_row(g, sv, roster, alpha_count, alpha_captain, bravo_captain)
@@ -481,8 +430,10 @@ gather_start_match :: proc(sv: ^Server) {
 	if !begin_ok {
 		gather_db_rollback(&g.db)
 		gather_say(sv, "The gather couldn't be saved; the queue stays open.")
-		return
+		return false
 	}
+	// A gather starting cancels the waiting-room minigame without rating an unfinished match.
+	ssf3_cancel(sv)
 	g.roster = roster
 	g.roster_count = GATHER_QUEUE_SIZE
 	g.active = true
@@ -520,9 +471,10 @@ gather_start_match :: proc(sv: ^Server) {
 		g.series_mmr[slot] = player.mmr
 		g.stats[slot] = {}
 	}
-	// Clear the queue (its six are now the roster; no one else could join while active).
+	// Clear the queue and dissolve all waiting-room parties; the six are now the roster.
 	g.queue_count = 0
 	gather_queue_reset_mode(g)
+	gather_parties_reset(g)
 	g.recent_damage = {}
 	g.damage_seq = 0
 	// Alpha opens the voting.
@@ -536,12 +488,14 @@ gather_start_match :: proc(sv: ^Server) {
 	gather_say_team(sv, .Alpha, "Alpha")
 	gather_say_team(sv, .Bravo, "Bravo")
 	gather_say(sv, "Alpha has %d seconds to vote on map 1.", GATHER_PICK_SECONDS)
+	return true
 }
 
-// The split of three and three with the smallest MMR-sum difference. Bit i set means
-// slot i of the six goes to Alpha; the lowest such mask wins, so equal teams are stable.
+// The split of three and three with the smallest MMR-sum difference that keeps every
+// queued friend party whole. Bit i set means slot i of the six goes to Alpha; the lowest
+// such mask wins ties, so with no parties this is exactly the old balance.
 @(private = "file")
-gather_balance :: proc(slots: [GATHER_QUEUE_SIZE]game.Soldier_Id, players: ^[MAX_PLAYERS]Player) -> u32 {
+gather_balance :: proc(slots: [GATHER_QUEUE_SIZE]game.Soldier_Id, players: ^[MAX_PLAYERS]Player, party_of: ^[MAX_PLAYERS]Maybe(game.Soldier_Id)) -> u32 {
 	mmr: [GATHER_QUEUE_SIZE]i32
 	for i in 0 ..< GATHER_QUEUE_SIZE do mmr[i] = players[slots[i]].mmr
 	best_mask: u32
@@ -558,6 +512,22 @@ gather_balance :: proc(slots: [GATHER_QUEUE_SIZE]game.Soldier_Id, players: ^[MAX
 			}
 		}
 		if count != 3 do continue
+		// Every party in the queue must land on one side together.
+		whole := true
+		for i in 0 ..< GATHER_QUEUE_SIZE {
+			leader, has := party_of[slots[i]].?
+			if !has do continue
+			for j in i + 1 ..< GATHER_QUEUE_SIZE {
+				other, other_has := party_of[slots[j]].?
+				if !other_has || other != leader do continue
+				if ((mask >> uint(i)) & 1) != ((mask >> uint(j)) & 1) {
+					whole = false
+					break
+				}
+			}
+			if !whole do break
+		}
+		if !whole do continue
 		diff := alpha - bravo
 		if diff < 0 do diff = -diff
 		if diff < best_diff {
@@ -813,11 +783,60 @@ gather_dm_add_player :: proc(g: ^Gather, player: ^Player) {
 	g.dm_player_count += 1
 }
 
+// Drop one player's own deathmatch state: they joined SSF3, which owns the waiting room.
+// (The whole deathmatch waiting room is cancelled when SSF3 first becomes active.)
+gather_dm_drop_player :: proc(sv: ^Server, slot: game.Soldier_Id) {
+	g := &sv.gather
+	player := &sv.players[slot]
+	if !player.dm_joined do return
+	player.dm_joined = false
+	player.team = .Spectator
+	player.chose_team = false
+	player_place(sv, slot, .Spectator)
+	for i in 0 ..< g.dm_player_count {
+		if g.dm_players[i].account_id != player.account_id do continue
+		for j in i ..< g.dm_player_count - 1 do g.dm_players[j] = g.dm_players[j + 1]
+		g.dm_player_count -= 1
+		g.dm_players[g.dm_player_count] = {}
+		break
+	}
+	if g.dm_player_count == 0 do g.dm_recorded = true
+	g.dirty = true
+}
+
+// SSF3 takes the waiting room: stop the idle deathmatch round without writing its stats,
+// clear every participant and pause, and write no deathmatch round for it. The idle
+// deathmatch waiting room restarts from gather_start_idle_round when SSF3 ends.
+gather_dm_cancel :: proc(sv: ^Server) {
+	g := &sv.gather
+	if g.active || g.phase != .Idle do return
+	round := &sv.game.round
+	if _, ended := round.phase.(game.Ended); !ended do game.round_stop(round)
+	sv.pause_owner = nil
+	sv.pause_dm = false
+	for &player, i in sv.players {
+		if !player.joined || !player.dm_joined do continue
+		player.dm_joined = false
+		player.team = .Spectator
+		player.chose_team = false
+		player_place(sv, game.Soldier_Id(i), .Spectator)
+	}
+	g.dm_players = {}
+	g.dm_player_count = 0
+	g.dm_started_at = 0
+	g.dm_recorded = true // this abandoned round writes no deathmatch stats
+	g.dirty = true
+}
+
 gather_dm_join :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	g := &sv.gather
 	player := &sv.players[slot]
 	if g.active || g.phase != .Idle {
 		tell(sv, slot, "Deathmatch opens while the gather is idle.")
+		return
+	}
+	if g.ssf3.active {
+		tell(sv, slot, "SSF3 is running; deathmatch opens when it finishes.")
 		return
 	}
 	if player.dm_joined || player.gather_in_match do return
@@ -850,6 +869,9 @@ gather_dm_leave :: proc(sv: ^Server, slot: game.Soldier_Id) {
 gather_dm_interrupt :: proc(sv: ^Server, reason: string) {
 	g := &sv.gather
 	if g.active || g.phase != .Idle do return
+	// A gather forming also ends the waiting-room minigame without rating an unfinished
+	// match; the gather's six are placed on their teams immediately afterwards.
+	if g.ssf3.active do ssf3_cancel(sv)
 	playing := g.dm_player_count > 0 || gather_dm_count(sv) > 0
 	if g.dm_player_count > 0 && !g.dm_recorded {
 		if !gather_dm_finalize(sv, reason) do log.error("gather: the deathmatch waiting-room map couldn't be saved")
@@ -879,6 +901,7 @@ gather_dm_interrupt :: proc(sv: ^Server, reason: string) {
 gather_dm_tick :: proc(sv: ^Server) {
 	g := &sv.gather
 	if g.active || g.phase != .Idle do return
+	if g.ssf3.active do return // SSF3 owns the idle waiting room while it runs
 	round := &sv.game.round
 	count := gather_dm_count(sv)
 	if _, playing := round.phase.(game.Playing); playing {
@@ -924,6 +947,8 @@ gather_reset_idle :: proc(sv: ^Server) {
 	g.match_started = 0
 	g.queue_count = 0
 	gather_queue_reset_mode(g)
+	gather_parties_reset(g)
+	ssf3_reset(sv)
 	g.roster_count = 0
 	g.map_number = 0
 	g.picking_map = 0
@@ -1354,7 +1379,13 @@ gather_tick :: proc(sv: ^Server) {
 	g := &sv.gather
 	if !g.enabled do return
 	social_poll(sv) // new social_messages rows, delivered as Chat
-	if !g.active do gather_dm_tick(sv)
+	ssf3_tick(sv) // the waiting room's 1v1 fighting minigame
+	// SSF3 ended with nobody left: bring the idle deathmatch waiting room back.
+	if !g.active && g.phase == .Idle && !g.ssf3.active && g.ssf3.restart_dm_pending {
+		g.ssf3.restart_dm_pending = false
+		if !gather_start_idle_round(sv) do log.error("gather: the idle map couldn't be loaded after SSF3")
+	}
+	if !g.active && !g.ssf3.active do gather_dm_tick(sv)
 	if g.active {
 		switch g.phase {
 		case .Idle:
@@ -1414,6 +1445,7 @@ gather_broadcast :: proc(sv: ^Server) {
 		bytes := net.build(buf[:], .Gather_State, net.msg_gather_state, &m)
 		if bytes != nil do net.net_send(player.peer, .Gather_State, bytes)
 	}
+	gather_broadcast_party(sv)
 }
 
 // The whole gather's per-player totals, for the stats screen: every map's stats added
@@ -1534,31 +1566,6 @@ gather_broadcast_summary :: proc(sv: ^Server) {
 	}
 }
 
-// Whether this player may join the waiting queue now. A queued player always may; an empty
-// queue takes any signed-in player; otherwise the active mode decides: the open queue for
-// all, the host's clan for a clan queue, the host's friends for a friend queue. While a
-// gather is under way the queue is closed.
-@(private = "file")
-gather_queue_eligible :: proc(sv: ^Server, slot: game.Soldier_Id) -> bool {
-	g := &sv.gather
-	player := &sv.players[slot]
-	if g.active || g.phase != .Idle || player.gather_in_match do return false
-	if player.gather_queued do return true
-	if g.queue_count == 0 do return true
-	switch g.queue_kind {
-	case .Open:
-		return true
-	case .Clan:
-		clan_id, has_clan := social_account_clan_id(&g.db, player.account_id)
-		return has_clan && g.queue_clan_id != 0 && clan_id == g.queue_clan_id
-	case .Friends:
-		if player.account_id == 0 do return false
-		host := &sv.players[g.queue[0]]
-		return host.account_id != 0 && social_accounts_friends(&g.db, player.account_id, host.account_id)
-	}
-	return false
-}
-
 @(private = "file")
 gather_state_of :: proc(sv: ^Server, slot: game.Soldier_Id) -> net.Msg_Gather_State {
 	g := &sv.gather
@@ -1654,17 +1661,14 @@ gather_team_string :: proc(side: net.Gather_Side) -> string {
 // ---------------------------------------------------------------------------------
 // Writing the gather to the shared database
 
-@(private = "file")
 gather_db_begin :: proc(db: ^Gather_DB) -> bool {
 	return gdb_exec(db.conn, "BEGIN IMMEDIATE")
 }
 
-@(private = "file")
 gather_db_commit :: proc(db: ^Gather_DB) -> bool {
 	return gdb_exec(db.conn, "COMMIT")
 }
 
-@(private = "file")
 gather_db_rollback :: proc(db: ^Gather_DB) {
 	_ = gdb_exec(db.conn, "ROLLBACK")
 }

@@ -11,6 +11,12 @@ description: >
 # On Linux arm64, where the server alone is built, Lua too: Odin's is for amd64 alone.
 # SQLite, the scripts' databases (apps/server/db.odin), is built on both, from its
 # amalgamation: on Linux with the rest, on Windows as sqlite3.lib on the linker's path.
+# miniaudio, the game's voice chat (apps/client/sound/voice.odin), is built on both from
+# the source Odin's own vendor:miniaudio bindings are for: neither runners nor players
+# have a system libminiaudio. On Linux it is libminiaudio.a with the rest; on Windows it
+# is miniaudio.lib on the linker's path beside sqlite3.lib, with the game's C runtime
+# (/MD), which only the game uses (SQLite's is /MT, the server's). It is also copied into
+# Odin's vendor/miniaudio/lib, where Odin releases whose bindings link it by path look.
 #
 # Windows' raylib is built here too, over Odin's: the one Odin ships is raylib's own
 # release, whose Visual Studio project asks for AVX2, and a game built on it dies at its
@@ -22,7 +28,8 @@ description: >
 #
 # The step exports ODIN_FLAGS, which every build and test passes to Odin: the directory
 # the static libraries are in, searched before the system's. What stays the system's is
-# what every machine has: the C library, and on Linux X11 and OpenGL.
+# what every machine has: the C library, and on Linux X11 and OpenGL. ODIN_FLAGS is one
+# argument and can carry several linker flags (spaces inside): its users quote it.
 #
 # On macOS the game alone is built, universal (arm64 and x86_64 in one program): Odin's
 # raylib and stb for macOS hold both, curl is the system's, and ENet is built here fat.
@@ -37,6 +44,12 @@ runs:
       with:
         release: dev-2026-09
         token: ${{ github.token }} # without one it can't download a release
+
+    # The Odin release, in the miniaudio caches' keys: its vendor source is what gets
+    # built, so a new Odin rebuilds the library with the bindings it ships.
+    - name: miniaudio version
+      shell: bash
+      run: echo "ODIN_VERSION=$(odin version | awk 'NR == 1 {print $3}' | tr ':' '-' | tr -d '\r')" >> "$GITHUB_ENV"
 
     # Odin's Linux release leaves stb, which the game's fonts and images use, to be
     # compiled where it is installed.
@@ -144,10 +157,52 @@ runs:
         cmake --build build --config Release -j
         cp build/Release/sqlite3.lib "$HOME/sqlite-lib/"
 
-    - name: link sqlite
+    - name: miniaudio cache
+      id: miniaudio-cache
+      if: runner.os == 'Windows'
+      uses: actions/cache@v5
+      with:
+        path: ~/miniaudio-lib
+        key: miniaudio-${{ runner.os }}-${{ runner.arch }}-${{ env.ODIN_VERSION }}-md
+
+    # The game's voice chat links miniaudio (vendor:miniaudio); neither the runners nor
+    # players have a system libminiaudio, so it is built from Odin's own vendor source.
+    # /MD, the C runtime raylib and the game's C libraries use; the server's SQLite is
+    # /MT in its own folder, and the server never links miniaudio.
+    - name: build miniaudio
+      if: runner.os == 'Windows' && steps.miniaudio-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p "$HOME/miniaudio-lib" "$RUNNER_TEMP/miniaudio-src" && cd "$RUNNER_TEMP/miniaudio-src"
+        root="$(odin root)"
+        root="${root//\\//}"; root="${root%/}"
+        src="$(cygpath -m "$root/vendor/miniaudio/src/miniaudio.c")"
+        printf '%s\n' 'cmake_minimum_required(VERSION 3.16)' 'project(miniaudio C)' \
+          "add_library(miniaudio STATIC \"$src\")" > CMakeLists.txt
+        cmake -S . -B build -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL
+        cmake --build build --config Release -j
+        cp build/Release/miniaudio.lib "$HOME/miniaudio-lib/"
+        # Odin's system:miniaudio passes the bare name "miniaudio" to the Windows linker,
+        # which assumes .obj when there is no extension; name the archive for those
+        # searches too (the linker recognises an archive by its contents, not its name).
+        cp "$HOME/miniaudio-lib/miniaudio.lib" "$HOME/miniaudio-lib/miniaudio.obj"
+        cp "$HOME/miniaudio-lib/miniaudio.lib" "$HOME/miniaudio-lib/miniaudio"
+
+    # Both folders are on the linker's path. Odin releases that link miniaudio by vendor
+    # path look for vendor/miniaudio/lib/miniaudio.lib instead, so the library is put
+    # there too. miniaudio loads the audio DLLs itself (WASAPI's ole32, WinMM,
+    # DirectSound), but name the import libraries its backends use as well, in case
+    # runtime linking is ever turned off.
+    - name: link sqlite and miniaudio
       if: runner.os == 'Windows'
       shell: bash
-      run: echo "ODIN_FLAGS=-extra-linker-flags:/LIBPATH:$(cygpath -w "$HOME/sqlite-lib")" >> "$GITHUB_ENV"
+      run: |
+        mkdir -p "$(odin root)/vendor/miniaudio/lib"
+        cp "$HOME/miniaudio-lib/miniaudio.lib" "$(odin root)/vendor/miniaudio/lib/miniaudio.lib"
+        flags="-extra-linker-flags:/LIBPATH:$(cygpath -w "$HOME/sqlite-lib") /LIBPATH:$(cygpath -w "$HOME/miniaudio-lib")"
+        flags="$flags winmm.lib ole32.lib dsound.lib"
+        echo "ODIN_FLAGS=$flags" >> "$GITHUB_ENV"
 
     - name: versions
       if: runner.os == 'Linux' || runner.os == 'macOS'
@@ -171,7 +226,7 @@ runs:
       uses: actions/cache@v5
       with:
         path: ~/static-libs
-        key: static-libs-${{ runner.os }}-${{ runner.arch }}-enet${{ env.ENET_TAG }}-mbedtls${{ env.MBEDTLS_VERSION }}-curl${{ env.CURL_VERSION }}-sqlite${{ env.SQLITE_VERSION }}-lua${{ env.LUA_VERSION }}
+        key: static-libs-${{ runner.os }}-${{ runner.arch }}-enet${{ env.ENET_TAG }}-mbedtls${{ env.MBEDTLS_VERSION }}-curl${{ env.CURL_VERSION }}-sqlite${{ env.SQLITE_VERSION }}-lua${{ env.LUA_VERSION }}-miniaudio-${{ env.ODIN_VERSION }}
 
     - name: packages
       if: runner.os == 'Linux'
@@ -180,7 +235,7 @@ runs:
         sudo apt-get update -q
         sudo apt-get install -yq libx11-dev libgl-dev zlib1g-dev
 
-    - name: build enet, mbedtls, curl and sqlite
+    - name: build enet, mbedtls, curl, sqlite and miniaudio
       if: runner.os == 'Linux' && steps.cache.outputs.cache-hit != 'true'
       shell: bash
       run: |
@@ -235,6 +290,12 @@ runs:
           cp "lua-$LUA_VERSION/src/liblua.a" "$STATIC_LIBS/lib/liblua5.4.a"
         fi
 
+        # miniaudio for the game's voice chat, from Odin's own vendor source (the version
+        # its bindings are for). Its Linux backends need only dl, pthread and m, which
+        # the game links already; static and position independent, as it goes into it.
+        cc -c -O2 -fPIC "$(odin root)/vendor/miniaudio/src/miniaudio.c" -o miniaudio.o
+        ar rcs "$STATIC_LIBS/lib/libminiaudio.a" miniaudio.o
+
     # ENet alone on macOS, fat: the game's other libraries are Odin's or the system's.
     - name: build enet (macOS)
       if: runner.os == 'macOS' && steps.cache.outputs.cache-hit != 'true'
@@ -255,4 +316,11 @@ runs:
       shell: bash
       run: |
         ls "$STATIC_LIBS/lib"/*.a
+        # Odin releases that link miniaudio by vendor path look for
+        # vendor/miniaudio/lib/miniaudio.a rather than system:miniaudio; give both places
+        # the same library.
+        if [ -f "$STATIC_LIBS/lib/libminiaudio.a" ]; then
+          mkdir -p "$(odin root)/vendor/miniaudio/lib"
+          cp "$STATIC_LIBS/lib/libminiaudio.a" "$(odin root)/vendor/miniaudio/lib/miniaudio.a"
+        fi
         echo "ODIN_FLAGS=-extra-linker-flags:-L$STATIC_LIBS/lib" >> "$GITHUB_ENV"

@@ -3,13 +3,14 @@ package menu
 import res "../../../core/resources"
 import "../ui"
 
-// The settings, a tab each: what is drawn (graphics.odin), the sound (sounds.odin), the
-// mouse and the pointers, and the interface. The tab last looked at is the
+// The settings, a tab each: what is drawn (graphics.odin), the sound (sounds.odin), voice
+// chat (voice.odin), the mouse and the pointers, and the interface. The tab last looked at is the
 // one the page opens on, the game's menu or the one over a match, till the game closes.
 
 Settings_Tab :: enum {
 	Graphics,
 	Sound,
+	Voice,
 	Mouse,
 	Interface,
 }
@@ -18,6 +19,7 @@ Settings_Tab :: enum {
 SETTINGS_TAB_NAMES := [len(Settings_Tab)]string { // by Settings_Tab
 	"Graphics",
 	"Sound",
+	"Voice",
 	"Mouse",
 	"Interface",
 }
@@ -41,6 +43,7 @@ page_settings :: proc(menu: ^Menu) {
 	switch settings_tab {
 	case .Graphics:  tab_graphics(menu)
 	case .Sound:     tab_sound(menu)
+	case .Voice:     tab_voice(menu)
 	case .Mouse:     tab_mouse(menu)
 	case .Interface: tab_interface(menu)
 	}

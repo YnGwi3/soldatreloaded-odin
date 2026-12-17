@@ -26,10 +26,13 @@ line_poll :: proc(sv: ^Server) {
 			case e.msg == .Hello:        hello(sv, e.peer, &e)
 			case !known:                 deny(sv, e.peer, "no Hello first") // the rest is for players
 			case e.msg == .Chat:         chat(sv, slot, &e)
+			case e.msg == .Voice:        voice_receive(sv, slot, &e)
 			case e.msg == .Client_State: net.server_stream_receive(&sv.streams[slot], sv.game, slot, e.data[:e.size], &sv.words)
 			case e.msg == .Map_Query:    map_query(sv, e.peer, &e)
 			case e.msg == .Map_Fetch:    map_fetch(sv, e.peer, &e)
 			case e.msg == .Gather_Action: gather_action(sv, slot, &e)
+			case e.msg == .SSF3_Action:   ssf3_action(sv, slot, &e)
+			case e.msg == .SSF3_Input:    ssf3_input(sv, slot, &e)
 			}
 		}
 	}

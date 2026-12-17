@@ -223,6 +223,23 @@ hud_draw :: proc(u: ^ui.Ui, hud: ^Hud, data: ^Hud_Data, minimap: ^draw.Minimap) 
 	if mute_board && !menus_any_open(menus) && !data.server_paused do scoreboard_mute_input(hud, u, data)
 }
 
+// Just the in-game menus and the pointer over them, for an overlay that replaces the
+// HUD while it is up (the SSF3 fighting screen): the escape menu keeps working over it.
+// Nothing is drawn when no menu is open.
+hud_draw_overlay_menus :: proc(u: ^ui.Ui, hud: ^Hud, data: ^Hud_Data) {
+	menus := &hud.menus
+	if !menus_any_open(menus) do return
+	rl.EndBlendMode() // the HUD's default: the shapes' colours aren't premultiplied
+	defer rl.EndBlendMode()
+	by := shrink_of(u, data)
+	menus.by = by
+	draw_menu_boxes(u, &hud.art, menus, data)
+	draw_menus(u, &hud.art, menus, data, false)
+	z := zoom_around(u, data.cursor, by)
+	draw_pointer(u, &hud.art, data)
+	zoom_end(z)
+}
+
 // What the kill feed is drawn about, unscaled: the side it keeps to, at its top.
 @(private = "file")
 kill_feed_anchor :: proc(u: ^ui.Ui, data: ^Hud_Data) -> [2]f32 {

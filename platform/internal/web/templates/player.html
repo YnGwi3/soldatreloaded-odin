@@ -118,6 +118,42 @@
       {{end}}
     </section>
 
+    <section class="recent ssf3">
+      <div class="section-head section-head-split">
+        <div>
+          <p class="eyebrow">Waiting room</p>
+          <h2>SSF3</h2>
+        </div>
+        <a class="text-link" href="/ssf3">SSF3 leaderboard</a>
+      </div>
+      {{if $p.SSF3.Games}}
+      <div class="metric-grid">
+        <article class="metric">
+          <span>SSF3 MMR</span>
+          <b>{{$p.SSF3.MMR}}</b>
+          <small>Separate from gather MMR</small>
+        </article>
+        <article class="metric">
+          <span>Games played</span>
+          <b>{{$p.SSF3.Games}}</b>
+          <small>{{$p.SSF3.Wins}}W · {{$p.SSF3.Losses}}L</small>
+        </article>
+        <article class="metric">
+          <span>Win rate</span>
+          <b>{{pct $p.SSF3.WinRate}}</b>
+          <small>{{$p.SSF3.Wins}} win{{if ne $p.SSF3.Wins 1}}s{{end}} in {{$p.SSF3.Games}} match{{if ne $p.SSF3.Games 1}}es{{end}}</small>
+        </article>
+        <article class="metric">
+          <span>Record</span>
+          <b>{{$p.SSF3.Wins}}–{{$p.SSF3.Losses}}</b>
+          <small>W–L in SSF3 matches</small>
+        </article>
+      </div>
+      {{else}}
+      <p class="empty-inline">No SSF3 games yet. They are played in the waiting room before a gather starts.</p>
+      {{end}}
+    </section>
+
     <section class="recent">
       <div class="section-head section-head-split">
         <div>

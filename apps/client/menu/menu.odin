@@ -325,7 +325,7 @@ PAGE_LINES := [Page]string {
 	.Social   = "Your faction, clan and friends, and the chat that goes with them.",
 	.Player   = "Your name, and how your soldier looks and what it carries.",
 	.Controls = "The keys. Click a binding, then press the new key; Escape cancels.",
-	.Settings = "What is drawn, the sound, the mouse and the interface.",
+	.Settings = "What is drawn, the sound and voice chat, the mouse and the interface.",
 	.Taunts   = "What a key says: a message to everyone or the team, or your own words as a radio call.",
 	.Mods     = "How the game looks and sounds: mods over its own, stacked, the top one first.",
 }

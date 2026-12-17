@@ -112,6 +112,24 @@ type playerData struct {
 	Profile store.Profile
 }
 
+type ssf3Data struct {
+	Base
+	Entries []store.SSF3Entry
+}
+
+func (s *Server) pageSSF3(w http.ResponseWriter, r *http.Request) {
+	entries, err := s.store.SSF3Leaderboard(r.Context(), 50)
+	if err != nil {
+		s.log.Error("ssf3 leaderboard", "err", err)
+		http.Error(w, "could not read the SSF3 leaderboard", http.StatusInternalServerError)
+		return
+	}
+	s.render(w, r, "ssf3", http.StatusOK, ssf3Data{
+		Base:    s.baseFor(w, r, "SSF3 — Soldat Reloaded", "The Soldat Reloaded SSF3 (Street Fighter 3 style 1v1) leaderboard: a separate rating with games, wins, losses and win rate for the waiting-room fighting mode."),
+		Entries: entries,
+	})
+}
+
 func (s *Server) pagePlayer(w http.ResponseWriter, r *http.Request) {
 	username := strings.TrimSpace(r.PathValue("username"))
 	if !auth.ValidUsername(username) {

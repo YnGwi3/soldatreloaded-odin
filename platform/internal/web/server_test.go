@@ -72,6 +72,7 @@ func TestPagesRender(t *testing.T) {
 		{"/leaderboard", "Gather leaderboard"},
 		{"/leaderboard", "Deathmatch ranking"},
 		{"/roadmap", "Roadmap"},
+		{"/ssf3", "SSF3"},
 		{"/downloads", "https://github.com/example/soldat/releases/latest/download/soldatreloaded-linux.zip"},
 		{"/servers", "Public servers"},
 		{"/login", "Sign in to your account"},
@@ -706,7 +707,8 @@ func TestRoadmapPageContentAndNav(t *testing.T) {
 		"Run mode in the waiting room", "Climb mode in the waiting room",
 		"Playable alone", "last priority", "needs design insights", "leaderboard",
 		"Factions, clans and friends", "Communists", "Fascists", "in-game chat",
-		"Clan gather queue", "Friend gather queue",
+		"Clan gather 3v3", "CLAN GATHER", "clan-vs-clan",
+		"Friend parties in the public gather", "PLAY WITH FRIENDS", "public gather", "at most two friend parties",
 		"Profile customization", "picture", "hobbies", "gender", "LGBTQIA+ friendly",
 		"Player pause commands", "!p", "!up", "Only the pauser can unpause",
 		"Admin panel", "soldat.c0ns.gripe/adminpanel", "ban players", "administer accounts",
@@ -714,9 +716,11 @@ func TestRoadmapPageContentAndNav(t *testing.T) {
 		"New weapons", "homing missile", "land mines", "community-driven weapons",
 		"Pet mode in the gather queue", "choose a pet", "build it a house", "pet it", "food", "Other players",
 		"Dragonflies mode", "ctf_run", "gostek rides above",
-		"Street Fighter 3 mode", "1v1 fighting mode", "combos", "Ryu", "Ken", "Blanka", "Dhalsim", "Soldat gosteks", "leaderboard",
+		"Street Fighter 3 mode", "SSF3", "1v1 fighting mode", "JOIN DEATHMATCH", "combos", "Ryu", "Ken", "Blanka", "Dhalsim", "Soldat gosteks", "leaderboard",
 		"In-game Social page", "Clan and faction stats", "/clans", "/factions",
-		"In-game voice chat", "lobby", "deathmatch", "team games", "only your teammates",
+		"In-game voice chat", "lobby", "waiting room", "deathmatch", "team games", "only your teammates",
+		"Push-to-talk", "+voice", "<code>n</code> by default",
+		"Live in v0.37.0", "v0.36.0 clients must update",
 		"Honour system", "post-gather honour and dishonour", "separate honour score", "Shipped",
 		"Post-gather stats screen", "team and player stats",
 		"MVP selection", "formula", "Live in v0.35.0",
@@ -740,8 +744,11 @@ func TestRoadmapPageContentAndNav(t *testing.T) {
 	shipped := text[strings.Index(text, `id="shipped"`):strings.Index(text, `id="planned"`)]
 	for _, want := range []string{
 		"Honour system", "Post-gather stats screen", "MVP selection",
-		"Factions, clans and friends", "Clan gather queue", "Friend gather queue",
+		"Factions, clans and friends", "Clan gather 3v3", "Friend parties in the public gather",
 		"Profile customization", "Player pause commands", "In-game Social page", "Clan and faction stats",
+		"In-game voice chat", "Push-to-talk", "+voice", "only your teammates",
+		"Street Fighter 3 mode", "SSF3", "JOIN DEATHMATCH", "Ryu", "Ken", "Blanka", "Dhalsim", "Soldat gosteks",
+		"Live in v0.37.0",
 	} {
 		if !strings.Contains(shipped, want) {
 			t.Errorf("shipped group missing %q", want)
@@ -751,16 +758,26 @@ func TestRoadmapPageContentAndNav(t *testing.T) {
 	planned := text[strings.Index(text, `id="planned"`):strings.Index(text, `id="needs-insights"`)]
 	for _, want := range []string{
 		"Admin panel", "New weapons",
-		"In-game voice chat", "lobby", "team games", "only your teammates",
 	} {
 		if !strings.Contains(planned, want) {
 			t.Errorf("planned group missing %q", want)
 		}
 	}
+	// Voice chat and SSF3 have shipped; they no longer sit in Planned or Last.
+	for _, moved := range []string{"In-game voice chat", "Street Fighter 3 mode"} {
+		if strings.Contains(planned, moved) {
+			t.Errorf("planned group still lists shipped item %q", moved)
+		}
+	}
 	lastGroup := text[strings.Index(text, `id="last"`):]
-	for _, want := range []string{"Pet mode in the gather queue", "Dragonflies mode", "ctf_run", "gostek rides above", "Street Fighter 3 mode", "Ryu", "Ken", "Blanka", "Dhalsim", "combos", "Soldat gosteks", "One of the last additions.", "Last on the roadmap."} {
+	for _, want := range []string{"Pet mode in the gather queue", "Dragonflies mode", "ctf_run", "gostek rides above", "One of the last additions.", "Last on the roadmap."} {
 		if !strings.Contains(lastGroup, want) {
 			t.Errorf("last group missing %q", want)
+		}
+	}
+	for _, moved := range []string{"Street Fighter 3 mode", "In-game voice chat"} {
+		if strings.Contains(lastGroup, moved) {
+			t.Errorf("last group still lists shipped item %q", moved)
 		}
 	}
 	for _, badge := range []string{"status-next", "status-shipped", "status-planned", "status-insights", "status-last"} {

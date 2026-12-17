@@ -27,28 +27,42 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   the six players give honour and dishonour on a gostek grid, then see a team and player
   stats screen with assists and an MVP; a separate Honour score appears on the
   leaderboard. Players can pause once per map with `!p` and only the pauser can `!up`.
-  The queue can be started as Open, Clan or Friends; social chat covers friends, clan
-  and faction, with `/f`, `/c`, `/faction`, `/w` in game and a shared Social page.
+  The waiting room queues with three buttons: **FIND PUBLIC GATHER** (solo, or a Friends
+  party kept on one team in the MMR split), **PLAY WITH FRIENDS** (invite up to two
+  friends) and **CLAN GATHER** (a clan party of three, fighting another clan's three in
+  a 3v3); social chat covers friends, clan and faction, with `/f`, `/c`, `/faction`,
+  `/w` in game and a shared Social page. It also relays native voice chat and hosts
+  SSF3, a 1v1 waiting-room fighting minigame with its own MMR.
 - **The client** has its main menu, Offline Play against bots, and online play: the
   server browser, joining by address or by a link
   (`soldatreloaded://join/host:port[/password]`, which a release's game makes its own as
   it starts, on Windows and Linux), the chat, votes, the radio and spectating, with
   the HUD, sound and the full look of the game. Its **Gather** page creates or signs in
-  to an account, shows the player's record and joins the gather queue; the gather panel
-  over a match runs the queue, map vote, honour grid and post-gather stats screen. A
-  **Deathmatch** toggle in the queue panel and on the Gather page joins the waiting-room
-  free-for-all without leaving the queue. The Open/Clan/Friends queue choices and the
-  shared pause overlay are in the same panels. A **Social** page above Customize shows
-  friends (with direct messages), your clan and roster, and faction chat. Games are
-  recorded as demos and played back.
+  to an account, shows the player's record and offers the three queue buttons — **FIND
+  PUBLIC GATHER**, **PLAY WITH FRIENDS** (a party of up to three, kept on one team) and
+  **CLAN GATHER** (3v3 against another clan) — with a party panel, invite candidates and
+  ACCEPT/DECLINE; the gather panel over a match runs the queue, map vote, honour grid and
+  post-gather stats screen. A **Deathmatch** toggle in the queue panel and on the Gather
+  page joins the waiting-room free-for-all without leaving the queue, and **SSF3** sits
+  above it: a 1v1 fighting mode with Ryu, Ken, Blanka and Dhalsim, best-of-three
+  60-second rounds, specials and combos, where the winner stays champion and challengers
+  queue; SSF3 takes priority over deathmatch, which is closed while SSF3 runs. Native
+  **voice chat** is configured in the Settings **Voice** tab (off, push-to-talk or open
+  mic, microphone and voice output devices, mic gain and voice volume; push-to-talk is
+  `n` by default): in the lobby, waiting room and deathmatch everyone joined hears you,
+  while in team games and active gathers only your teammates do, and the game's own sound
+  stays on the system default output. The shared pause overlay is in the same panels. A
+  **Social** page above Customize shows friends (with direct messages), your clan and
+  roster, and faction chat. Games are recorded as demos and played back.
 - **The platform** (`platform/`) is the website and account API: registration and login
   with salted password hashes and bearer sessions, MMR profiles and ratios, the
   tutorial, the roadmap, the leaderboard (gather MMR with an Honour column, plus a
-  separate kills-ranked deathmatch ladder), downloads and the server-list lobby. It
-  also has profile settings (faction, gender, hobbies and a picture) and a `/social`
-  page for clans and friends, public clan and faction stats at `/clans` and
-  `/factions`, and the unified social chat API. It shares one SQLite database with the
-  gather server.
+  separate kills-ranked deathmatch ladder and the separate SSF3 MMR ladder at `/ssf3`),
+  downloads and the server-list lobby. It also has profile settings (faction, gender,
+  hobbies and a picture), a `/social` page for clans and friends, public clan and faction
+  stats at `/clans` and `/factions`, and the unified social chat API. Profiles carry the
+  deathmatch and SSF3 blocks and `/api/ssf3` exposes the SSF3 ladder. It shares one SQLite
+  database with the gather server.
 - **Releases** are built and published by tagging (docs/git.md), each package with a
   manifest of its files. **The launcher** keeps a player's install at the newest
   release by them, then opens the game on the Gather page (or Online play, Offline play
@@ -57,8 +71,17 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
 The game has capture the flag and a teamless deathmatch waiting room; the C game's
 other modes, the bonus kits, the flamer and the bows are left out. The **shuriken**
 secondary and the **rope** boots are in the game; enabling them in gathers is on the
-roadmap. Gathers use the **WM-v4** weapon mod (`docs/wm-v4.weapons.ini`; the active
-numbers are `res.GATHER_WEAPONS` and `assets/weapons.ini`).
+roadmap. The waiting room also has **SSF3**: a 1v1 Street Fighter 3 style fighting
+minigame with Ryu, Ken, Blanka and Dhalsim, best-of-three 60-second rounds, specials and
+combos, where the winner stays champion and challengers queue. It has its own MMR and
+`/ssf3` leaderboard and takes priority over the deathmatch, which is closed while SSF3
+runs; a gather starting cancels SSF3. **Voice chat** is native in the game on public and
+gather servers: configure off, push-to-talk or open mic, devices, mic gain and voice
+volume in the Settings **Voice** tab; push-to-talk holds `n` by default. Everyone joined
+hears you in the lobby, waiting room and deathmatch, while in team games and active
+gathers only your teammates do. Normal game sound still uses the system default output,
+and voice is live only. Gathers use the **WM-v4** weapon mod (`docs/wm-v4.weapons.ini`;
+the active numbers are `res.GATHER_WEAPONS` and `assets/weapons.ini`).
 
 ## Running it
 
@@ -72,6 +95,15 @@ Windows the server links `sqlite3.lib`, built once from SQLite's
 (`cl /c /O2 /MD sqlite3.c` and `lib sqlite3.obj`), its folder given to the linker:
 `odin run ../apps/server -extra-linker-flags:/LIBPATH:C:\path\to\it`. A release links its
 libraries in, so players install nothing (docs/git.md).
+
+The client's voice chat links miniaudio (`vendor:miniaudio`, `-lminiaudio`). On Linux,
+install a system libminiaudio if your distribution has one, or build Odin's own vendor
+source statically (`cc -c -O2 -fPIC "$(odin root)/vendor/miniaudio/src/miniaudio.c"` then
+`ar rcs libminiaudio.a miniaudio.o`) and give the folder to the linker with
+`-extra-linker-flags:-L<folder>`. On Windows, build `miniaudio.lib` the same way as
+`sqlite3.lib` above, from that source with `/MD` (the C runtime raylib and the client's
+other C libraries use), and add its folder to the linker's `/LIBPATH`. CI does both
+(`.github/actions/setup`), so releases carry miniaudio inside the client.
 
 Every program runs from the install's root, which is `assets/` in this repository:
 
@@ -112,13 +144,17 @@ The client's **Gather** page defaults to `https://soldat.c0ns.gripe` and
 `soldat.c0ns.gripe:23074`; both addresses can be changed there for a local run. Accounts
 are required for gathers and optional for public servers. The launcher chooses the page
 the game opens on: Gather (the default), Online play, Offline play or the player editor.
-While the gather queue is open, choose **Join deathmatch** on the Gather page or in the
-queue panel to play the waiting-room free-for-all; your queue place is kept.
+While the gather queue is open, the queue panel and the Gather page offer **FIND PUBLIC
+GATHER**, **PLAY WITH FRIENDS** and **CLAN GATHER**, with **SSF3** above **JOIN
+DEATHMATCH** in the waiting room. Your queue place is kept while you play SSF3 or the
+deathmatch; SSF3 closes the deathmatch until it empties.
 
 Profile settings are at `https://soldat.c0ns.gripe/settings/profile`; clans, friends and
 your faction are managed at `https://soldat.c0ns.gripe/social`, with clan and faction
-stats at `https://soldat.c0ns.gripe/clans` and `/factions`. In game, `!p`/`!up` pause and
-resume (once per player per map); `/f <message>` broadcasts to online friends,
+stats at `https://soldat.c0ns.gripe/clans` and `/factions`, and the separate SSF3 ladder
+at `https://soldat.c0ns.gripe/ssf3`. In game, `!p`/`!up` pause and resume (once per
+player per map), and voice chat is in the Settings **Voice** tab (hold `n` by default to
+push-to-talk); `/f <message>` broadcasts to online friends,
 `/w <user> <message>` DMs one friend, `/c <message>` talks to your clan and
 `/faction <message>` to your faction. The client's Social page above Customize shows
 the same chats and lets you DM friends from the menu.
@@ -215,7 +251,7 @@ community's, are at
 ## Docs
 
 - [design.md](docs/design.md): how the code is laid out.
-- [gather.md](docs/gather.md): accounts, the 3v3 format, map votes, stats, MMR and the database.
+- [gather.md](docs/gather.md): accounts, the 3v3 format, parties and clan 3v3, SSF3, voice chat, map votes, stats, MMR and the database.
 - [deploy.md](docs/deploy.md): Docker, Caddy and soldat.c0ns.gripe, and moving to a new release repository.
 - [netcode.md](docs/netcode.md): the network model.
 - [porting.md](docs/porting.md): porting the simulation from C, and checking it.

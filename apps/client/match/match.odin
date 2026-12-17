@@ -85,6 +85,7 @@ Match :: struct {
 	frame:      draw.Frame,    // what is drawn: the world between its last two ticks
 	input:      input.Input,
 	sequence:   u32, // my last command's
+	voice_seq:  u16, // my last voice frame's, sent (voice.odin)
 	hud:        hud.Hud,
 	limbo:      Limbo,
 	weapons_up: bool, // the weapons menu was up as the last frame's keys were read
@@ -208,6 +209,10 @@ match_join :: proc(match: ^Match, n: ^online.Line, config: ^res.Client_Config, m
 match_end :: proc(match: ^Match) {
 	recording_stop(match)
 	clips_drop(match)
+	if match.sounds != nil {
+		sound.voice_talk(match.sounds, false) // nothing more is captured
+		sound.voice_clear(match.sounds)       // nor is anything queued still played
+	}
 	if match.line != nil {
 		match.line.tap = nil
 		match.line.tap_user = nil
@@ -323,10 +328,21 @@ match_draw :: proc(match: ^Match, u: ^ui.Ui, config: ^res.Client_Config) {
 	data := hud_data(match, config)
 	rlgl.PushMatrix() // the HUD's units are from the view's top-left
 	rlgl.Translatef(area.x, area.y, 0)
-	hud.hud_draw(u, &match.hud, &data, &match.minimap)
-	gather_panel_draw(match, u)
+	overlay := ssf3_overlay_active(match)
+	if overlay {
+		// SSF3 owns the waiting room: its fighting screen replaces the HUD and gather
+		// panel; the Escape menu (leave, settings) still draws over it.
+		ssf3_draw(match, u, config)
+		hud.hud_draw_overlay_menus(u, &match.hud, &data)
+	} else {
+		hud.hud_draw(u, &match.hud, &data, &match.minimap)
+		gather_panel_draw(match, u)
+	}
 	rlgl.DrawRenderBatchActive()
 	rlgl.PopMatrix()
+	// The fighting screen's shapes are wound either way: culling comes back only once the
+	// batch that drew them has gone out.
+	if overlay do rlgl.EnableBackfaceCulling()
 }
 
 // What every match has, whatever plays it: the sparks, the HUD.
@@ -338,6 +354,7 @@ match_open :: proc(match: ^Match) {
 	match.zone, _ = timezone.region_load("local")
 	match.chat.big_scroll = 0
 	match.loadout = {.Punch, match.config.player.secondary_weapon, match.config.player.gear} // the settings' secondary and boots, as I join; my picks after
+	match.voice_seq = 0
 }
 
 // The view on the world as it begins: the camera on me, the mouse the game's, and the
@@ -357,6 +374,13 @@ view_open :: proc(match: ^Match, sounds: ^sound.Sound) {
 keys :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.Sound) {
 	scoreboard_mute_take(match) // a mute a scoreboard click asked for last frame
 	demo_bar_take(match) // and what the demo bar asked
+	// While SSF3 runs, the Escape menu keeps to leaving, changing team and the settings:
+	// the map and kick windows open votes and the prompt under the fight.
+	match.hud.menus.online = match.mode == .Online && !ssf3_overlay_active(match)
+	if ssf3_overlay_active(match) {
+		ssf3_keys(match, config, sounds)
+		return
+	}
 	typing := prompt_up(match)
 	if typing do typing = chat_keys(match, config) // false once a click closed it, which the game takes
 	menu := hud.menus_any_open(&match.hud.menus)
@@ -432,6 +456,8 @@ tick :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.Sound) {
 	watch_tick(match, mine)
 	camera_tick(match)
 	chat_tick(match)
+	voice_tick(match, config, sounds)
+	ssf3_tick(match) // the fighting input, every tick while a match is fought
 }
 
 // What the tick decided and did, seen and heard: the sparks, the sounds and the HUD's

@@ -14,8 +14,8 @@ import "../utils"
 // the defaults if it isn't there), written as it closes. A setting the file doesn't hold
 // keeps its default. Each setting's comment in the file is its `jsoncomment`.
 
-CLIENT_CONFIG_HEADER :: `// Soldat Reloaded's settings: your soldier, the window and the effects, the sound, the
-// server to join, Offline Play, the radio's calls, your mutes and your keys.
+CLIENT_CONFIG_HEADER :: `// Soldat Reloaded's settings: your soldier, the window and the effects, the sound and
+// voice chat, the server to join, Offline Play, the radio's calls, your mutes and your keys.
 //
 // The game writes this file whole as it closes, with what the menus changed: each setting
 // keeps the comment above it, but a comment of your own doesn't last. A setting left out
@@ -29,6 +29,7 @@ Client_Config :: struct {
 	graphics:  Graphics_Settings `jsoncomment:"the window, and what is drawn"`,
 	interface: Interface_Settings `jsoncomment:"what the HUD shows"`,
 	sound:     Sound_Settings,
+	voice:     Voice_Settings `jsoncomment:"voice chat: how it is used, its devices and its loudness"`,
 	network:   Network_Settings `jsoncomment:"the server to join, the lists to ask, and how the others are shown"`,
 	demos:     Demo_Settings,
 	offline:   Offline_Settings `jsoncomment:"a game against bots on this machine, alone"`,
@@ -237,6 +238,25 @@ Sound_Settings :: struct {
 	battle_effects:    bool `jsoncomment:"a far shot or blast also plays its distant sound"`,
 	explosion_effects: bool `jsoncomment:"a blast next to you rings your ears and muffles the rest for a few seconds"`,
 	levels:            Sound_Levels `jsoncomment:"each kind of sound's own volume, 0 to 200 percent of the volume above: 100 as the game has it, 0 none"`,
+}
+
+// How voice chat is used: off; while the push-to-talk key is held; or always on.
+Voice_Mode :: enum {
+	Off,
+	Push_To_Talk,
+	Open,
+}
+
+// Voice chat: whether it is on and how it is used, the microphone and the voice output's
+// devices (by their names as the Voice settings list them; "" for the system's default),
+// the microphone's gain and the voices' volume. Voice output has a device of its own; the
+// game's own sounds stay on the system's default.
+Voice_Settings :: struct {
+	mode:          Voice_Mode `jsoncomment:"off; push_to_talk (hold the key bound to +voice, n by default, to speak); or open (your microphone is always on). In the lobby, waiting room and deathmatch everyone hears you; during team games and gathers only your teammates do"`,
+	input_device:  string `jsoncomment:"the microphone's name, as the Voice settings list it; empty for the system's default"`,
+	output_device: string `jsoncomment:"the voice output device's name, as the Voice settings list it; empty for the system's default. Voice chat alone uses it: the game's sounds play on the system's default output"`,
+	input_gain:    i32 `jsoncomment:"the microphone's gain, percent: 0 to 200, 100 as it is"`,
+	output_volume: i32 `jsoncomment:"the other players' voices' volume, percent: 0 to 100, 80 as it is"`,
 }
 
 // The kinds of sound a player sets the loudness of, each its own (Sound_Levels): each gun's
@@ -460,6 +480,7 @@ DEFAULT_CLIENT_CONFIG := Client_Config {
 		discord         = true,
 	},
 	sound = {volume = 50, levels = SOUND_LEVELS_DEFAULT},
+	voice = {mode = .Push_To_Talk, input_gain = 100, output_volume = 80},
 	demos = {clip_seconds = 15},
 	network = {server = "127.0.0.1:23073", lobby = LOBBY_URL, platform = PLATFORM_URL, gather = GATHER_URL, mods_index = MODS_INDEX_URL, smooth = 100},
 	offline = {time_limit = 15, capture_limit = 10, respawn_time = 2, max_grenades = 2, shuriken = true, aimbot_miss_chance = 5, bots = {difficulty = 100, chat = true}},
@@ -502,6 +523,7 @@ DEFAULT_BINDS := [?][2]string {
 	{"leftarrow", "demo_tick_r -600"},
 	{"rightarrow", "demo_tick_r 600"},
 	{"v", "+radio"},
+	{"n", "+voice"},
 	{"mouse3", "+emotes"},
 	{"t", "chat"},
 	{"y", "teamchat"},

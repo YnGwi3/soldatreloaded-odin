@@ -205,4 +205,33 @@ CREATE INDEX IF NOT EXISTS social_messages_faction ON social_messages(faction, i
 CREATE INDEX IF NOT EXISTS social_messages_clan ON social_messages(clan_id, id);
 CREATE INDEX IF NOT EXISTS social_messages_target ON social_messages(target_account_id, id);
 CREATE INDEX IF NOT EXISTS social_messages_sender ON social_messages(sender_account_id, id);
+
+CREATE TABLE IF NOT EXISTS ssf3_ratings (
+	account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+	mmr        INTEGER NOT NULL DEFAULT 1000,
+	games      INTEGER NOT NULL DEFAULT 0,
+	wins       INTEGER NOT NULL DEFAULT 0,
+	losses     INTEGER NOT NULL DEFAULT 0,
+	updated_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS ssf3_matches (
+	id                INTEGER PRIMARY KEY AUTOINCREMENT,
+	winner_account_id INTEGER NOT NULL REFERENCES accounts(id),
+	loser_account_id  INTEGER NOT NULL REFERENCES accounts(id),
+	winner_fighter    TEXT NOT NULL,
+	loser_fighter     TEXT NOT NULL,
+	winner_mmr_before INTEGER NOT NULL,
+	winner_mmr_after  INTEGER NOT NULL,
+	loser_mmr_before  INTEGER NOT NULL,
+	loser_mmr_after   INTEGER NOT NULL,
+	winner_rounds     INTEGER NOT NULL DEFAULT 0,
+	loser_rounds      INTEGER NOT NULL DEFAULT 0,
+	ended_at          INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS ssf3_matches_ended ON ssf3_matches(ended_at DESC);
+CREATE INDEX IF NOT EXISTS ssf3_matches_winner ON ssf3_matches(winner_account_id, id);
+CREATE INDEX IF NOT EXISTS ssf3_matches_loser ON ssf3_matches(loser_account_id, id);
+CREATE INDEX IF NOT EXISTS ssf3_ratings_mmr ON ssf3_ratings(mmr DESC, wins DESC);
 `

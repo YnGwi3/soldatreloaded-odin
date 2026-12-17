@@ -1,0 +1,1609 @@
+package server
+
+import "core:log"
+import "core:math"
+import "core:time"
+
+import "../../core/game"
+import net "../../core/network"
+
+// SSF3: the waiting room's 1v1 fighting minigame.
+//
+// The gather server runs a single winner-stays lobby while gather phase is Idle:
+//   - Join puts a signed-in player in the system. The first is the waiting champion; the
+//     second joins as challenger and a best-of-three match starts after a 3-second
+//     Countdown; later joiners wait in the challenger queue (max 8). Everyone else watches.
+//   - A round is 60 seconds, 100 health each, with light/heavy attacks, block, walk, jump,
+//     crouch and four character specials; the first to two round wins takes the match.
+//     A round on time goes to the higher health, equal health is a drawn round; after
+//     three rounds the tie-break is round wins, then total health left across the rounds.
+//   - The winner stays champion and the loser leaves the system (may rejoin the queue);
+//     after a ~4-second Match_End the next queued challenger fights. A draw writes no
+//     rating: the champion stays and the challenger returns to the back of the queue (or
+//     becomes a spectator if the queue is full).
+//   - If the champion leaves while waiting the next queued player is promoted; if either
+//     fighter leaves during a match the opponent wins by forfeit and the separate SSF3
+//     rating is updated. If the system becomes empty it goes inactive and the idle
+//     deathmatch waiting room restarts.
+//
+// SSF3 has priority over the deathmatch waiting room: the first participant ends the
+// idle deathmatch without writing its stats, and deathmatch joins are refused until SSF3
+// ends. A gather starting cancels SSF3 without rating an unfinished match.
+//
+// Separate from gather MMR, ssf3_ratings and ssf3_matches are written in one transaction
+// per decisive match (Elo K=32); guests/missing accounts or a DB failure keep the game
+// result, log the error, and leave the rating fields zero.
+//
+// The wire: Msg_SSF3_Action (reliable) for join/leave/select, Msg_SSF3_Input
+// (unreliable) from the two fighters, Msg_SSF3_State (reliable) on every change and on
+// hello, and Msg_SSF3_Frame (unreliable) every tick while a match exists, to everyone
+// joined (spectators included). Fighter 0 is the champion, fighter 1 the challenger.
+
+// Tunables. The timer, damage and window numbers are chosen for a 60-tick server.
+SSF3_ROUND_SECONDS :: 60
+SSF3_COUNTDOWN_TICKS :: 3 * game.TICK_RATE
+SSF3_ROUND_END_TICKS :: 2 * game.TICK_RATE
+SSF3_MATCH_END_TICKS :: 4 * game.TICK_RATE
+SSF3_INPUT_WINDOW :: 25 // ticks a special's directional sequence stays valid
+SSF3_MAX_ROUNDS :: 3
+SSF3_ROUND_WINS :: 2
+SSF3_START_HEALTH :: 100
+SSF3_ELO_K :: 32.0
+SSF3_STAGE_MIN :: f32(0.0)
+SSF3_STAGE_MAX :: f32(1000.0)
+SSF3_START_X_0 :: f32(300.0)
+SSF3_START_X_1 :: f32(700.0)
+SSF3_GRAVITY :: f32(0.9)
+SSF3_BLOCK_DAMAGE_PERCENT :: i32(20)
+SSF3_PROJECTILE_Y :: f32(45.0)
+SSF3_PROJECTILE_HALF_WIDTH :: f32(40.0)
+
+SSF3_QUEUE_MAX :: net.SSF3_QUEUE_MAX
+SSF3_PROJECTILES_MAX :: net.SSF3_PROJECTILES_MAX
+SSF3_NO_SLOT :: net.SSF3_NO_SLOT
+SSF3_FIGHTER_COUNT :: net.SSF3_FIGHTER_COUNT
+
+// ── The simulation's data ─────────────────────────────────────────────────────────
+
+// A projectile in flight (Hadouken or Yoga Fire). `owner` is the fighter index (0/1).
+SSF3_Projectile :: struct {
+	active:    bool,
+	owner:     u8,
+	x, y:      f32,
+	vx:        f32,
+	kind:      u8, // character / special flavour, for the client's colour and shape
+	damage:    i32,
+	hitstun:   int,
+	blockstun: int,
+	pushback:  f32,
+}
+
+// One fighter during a match. Fighter 0 is the champion, fighter 1 the challenger.
+SSF3_Fighter_Sim :: struct {
+	slot:           u8,
+	account_id:     i64, // captured at match start, for the rating write
+	name:           net.Name,
+	character:      net.SSF3_Fighter,
+	x, y:           f32,
+	vy:             f32,
+	facing_left:    bool,
+	health:         i32,
+	state:          net.SSF3_Fighter_State,
+	attack:         net.SSF3_Attack,
+	attack_frame:   int, // ticks since the attack began
+	attack_hit:     bool,
+	attack_spawned: bool,
+	hitstun:        int,
+	blockstun:      int,
+	blocking:       bool,
+	grounded:       bool,
+	crouching:      bool,
+	combo:          u8, // current combo count of the exchange (on both frames)
+	input:          net.Msg_SSF3_Input,
+	prev_input:     net.Msg_SSF3_Input,
+	hist:           [SSF3_INPUT_WINDOW]u8, // facing-relative direction symbols, oldest first
+	hist_len:       int,
+}
+
+// The whole SSF3 lobby and, while a match exists, its simulation and last result.
+SSF3 :: struct {
+	active:            bool,
+	phase:             net.SSF3_Phase,
+	round:             int, // 1..3, current/next round
+	champion:          net.SSF3_Player,
+	challenger:        net.SSF3_Player,
+	queue:             [SSF3_QUEUE_MAX]net.SSF3_Player,
+	queue_count:       int,
+	champion_rounds:   u8,
+	challenger_rounds: u8,
+	// While Countdown/Fighting/Round_End/Match_End: the match's two fighters (0 champion,
+	// 1 challenger) and their projectiles.
+	fighters:          [2]SSF3_Fighter_Sim,
+	projectiles:       [SSF3_PROJECTILES_MAX]SSF3_Projectile,
+	timer:             u16, // ticks left in the current phase or round
+	total_health:      [2]i32, // health left summed over this match's finished rounds
+	// Last match result, held during Match_End and cleared for the next match/waiting.
+	winner_slot:       u8,
+	winner_name:       net.Name,
+	winner_fighter:    net.SSF3_Fighter,
+	loser_name:        net.Name,
+	loser_fighter:     net.SSF3_Fighter,
+	winner_mmr:        u32,
+	loser_mmr:         u32,
+	winner_gain:       i32,
+	state_dirty:       bool,
+	restart_dm_pending: bool, // deactivated: gather_tick restarts the idle deathmatch
+}
+
+// ── Small helpers ─────────────────────────────────────────────────────────────────
+
+ssf3_player_empty :: proc() -> net.SSF3_Player {
+	return net.SSF3_Player{slot = SSF3_NO_SLOT, fighter = .Ryu}
+}
+
+ssf3_player_present :: proc(p: net.SSF3_Player) -> bool {
+	return p.slot != SSF3_NO_SLOT
+}
+
+ssf3_player_of :: proc(sv: ^Server, slot: game.Soldier_Id, fighter: net.SSF3_Fighter) -> net.SSF3_Player {
+	return net.SSF3_Player{slot = u8(slot), fighter = fighter, name = sv.players[slot].name}
+}
+
+ssf3_clear_roles :: proc(s: ^SSF3) {
+	s.champion = ssf3_player_empty()
+	s.challenger = ssf3_player_empty()
+	for i in 0 ..< SSF3_QUEUE_MAX do s.queue[i] = ssf3_player_empty()
+	s.queue_count = 0
+}
+
+ssf3_clear_result :: proc(s: ^SSF3) {
+	s.winner_slot = SSF3_NO_SLOT
+	s.winner_name = {}
+	s.winner_fighter = .Ryu
+	s.loser_name = {}
+	s.loser_fighter = .Ryu
+	s.winner_mmr = 0
+	s.loser_mmr = 0
+	s.winner_gain = 0
+}
+
+ssf3_mark_dirty :: proc(s: ^SSF3) {
+	s.state_dirty = true
+}
+
+// Whether `slot` is currently the champion, the challenger, or waiting in the queue.
+ssf3_is_participant :: proc(s: ^SSF3, slot: u8) -> bool {
+	if s.champion.slot == slot do return true
+	if s.challenger.slot == slot do return true
+	for i in 0 ..< s.queue_count {
+		if s.queue[i].slot == slot do return true
+	}
+	return false
+}
+
+ssf3_slot_online :: proc(sv: ^Server, p: net.SSF3_Player) -> bool {
+	if !ssf3_player_present(p) do return false
+	if int(p.slot) >= MAX_PLAYERS do return false
+	return sv.players[game.Soldier_Id(p.slot)].joined
+}
+
+ssf3_pop_queue :: proc(s: ^SSF3) -> net.SSF3_Player {
+	p := s.queue[0]
+	for i in 0 ..< s.queue_count - 1 do s.queue[i] = s.queue[i + 1]
+	s.queue_count -= 1
+	s.queue[s.queue_count] = ssf3_player_empty()
+	return p
+}
+
+ssf3_queue_remove_at :: proc(s: ^SSF3, index: int) {
+	if index < 0 || index >= s.queue_count do return
+	for i in index ..< s.queue_count - 1 do s.queue[i] = s.queue[i + 1]
+	s.queue_count -= 1
+	s.queue[s.queue_count] = ssf3_player_empty()
+}
+
+ssf3_queue_find :: proc(s: ^SSF3, slot: u8) -> int {
+	for i in 0 ..< s.queue_count {
+		if s.queue[i].slot == slot do return i
+	}
+	return -1
+}
+
+// The live champion/challenger role for a slot, if it is one of the two fighters.
+ssf3_fighter_index :: proc(s: ^SSF3, slot: game.Soldier_Id) -> int {
+	for i in 0 ..< 2 {
+		if s.fighters[i].slot == u8(slot) do return i
+	}
+	return -1
+}
+
+// ── State and frame on the wire ───────────────────────────────────────────────────
+
+ssf3_state_of :: proc(sv: ^Server) -> net.Msg_SSF3_State {
+	s := &sv.gather.ssf3
+	m: net.Msg_SSF3_State
+	m.active = s.active
+	m.phase = s.phase
+	m.round = u8(clamp(s.round, 1, SSF3_MAX_ROUNDS))
+	m.queue_count = u8(clamp(s.queue_count, 0, SSF3_QUEUE_MAX))
+	for i in 0 ..< s.queue_count do m.queue[i] = s.queue[i]
+	m.champion = s.champion
+	m.challenger = s.challenger
+	m.champion_rounds = s.champion_rounds
+	m.challenger_rounds = s.challenger_rounds
+	m.winner_slot = s.winner_slot
+	m.winner_name = s.winner_name
+	m.winner_fighter = s.winner_fighter
+	m.loser_name = s.loser_name
+	m.loser_fighter = s.loser_fighter
+	m.winner_mmr = s.winner_mmr
+	m.loser_mmr = s.loser_mmr
+	m.winner_gain = s.winner_gain
+	return m
+}
+
+ssf3_tell_state :: proc(sv: ^Server, peer: net.Peer) {
+	m := ssf3_state_of(sv)
+	net.net_send_message(peer, .SSF3_State, net.msg_ssf3_state, &m)
+}
+
+// Send the current SSF3 state reliably to every joined player.
+ssf3_send_state :: proc(sv: ^Server) {
+	for &player in sv.players {
+		if !player.joined do continue
+		ssf3_tell_state(sv, player.peer)
+	}
+}
+
+// Send the state if it changed since the last flush, and clear the flag.
+ssf3_flush_state :: proc(sv: ^Server) {
+	s := &sv.gather.ssf3
+	if !s.state_dirty do return
+	s.state_dirty = false
+	ssf3_send_state(sv)
+}
+
+ssf3_frame_timer :: proc(f: ^SSF3_Fighter_Sim) -> u16 {
+	switch f.state {
+	case .Attack: return u16(clamp(f.attack_frame, 0, 65535))
+	case .Hit:    return u16(clamp(f.hitstun, 0, 65535))
+	case .Block:  return u16(clamp(f.blockstun, 0, 65535))
+	case .Idle, .Walk, .Jump, .Crouch, .KO:
+	}
+	return 0
+}
+
+ssf3_frame_of :: proc(sv: ^Server) -> net.Msg_SSF3_Frame {
+	s := &sv.gather.ssf3
+	m: net.Msg_SSF3_Frame
+	m.phase = s.phase
+	m.round = u8(clamp(s.round, 1, SSF3_MAX_ROUNDS))
+	m.timer_ticks = s.timer
+	for i in 0 ..< 2 {
+		f := &s.fighters[i]
+		e := &m.fighters[i]
+		e.slot = f.slot
+		e.character = f.character
+		e.x = f.x
+		e.y = f.y
+		e.facing_left = f.facing_left
+		e.health = u16(clamp(f.health, 0, 65535))
+		e.state = f.state
+		e.attack = f.attack
+		e.timer = ssf3_frame_timer(f)
+		e.hitstun = u16(clamp(f.hitstun, 0, 65535))
+		e.blocking = f.blocking
+		e.combo = f.combo
+	}
+	for i in 0 ..< SSF3_PROJECTILES_MAX {
+		p := &s.projectiles[i]
+		e := &m.projectiles[i]
+		e.active = p.active
+		e.owner = p.owner
+		e.x = p.x
+		e.y = p.y
+		e.kind = p.kind
+	}
+	return m
+}
+
+ssf3_match_phase :: proc(phase: net.SSF3_Phase) -> bool {
+	switch phase {
+	case .Countdown, .Fighting, .Round_End, .Match_End:
+		return true
+	case .Inactive, .Waiting:
+		return false
+	}
+	return false
+}
+
+// Send one frame to every joined player (spectators included) while a match exists.
+ssf3_send_frame_if_match :: proc(sv: ^Server) {
+	s := &sv.gather.ssf3
+	if !ssf3_match_phase(s.phase) do return
+	m := ssf3_frame_of(sv)
+	buf: [net.MTU]u8
+	bytes := net.build(buf[:], .SSF3_Frame, net.msg_ssf3_frame, &m)
+	if bytes == nil do return
+	for &player in sv.players {
+		if !player.joined do continue
+		net.net_send(player.peer, .SSF3_Frame, bytes)
+	}
+}
+
+// ── Character numbers and attack moves ────────────────────────────────────────────
+
+ssf3_speed :: proc(c: net.SSF3_Fighter) -> f32 {
+	switch c {
+	case .Ryu:     return 4.0
+	case .Ken:     return 4.6
+	case .Blanka:  return 5.4
+	case .Dhalsim: return 3.2
+	}
+	return 4.0
+}
+
+ssf3_jump_speed :: proc(c: net.SSF3_Fighter) -> f32 {
+	switch c {
+	case .Ryu:     return 15.0
+	case .Ken:     return 15.5
+	case .Blanka:  return 16.0
+	case .Dhalsim: return 13.5
+	}
+	return 15.0
+}
+
+ssf3_reach :: proc(c: net.SSF3_Fighter) -> f32 {
+	switch c {
+	case .Ryu:     return 75.0
+	case .Ken:     return 70.0
+	case .Blanka:  return 62.0
+	case .Dhalsim: return 120.0 // longer normal reach
+	}
+	return 75.0
+}
+
+ssf3_light_damage :: proc(c: net.SSF3_Fighter) -> i32 {
+	switch c {
+	case .Ryu:     return 5
+	case .Ken:     return 4
+	case .Blanka:  return 4
+	case .Dhalsim: return 5
+	}
+	return 5
+}
+
+ssf3_heavy_damage :: proc(c: net.SSF3_Fighter) -> i32 {
+	switch c {
+	case .Ryu:     return 10
+	case .Ken:     return 11
+	case .Blanka:  return 9
+	case .Dhalsim: return 10
+	}
+	return 10
+}
+
+SSF3_Attack_Def :: struct {
+	startup:        int,
+	active:         int,
+	recovery:       int,
+	damage:         i32,
+	range:          f32,
+	hitstun:        int,
+	blockstun:      int,
+	pushback:       f32,
+	projectile:     bool,
+	projectile_speed: f32,
+}
+
+// The frame data of one attack for one character. Tuned so a light hit's recovery leaves
+// enough time to press heavy and chain before the light's hitstun ends.
+ssf3_attack_def :: proc(character: net.SSF3_Fighter, attack: net.SSF3_Attack) -> SSF3_Attack_Def {
+	switch attack {
+	case .Light:
+		return {
+			startup = 4, active = 4, recovery = 7,
+			damage = ssf3_light_damage(character), range = ssf3_reach(character),
+			hitstun = 22, blockstun = 10, pushback = 10.0,
+		}
+	case .Heavy:
+		return {
+			startup = 7, active = 5, recovery = 14,
+			damage = ssf3_heavy_damage(character), range = ssf3_reach(character),
+			hitstun = 26, blockstun = 14, pushback = 16.0,
+		}
+	case .Special:
+		switch character {
+		case .Ryu: // Hadouken
+			return {startup = 8, active = 2, recovery = 18, damage = 11, hitstun = 20, blockstun = 12, pushback = 14.0, projectile = true, projectile_speed = 9.0}
+		case .Ken: // Shoryuken
+			return {startup = 5, active = 6, recovery = 18, damage = 14, range = 70.0, hitstun = 28, blockstun = 16, pushback = 18.0}
+		case .Blanka: // Electric Thunder
+			return {startup = 5, active = 8, recovery = 16, damage = 10, range = 68.0, hitstun = 22, blockstun = 14, pushback = 12.0}
+		case .Dhalsim: // Yoga Fire
+			return {startup = 9, active = 2, recovery = 20, damage = 12, hitstun = 22, blockstun = 12, pushback = 14.0, projectile = true, projectile_speed = 8.0}
+		}
+	case .None:
+	}
+	return {}
+}
+
+// ── Facing-relative direction history and specials ────────────────────────────────
+
+SSF3_Dir :: enum u8 {
+	Neutral,
+	Forward,
+	Back,
+	Up,
+	Down,
+	Down_Forward,
+	Down_Back,
+	Up_Forward,
+	Up_Back,
+}
+
+ssf3_dir_symbol :: proc(f: ^SSF3_Fighter_Sim, dir_bits: u8) -> u8 {
+	forward_bit := net.SSF3_INPUT_LEFT if f.facing_left else net.SSF3_INPUT_RIGHT
+	back_bit := net.SSF3_INPUT_RIGHT if f.facing_left else net.SSF3_INPUT_LEFT
+	down := (dir_bits & net.SSF3_INPUT_DOWN) != 0 && (dir_bits & net.SSF3_INPUT_UP) == 0
+	up := (dir_bits & net.SSF3_INPUT_UP) != 0 && !down
+	forward := (dir_bits & forward_bit) != 0 && (dir_bits & back_bit) == 0
+	back := (dir_bits & back_bit) != 0 && (dir_bits & forward_bit) == 0
+	if down {
+		if forward do return u8(SSF3_Dir.Down_Forward)
+		if back do return u8(SSF3_Dir.Down_Back)
+		return u8(SSF3_Dir.Down)
+	}
+	if up {
+		if forward do return u8(SSF3_Dir.Up_Forward)
+		if back do return u8(SSF3_Dir.Up_Back)
+		return u8(SSF3_Dir.Up)
+	}
+	if forward do return u8(SSF3_Dir.Forward)
+	if back do return u8(SSF3_Dir.Back)
+	return u8(SSF3_Dir.Neutral)
+}
+
+ssf3_dir_is_down :: proc(sym: u8) -> bool {
+	d := SSF3_Dir(sym)
+	return d == .Down || d == .Down_Forward || d == .Down_Back
+}
+
+ssf3_dir_is_forward :: proc(sym: u8) -> bool {
+	d := SSF3_Dir(sym)
+	return d == .Forward || d == .Down_Forward || d == .Up_Forward
+}
+
+ssf3_dir_is_back :: proc(sym: u8) -> bool {
+	d := SSF3_Dir(sym)
+	return d == .Back || d == .Down_Back || d == .Up_Back
+}
+
+// Whether this attack press, with the fighter's last-25-tick direction history, is the
+// character's special:
+//   Ryu     Down, Forward + Light  → Hadouken
+//   Ken     Forward, Down + Heavy  → Shoryuken
+//   Blanka  Down, Down + Light     → Electric Thunder
+//   Dhalsim Back, Down + Heavy     → Yoga Fire
+ssf3_special_match :: proc(f: ^SSF3_Fighter_Sim, button: net.SSF3_Attack) -> bool {
+	switch f.character {
+	case .Ryu:
+		if button != .Light do return false
+		first := -1
+		for i in 0 ..< f.hist_len {
+			if ssf3_dir_is_down(f.hist[i]) {
+				first = i
+				break
+			}
+		}
+		if first < 0 do return false
+		for j in first + 1 ..< f.hist_len {
+			if ssf3_dir_is_forward(f.hist[j]) do return true
+		}
+		return false
+	case .Ken:
+		if button != .Heavy do return false
+		first := -1
+		for i in 0 ..< f.hist_len {
+			if ssf3_dir_is_forward(f.hist[i]) {
+				first = i
+				break
+			}
+		}
+		if first < 0 do return false
+		for j in first + 1 ..< f.hist_len {
+			if ssf3_dir_is_down(f.hist[j]) do return true
+		}
+		return false
+	case .Blanka:
+		if button != .Light do return false
+		downs := 0
+		for i in 0 ..< f.hist_len {
+			if ssf3_dir_is_down(f.hist[i]) do downs += 1
+		}
+		return downs >= 2
+	case .Dhalsim:
+		if button != .Heavy do return false
+		first := -1
+		for i in 0 ..< f.hist_len {
+			if ssf3_dir_is_back(f.hist[i]) {
+				first = i
+				break
+			}
+		}
+		if first < 0 do return false
+		for j in first + 1 ..< f.hist_len {
+			if ssf3_dir_is_down(f.hist[j]) do return true
+		}
+		return false
+	}
+	return false
+}
+
+// ── Simulation primitives ─────────────────────────────────────────────────────────
+
+ssf3_push_input :: proc(f: ^SSF3_Fighter_Sim, sym: u8) {
+	if f.hist_len < SSF3_INPUT_WINDOW {
+		f.hist[f.hist_len] = sym
+		f.hist_len += 1
+		return
+	}
+	for i in 0 ..< SSF3_INPUT_WINDOW - 1 do f.hist[i] = f.hist[i + 1]
+	f.hist[SSF3_INPUT_WINDOW - 1] = sym
+}
+
+ssf3_clamp_x :: proc(f: ^SSF3_Fighter_Sim) {
+	f.x = clamp(f.x, SSF3_STAGE_MIN, SSF3_STAGE_MAX)
+}
+
+ssf3_apply_gravity :: proc(f: ^SSF3_Fighter_Sim) {
+	if f.grounded && f.y <= 0.0 do return
+	f.vy -= SSF3_GRAVITY
+	f.y += f.vy
+	if f.y <= 0.0 {
+		f.y = 0.0
+		f.vy = 0.0
+		f.grounded = true
+		if f.state == .Jump do f.state = .Idle
+	}
+}
+
+ssf3_spawn_projectile :: proc(s: ^SSF3, owner_idx: int, def: SSF3_Attack_Def) {
+	f := &s.fighters[owner_idx]
+	for i in 0 ..< SSF3_PROJECTILES_MAX {
+		p := &s.projectiles[i]
+		if p.active do continue
+		dir := f32(-1.0) if f.facing_left else f32(1.0)
+		p.active = true
+		p.owner = u8(owner_idx)
+		p.x = f.x + dir * 40.0
+		p.y = SSF3_PROJECTILE_Y
+		p.vx = dir * def.projectile_speed
+		p.kind = u8(f.character)
+		p.damage = def.damage
+		p.hitstun = def.hitstun
+		p.blockstun = def.blockstun
+		p.pushback = def.pushback
+		return
+	}
+}
+
+// Apply one hit from fighter `attacker` to fighter `target`: chip damage and blockstun
+// when the target is blocking, otherwise full damage, hitstun, pushback and the combo
+// counter. True when the target was hit (or blocked) and the attack is spent.
+ssf3_apply_hit :: proc(s: ^SSF3, attacker, target: int, damage: i32, hitstun, blockstun: int, pushback: f32) -> bool {
+	att := &s.fighters[attacker]
+	tgt := &s.fighters[target]
+	if tgt.state == .KO || tgt.health <= 0 do return false
+	away := f32(1.0) if att.x <= tgt.x else f32(-1.0)
+	if tgt.blocking {
+		chip := max(i32(1), (damage * SSF3_BLOCK_DAMAGE_PERCENT + 50) / 100)
+		tgt.health = max(tgt.health - chip, 0)
+		tgt.blockstun = blockstun
+		tgt.hitstun = 0
+		tgt.state = .Block
+		tgt.attack = .None
+		tgt.attack_frame = 0
+		tgt.attack_hit = false
+		tgt.attack_spawned = false
+		tgt.x = clamp(tgt.x + away * pushback * 0.6, SSF3_STAGE_MIN, SSF3_STAGE_MAX)
+		att.combo = 0
+		tgt.combo = 0
+		if tgt.health <= 0 do tgt.state = .KO
+		return true
+	}
+	// A clean hit: consecutive hits while the opponent is in hitstun build the combo.
+	combo: u8 = 1
+	if tgt.hitstun > 0 do combo = u8(min(int(tgt.combo) + 1, 255))
+	att.combo = combo
+	tgt.combo = combo
+	tgt.health = max(tgt.health - damage, 0)
+	tgt.hitstun = hitstun
+	tgt.blockstun = 0
+	tgt.blocking = false
+	tgt.attack = .None
+	tgt.attack_frame = 0
+	tgt.attack_hit = false
+	tgt.attack_spawned = false
+	tgt.state = .Hit
+	tgt.x = clamp(tgt.x + away * pushback, SSF3_STAGE_MIN, SSF3_STAGE_MAX)
+	if tgt.health <= 0 do tgt.state = .KO
+	return true
+}
+
+ssf3_in_melee_range :: proc(att: ^SSF3_Fighter_Sim, tgt: ^SSF3_Fighter_Sim, def: SSF3_Attack_Def) -> bool {
+	if tgt.state == .KO || tgt.health <= 0 do return false
+	dx := tgt.x - att.x
+	if att.facing_left {
+		if dx > 20.0 do return false
+	} else {
+		if dx < -20.0 do return false
+	}
+	if abs(dx) > def.range do return false
+	if abs(tgt.y - att.y) > 120.0 do return false
+	return true
+}
+
+ssf3_projectile_hits :: proc(p: ^SSF3_Projectile, tgt: ^SSF3_Fighter_Sim) -> bool {
+	if tgt.state == .KO || tgt.health <= 0 do return false
+	if abs(tgt.x - p.x) > SSF3_PROJECTILE_HALF_WIDTH do return false
+	if tgt.y > 100.0 do return false
+	return true
+}
+
+// ── Match and round lifecycle ─────────────────────────────────────────────────────
+
+ssf3_reset_round_state :: proc(s: ^SSF3) {
+	for i in 0 ..< 2 {
+		f := &s.fighters[i]
+		f.x = SSF3_START_X_0 if i == 0 else SSF3_START_X_1
+		f.y = 0.0
+		f.vy = 0.0
+		f.facing_left = i == 1 // champion faces right, challenger faces the champion
+		f.health = SSF3_START_HEALTH
+		f.state = .Idle
+		f.attack = .None
+		f.attack_frame = 0
+		f.attack_hit = false
+		f.attack_spawned = false
+		f.hitstun = 0
+		f.blockstun = 0
+		f.blocking = false
+		f.grounded = true
+		f.crouching = false
+		f.combo = 0
+		f.input = {}
+		f.prev_input = {}
+		f.hist_len = 0
+	}
+	s.projectiles = {}
+}
+
+ssf3_setup_fighters :: proc(sv: ^Server) {
+	s := &sv.gather.ssf3
+	for i in 0 ..< 2 {
+		p := s.champion if i == 0 else s.challenger
+		f := &s.fighters[i]
+		f.slot = p.slot
+		f.character = p.fighter
+		f.name = p.name
+		f.account_id = 0
+		if int(p.slot) < MAX_PLAYERS {
+			pl := &sv.players[game.Soldier_Id(p.slot)]
+			if pl.joined do f.account_id = pl.account_id
+		}
+	}
+	ssf3_reset_round_state(s)
+}
+
+// Start a match between the current champion and challenger: reset the score, put the two
+// fighters on the stage and open the 3-second Countdown.
+ssf3_begin_match :: proc(sv: ^Server) {
+	s := &sv.gather.ssf3
+	s.champion_rounds = 0
+	s.challenger_rounds = 0
+	s.round = 1
+	s.total_health = {0, 0}
+	ssf3_clear_result(s)
+	ssf3_setup_fighters(sv)
+	s.phase = .Countdown
+	s.timer = u16(SSF3_COUNTDOWN_TICKS)
+	s.state_dirty = true
+}
+
+ssf3_begin_fighting :: proc(s: ^SSF3) {
+	s.phase = .Fighting
+	s.timer = u16(SSF3_ROUND_SECONDS * game.TICK_RATE)
+	for i in 0 ..< 2 {
+		f := &s.fighters[i]
+		f.prev_input = f.input // a button held from the countdown isn't a new press
+		f.hist_len = 0
+	}
+	s.state_dirty = true
+}
+
+ssf3_start_next_round :: proc(s: ^SSF3) {
+	s.round += 1
+	ssf3_reset_round_state(s)
+	s.phase = .Countdown
+	s.timer = u16(SSF3_COUNTDOWN_TICKS)
+	s.state_dirty = true
+}
+
+// End the current round: credit the round win (or none for a draw), add both fighters'
+// remaining health to the match total for the tie-break, and open the 2-second Round_End.
+ssf3_finish_round :: proc(s: ^SSF3, winner: int) {
+	if winner == 0 {
+		if s.champion_rounds < 255 do s.champion_rounds += 1
+	} else if winner == 1 {
+		if s.challenger_rounds < 255 do s.challenger_rounds += 1
+	}
+	for i in 0 ..< 2 {
+		f := &s.fighters[i]
+		s.total_health[i] += max(f.health, i32(0))
+		if f.health <= 0 {
+			f.health = 0
+			f.state = .KO
+		} else {
+			f.state = .Idle
+		}
+		f.attack = .None
+		f.attack_frame = 0
+		f.attack_hit = false
+		f.attack_spawned = false
+		f.hitstun = 0
+		f.blockstun = 0
+		f.blocking = false
+		f.combo = 0
+		f.vy = 0.0
+		f.y = 0.0
+		f.grounded = true
+		f.input = {}
+		f.prev_input = {}
+		f.hist_len = 0
+	}
+	s.projectiles = {}
+	s.phase = .Round_End
+	s.timer = u16(SSF3_ROUND_END_TICKS)
+	s.state_dirty = true
+}
+
+// After a round's pause: either the match is decided (2 round wins, or three rounds done
+// with the round-wins and then total-health tie-breaks) or the next round begins.
+ssf3_after_round :: proc(sv: ^Server) {
+	s := &sv.gather.ssf3
+	if s.champion_rounds >= SSF3_ROUND_WINS || s.challenger_rounds >= SSF3_ROUND_WINS {
+		winner := 0 if s.champion_rounds > s.challenger_rounds else 1
+		ssf3_finish_decisive(sv, winner)
+		return
+	}
+	if s.round >= SSF3_MAX_ROUNDS {
+		if s.champion_rounds != s.challenger_rounds {
+			winner := 0 if s.champion_rounds > s.challenger_rounds else 1
+			ssf3_finish_decisive(sv, winner)
+			return
+		}
+		if s.total_health[0] != s.total_health[1] {
+			winner := 0 if s.total_health[0] > s.total_health[1] else 1
+			ssf3_finish_decisive(sv, winner)
+			return
+		}
+		ssf3_finish_draw(sv)
+		return
+	}
+	ssf3_start_next_round(s)
+}
+
+// ── Rating writes ─────────────────────────────────────────────────────────────────
+
+SSF3_Rating_Row :: struct {
+	mmr:    i32,
+	games:  i32,
+	wins:   i32,
+	losses: i32,
+}
+
+SSF3_Rating_Result :: struct {
+	ok:            bool,
+	winner_before: i32,
+	winner_after:  i32,
+	loser_before:  i32,
+	loser_after:   i32,
+	gain:          i32,
+}
+
+ssf3_fighter_name :: proc(f: net.SSF3_Fighter) -> string {
+	switch f {
+	case .Ryu:     return "Ryu"
+	case .Ken:     return "Ken"
+	case .Blanka:  return "Blanka"
+	case .Dhalsim: return "Dhalsim"
+	}
+	return "Ryu"
+}
+
+ssf3_db_read_rating :: proc(db: ^Gather_DB, account_id: i64) -> (row: SSF3_Rating_Row, ok: bool) {
+	row = {mmr = 1000, games = 0, wins = 0, losses = 0}
+	if db.conn == nil || account_id == 0 do return row, false
+	stmt := gdb_prepare(db.conn, `SELECT mmr, games, wins, losses FROM ssf3_ratings WHERE account_id = ?`) or_return
+	defer gdb_finalize(stmt)
+	if !gdb_bind_i64(stmt, 1, account_id) do return row, false
+	found, good := gdb_step(stmt)
+	if !good do return row, false
+	if found {
+		row.mmr = i32(gdb_col_i64(stmt, 0))
+		row.games = i32(gdb_col_i64(stmt, 1))
+		row.wins = i32(gdb_col_i64(stmt, 2))
+		row.losses = i32(gdb_col_i64(stmt, 3))
+	}
+	return row, true
+}
+
+// One decisive match's separate SSF3 rating update: read both rows (default 1000/0/0/0),
+// Elo K=32, write both ratings and the match row in one transaction. False (and the DB
+// rollback) on any error; the caller keeps the game result and logs the failure.
+ssf3_db_record_result :: proc(db: ^Gather_DB, winner_account, loser_account: i64, winner_fighter, loser_fighter: net.SSF3_Fighter, winner_rounds, loser_rounds: int, ended_at: i64) -> (res: SSF3_Rating_Result) {
+	if db.conn == nil || winner_account == 0 || loser_account == 0 do return
+	if !gather_db_begin(db) do return
+	ok := true
+	w_row, w_ok := ssf3_db_read_rating(db, winner_account)
+	l_row, l_ok := ssf3_db_read_rating(db, loser_account)
+	if !w_ok || !l_ok do ok = false
+	if !ok {
+		gather_db_rollback(db)
+		return
+	}
+	winner_before := w_row.mmr
+	loser_before := l_row.mmr
+	expected := 1.0 / (1.0 + math.pow(10.0, (f64(loser_before) - f64(winner_before)) / 400.0))
+	delta := SSF3_ELO_K * (1.0 - expected)
+	winner_after := i32(math.round(f64(winner_before) + delta))
+	loser_after := i32(math.round(f64(loser_before) - delta))
+	if winner_after < 0 do winner_after = 0
+	if loser_after < 0 do loser_after = 0
+	res = {
+		ok = true,
+		winner_before = winner_before,
+		winner_after = winner_after,
+		loser_before = loser_before,
+		loser_after = loser_after,
+		gain = winner_after - winner_before,
+	}
+	// Winner's rating row.
+	wstmt, wprep := gdb_prepare(db.conn, `
+		INSERT OR REPLACE INTO ssf3_ratings (account_id, mmr, games, wins, losses, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?)`)
+	if !wprep || wstmt == nil {
+		ok = false
+	} else {
+		good := gdb_bind_i64(wstmt, 1, winner_account) &&
+			gdb_bind_i64(wstmt, 2, i64(winner_after)) &&
+			gdb_bind_i64(wstmt, 3, i64(w_row.games + 1)) &&
+			gdb_bind_i64(wstmt, 4, i64(w_row.wins + 1)) &&
+			gdb_bind_i64(wstmt, 5, i64(w_row.losses)) &&
+			gdb_bind_i64(wstmt, 6, ended_at)
+		if good do _, good = gdb_step(wstmt)
+		gdb_finalize(wstmt)
+		ok = ok && good
+	}
+	// Loser's rating row.
+	if ok {
+		lstmt, lprep := gdb_prepare(db.conn, `
+			INSERT OR REPLACE INTO ssf3_ratings (account_id, mmr, games, wins, losses, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?)`)
+		if !lprep || lstmt == nil {
+			ok = false
+		} else {
+			good := gdb_bind_i64(lstmt, 1, loser_account) &&
+				gdb_bind_i64(lstmt, 2, i64(loser_after)) &&
+				gdb_bind_i64(lstmt, 3, i64(l_row.games + 1)) &&
+				gdb_bind_i64(lstmt, 4, i64(l_row.wins)) &&
+				gdb_bind_i64(lstmt, 5, i64(l_row.losses + 1)) &&
+				gdb_bind_i64(lstmt, 6, ended_at)
+			if good do _, good = gdb_step(lstmt)
+			gdb_finalize(lstmt)
+			ok = ok && good
+		}
+	}
+	// The match row.
+	if ok {
+		mstmt, mprep := gdb_prepare(db.conn, `
+			INSERT INTO ssf3_matches (
+				winner_account_id, loser_account_id, winner_fighter, loser_fighter,
+				winner_mmr_before, winner_mmr_after, loser_mmr_before, loser_mmr_after,
+				winner_rounds, loser_rounds, ended_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		if !mprep || mstmt == nil {
+			ok = false
+		} else {
+			good := gdb_bind_i64(mstmt, 1, winner_account) &&
+				gdb_bind_i64(mstmt, 2, loser_account) &&
+				gdb_bind_text(mstmt, 3, ssf3_fighter_name(winner_fighter)) &&
+				gdb_bind_text(mstmt, 4, ssf3_fighter_name(loser_fighter)) &&
+				gdb_bind_i64(mstmt, 5, i64(winner_before)) &&
+				gdb_bind_i64(mstmt, 6, i64(winner_after)) &&
+				gdb_bind_i64(mstmt, 7, i64(loser_before)) &&
+				gdb_bind_i64(mstmt, 8, i64(loser_after)) &&
+				gdb_bind_i64(mstmt, 9, i64(winner_rounds)) &&
+				gdb_bind_i64(mstmt, 10, i64(loser_rounds)) &&
+				gdb_bind_i64(mstmt, 11, ended_at)
+			if good do _, good = gdb_step(mstmt)
+			gdb_finalize(mstmt)
+			ok = ok && good
+		}
+	}
+	if !ok {
+		gather_db_rollback(db)
+		res = {}
+		return
+	}
+	if !gather_db_commit(db) {
+		gather_db_rollback(db)
+		res = {}
+		return
+	}
+	return
+}
+
+// ── Finishing a match ─────────────────────────────────────────────────────────────
+
+// End the match with a decisive winner (a KO/timeout/tie-break win or a forfeit). The
+// winner becomes champion, the loser leaves the system, the rating is written, and the
+// 4-second Match_End holds the result.
+ssf3_finish_decisive :: proc(sv: ^Server, winner_index: int) {
+	s := &sv.gather.ssf3
+	if winner_index != 0 && winner_index != 1 do return
+	loser_index := 1 - winner_index
+	w := &s.fighters[winner_index]
+	l := &s.fighters[loser_index]
+	winner_rounds := int(s.challenger_rounds) if winner_index == 1 else int(s.champion_rounds)
+	loser_rounds := int(s.champion_rounds) if winner_index == 1 else int(s.challenger_rounds)
+
+	s.winner_slot = w.slot
+	s.winner_name = w.name
+	s.winner_fighter = w.character
+	s.loser_name = l.name
+	s.loser_fighter = l.character
+	s.winner_mmr = 0
+	s.loser_mmr = 0
+	s.winner_gain = 0
+	now := i64(time.to_unix_seconds(time.now()))
+	if res := ssf3_db_record_result(&sv.gather.db, w.account_id, l.account_id, w.character, l.character, winner_rounds, loser_rounds, now); res.ok {
+		s.winner_mmr = u32(max(res.winner_after, i32(0)))
+		s.loser_mmr = u32(max(res.loser_after, i32(0)))
+		s.winner_gain = res.gain
+	} else if w.account_id != 0 && l.account_id != 0 && sv.gather.db.conn != nil {
+		log.errorf("ssf3: the rating for account %d vs %d couldn't be saved", w.account_id, l.account_id)
+	}
+
+	// The winner is the champion; no challenger is active while the result stands; the
+	// loser has left the system (they may rejoin the queue).
+	s.champion = net.SSF3_Player{slot = w.slot, fighter = w.character, name = w.name}
+	s.challenger = ssf3_player_empty()
+	s.champion_rounds = u8(clamp(winner_rounds, 0, 255))
+	s.challenger_rounds = u8(clamp(loser_rounds, 0, 255))
+	s.phase = .Match_End
+	s.timer = u16(SSF3_MATCH_END_TICKS)
+	s.state_dirty = true
+}
+
+// End the match as a draw: no rating is written; the champion stays and the drawn
+// challenger returns to the back of the queue (or becomes a spectator if it is full).
+ssf3_finish_draw :: proc(sv: ^Server) {
+	s := &sv.gather.ssf3
+	ch := &s.fighters[1]
+	if ch.slot != SSF3_NO_SLOT && s.queue_count < SSF3_QUEUE_MAX {
+		s.queue[s.queue_count] = net.SSF3_Player{slot = ch.slot, fighter = ch.character, name = ch.name}
+		s.queue_count += 1
+	}
+	ssf3_clear_result(s)
+	s.challenger = ssf3_player_empty()
+	s.phase = .Match_End
+	s.timer = u16(SSF3_MATCH_END_TICKS)
+	s.state_dirty = true
+}
+
+// After Match_End: clear the result; if the champion is gone promote from the queue; the
+// next queued challenger starts a new match or the champion waits alone.
+ssf3_after_match_end :: proc(sv: ^Server) {
+	s := &sv.gather.ssf3
+	ssf3_clear_result(s)
+	s.champion_rounds = 0
+	s.challenger_rounds = 0
+	s.round = 1
+	if !ssf3_slot_online(sv, s.champion) {
+		if s.queue_count > 0 {
+			s.champion = ssf3_pop_queue(s)
+		} else {
+			ssf3_deactivate(sv)
+			return
+		}
+	}
+	if s.queue_count > 0 {
+		s.challenger = ssf3_pop_queue(s)
+		ssf3_begin_match(sv)
+	} else {
+		s.phase = .Waiting
+		s.challenger = ssf3_player_empty()
+		s.total_health = {0, 0}
+		s.state_dirty = true
+	}
+}
+
+// The champion left while no match was undecided (waiting, or the result pause): promote
+// the next queued player, or start a new match with them, or go inactive when empty.
+ssf3_promote_champion :: proc(sv: ^Server) {
+	s := &sv.gather.ssf3
+	ssf3_clear_result(s)
+	s.champion_rounds = 0
+	s.challenger_rounds = 0
+	s.round = 1
+	s.total_health = {0, 0}
+	if s.queue_count > 0 {
+		s.champion = ssf3_pop_queue(s)
+		if s.queue_count > 0 {
+			s.challenger = ssf3_pop_queue(s)
+			ssf3_begin_match(sv)
+		} else {
+			s.phase = .Waiting
+			s.challenger = ssf3_player_empty()
+			s.state_dirty = true
+		}
+	} else {
+		ssf3_deactivate(sv)
+	}
+}
+
+// ── Deactivation, cancellation and reset ──────────────────────────────────────────
+
+// SSF3 has no participants left: it goes inactive and the gather's idle deathmatch
+// waiting room is restarted by gather_tick.
+ssf3_deactivate :: proc(sv: ^Server) {
+	s := &sv.gather.ssf3
+	s.active = false
+	s.phase = .Inactive
+	s.round = 1
+	ssf3_clear_roles(s)
+	ssf3_clear_result(s)
+	s.champion_rounds = 0
+	s.challenger_rounds = 0
+	s.total_health = {0, 0}
+	s.projectiles = {}
+	s.timer = 0
+	s.state_dirty = true
+	s.restart_dm_pending = true
+	ssf3_flush_state(sv)
+}
+
+// A gather started (or the gather reset): clear SSF3 with no rating for an unfinished
+// match and without restarting the deathmatch (the gather/idle map takes over).
+ssf3_cancel :: proc(sv: ^Server) {
+	s := &sv.gather.ssf3
+	was := s.active || s.phase != .Inactive || s.winner_slot != SSF3_NO_SLOT
+	s^ = {}
+	ssf3_clear_roles(s)
+	ssf3_clear_result(s)
+	s.phase = .Inactive
+	s.round = 1
+	s.state_dirty = was
+	s.restart_dm_pending = false
+	if was do ssf3_flush_state(sv)
+}
+
+// Initial state and gather reset to idle: SSF3 is inactive.
+ssf3_reset :: proc(sv: ^Server) {
+	s := &sv.gather.ssf3
+	was := s.active || s.phase != .Inactive || s.winner_slot != SSF3_NO_SLOT
+	s^ = {}
+	ssf3_clear_roles(s)
+	ssf3_clear_result(s)
+	s.phase = .Inactive
+	s.round = 1
+	s.state_dirty = was
+	s.restart_dm_pending = false
+	if was do ssf3_flush_state(sv)
+}
+
+// ── Player actions ────────────────────────────────────────────────────────────────
+
+// A player leaves SSF3 of their own accord (.Leave): queued members just leave the queue;
+// a waiting champion is replaced from the queue; a fighter leaving a match forfeits it.
+ssf3_leave :: proc(sv: ^Server, slot: game.Soldier_Id) {
+	s := &sv.gather.ssf3
+	if !s.active {
+		tell(sv, slot, "SSF3 isn't running.")
+		return
+	}
+	n := u8(slot)
+	qidx := ssf3_queue_find(s, n)
+	if qidx >= 0 {
+		ssf3_queue_remove_at(s, qidx)
+		s.state_dirty = true
+		ssf3_flush_state(sv)
+		tell(sv, slot, "You left the SSF3 queue.")
+		return
+	}
+	if s.champion.slot == n {
+		switch s.phase {
+		case .Inactive:
+		case .Waiting, .Match_End:
+			ssf3_promote_champion(sv)
+		case .Countdown, .Fighting, .Round_End:
+			ssf3_finish_decisive(sv, 1) // the challenger wins by forfeit
+		}
+		s.state_dirty = true
+		ssf3_flush_state(sv)
+		tell(sv, slot, "You left SSF3.")
+		return
+	}
+	if s.challenger.slot == n {
+		switch s.phase {
+		case .Inactive, .Waiting:
+			// No active match; clear the stale challenger role defensively.
+			s.challenger = ssf3_player_empty()
+			s.state_dirty = true
+		case .Countdown, .Fighting, .Round_End:
+			ssf3_finish_decisive(sv, 0) // the champion wins by forfeit
+			s.state_dirty = true
+		case .Match_End:
+			s.challenger = ssf3_player_empty()
+			s.state_dirty = true
+		}
+		ssf3_flush_state(sv)
+		tell(sv, slot, "You left SSF3.")
+		return
+	}
+	tell(sv, slot, "You're not in SSF3.")
+}
+
+// .Select_Fighter: a queue member, the waiting champion, or the champion during Match_End
+// may change fighter; fighters in a match cannot.
+ssf3_select_fighter :: proc(sv: ^Server, slot: game.Soldier_Id, fighter: net.SSF3_Fighter) {
+	if int(fighter) >= SSF3_FIGHTER_COUNT {
+		tell(sv, slot, "Unknown fighter.")
+		return
+	}
+	s := &sv.gather.ssf3
+	n := u8(slot)
+	qidx := ssf3_queue_find(s, n)
+	if qidx >= 0 {
+		s.queue[qidx].fighter = fighter
+		s.state_dirty = true
+		ssf3_flush_state(sv)
+		return
+	}
+	if s.champion.slot == n && (s.phase == .Waiting || s.phase == .Match_End) {
+		s.champion.fighter = fighter
+		s.state_dirty = true
+		ssf3_flush_state(sv)
+		return
+	}
+	if ssf3_is_participant(s, n) {
+		tell(sv, slot, "You can't change fighter during a match.")
+	} else {
+		tell(sv, slot, "Choose a fighter when you join SSF3.")
+	}
+}
+
+// .Join: the first participant becomes the waiting champion; the second becomes the
+// challenger and starts a match after the Countdown; later joiners wait in the queue.
+ssf3_join :: proc(sv: ^Server, slot: game.Soldier_Id, fighter: net.SSF3_Fighter) {
+	g := &sv.gather
+	s := &g.ssf3
+	player := &sv.players[slot]
+	chosen := fighter
+	if int(chosen) >= SSF3_FIGHTER_COUNT do chosen = .Ryu
+	if ssf3_is_participant(s, u8(slot)) {
+		tell(sv, slot, "You're already in SSF3.")
+		return
+	}
+	// Joining SSF3 drops the player's own deathmatch state (SSF3 activates by cancelling
+	// the whole waiting-room deathmatch).
+	if player.dm_joined do gather_dm_drop_player(sv, slot)
+	if !s.active {
+		// SSF3 takes the waiting room: end the idle deathmatch without writing its stats.
+		gather_dm_cancel(sv)
+		s.active = true
+		s.phase = .Waiting
+		s.round = 1
+		s.champion = ssf3_player_of(sv, slot, chosen)
+		s.challenger = ssf3_player_empty()
+		s.queue_count = 0
+		s.champion_rounds = 0
+		s.challenger_rounds = 0
+		s.total_health = {0, 0}
+		s.projectiles = {}
+		ssf3_clear_result(s)
+		s.state_dirty = true
+		ssf3_flush_state(sv)
+		tell(sv, slot, "You are the SSF3 champion. Waiting for a challenger.")
+		return
+	}
+	switch s.phase {
+	case .Inactive:
+	case .Waiting:
+		if !ssf3_player_present(s.champion) {
+			s.champion = ssf3_player_of(sv, slot, chosen)
+			s.state_dirty = true
+			ssf3_flush_state(sv)
+			return
+		}
+		s.challenger = ssf3_player_of(sv, slot, chosen)
+		ssf3_begin_match(sv)
+		ssf3_flush_state(sv)
+		tell(sv, slot, "You are the SSF3 challenger.")
+	case .Countdown, .Fighting, .Round_End, .Match_End:
+		if s.queue_count >= SSF3_QUEUE_MAX {
+			tell(sv, slot, "The SSF3 queue is full (8).")
+			return
+		}
+		s.queue[s.queue_count] = ssf3_player_of(sv, slot, chosen)
+		s.queue_count += 1
+		s.state_dirty = true
+		ssf3_flush_state(sv)
+		tell(sv, slot, "You joined the SSF3 challenger queue.")
+	}
+}
+
+// A player leaving the server: queue removal, champion promotion, or a forfeit win for
+// the opponent when a fighter leaves an undecided match.
+ssf3_player_left :: proc(sv: ^Server, slot: game.Soldier_Id) {
+	g := &sv.gather
+	s := &g.ssf3
+	if !g.enabled || !s.active do return
+	n := u8(slot)
+	qidx := ssf3_queue_find(s, n)
+	if qidx >= 0 {
+		ssf3_queue_remove_at(s, qidx)
+		s.state_dirty = true
+		ssf3_flush_state(sv)
+		return
+	}
+	if s.champion.slot == n {
+		switch s.phase {
+		case .Inactive:
+		case .Waiting, .Match_End:
+			ssf3_promote_champion(sv)
+		case .Countdown, .Fighting, .Round_End:
+			ssf3_finish_decisive(sv, 1) // the challenger wins by forfeit; the rating counts
+		}
+		s.state_dirty = true
+		ssf3_flush_state(sv)
+		return
+	}
+	if s.challenger.slot == n {
+		switch s.phase {
+		case .Inactive, .Waiting, .Match_End:
+			// No undecided match to forfeit.
+			s.challenger = ssf3_player_empty()
+			s.state_dirty = true
+		case .Countdown, .Fighting, .Round_End:
+			ssf3_finish_decisive(sv, 0) // the champion wins by forfeit; the rating counts
+			s.state_dirty = true
+		}
+		ssf3_flush_state(sv)
+		return
+	}
+}
+
+// .SSF3_Action from the line: join, leave or pick a fighter while the gather is idle.
+ssf3_action :: proc(sv: ^Server, slot: game.Soldier_Id, e: ^net.Event) {
+	if !sv.gather.enabled {
+		tell(sv, slot, "SSF3 is the gather server's waiting room.")
+		return
+	}
+	b := net.buffer_reader(e.data[:e.size])
+	kind: net.Msg_Kind
+	m: net.Msg_SSF3_Action
+	net.msg_kind(&b, &kind)
+	net.msg_ssf3_action(&b, &m)
+	if !net.buffer_done(&b) do return
+	player := &sv.players[slot]
+	if !player.joined || player.account_id == 0 do return
+	if sv.gather.active || sv.gather.phase != .Idle {
+		tell(sv, slot, "SSF3 opens while the gather is idle.")
+		return
+	}
+	switch m.action {
+	case .Join:
+		ssf3_join(sv, slot, m.fighter)
+	case .Leave:
+		ssf3_leave(sv, slot)
+	case .Select_Fighter:
+		ssf3_select_fighter(sv, slot, m.fighter)
+	}
+}
+
+// .SSF3_Input from the line: unreliable fighter input; only the two current fighters'
+// inputs are accepted.
+ssf3_input :: proc(sv: ^Server, slot: game.Soldier_Id, e: ^net.Event) {
+	if !sv.gather.enabled do return
+	b := net.buffer_reader(e.data[:e.size])
+	kind: net.Msg_Kind
+	m: net.Msg_SSF3_Input
+	net.msg_kind(&b, &kind)
+	net.msg_ssf3_input(&b, &m)
+	if !net.buffer_done(&b) do return
+	player := &sv.players[slot]
+	if !player.joined || player.account_id == 0 do return
+	s := &sv.gather.ssf3
+	if !s.active || !ssf3_match_phase(s.phase) do return
+	if sv.gather.active || sv.gather.phase != .Idle do return
+	idx := ssf3_fighter_index(s, slot)
+	if idx < 0 do return
+	s.fighters[idx].input = m
+}
+
+// ── The fighting tick ─────────────────────────────────────────────────────────────
+
+// One tick of the fight. Returns with phase Round_End when a round is decided, or leaves
+// Fighting running; the caller sends the frame and flushes the state.
+ssf3_step_fighting :: proc(sv: ^Server) {
+	s := &sv.gather.ssf3
+	if s.phase != .Fighting do return
+
+	// Round clock.
+	if s.timer > 0 do s.timer -= 1
+
+	// Stuns count down; a hitstun ending resets the combo on both frames.
+	for i in 0 ..< 2 {
+		f := &s.fighters[i]
+		if f.hitstun > 0 {
+			f.hitstun -= 1
+			if f.hitstun == 0 {
+				s.fighters[0].combo = 0
+				s.fighters[1].combo = 0
+				if f.state == .Hit do f.state = .Idle
+			}
+		}
+		if f.blockstun > 0 {
+			f.blockstun -= 1
+			if f.blockstun == 0 && f.state == .Block && (f.input.buttons & net.SSF3_INPUT_BLOCK) == 0 {
+				f.state = .Idle
+			}
+		}
+	}
+
+	// Auto-facing: each fighter turns toward the other.
+	for i in 0 ..< 2 {
+		other := 1 - i
+		if s.fighters[other].x < s.fighters[i].x {
+			s.fighters[i].facing_left = true
+		} else if s.fighters[other].x > s.fighters[i].x {
+			s.fighters[i].facing_left = false
+		}
+	}
+
+	// Per-fighter input, movement and attack starts.
+	for i in 0 ..< 2 {
+		f := &s.fighters[i]
+		input := f.input
+		sym := ssf3_dir_symbol(f, input.dir)
+		ssf3_push_input(f, sym)
+		f.blocking = false
+
+		if f.state == .KO {
+			f.prev_input = input
+			continue
+		}
+		if f.hitstun > 0 {
+			f.state = .Hit
+			if !f.grounded || f.y > 0.0 do ssf3_apply_gravity(f)
+			f.prev_input = input
+			continue
+		}
+		if f.blockstun > 0 {
+			f.state = .Block
+			f.blocking = true
+			if !f.grounded || f.y > 0.0 do ssf3_apply_gravity(f)
+			f.prev_input = input
+			continue
+		}
+
+		// Finish an attack in progress (or keep advancing it).
+		if f.attack != .None {
+			f.attack_frame += 1
+			def := ssf3_attack_def(f.character, f.attack)
+			total := def.startup + def.active + def.recovery
+			if f.attack_frame >= total {
+				f.attack = .None
+				f.attack_frame = 0
+				f.attack_hit = false
+				f.attack_spawned = false
+				f.state = .Idle
+				f.prev_input = input
+				continue
+			}
+			f.state = .Attack
+			f.prev_input = input
+			continue
+		}
+
+		// Airborne: drift and fall; no attacks and no blocking in the air.
+		if !f.grounded || f.y > 0.0 {
+			spd := ssf3_speed(f.character) * 0.8
+			if (input.dir & net.SSF3_INPUT_LEFT) != 0 && (input.dir & net.SSF3_INPUT_RIGHT) == 0 {
+				f.x -= spd
+			} else if (input.dir & net.SSF3_INPUT_RIGHT) != 0 && (input.dir & net.SSF3_INPUT_LEFT) == 0 {
+				f.x += spd
+			}
+			ssf3_clamp_x(f)
+			f.state = .Jump
+			ssf3_apply_gravity(f)
+			f.prev_input = input
+			continue
+		}
+
+		// Grounded and free: block first (hold), then new attack presses, jump, crouch, walk.
+		if (input.buttons & net.SSF3_INPUT_BLOCK) != 0 {
+			f.blocking = true
+			f.state = .Block
+			f.prev_input = input
+			continue
+		}
+		new_light := (input.buttons & net.SSF3_INPUT_LIGHT) != 0 && (f.prev_input.buttons & net.SSF3_INPUT_LIGHT) == 0
+		new_heavy := (input.buttons & net.SSF3_INPUT_HEAVY) != 0 && (f.prev_input.buttons & net.SSF3_INPUT_HEAVY) == 0
+		new_up := (input.dir & net.SSF3_INPUT_UP) != 0 && (f.prev_input.dir & net.SSF3_INPUT_UP) == 0
+		down := (input.dir & net.SSF3_INPUT_DOWN) != 0 && (input.dir & net.SSF3_INPUT_UP) == 0
+
+		if new_light || new_heavy {
+			attack := net.SSF3_Attack.None
+			if new_light && ssf3_special_match(f, .Light) {
+				attack = .Special
+			} else if new_heavy && ssf3_special_match(f, .Heavy) {
+				attack = .Special
+			} else if new_heavy {
+				attack = .Heavy
+			} else if new_light {
+				attack = .Light
+			}
+			if attack != .None {
+				f.attack = attack
+				f.attack_frame = 0
+				f.attack_hit = false
+				f.attack_spawned = false
+				f.state = .Attack
+				f.crouching = down
+				f.prev_input = input
+				continue
+			}
+		}
+		if new_up && !down {
+			f.vy = ssf3_jump_speed(f.character)
+			f.y = 0.01
+			f.grounded = false
+			f.state = .Jump
+			f.crouching = false
+			f.prev_input = input
+			continue
+		}
+		if down {
+			f.crouching = true
+			f.state = .Crouch
+			f.prev_input = input
+			continue
+		}
+		f.crouching = false
+		moving := false
+		spd := ssf3_speed(f.character)
+		if (input.dir & net.SSF3_INPUT_LEFT) != 0 && (input.dir & net.SSF3_INPUT_RIGHT) == 0 {
+			f.x -= spd
+			moving = true
+		} else if (input.dir & net.SSF3_INPUT_RIGHT) != 0 && (input.dir & net.SSF3_INPUT_LEFT) == 0 {
+			f.x += spd
+			moving = true
+		}
+		ssf3_clamp_x(f)
+		f.state = .Walk if moving else .Idle
+		f.prev_input = input
+	}
+
+	// Active melee attacks and projectile spawns.
+	for i in 0 ..< 2 {
+		f := &s.fighters[i]
+		if f.attack == .None || f.attack_frame == 0 do continue
+		def := ssf3_attack_def(f.character, f.attack)
+		if f.attack_frame < def.startup || f.attack_frame >= def.startup + def.active do continue
+		if def.projectile {
+			if !f.attack_spawned {
+				f.attack_spawned = true
+				ssf3_spawn_projectile(s, i, def)
+			}
+			continue
+		}
+		if f.attack_hit do continue
+		tgt := &s.fighters[1 - i]
+		if ssf3_in_melee_range(f, tgt, def) {
+			if ssf3_apply_hit(s, i, 1 - i, def.damage, def.hitstun, def.blockstun, def.pushback) {
+				f.attack_hit = true
+			}
+		}
+	}
+
+	// Projectiles move and hit.
+	for i in 0 ..< SSF3_PROJECTILES_MAX {
+		p := &s.projectiles[i]
+		if !p.active do continue
+		p.x += p.vx
+		if p.x < -60.0 || p.x > SSF3_STAGE_MAX + 60.0 {
+			p.active = false
+			continue
+		}
+		tgt := &s.fighters[1 - int(p.owner)]
+		if ssf3_projectile_hits(p, tgt) {
+			if ssf3_apply_hit(s, int(p.owner), 1 - int(p.owner), p.damage, p.hitstun, p.blockstun, p.pushback) {
+				p.active = false
+			}
+		}
+	}
+
+	// KO or the round clock running out decides the round.
+	ko0 := s.fighters[0].health <= 0
+	ko1 := s.fighters[1].health <= 0
+	if ko0 || ko1 {
+		if ko0 {
+			s.fighters[0].health = 0
+			s.fighters[0].state = .KO
+			s.fighters[0].attack = .None
+		}
+		if ko1 {
+			s.fighters[1].health = 0
+			s.fighters[1].state = .KO
+			s.fighters[1].attack = .None
+		}
+		winner := -1
+		if ko0 && !ko1 {
+			winner = 1
+		} else if ko1 && !ko0 {
+			winner = 0
+		}
+		ssf3_finish_round(s, winner)
+		return
+	}
+	if s.timer == 0 {
+		winner := -1
+		if s.fighters[0].health > s.fighters[1].health {
+			winner = 0
+		} else if s.fighters[1].health > s.fighters[0].health {
+			winner = 1
+		}
+		ssf3_finish_round(s, winner)
+	}
+}
+
+// The gather tick's SSF3 step: flush state, simulate while idle, and send frames while a
+// match exists. `gather_tick` restarts the idle deathmatch when `restart_dm_pending` is set.
+ssf3_tick :: proc(sv: ^Server) {
+	g := &sv.gather
+	if !g.enabled do return
+	s := &g.ssf3
+	if g.active || g.phase != .Idle {
+		if s.active do ssf3_cancel(sv)
+		ssf3_flush_state(sv)
+		return
+	}
+	if !s.active {
+		ssf3_flush_state(sv)
+		return
+	}
+	switch s.phase {
+	case .Inactive:
+	case .Waiting:
+	case .Countdown:
+		if s.timer > 0 do s.timer -= 1
+		if s.timer == 0 do ssf3_begin_fighting(s)
+		ssf3_send_frame_if_match(sv)
+	case .Fighting:
+		ssf3_step_fighting(sv)
+		ssf3_send_frame_if_match(sv)
+	case .Round_End:
+		if s.timer > 0 do s.timer -= 1
+		if s.timer == 0 do ssf3_after_round(sv)
+		ssf3_send_frame_if_match(sv)
+	case .Match_End:
+		if s.timer > 0 do s.timer -= 1
+		if s.timer == 0 do ssf3_after_match_end(sv)
+		ssf3_send_frame_if_match(sv)
+	}
+	ssf3_flush_state(sv)
+}

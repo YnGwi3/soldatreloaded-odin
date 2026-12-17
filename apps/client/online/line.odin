@@ -39,6 +39,9 @@ State :: enum {
 }
 
 INBOX :: 8 // lines of chat kept between frames; past that the oldest is lost
+VOICE_INBOX :: 32 // 20 ms voice frames kept between ticks; past that the oldest is lost. A ring of
+// its own on the heap (line_init), not in the Line: a frame is 648 bytes, and the Line is
+// held on the stack in the client's state.
 SAID_KEPT :: 16
 
 // What the line says of itself, by the colour the console gives it.
@@ -84,6 +87,9 @@ Line :: struct {
 	mapped:      bool, // a Map not yet taken (line_take_map)
 	fetch:       Fetch, // the round's map, while it comes from the server
 	inbox:       sa.Small_Array(INBOX, network.Msg_Chat), // chat heard and not yet taken, oldest first
+	voice_inbox: []network.Msg_Voice, // VOICE_INBOX frames, made by line_init: a fixed ring of voice heard and not yet taken, for the match to hand to the sound's voice engine (line_take_voice); never chat
+	voice_head:  int, // the ring's oldest
+	voice_count: int, // how many are in it
 	vote:        network.Msg_Vote, // the vote on, kind none for none
 	texts:       [network.Text_Place][network.TEXT_LAYERS]Shown_Text, // a script's texts, by place and layer
 	vote_seq:    u32, // votes begun, counted: a new one is told from the last
@@ -97,6 +103,12 @@ Line :: struct {
 	gather_pool_known: bool,
 	gather_summary: network.Msg_Gather_Summary, // the series' player totals, for the stats screen
 	gather_summary_known: bool, // a Gather_Summary has come
+	gather_party: network.Msg_Gather_Party, // the waiting-room party, invites and candidates
+	gather_party_known: bool, // a Gather_Party has come
+	ssf3:        network.Msg_SSF3_State, // the waiting room's 1v1 fighting minigame, as the server last said
+	ssf3_known:  bool, // an SSF3_State has come: this server runs SSF3
+	ssf3_frame:  network.Msg_SSF3_Frame, // the latest fighting frame, while a match exists
+	ssf3_frame_known: bool, // an SSF3_Frame has come
 	playback:    bool, // a demo plays: joined with no line
 	said:        sa.Small_Array(SAID_KEPT, Said), // for the HUD's console, oldest first; the oldest goes when full
 	status:      Said, // the last thing said, for the menu
@@ -109,6 +121,7 @@ Line :: struct {
 line_init :: proc(n: ^Line) -> bool {
 	n^ = {}
 	network.client_stream_init(&n.stream)
+	n.voice_inbox = make([]network.Msg_Voice, VOICE_INBOX)
 	return network.net_init()
 }
 
@@ -116,6 +129,9 @@ line_shutdown :: proc(n: ^Line) {
 	network.net_close(&n.link)
 	fetch_stop(&n.fetch)
 	network.client_stream_destroy(&n.stream)
+	delete(n.voice_inbox)
+	n.voice_inbox = nil
+	n.voice_head, n.voice_count = 0, 0
 	network.net_shutdown()
 }
 
@@ -153,8 +169,12 @@ line_connect :: proc(n: ^Line, address: string, hello: network.Msg_Hello) {
 	n.gather_pool_known = false
 	n.gather_summary = {}
 	n.gather_summary_known = false
+	n.gather_party = {}
+	n.gather_party_known = false
+	line_ssf3_clear(n)
 	line_clear_pause(n)
 	sa.clear(&n.inbox)
+	line_voice_clear(n)
 	utils.short_string_set(&n.address, fmt.tprintf("%s:%d", host, port))
 	say(n, .Plain, "Connecting to %s...", utils.short_string_text(&n.address))
 }
@@ -178,6 +198,8 @@ target_join :: proc(address, password: string, allocator := context.temp_allocat
 
 line_disconnect :: proc(n: ^Line) {
 	line_clear_pause(n)
+	line_voice_clear(n) // voice frames don't outlive the line
+	line_ssf3_clear(n) // nor does the fighting minigame
 	if n.playback {
 		n.playback = false
 		n.state = .Off
@@ -186,6 +208,8 @@ line_disconnect :: proc(n: ^Line) {
 		n.gather_known = false
 		n.gather_summary = {}
 		n.gather_summary_known = false
+		n.gather_party = {}
+		n.gather_party_known = false
 		return
 	}
 	if n.link.host == nil do return
@@ -197,6 +221,8 @@ line_disconnect :: proc(n: ^Line) {
 	n.gather_known = false
 	n.gather_summary = {}
 	n.gather_summary_known = false
+	n.gather_party = {}
+	n.gather_party_known = false
 	fetch_stop(&n.fetch)
 	say(n, .Plain, "Disconnected")
 }
@@ -239,6 +265,8 @@ line_poll :: proc(n: ^Line, game: ^sim.Game) {
 			say(n, .Warning, "Connection timeout" if n.state == .Connecting else "Connection problem")
 			network.net_close(&n.link)
 			n.state = .Off
+			line_voice_clear(n) // no voice from a line that is gone
+			line_ssf3_clear(n)
 			fetch_stop(&n.fetch)
 			return
 		case .Message:
@@ -274,10 +302,14 @@ line_play :: proc(n: ^Line, slot: sim.Soldier_Id) {
 	n.gather_pool_known = false
 	n.gather_summary = {}
 	n.gather_summary_known = false
+	n.gather_party = {}
+	n.gather_party_known = false
+	line_ssf3_clear(n)
 	line_clear_pause(n)
 	n.vote_seq = 0
 	n.hostname = {}
 	sa.clear(&n.inbox)
+	line_voice_clear(n)
 	utils.short_string_set(&n.address, "demo")
 }
 
@@ -300,6 +332,37 @@ line_take_chat :: proc(n: ^Line) -> (chat: network.Msg_Chat, ok: bool) {
 	chat = sa.get(n.inbox, 0)
 	sa.ordered_remove(&n.inbox, 0)
 	return chat, true
+}
+
+// A 20 ms voice frame heard from another player, oldest first. False when there is none.
+// The match gives it to the sound's voice engine to mix or, with voice chat off, drops it.
+line_take_voice :: proc(n: ^Line) -> (voice: network.Msg_Voice, ok: bool) {
+	if n.voice_count == 0 || len(n.voice_inbox) == 0 do return
+	voice = n.voice_inbox[n.voice_head]
+	n.voice_head = (n.voice_head + 1) % len(n.voice_inbox)
+	n.voice_count -= 1
+	return voice, true
+}
+
+// The voice ring let go of: what was heard is forgotten with the line, the round or the
+// demo playing.
+@(private = "file")
+line_voice_clear :: proc(n: ^Line) {
+	n.voice_head, n.voice_count = 0, 0
+}
+
+// A voice frame into the ring: full, the oldest is lost, as chat's is.
+@(private = "file")
+line_voice_push :: proc(n: ^Line, m: network.Msg_Voice) {
+	capacity := len(n.voice_inbox)
+	if capacity == 0 do return
+	if n.voice_count == capacity {
+		n.voice_head = (n.voice_head + 1) % capacity
+		n.voice_count -= 1
+	}
+	at := (n.voice_head + n.voice_count) % capacity
+	n.voice_inbox[at] = m
+	n.voice_count += 1
 }
 
 // The round is over (the original's MapChange): once, with the map coming.
@@ -339,6 +402,17 @@ line_say :: proc(n: ^Line, text: string, team, taunt: bool) -> bool {
 	m := network.Msg_Chat{slot = n.slot, team = team, taunt = taunt}
 	utils.short_string_set(&m.text, text)
 	return network.net_send_message(n.link.peer, .Chat, network.msg_chat, &m)
+}
+
+// One 20 ms voice frame to the server, which relays it to the players allowed to hear me
+// (everyone in the lobby, waiting room and deathmatch; my teammates in a team game or
+// gather; the server enforces it). Unreliable, and only while joined to a real server:
+// false before the Welcome, in a demo, or off any line. `seq` counts my frames, increasing.
+line_voice_send :: proc(n: ^Line, seq: u16, data: []u8) -> bool {
+	if !line_live(n) || len(data) != network.VOICE_FRAME_BYTES do return false
+	m := network.Msg_Voice{slot = u8(n.slot), seq = seq}
+	copy(m.data[:], data)
+	return network.net_send_message(n.link.peer, .Voice, network.msg_voice, &m)
 }
 
 // After my tick: my decisions among its events, and my state, to the server. Nothing
@@ -445,6 +519,7 @@ heard :: proc(n: ^Line, game: ^sim.Game, data: []u8) {
 		n.rope = m.rope
 		n.time_left = i32(min(m.time_left, u32(max(i32))))
 		n.texts = {} // the new world has none of the old's
+		line_voice_clear(n) // nor the old round's voices
 		line_clear_pause(n) // a stale pause does not outlive its map; a Pause follows if one is on
 		network.client_stream_reset(&n.stream, m.round)
 		// the world is made of the map here, or of the server's once it has come, and its
@@ -488,6 +563,26 @@ heard :: proc(n: ^Line, game: ^sim.Game, data: []u8) {
 		if !network.buffer_done(&b) do return
 		n.gather_summary = m
 		n.gather_summary_known = true
+	case .Gather_Party:
+		m: network.Msg_Gather_Party
+		network.msg_gather_party(&b, &m)
+		if !network.buffer_done(&b) do return
+		n.gather_party = m
+		n.gather_party_known = true
+	case .SSF3_State:
+		m: network.Msg_SSF3_State
+		network.msg_ssf3_state(&b, &m)
+		if !network.buffer_done(&b) do return
+		n.ssf3 = m
+		n.ssf3_known = true
+		// No frame while the lobby waits: a previous match's last frame is not this state's.
+		if m.phase == .Waiting || m.phase == .Inactive do n.ssf3_frame_known = false
+	case .SSF3_Frame:
+		m: network.Msg_SSF3_Frame
+		network.msg_ssf3_frame(&b, &m)
+		if !network.buffer_done(&b) do return
+		n.ssf3_frame = m
+		n.ssf3_frame_known = true
 	case .Pause:
 		m: network.Msg_Pause
 		network.msg_pause(&b, &m)
@@ -528,6 +623,12 @@ heard :: proc(n: ^Line, game: ^sim.Game, data: []u8) {
 		if !network.buffer_done(&b) do return
 		if sa.len(n.inbox) == INBOX do sa.ordered_remove(&n.inbox, 0) // full: the oldest is lost
 		sa.append(&n.inbox, m)
+	case .Voice:
+		m: network.Msg_Voice
+		network.msg_voice(&b, &m)
+		if !network.buffer_done(&b) do return
+		if m.slot == u8(n.slot) do return // the server never sends my own frame back
+		line_voice_push(n, m)
 	case .Snapshot:
 		if n.state == .Joined && n.round != 0 && !n.mapped && !fetch_busy(&n.fetch) && game != nil {
 			network.client_stream_hear(&n.stream, game, n.slot, data)
@@ -542,6 +643,40 @@ line_gather_action :: proc(n: ^Line, action: network.Gather_Action, map_index: u
 	if !line_live(n) do return false
 	m := network.Msg_Gather_Action{action = action, map_index = map_index, target = target}
 	return network.net_send_message(n.link.peer, .Gather_Action, network.msg_gather_action, &m)
+}
+
+// An SSF3 action to the server: join, leave, or choose a fighter while not fighting.
+// Reliable; only while joined to a real server (not before the Welcome, not in a demo).
+line_ssf3_action :: proc(n: ^Line, action: network.SSF3_Action_Kind, fighter: network.SSF3_Fighter = .Ryu) -> bool {
+	if !line_live(n) do return false
+	m := network.Msg_SSF3_Action{action = action, fighter = fighter}
+	return network.net_send_message(n.link.peer, .SSF3_Action, network.msg_ssf3_action, &m)
+}
+
+// One tick's fighting input (the held direction and button bits), unreliable. Only while
+// joined, while a match is being fought, and only for the two fighters of that match:
+// spectators, the waiting champion and the queue send nothing.
+line_ssf3_input :: proc(n: ^Line, dir, buttons: u8) -> bool {
+	if !line_live(n) || !n.ssf3_known || !n.ssf3.active do return false
+	#partial switch n.ssf3.phase {
+	case .Countdown, .Fighting:
+	case .Inactive, .Waiting, .Round_End, .Match_End:
+		return false
+	}
+	slot := u8(n.slot)
+	if slot != n.ssf3.champion.slot && slot != n.ssf3.challenger.slot do return false
+	m := network.Msg_SSF3_Input{dir = dir, buttons = buttons}
+	return network.net_send_message(n.link.peer, .SSF3_Input, network.msg_ssf3_input, &m)
+}
+
+// The fighting minigame's state let go of: a new line, a lost line, a demo playing. No
+// roles, no frame: the next server's state says what it runs.
+@(private = "file")
+line_ssf3_clear :: proc(n: ^Line) {
+	n.ssf3 = {}
+	n.ssf3_known = false
+	n.ssf3_frame = {}
+	n.ssf3_frame_known = false
 }
 
 // Each frame: what the corrections of the others still have to show eases away, nine

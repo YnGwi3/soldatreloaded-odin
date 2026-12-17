@@ -1,0 +1,282 @@
+package online
+
+import "core:fmt"
+import "core:strings"
+
+import sim "../../../core/game"
+import network "../../../core/network"
+import "../../../core/utils"
+
+// The gather waiting room's SSF3 1v1 fighting minigame, as the client's screens see it.
+// The server owns the fight (MSG_SSF3_State, MSG_SSF3_Frame); this turns that into the
+// fighter descriptions, roles, button states and readable status lines shared by the
+// Gather page (menu/account.odin), the in-match queue panel and the SSF3 overlay
+// (match/ssf3.odin). No drawing here, so both the menu and the match can use it.
+//
+//   A/D move, W jump, S crouch, J light, K heavy, L block.
+//   Specials (server-detected, forward = toward the opponent):
+//     Ryu     Down, Forward + Light  -> Hadouken
+//     Ken     Forward, Down + Heavy  -> Shoryuken
+//     Blanka  Down, Down + Light     -> Electric Thunder
+//     Dhalsim Back, Down + Heavy     -> Yoga Fire
+
+SSF3_Role :: enum {
+	None,
+	Champion,
+	Challenger,
+	Queued,
+}
+
+SSF3_Fighter_Info :: struct {
+	name:    string,
+	special: string,
+	hint:    string, // the special's input, in the fighting keys (J light, K heavy)
+	color:   utils.Rgba,
+}
+
+SSF3_FIGHTERS :: [network.SSF3_Fighter]SSF3_Fighter_Info {
+	.Ryu     = {"Ryu", "Hadouken", "Down, Forward + J", {120, 170, 255, 255}},
+	.Ken     = {"Ken", "Shoryuken", "Forward, Down + K", {255, 120, 72, 255}},
+	.Blanka  = {"Blanka", "Electric Thunder", "Down, Down + J", {112, 224, 128, 255}},
+	.Dhalsim = {"Dhalsim", "Yoga Fire", "Back, Down + K", {240, 200, 84, 255}},
+}
+
+// The server's tunables, for the one frame before the first frame arrives (the frame
+// itself carries the timer every tick). Only the fallback display reads these.
+SSF3_COUNTDOWN_TICKS :: 3 * sim.TICK_RATE
+SSF3_ROUND_TICKS :: 60 * sim.TICK_RATE
+SSF3_ROUND_END_TICKS :: 2 * sim.TICK_RATE
+SSF3_MATCH_END_TICKS :: 4 * sim.TICK_RATE
+
+// The fighter this client picks when it joins (and the menu's / overlay's picker). Kept
+// for the session so choosing on the Gather page carries into the match.
+@(private = "file")
+fighter_pick := network.SSF3_Fighter.Ryu
+
+ssf3_fighter_pick :: proc() -> network.SSF3_Fighter {
+	return fighter_pick
+}
+
+ssf3_fighter_set :: proc(f: network.SSF3_Fighter) {
+	if int(f) < 0 || int(f) >= network.SSF3_FIGHTER_COUNT do return
+	fighter_pick = f
+}
+
+ssf3_fighter_info :: proc(f: network.SSF3_Fighter) -> SSF3_Fighter_Info {
+	switch f {
+	case .Ryu:     return SSF3_FIGHTERS[.Ryu]
+	case .Ken:     return SSF3_FIGHTERS[.Ken]
+	case .Blanka:  return SSF3_FIGHTERS[.Blanka]
+	case .Dhalsim: return SSF3_FIGHTERS[.Dhalsim]
+	}
+	return SSF3_FIGHTERS[.Ryu]
+}
+
+ssf3_fighter_name :: proc(f: network.SSF3_Fighter) -> string {
+	return ssf3_fighter_info(f).name
+}
+
+ssf3_fighter_special :: proc(f: network.SSF3_Fighter) -> string {
+	return ssf3_fighter_info(f).special
+}
+
+ssf3_fighter_hint :: proc(f: network.SSF3_Fighter) -> string {
+	return ssf3_fighter_info(f).hint
+}
+
+// The same hint, short enough for a fighter card in the Gather page's four-across row
+// at the narrowest page; the selected fighter's full hint sits under the cards.
+ssf3_fighter_card_hint :: proc(f: network.SSF3_Fighter) -> string {
+	switch f {
+	case .Ryu:     return "Down, Fwd + J"
+	case .Ken:     return "Fwd, Down + K"
+	case .Blanka:  return "Down, Down + J"
+	case .Dhalsim: return "Back, Down + K"
+	}
+	return ""
+}
+
+ssf3_fighter_color :: proc(f: network.SSF3_Fighter) -> utils.Rgba {
+	return ssf3_fighter_info(f).color
+}
+
+// The fighting input bits from what is held: A/D/W/S and J/K/L.
+ssf3_input_bits :: proc(left, right, up, down, light, heavy, block: bool) -> (dir, buttons: u8) {
+	if left do dir |= network.SSF3_INPUT_LEFT
+	if right do dir |= network.SSF3_INPUT_RIGHT
+	if up do dir |= network.SSF3_INPUT_UP
+	if down do dir |= network.SSF3_INPUT_DOWN
+	if light do buttons |= network.SSF3_INPUT_LIGHT
+	if heavy do buttons |= network.SSF3_INPUT_HEAVY
+	if block do buttons |= network.SSF3_INPUT_BLOCK
+	return
+}
+
+// My place in SSF3: the waiting/current champion, the current challenger, or the
+// challenger queue (with its index, 0 first). `state.active` false is nobody's: the
+// server clears every role when SSF3 ends.
+ssf3_role_of :: proc(state: ^network.Msg_SSF3_State, slot: u8) -> (role: SSF3_Role, queue_index: int) {
+	queue_index = -1
+	if !state.active || slot == network.SSF3_NO_SLOT do return .None, -1
+	if state.champion.slot == slot do return .Champion, -1
+	if state.challenger.slot == slot do return .Challenger, -1
+	count := min(int(state.queue_count), network.SSF3_QUEUE_MAX)
+	for i in 0 ..< count {
+		if state.queue[i].slot == slot do return .Queued, i
+	}
+	return .None, -1
+}
+
+// The player entry for `slot`, if it is in SSF3.
+ssf3_entry_of :: proc(state: ^network.Msg_SSF3_State, slot: u8) -> (entry: network.SSF3_Player, role: SSF3_Role, queue_index: int) {
+	role, queue_index = ssf3_role_of(state, slot)
+	switch role {
+	case .Champion:   entry = state.champion
+	case .Challenger: entry = state.challenger
+	case .Queued:
+		if queue_index >= 0 && queue_index < network.SSF3_QUEUE_MAX do entry = state.queue[queue_index]
+	case .None:
+	}
+	return
+}
+
+// The fighter the picker highlights for `slot`: a participant's chosen fighter from the
+// server's state, else this client's local pick (for the next join).
+ssf3_selected_fighter :: proc(state: ^network.Msg_SSF3_State, known: bool, slot: u8) -> network.SSF3_Fighter {
+	if known {
+		entry, role, _ := ssf3_entry_of(state, slot)
+		if role != .None do return entry.fighter
+	}
+	return ssf3_fighter_pick()
+}
+
+// Whether `slot` may change fighter now: a queue member, the waiting champion and the
+// champion during Match_End can; the two fighters cannot while the match is live. A
+// player not in SSF3 only changes the local pick (nothing is sent).
+ssf3_can_select :: proc(state: ^network.Msg_SSF3_State, known: bool, slot: u8) -> bool {
+	if !known || !state.active do return true
+	role, _ := ssf3_role_of(state, slot)
+	switch role {
+	case .None, .Queued: return true
+	case .Champion:      return state.phase == .Waiting || state.phase == .Match_End
+	case .Challenger:    return false
+	}
+	return true
+}
+
+// Whether `slot` may join SSF3 / the challenger queue now, and why not when not.
+ssf3_can_join :: proc(state: ^network.Msg_SSF3_State, known: bool, slot: u8, signed_in: bool) -> (ok: bool, note: string) {
+	if !known do return false, "Waiting for the SSF3 state from the server."
+	if !signed_in do return false, "Sign in on the Gather page to join SSF3."
+	if state.active {
+		role, _ := ssf3_role_of(state, slot)
+		if role != .None do return false, "You're already in SSF3."
+		if state.phase != .Waiting && int(state.queue_count) >= network.SSF3_QUEUE_MAX {
+			return false, "The challenger queue is full (8)."
+		}
+	}
+	return true, ""
+}
+
+// Whether `slot` may leave SSF3 now, and why not when not.
+ssf3_can_leave :: proc(state: ^network.Msg_SSF3_State, known: bool, slot: u8) -> (ok: bool, note: string) {
+	if !known || !state.active do return false, "You're not in SSF3."
+	role, _ := ssf3_role_of(state, slot)
+	if role == .None do return false, "You're not in SSF3."
+	return true, ""
+}
+
+// Ticks (the frame's timer) as whole seconds left, rounded up so a countdown reads 3, 2, 1
+// and a 60-second round starts at 0:60 -> 1:00... shown as 1:00 -> 1:00 or 0:59.
+ssf3_seconds :: proc(ticks: u16) -> int {
+	if ticks == 0 do return 0
+	return (int(ticks) + sim.TICK_RATE - 1) / sim.TICK_RATE
+}
+
+// A countdown's number: 3, 2 or 1.
+ssf3_countdown :: proc(ticks: u16) -> int {
+	return max(ssf3_seconds(ticks), 1)
+}
+
+// The round clock as m:ss: 0:60 shows as 1:00; 0 as 0:00.
+ssf3_clock :: proc(ticks: u16) -> string {
+	secs := ssf3_seconds(ticks)
+	return fmt.tprintf("%d:%02d", secs / 60, secs % 60)
+}
+
+ssf3_phase_text :: proc(phase: network.SSF3_Phase) -> string {
+	switch phase {
+	case .Inactive:  return "IDLE"
+	case .Waiting:   return "WAITING FOR CHALLENGER"
+	case .Countdown: return "COUNTDOWN"
+	case .Fighting:  return "FIGHT"
+	case .Round_End: return "ROUND OVER"
+	case .Match_End: return "MATCH RESULT"
+	}
+	return ""
+}
+
+// The challenger queue as one readable line.
+ssf3_queue_text :: proc(state: ^network.Msg_SSF3_State) -> string {
+	count := min(int(state.queue_count), network.SSF3_QUEUE_MAX)
+	if count == 0 do return "Challenger queue: empty"
+	b := strings.builder_make(context.temp_allocator)
+	fmt.sbprintf(&b, "Challenger queue (%d): ", count)
+	for i in 0 ..< count {
+		if i > 0 do strings.write_string(&b, ", ")
+		p := &state.queue[i]
+		name := utils.short_string_text(&p.name)
+		if name == "" do name = "?"
+		fmt.sbprintf(&b, "%s (%s)", name, ssf3_fighter_name(p.fighter))
+	}
+	return strings.to_string(b)
+}
+
+// The winner's rating line, or empty for a draw; "Unrated" when the server couldn't rate it.
+ssf3_mmr_text :: proc(state: ^network.Msg_SSF3_State) -> string {
+	if state.winner_slot == network.SSF3_NO_SLOT do return ""
+	if state.winner_mmr == 0 do return "Unrated (no MMR)"
+	sign := "+" if state.winner_gain >= 0 else ""
+	return fmt.tprintf("MMR %d (%s%d)", state.winner_mmr, sign, state.winner_gain)
+}
+
+// A short line on what SSF3 is doing, for the Gather page's and the queue panel's status.
+// The overlay draws its own, fuller, scoreboard; this is the readable summary asked of
+// the menu.
+ssf3_status :: proc(state: ^network.Msg_SSF3_State, frame_known: bool, frame: ^network.Msg_SSF3_Frame) -> string {
+	if !state.active do return "Idle — first in is champion; winner stays; challengers queue."
+	champ := utils.short_string_text(&state.champion.name)
+	if champ == "" do champ = "—"
+	cf := ssf3_fighter_name(state.champion.fighter)
+	chall := utils.short_string_text(&state.challenger.name)
+	if chall == "" do chall = "—"
+	chf := ssf3_fighter_name(state.challenger.fighter)
+	switch state.phase {
+	case .Inactive:
+		return "Idle."
+	case .Waiting:
+		return fmt.tprintf("Waiting for a challenger — champion: %s (%s)", champ, cf)
+	case .Countdown:
+		n := ssf3_countdown(SSF3_COUNTDOWN_TICKS)
+		if frame != nil && frame_known && frame.phase == .Countdown && frame.timer_ticks > 0 {
+			n = ssf3_countdown(frame.timer_ticks)
+		}
+		return fmt.tprintf("Round %d — countdown %d — %s (%s) vs %s (%s)", state.round, n, champ, cf, chall, chf)
+	case .Fighting:
+		timer := ""
+		if frame != nil && frame_known && frame.phase == .Fighting do timer = fmt.tprintf(" · %s", ssf3_clock(frame.timer_ticks))
+		return fmt.tprintf("Round %d%s — %s (%s) %d - %d %s (%s)", state.round, timer, champ, cf, state.champion_rounds, state.challenger_rounds, chall, chf)
+	case .Round_End:
+		return fmt.tprintf("Round %d over — %s (%s) %d - %d %s (%s)", state.round, champ, cf, state.champion_rounds, state.challenger_rounds, chall, chf)
+	case .Match_End:
+		if state.winner_slot != network.SSF3_NO_SLOT {
+			w := utils.short_string_text(&state.winner_name)
+			l := utils.short_string_text(&state.loser_name)
+			mmr := ssf3_mmr_text(state)
+			if mmr != "" do return fmt.tprintf("Match over — %s (%s) beat %s (%s) · %s", w, ssf3_fighter_name(state.winner_fighter), l, ssf3_fighter_name(state.loser_fighter), mmr)
+			return fmt.tprintf("Match over — %s (%s) beat %s (%s)", w, ssf3_fighter_name(state.winner_fighter), l, ssf3_fighter_name(state.loser_fighter))
+		}
+		return fmt.tprintf("Match over — draw · %s (%s) stays champion", champ, cf)
+	}
+	return ""
+}

@@ -10,7 +10,7 @@ import "../utils"
 // sent over and over, unreliably, a lost one replaced by the next; news goes once, in
 // order. The two streams' messages are stream.odin's.
 
-VERSION :: 21 // of the wire: a client of another can't join
+VERSION :: 22 // of the wire: a client of another can't join
 DEFAULT_PORT :: 23073
 
 Name :: utils.Short_String(24)     // a player's
@@ -48,11 +48,17 @@ Msg_Kind :: enum u8 {
 	Gather_Action,// client -> server: join or leave the queue, or vote for a map
 	Gather_Summary, // server -> client: the series' player stats, for the post-gather screen
 	Pause,        // server -> client: a player or admin paused or unpaused the match
+	Gather_Party, // server -> client: the waiting-room party, invites and candidates
+	Voice,        // either way: one 20 ms voice frame, unreliable
+	SSF3_Action,  // client -> server: join, leave or pick a fighter
+	SSF3_State,   // server -> client: the SSF3 queue, champion, match and result
+	SSF3_Frame,   // server -> client: the fighting frame, unreliable
+	SSF3_Input,   // client -> server: a fighting input state, unreliable
 }
 
 // Every kind but the two streams, which are state sent anew every tick; so a kind added
 // goes reliably unless it is said otherwise here.
-RELIABLE :: ~bit_set[Msg_Kind]{.Invalid, .Client_State, .Snapshot}
+RELIABLE :: ~bit_set[Msg_Kind]{.Invalid, .Client_State, .Snapshot, .Voice, .SSF3_Frame, .SSF3_Input}
 
 // The kind, first in every message; reading one past the table, or Invalid, is bad.
 msg_kind :: proc(b: ^Buffer, kind: ^Msg_Kind) {
@@ -398,6 +404,11 @@ Gather_Action :: enum u8 {
 	Honour_Ready,
 	Join_Clan_Queue,
 	Join_Friend_Queue,
+	Start_Friend_Party,
+	Party_Invite,
+	Party_Accept,
+	Party_Decline,
+	Party_Leave,
 }
 
 // The ten maps a gather can be played on, sent once on joining.
@@ -595,6 +606,307 @@ msg_pause :: proc(b: ^Buffer, m: ^Msg_Pause) {
 	net_bool(b, &m.paused)
 	net_u8(b, &m.by_slot)
 	net_string(b, &m.by_name)
+}
+
+// ---------------------------------------------------------------------------------
+// Waiting-room parties and queues
+
+Gather_Party_Kind :: enum u8 {
+	None,
+	Friends, // up to 3 friends, kept together on one team in the public gather
+	Clan,    // 3 clan members, matched against another clan
+}
+
+GATHER_PARTY_NONE :: 0xFF
+GATHER_PARTY_MAX :: 3
+GATHER_PARTY_CANDIDATES_MAX :: 8
+GATHER_PARTY_INVITES_MAX :: 1
+
+Gather_Party_Member :: struct {
+	slot:   u8,
+	name:   Name,
+	leader: bool,
+}
+
+Gather_Party_Candidate :: struct {
+	slot: u8,
+	name: Name,
+}
+
+Gather_Party_Invite :: struct {
+	leader_slot: u8,
+	leader_name: Name,
+	kind:        Gather_Party_Kind,
+	clan:        Clan_Name,
+}
+
+// The party and queue state for one player: their own party (if any), the online
+// friends/clan members the leader may invite, any invitation they have received, and
+// whether a clan party is waiting in the clan queue.
+Msg_Gather_Party :: struct {
+	kind:           Gather_Party_Kind,
+	leader_slot:    u8, // GATHER_PARTY_NONE when there is no party
+	member_count:   u8,
+	members:        [GATHER_PARTY_MAX]Gather_Party_Member,
+	queued:         bool,
+	candidate_count: u8,
+	candidates:     [GATHER_PARTY_CANDIDATES_MAX]Gather_Party_Candidate,
+	invite_count:   u8,
+	invites:        [GATHER_PARTY_INVITES_MAX]Gather_Party_Invite,
+	clan_waiting:   bool,
+	waiting_clan:   Clan_Name,
+	waiting_size:   u8,
+}
+
+msg_gather_party :: proc(b: ^Buffer, m: ^Msg_Gather_Party) {
+	net_enum(b, &m.kind)
+	net_u8(b, &m.leader_slot)
+	net_u8(b, &m.member_count)
+	if m.member_count > GATHER_PARTY_MAX {
+		b.bad = true
+		return
+	}
+	for i in 0 ..< int(m.member_count) {
+		e := &m.members[i]
+		net_u8(b, &e.slot)
+		net_string(b, &e.name)
+		net_bool(b, &e.leader)
+	}
+	net_bool(b, &m.queued)
+	net_u8(b, &m.candidate_count)
+	if m.candidate_count > GATHER_PARTY_CANDIDATES_MAX {
+		b.bad = true
+		return
+	}
+	for i in 0 ..< int(m.candidate_count) {
+		e := &m.candidates[i]
+		net_u8(b, &e.slot)
+		net_string(b, &e.name)
+	}
+	net_u8(b, &m.invite_count)
+	if m.invite_count > GATHER_PARTY_INVITES_MAX {
+		b.bad = true
+		return
+	}
+	for i in 0 ..< int(m.invite_count) {
+		e := &m.invites[i]
+		net_u8(b, &e.leader_slot)
+		net_string(b, &e.leader_name)
+		net_enum(b, &e.kind)
+		net_string(b, &e.clan)
+	}
+	net_bool(b, &m.clan_waiting)
+	net_string(b, &m.waiting_clan)
+	net_u8(b, &m.waiting_size)
+}
+
+// ---------------------------------------------------------------------------------
+// Voice: 16 kHz mono signed 16-bit PCM, 20 ms a frame (320 samples, 640 bytes).
+
+VOICE_RATE :: 16000
+VOICE_FRAME_SAMPLES :: 320
+VOICE_FRAME_BYTES :: 640
+
+Msg_Voice :: struct {
+	slot: u8, // filled in by the server
+	seq:  u16,
+	data: [VOICE_FRAME_BYTES]u8,
+}
+
+msg_voice :: proc(b: ^Buffer, m: ^Msg_Voice) {
+	net_u8(b, &m.slot)
+	net_u16(b, &m.seq)
+	for &byte in m.data do net_u8(b, &byte)
+}
+
+// ---------------------------------------------------------------------------------
+// SSF3: the waiting-room 1v1 fighting minigame.
+
+SSF3_QUEUE_MAX :: 8
+SSF3_PROJECTILES_MAX :: 4
+SSF3_NO_SLOT :: 0xFF
+SSF3_FIGHTER_COUNT :: 4
+
+SSF3_Fighter :: enum u8 {
+	Ryu,
+	Ken,
+	Blanka,
+	Dhalsim,
+}
+
+SSF3_Phase :: enum u8 {
+	Inactive,
+	Waiting,    // no fight yet: a champion waits and/or challengers queue
+	Countdown,  // the next round is about to begin
+	Fighting,
+	Round_End,  // the round is decided; the next is about to begin
+	Match_End,  // the match is decided; the result stands before the next challenger
+}
+
+SSF3_Fighter_State :: enum u8 {
+	Idle,
+	Walk,
+	Jump,
+	Crouch,
+	Attack,
+	Block,
+	Hit,
+	KO,
+}
+
+SSF3_Attack :: enum u8 {
+	None,
+	Light,
+	Heavy,
+	Special,
+}
+
+SSF3_Action_Kind :: enum u8 {
+	Join,
+	Leave,
+	Select_Fighter,
+}
+
+SSF3_Player :: struct {
+	slot:    u8, // SSF3_NO_SLOT when empty
+	fighter: SSF3_Fighter,
+	name:    Name,
+}
+
+Msg_SSF3_Action :: struct {
+	action:  SSF3_Action_Kind,
+	fighter: SSF3_Fighter, // the fighter to use when joining / selecting
+}
+
+msg_ssf3_action :: proc(b: ^Buffer, m: ^Msg_SSF3_Action) {
+	net_enum(b, &m.action)
+	net_enum(b, &m.fighter)
+}
+
+// The queue, champion, current match, round score and last result. Sent reliably
+// whenever any of it changes, and to a player joining while SSF3 is running.
+Msg_SSF3_State :: struct {
+	active:           bool,
+	phase:            SSF3_Phase,
+	round:            u8, // current/next round, 1..3
+	queue_count:      u8,
+	queue:            [SSF3_QUEUE_MAX]SSF3_Player,
+	champion:         SSF3_Player,
+	challenger:       SSF3_Player,
+	champion_rounds:  u8,
+	challenger_rounds: u8,
+	winner_slot:      u8, // last match's winner, SSF3_NO_SLOT when none
+	winner_name:      Name,
+	winner_fighter:   SSF3_Fighter,
+	loser_name:       Name,
+	loser_fighter:    SSF3_Fighter,
+	winner_mmr:       u32,
+	loser_mmr:        u32,
+	winner_gain:      i32,
+}
+
+msg_ssf3_player :: proc(b: ^Buffer, m: ^SSF3_Player) {
+	net_u8(b, &m.slot)
+	net_enum(b, &m.fighter)
+	net_string(b, &m.name)
+}
+
+msg_ssf3_state :: proc(b: ^Buffer, m: ^Msg_SSF3_State) {
+	net_bool(b, &m.active)
+	net_enum(b, &m.phase)
+	net_u8(b, &m.round)
+	net_u8(b, &m.queue_count)
+	if m.queue_count > SSF3_QUEUE_MAX {
+		b.bad = true
+		return
+	}
+	for i in 0 ..< int(m.queue_count) do msg_ssf3_player(b, &m.queue[i])
+	msg_ssf3_player(b, &m.champion)
+	msg_ssf3_player(b, &m.challenger)
+	net_u8(b, &m.champion_rounds)
+	net_u8(b, &m.challenger_rounds)
+	net_u8(b, &m.winner_slot)
+	net_string(b, &m.winner_name)
+	net_enum(b, &m.winner_fighter)
+	net_string(b, &m.loser_name)
+	net_enum(b, &m.loser_fighter)
+	net_u32(b, &m.winner_mmr)
+	net_u32(b, &m.loser_mmr)
+	net_signed(b, &m.winner_gain, 16)
+}
+
+SSF3_Fighter_Frame :: struct {
+	slot:        u8,
+	character:   SSF3_Fighter,
+	x, y:        f32, // in stage units; the client maps them to the view
+	facing_left: bool,
+	health:      u16,
+	state:       SSF3_Fighter_State,
+	attack:      SSF3_Attack,
+	timer:       u16, // attack / state ticks gone or left; the client only animates
+	hitstun:     u16,
+	blocking:    bool,
+	combo:       u8,
+}
+
+SSF3_Projectile_Frame :: struct {
+	active: bool,
+	owner:  u8, // fighter index, 0 or 1
+	x, y:   f32,
+	kind:   u8, // character / special flavour, for the client's colour and shape
+}
+
+Msg_SSF3_Frame :: struct {
+	phase:       SSF3_Phase,
+	round:       u8,
+	timer_ticks: u16, // round clock, or the phase's countdown
+	fighters:    [2]SSF3_Fighter_Frame,
+	projectiles: [SSF3_PROJECTILES_MAX]SSF3_Projectile_Frame,
+}
+
+msg_ssf3_frame :: proc(b: ^Buffer, m: ^Msg_SSF3_Frame) {
+	net_enum(b, &m.phase)
+	net_u8(b, &m.round)
+	net_u16(b, &m.timer_ticks)
+	for &f in m.fighters {
+		net_u8(b, &f.slot)
+		net_enum(b, &f.character)
+		net_f32(b, &f.x)
+		net_f32(b, &f.y)
+		net_bool(b, &f.facing_left)
+		net_u16(b, &f.health)
+		net_enum(b, &f.state)
+		net_enum(b, &f.attack)
+		net_u16(b, &f.timer)
+		net_u16(b, &f.hitstun)
+		net_bool(b, &f.blocking)
+		net_u8(b, &f.combo)
+	}
+	for &p in m.projectiles {
+		net_bool(b, &p.active)
+		net_u8(b, &p.owner)
+		net_f32(b, &p.x)
+		net_f32(b, &p.y)
+		net_u8(b, &p.kind)
+	}
+}
+
+SSF3_INPUT_LEFT :: u8(1 << 0)
+SSF3_INPUT_RIGHT :: u8(1 << 1)
+SSF3_INPUT_UP :: u8(1 << 2)
+SSF3_INPUT_DOWN :: u8(1 << 3)
+SSF3_INPUT_LIGHT :: u8(1 << 4)
+SSF3_INPUT_HEAVY :: u8(1 << 5)
+SSF3_INPUT_BLOCK :: u8(1 << 6)
+
+Msg_SSF3_Input :: struct {
+	dir:     u8, // left/right/up/down bits
+	buttons: u8, // light/heavy/block bits
+}
+
+msg_ssf3_input :: proc(b: ^Buffer, m: ^Msg_SSF3_Input) {
+	net_u8(b, &m.dir)
+	net_u8(b, &m.buttons)
 }
 
 // ---------------------------------------------------------------------------------

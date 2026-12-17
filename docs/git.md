@@ -153,9 +153,10 @@ hand.
 A player installs nothing: each program carries its libraries inside it, and asks the
 system only for what every machine has (the C library; on Linux, X11 and OpenGL). The
 setup action builds what Odin doesn't have as a static library from pinned sources
-(ENet, curl on mbedTLS and SQLite for Linux, and Lua too for arm64), and the package action fails a release whose
-programs would look for any of them, or for the Visual C++ runtime, on a player's
-machine.
+(ENet, curl on mbedTLS and SQLite for Linux, and Lua too for arm64), and miniaudio for
+the game's voice chat on Linux and Windows from the source Odin's own bindings ship.
+The package action fails a release whose programs would look for any of them, or for
+the Visual C++ runtime, on a player's machine.
 
 The game ships no config: it makes `client.config.mjson` at the install's root, with the
 defaults, where it is missing, so the launcher's updates leave it as it is. The server

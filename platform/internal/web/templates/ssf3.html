@@ -1,0 +1,48 @@
+{{template "header" .}}
+<section class="page-head page-head-small">
+  <div class="wrap">
+    <p class="eyebrow">Waiting-room fighting</p>
+    <h1>SSF3 leaderboard</h1>
+    <p class="lede">Street Fighter 3 style 1v1, played in the waiting room while the gather queue fills. SSF3 has its own rating, separate from gather MMR: these matches only move your SSF3 MMR, never the gather ladder.</p>
+  </div>
+</section>
+<section class="section section-tight">
+  <div class="wrap">
+    {{if .Entries}}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Player</th>
+            <th class="num">MMR</th>
+            <th class="num">Games</th>
+            <th class="num">W–L</th>
+            <th class="num">Win rate</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range $i, $e := .Entries}}
+          <tr>
+            <td class="rank">{{add $i 1}}</td>
+            <td><a class="player-cell" href="/player/{{$e.Account.Username}}"><span class="avatar">{{initial $e.Account.Username}}</span>{{$e.Account.Username}}</a></td>
+            <td class="num strong">{{$e.MMR}}</td>
+            <td class="num">{{$e.Games}}</td>
+            <td class="num">{{$e.Wins}}–{{$e.Losses}}</td>
+            <td class="num">{{pct $e.WinRate}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    <p class="table-note">Only players who have finished at least one SSF3 match are ranked, ordered by SSF3 MMR, then by wins, then by username. Everyone starts at 1000 SSF3 MMR and each match is worth up to 32 rating points (K=32). This rating is separate from gather MMR and does not appear on the gather leaderboard. Win rate = wins ÷ games; W–L is wins–losses.</p>
+    {{else}}
+    <div class="empty-state">
+      <h2>No SSF3 matches yet.</h2>
+      <p>SSF3 is the Street Fighter 3 style 1v1 mode played in the waiting room before a gather. Once two players finish a match, the ranking fills in here. It uses its own rating, separate from gather MMR.</p>
+      <a class="button" href="/downloads">Download the client</a>
+    </div>
+    {{end}}
+  </div>
+</section>
+{{template "footer" .}}

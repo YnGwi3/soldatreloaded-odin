@@ -86,6 +86,7 @@ type Profile struct {
 	Deathmatch DeathmatchStats `json:"deathmatch"`
 	ProfileDetails
 	Clan   *Clan         `json:"clan"`
+	SSF3   SSF3Rating    `json:"ssf3"`
 	Recent []RecentMatch `json:"recent"`
 }
 
@@ -270,11 +271,15 @@ func (s *Store) ProfileByID(ctx context.Context, id int64) (Profile, error) {
 	if err != nil {
 		return Profile{}, err
 	}
+	ssf3, err := s.SSF3For(ctx, id)
+	if err != nil {
+		return Profile{}, err
+	}
 	recent, err := s.RecentFor(ctx, id, 8)
 	if err != nil {
 		return Profile{}, err
 	}
-	return Profile{Account: a, Stats: st, Deathmatch: dm, ProfileDetails: details, Clan: clan, Recent: recent}, nil
+	return Profile{Account: a, Stats: st, Deathmatch: dm, ProfileDetails: details, Clan: clan, SSF3: ssf3, Recent: recent}, nil
 }
 
 func (s *Store) ProfileByUsername(ctx context.Context, username string) (Profile, error) {

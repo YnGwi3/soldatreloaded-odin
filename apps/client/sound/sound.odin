@@ -66,6 +66,8 @@ Sound :: struct {
 	whizzed:    [sim.MAX_BULLETS]bool,        // the bullets that have already whizzed past me
 	rope_ticks: [sim.MAX_PLAYERS]i32,         // ticks each soldier's rope has been throwing
 	ringing:    i32,                          // ticks of ringing ears left
+
+	voice: Voice_Engine, // voice chat's own devices and rings (voice.odin)
 }
 
 // The sounds of `mod`, on the audio device main opened. Without a device, a warning,
@@ -80,6 +82,7 @@ sound_init :: proc(s: ^Sound, mod: res.Mod) {
 	for &level in s.levels do level = 1 // as the game has them, till configured
 	if !s.ready do log.warn("no audio device: the game is silent")
 	rl.SetAudioStreamBufferSizeDefault(LOOP_CHUNK) // the loops' streams, fed a chunk at a time
+	voice_engine_init(&s.voice)
 }
 
 // A sound that isn't a .wav (a mod's .mp3 or .ogg), decoded by raylib's own decoders,
@@ -97,6 +100,7 @@ decode_compressed :: proc(extension: string, data: []byte, allocator: mem.Alloca
 }
 
 sound_destroy :: proc(s: ^Sound) {
+	voice_engine_destroy(&s.voice)
 	for &voice in s.voices do voice_unload(&voice)
 	for name, sample in s.samples {
 		if len(sample.frames) > 0 do rl.UnloadSound(sample.sound)
@@ -119,6 +123,7 @@ sound_configure :: proc(s: ^Sound, config: ^res.Client_Config) {
 	s.battle = config.sound.battle_effects
 	s.explosions = config.sound.explosion_effects
 	s.weather = config.graphics.weather
+	voice_engine_configure(&s.voice, config) // voice chat's mode, devices, gain and volume
 }
 
 // Every frame: the loops fed what they play next.

@@ -58,12 +58,77 @@ draw_preview :: proc(preview: ^Preview, dress: Dress, at: [2]f32, scale: f32, fa
 		vitals = {health = sim.DEFAULT_HEALTH, cease_fire = -1},
 		player = {look = dress.look},
 	}
-	figure := Figure{clip = true} // a full gun
-	joints := sim.soldier_pose(preview.animations, &soldier, {0, 0})
+	figure := preview_figure(preview, &soldier)
+	draw_preview_soldier(preview, &soldier, &figure, dress, at, scale)
+}
+
+// The SSF3 minigame's fighting poses: the gostek's own animations, one per frame state.
+Fighter_Pose :: enum {
+	Stand,
+	Walk,
+	Jump,
+	Crouch,
+	Attack_Light,
+	Attack_Heavy,
+	Block,
+	Hit,
+	KO,
+}
+
+// A fighter in the SSF3 overlay: the same gostek preview as the menu's, in a fighting
+// pose. `at` is its feet in window pixels, `scale` window pixels to a world unit, and
+// `frame` the 1-based animation frame (clamped to the animation's own frames). The
+// caller sets the weapon to fists (dress.primary = .Punch) so it stands empty-handed.
+draw_fighter_preview :: proc(preview: ^Preview, dress: Dress, at: [2]f32, scale: f32, facing_left: bool, pose: Fighter_Pose, frame: i32) {
+	if preview.animations == nil do return
+	legs, body: res.Animation_Id = .Stand, .Stand
+	legs_frame, body_frame: i32 = 1, 1
+	stance: sim.Stance = .Stand
+	switch pose {
+	case .Stand:
+	case .Walk:
+		legs, legs_frame = .Run, frame
+	case .Jump:
+		legs, legs_frame = .Jump, frame
+	case .Crouch:
+		legs, legs_frame, stance = .Crouch, 15, .Crouch
+	case .Attack_Light:
+		body, body_frame = .Punch, frame
+	case .Attack_Heavy:
+		body, body_frame = .Melee, frame
+	case .Block:
+		body, body_frame = .Hands_Up_Aim, frame
+	case .Hit:
+		body, body_frame = .Recoil, frame
+	case .KO:
+		legs, legs_frame, body, body_frame, stance = .Prone, 26, .Prone, 26, .Prone
+	}
+	// one frame past the animation's own end would index a frame it has not got
+	legs_frame = clamp(legs_frame, 1, preview.animations[legs].frame_count)
+	body_frame = clamp(body_frame, 1, preview.animations[body].frame_count)
+	soldier := sim.Soldier {
+		active = true,
+		team = .None,
+		body = {direction = -1 if facing_left else 1, on_ground = pose != .Jump},
+		controls = {aim = {-60, -12} if facing_left else {60, -12}, stance = stance},
+		pose = {legs = {id = legs, frame = legs_frame}, body = {id = body, frame = body_frame}},
+		arsenal = {primary = {weapon = dress.primary}, secondary = {weapon = dress.secondary}, grenades = 1},
+		antics = {helmet = 1},
+		vitals = {health = sim.DEFAULT_HEALTH, cease_fire = -1},
+		player = {look = dress.look},
+	}
+	figure := preview_figure(preview, &soldier)
+	draw_preview_soldier(preview, &soldier, &figure, dress, at, scale)
+}
+
+// The figure of a preview soldier: its pose's joints, and the chain's and the
+// dreadlocks' points at rest, as the swing would settle them on a soldier standing
+// still: each end hanging straight down from its anchor by its constraint's length.
+@(private = "file")
+preview_figure :: proc(preview: ^Preview, soldier: ^sim.Soldier) -> (figure: Figure) {
+	figure = Figure{clip = true} // a full gun (or empty hands)
+	joints := sim.soldier_pose(preview.animations, soldier, {0, 0})
 	copy(figure.points[:], joints[:])
-	// the chain's and the dreadlocks' points at rest, as the swing would settle them on a
-	// soldier standing still: each end hanging straight down from its anchor by its
-	// constraint's length
 	swing := figure.points[len(joints):]
 	swing[0] = joints[8]
 	swing[2] = joints[8] + (joints[11] - joints[8]) * 50
@@ -75,11 +140,15 @@ draw_preview :: proc(preview: ^Preview, dress: Dress, at: [2]f32, scale: f32, fa
 		}
 		swing[2 * k + 1] = swing[2 * k] + {0, rest}
 	}
+	return
+}
 
+@(private = "file")
+draw_preview_soldier :: proc(preview: ^Preview, soldier: ^sim.Soldier, figure: ^Figure, dress: Dress, at: [2]f32, scale: f32) {
 	rl.BeginMode2D({offset = at, zoom = scale})
 	rl.BeginBlendMode(.ALPHA_PREMULTIPLY)
 	rlgl.DisableBackfaceCulling() // a mirrored sprite faces either way
-	draw_gostek(&preview.gostek, &soldier, &figure, dress.look.shirt, dress.grenade_color)
+	draw_gostek(&preview.gostek, soldier, figure, dress.look.shirt, dress.grenade_color)
 	rl.EndBlendMode() // draws what is batched, before the culling comes back
 	rlgl.EnableBackfaceCulling()
 	rl.EndMode2D()
