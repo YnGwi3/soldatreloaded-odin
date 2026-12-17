@@ -164,10 +164,13 @@ runs:
         path: ~/miniaudio-lib
         key: miniaudio-${{ runner.os }}-${{ runner.arch }}-${{ env.ODIN_VERSION }}-md
 
-    # miniaudio from Odin's own vendor source, at the version its bindings are for.
-    # raylib 6.0's raudio.c includes the same miniaudio v0.11.24, so the link keeps one
-    # copy with /FORCE:MULTIPLE (below). /MD, the runtime raylib and the game's C
-    # libraries use; the server never links miniaudio.
+    # A minimal miniaudio (device I/O only; no decoders, encoders, VFS users, engine or
+    # node graph) from Odin's vendor header, at the version its bindings are for. /Gy
+    # keeps every function in its own COMDAT so /OPT:REF drops the unused VFS stdio
+    # references that otherwise clash with the client's hybrid C runtime. raylib 6.0's
+    # raudio.c includes the full miniaudio v0.11.24, so the link keeps one copy with
+    # /FORCE:MULTIPLE (below). /MD, the runtime raylib and the game's C libraries use;
+    # the server never links miniaudio.
     - name: build miniaudio
       if: runner.os == 'Windows' && steps.miniaudio-cache.outputs.cache-hit != 'true'
       shell: bash
@@ -176,9 +179,25 @@ runs:
         mkdir -p "$HOME/miniaudio-lib" "$RUNNER_TEMP/miniaudio-src" && cd "$RUNNER_TEMP/miniaudio-src"
         root="$(odin root)"
         root="${root//\\//}"; root="${root%/}"
-        src="$(cygpath -m "$root/vendor/miniaudio/src/miniaudio.c")"
+        inc="$(cygpath -m "$root/vendor/miniaudio/src")"
+        cat > miniaudio_voice.c <<'CEOF'
+        #define MINIAUDIO_IMPLEMENTATION
+        #define MA_NO_JACK
+        #define MA_NO_DECODING
+        #define MA_NO_ENCODING
+        #define MA_NO_WAV
+        #define MA_NO_FLAC
+        #define MA_NO_MP3
+        #define MA_NO_RESOURCE_MANAGER
+        #define MA_NO_NODE_GRAPH
+        #define MA_NO_ENGINE
+        #define MA_NO_GENERATION
+        #include "miniaudio.h"
+        CEOF
         printf '%s\n' 'cmake_minimum_required(VERSION 3.16)' 'project(miniaudio C)' \
-          "add_library(miniaudio STATIC \"$src\")" > CMakeLists.txt
+          'add_library(miniaudio STATIC miniaudio_voice.c)' \
+          "target_include_directories(miniaudio PRIVATE \"$inc\")" \
+          'target_compile_options(miniaudio PRIVATE /Gy)' > CMakeLists.txt
         cmake -S . -B build -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL
         cmake --build build --config Release -j
         cp build/Release/miniaudio.lib "$HOME/miniaudio-lib/"
@@ -201,7 +220,7 @@ runs:
         mkdir -p "$(odin root)/vendor/miniaudio/lib"
         cp "$HOME/miniaudio-lib/miniaudio.lib" "$(odin root)/vendor/miniaudio/lib/miniaudio.lib"
         flags="-extra-linker-flags:/LIBPATH:$(cygpath -w "$HOME/sqlite-lib") /LIBPATH:$(cygpath -w "$HOME/miniaudio-lib")"
-        flags="$flags winmm.lib ole32.lib dsound.lib /FORCE:MULTIPLE"
+        flags="$flags winmm.lib ole32.lib dsound.lib /FORCE:MULTIPLE /OPT:REF"
         echo "ODIN_FLAGS=$flags" >> "$GITHUB_ENV"
 
     - name: versions
@@ -290,10 +309,24 @@ runs:
           cp "lua-$LUA_VERSION/src/liblua.a" "$STATIC_LIBS/lib/liblua5.4.a"
         fi
 
-        # miniaudio for the game's voice chat, from Odin's own vendor source (the
-        # version its bindings are for). Raylib's raudio carries the same version and
-        # symbols; --allow-multiple-definition lets the linker keep one copy.
-        cc -c -O2 -fPIC "$(odin root)/vendor/miniaudio/src/miniaudio.c" -o miniaudio.o
+        # A minimal miniaudio (device I/O only) for the game's voice chat, from Odin's
+        # vendor header (the version its bindings are for). Raylib's raudio carries the
+        # same version and symbols; --allow-multiple-definition lets the linker keep one.
+        cat > miniaudio_voice.c <<'CEOF'
+        #define MINIAUDIO_IMPLEMENTATION
+        #define MA_NO_JACK
+        #define MA_NO_DECODING
+        #define MA_NO_ENCODING
+        #define MA_NO_WAV
+        #define MA_NO_FLAC
+        #define MA_NO_MP3
+        #define MA_NO_RESOURCE_MANAGER
+        #define MA_NO_NODE_GRAPH
+        #define MA_NO_ENGINE
+        #define MA_NO_GENERATION
+        #include "miniaudio.h"
+        CEOF
+        cc -c -O2 -fPIC -I "$(odin root)/vendor/miniaudio/src" miniaudio_voice.c -o miniaudio.o
         ar rcs "$STATIC_LIBS/lib/libminiaudio.a" miniaudio.o
 
     # ENet alone on macOS, fat: the game's other libraries are Odin's or the system's.
