@@ -691,7 +691,7 @@ func TestRoadmapPageContentAndNav(t *testing.T) {
 	}
 	// Groups appear in priority order.
 	last := -1
-	for _, marker := range []string{`id="next"`, `id="shipped"`, `id="planned"`, `id="needs-insights"`} {
+	for _, marker := range []string{`id="next"`, `id="shipped"`, `id="planned"`, `id="needs-insights"`, `id="last"`} {
 		at := strings.Index(text, marker)
 		if at < 0 {
 			t.Fatalf("roadmap missing group %s", marker)
@@ -712,7 +712,8 @@ func TestRoadmapPageContentAndNav(t *testing.T) {
 		"Admin panel", "soldat.c0ns.gripe/adminpanel", "ban players", "administer accounts",
 		"Rope and shuriken in gathers", "enabled in gathers", "First to add", "Next",
 		"New weapons", "homing missile", "land mines", "community-driven weapons",
-		"Dragonflies",
+		"Pet mode in the gather queue", "choose a pet", "build it a house", "pet it", "food", "Other players",
+		"Dragonflies mode", "ctf_run", "gostek rides above",
 		"In-game voice chat", "lobby", "deathmatch", "team games", "only your teammates",
 		"Honour system", "post-gather honour and dishonour", "separate honour score", "Shipped",
 		"Post-gather stats screen", "team and player stats",
@@ -723,7 +724,7 @@ func TestRoadmapPageContentAndNav(t *testing.T) {
 		}
 	}
 	// The waiting-room solo modes sit in the needs-insights group.
-	insights := text[strings.Index(text, `id="needs-insights"`):]
+	insights := text[strings.Index(text, `id="needs-insights"`):strings.Index(text, `id="last"`)]
 	for _, want := range []string{"Run mode in the waiting room", "Climb mode in the waiting room", "Playable alone · last priority."} {
 		if !strings.Contains(insights, want) {
 			t.Errorf("needs-insights group missing %q", want)
@@ -747,14 +748,20 @@ func TestRoadmapPageContentAndNav(t *testing.T) {
 	// The remaining requested features sit in Planned with their own badges.
 	planned := text[strings.Index(text, `id="planned"`):strings.Index(text, `id="needs-insights"`)]
 	for _, want := range []string{
-		"Admin panel", "New weapons", "Dragonflies",
+		"Admin panel", "New weapons",
 		"In-game voice chat", "lobby", "team games", "only your teammates",
 	} {
 		if !strings.Contains(planned, want) {
 			t.Errorf("planned group missing %q", want)
 		}
 	}
-	for _, badge := range []string{"status-next", "status-shipped", "status-planned", "status-insights"} {
+	lastGroup := text[strings.Index(text, `id="last"`):]
+	for _, want := range []string{"Pet mode in the gather queue", "Dragonflies mode", "ctf_run", "gostek rides above", "One of the last additions.", "Last on the roadmap."} {
+		if !strings.Contains(lastGroup, want) {
+			t.Errorf("last group missing %q", want)
+		}
+	}
+	for _, badge := range []string{"status-next", "status-shipped", "status-planned", "status-insights", "status-last"} {
 		if !strings.Contains(text, badge) {
 			t.Errorf("roadmap has no %s badge", badge)
 		}

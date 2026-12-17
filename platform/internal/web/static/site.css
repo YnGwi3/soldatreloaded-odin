@@ -299,6 +299,7 @@ details p { margin: 10px 0 0; color: var(--muted); font-size: 0.93rem; }
 .status-progress { color: var(--accent); border-color: rgba(246, 189, 65, 0.35); background: rgba(246, 189, 65, 0.1); }
 .status-planned { color: var(--muted); }
 .status-insights { color: var(--cyan); border-color: rgba(76, 201, 240, 0.35); background: rgba(76, 201, 240, 0.1); }
+.status-last { color: var(--cyan); border-color: rgba(76, 201, 240, 0.35); background: rgba(76, 201, 240, 0.1); }
 
 /* Social and profile settings */
 .social-layout { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.65fr); gap: 20px; align-items: start; }
