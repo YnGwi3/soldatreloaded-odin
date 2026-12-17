@@ -60,7 +60,9 @@ Options :: struct {
 	port:        u16,    // the port to listen on, over the config's; 0 for the config's
 	ip:          string, // the address to listen on, over the config's; "" for the config's
 	hostname:    string, // the game's name, over the config's; "" for the config's
-	weapons:     res.Weapon_Table, // the weapons' numbers the game plays by: weapons.ini's over GatherWM's
+	weapons:     res.Weapon_Table, // the weapons' numbers the game plays by: weapons.ini's over WM-v4's
+	gather:      bool,   // host one gather at a time: accounts, queue, votes, Bo3 and stats
+	gather_db:   string, // the shared SQLite database, gather mode alone
 }
 
 // What a server script hangs on the server (server_set_hooks): it hears a line of chat
@@ -120,6 +122,7 @@ Server :: struct {
 	chat_hold:   bool,                     // a script hears a player's line: the server's chat held until the line has gone (chat_release)
 	chat_held:   [dynamic]Held_Chat,       // and what it held, in order
 	texts:       [net.Text_Place][net.TEXT_LAYERS]Maybe(Kept_Text), // a script's texts shown to everyone, for whoever joins (texts.odin)
+	gather:      Gather,                   // the gather, when started with -gather (gather.odin)
 }
 
 // Whom the last ban named: an address, a machine, or both.
@@ -134,6 +137,7 @@ server_init :: proc(sv: ^Server, options: Options) -> bool {
 	config := options.config
 	sv^ = {options = options, rng = {u64(time.now()._nsec) | 1}}
 	sv.settings = settings_from(config, options.weapons)
+	if options.gather do gather_tune_settings(&sv.settings)
 	sv.game = new(game.Game)
 	sv.streams = new([MAX_PLAYERS]net.Server_Stream)
 	if !game.game_init(sv.game, sv.settings, authority = true) {
@@ -170,15 +174,23 @@ server_init :: proc(sv: ^Server, options: Options) -> bool {
 	net.net_answer_queries(&sv.link, answer_query, sv)
 	lists.lists_load(&sv.lists, config, options.config_path)
 
-	bots.bots_init(&sv.bots, {difficulty = config.bots.difficulty, chat = config.bots.chat, aimbot = config.server.aimbot_bots, miss_chance = config.server.aimbot_miss_chance}, bot_say, sv)
-	sv.profiles = res.bot_profiles_load(options.data_dir)
-	add_bots(sv)
+	if options.gather {
+		if !gather_init(sv) {
+			server_destroy(sv)
+			return false
+		}
+	} else {
+		bots.bots_init(&sv.bots, {difficulty = config.bots.difficulty, chat = config.bots.chat, aimbot = config.server.aimbot_bots, miss_chance = config.server.aimbot_miss_chance}, bot_say, sv)
+		sv.profiles = res.bot_profiles_load(options.data_dir)
+		add_bots(sv)
+	}
 
 	log.infof("hosting %s on %s%sport %d, %d ticks a second", first, ip, " " if ip != "" else "", port, game.TICK_RATE)
 	return true
 }
 
 server_destroy :: proc(sv: ^Server) {
+	if sv.gather.enabled do gather_destroy(sv)
 	if sv.link.host != nil do net.net_close(&sv.link)
 	if sv.game != nil {
 		game.game_destroy(sv.game)
@@ -232,7 +244,9 @@ server_pump :: proc(sv: ^Server, dt: f64) -> bool {
 		game.game_tick(sv.game, &commands)
 		if sv.hooks.ticked != nil do sv.hooks.ticked(sv.hooks.user)
 		bots.bots_hear(&sv.bots, sv.game)
+		gather_observe_tick(sv)
 		line_snapshots(sv)
+		gather_tick(sv)
 		sv.accumulator -= TICK_SECONDS
 		if !round_change(sv) do return false
 	}

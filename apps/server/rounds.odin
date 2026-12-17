@@ -18,6 +18,7 @@ import "../../core/bots"
 // everyone, and the scores stand while the countdown runs; run out, the next round
 // begins. False if its map couldn't be loaded, which ends the game.
 round_change :: proc(sv: ^Server) -> bool {
+	if gather_round_held(sv) do return true // the gather decides the next map and when
 	round := &sv.game.round
 	if voted, passed := vote_take_map(sv); passed {
 		utils.short_string_set(&sv.chosen_map, voted)
@@ -69,7 +70,6 @@ next_round :: proc(sv: ^Server) -> bool {
 // placed on their team, their streams begun afresh, and the Map told. The limits stay;
 // the mode is as the config asks, as the map allows it. False, with the round left as it
 // was, if the map can't be loaded.
-@(private = "file")
 round_start :: proc(sv: ^Server, map_name: string) -> bool {
 	g := sv.game
 	// What is the player's and not the round's outlives the world made anew: the look and

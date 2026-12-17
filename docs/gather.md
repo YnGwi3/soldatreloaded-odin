@@ -1,0 +1,191 @@
+# Gathers, accounts and stats
+
+Soldat Reloaded's competitive side is a **gather**: six signed-in players, two teams
+of three, best of three maps, with a team map vote and a full stat sheet saved to the
+shared database. This document is the reference for the format and for how the server
+implements it.
+
+The in-game version of this guide, with the map notes and competitive advice, is the
+website's **How to play** page (`platform/internal/web/templates/tutorial.html`).
+
+## Format
+
+| | |
+|---|---|
+| Players | 6, each with a Soldat Reloaded account |
+| Teams | 3v3, balanced by MMR |
+| Maps | up to 3: Alpha's pick, Bravo's pick, then a random decider if needed |
+| Map length | 10 minutes |
+| Capture limit | 10 |
+| Respawns | 3 to 5 seconds after a death |
+| Weapons | all guns, WM-v4 numbers, one grenade at spawn |
+| Series | best of three; 2–0 ends it after two maps |
+| Draws | a map ends drawn when both teams have the same captures; a 1–1–1 or 0–0–0 series is a match draw |
+
+### Queue and teams
+
+The gather server hosts **one gather at a time**. While the queue is open, a signed-in
+player can join or leave it. The first six in the queue form the next gather; the queue
+is then closed until the gather has finished and its result has stood for 15 seconds.
+
+The server splits the six into teams of three by choosing the split whose two MMR sums
+are closest. The highest-MMR player on each team is that team's captain. One team is
+Alpha, the other Bravo.
+
+### Map vote
+
+1. **Map 1 — Alpha's turn.** All ten maps are candidates. Only Alpha's three players can
+   vote. They have 60 seconds and can change their vote while the timer runs.
+2. **Map 2 — Bravo's turn.** Bravo votes on the nine maps that are not map 1, again for
+   60 seconds.
+3. **The decider.** If one team has won both opening maps, the gather ends. Otherwise —
+   at 1–1, 1–0, 0–1 or 0–0 — the server chooses **map 3 at random from the eight maps
+   that neither team picked**. There is no vote for the decider; a six-second transition
+   runs before it starts.
+
+The highest vote wins. If two or more maps are tied, the voting team's captain's vote
+decides when it is for one of the tied maps; otherwise the server chooses at random
+among the tied maps. A team that casts no votes at all leaves every candidate tied, so
+the map is random.
+
+After map 3, the team with more map wins takes the gather. Equal map wins is a draw.
+Only completed gathers count toward profiles and MMR.
+
+### Leaving and voids
+
+If a player disconnects while the gather is in its vote, a map, or the decider
+transition, the gather is **voided**: no stats and no MMR changes count, and the queue
+opens again. Disconnecting after the result has been written (the 15-second results
+screen) does not void it. A queue player who leaves before the six are locked in is
+simply removed from the queue.
+
+## Accounts
+
+Accounts live in the platform's SQLite database. They are optional for public servers
+and required for gathers.
+
+- **Registration and login** happen over HTTPS at the website/API:
+  `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`.
+- Passwords are hashed with PBKDF2-HMAC-SHA256 (600,000 iterations, a fresh 16-byte salt).
+- A login returns a 256-bit random session token. Only its SHA-256 is stored in
+  `sessions`; the raw token is what the client keeps in `client.config.mjson`.
+- The gather server authenticates a joining client by hashing the token it sends in the
+  Game Hello and looking for a live row in `sessions`. It never sees a password.
+- The website keeps the same token in an HttpOnly, SameSite=Lax cookie. API clients use
+  `Authorization: Bearer <token>`.
+
+The client's **Gather** page signs in (or creates an account) and stores the token and
+username. Signing out deletes the server session and clears the stored token.
+
+## Stats
+
+The server collects each map's events and rulings and writes one row per player per map
+to `player_map_stats`:
+
+| Column | What it is |
+|---|---|
+| `kills`, `deaths` | kills (suicides don't count as kills) and deaths |
+| `damage_dealt`, `damage_taken` | rounded damage exchanged with another player; self-damage is ignored |
+| `captures` | flags captured |
+| `flag_grabs`, `flag_returns`, `flag_drops`, `flag_throws` | flag plays |
+| `headshots` | kills whose killing blow hit the head |
+| `shots_fired`, `shots_hit` | trigger pulls of guns/projectiles, and damaging hits |
+
+From those rows and the completed `match_players` / `match_maps` rows, the website
+derives:
+
+- **K/D** = kills ÷ deaths.
+- **Win rate** = completed gathers won ÷ completed gathers played.
+- **Damage ratio** = damage dealt ÷ damage taken.
+- **Caps per map** = captures ÷ maps played.
+- **Hit rate** = damaging hits ÷ shots fired. This is an indicator, not a precision
+  percentage: a single shotgun blast can register several hits, and an explosion can hit
+  several players.
+
+Zero denominators show the numerator for kills and captures and 0 for the others, so a
+profile never divides by zero. The profile also lists raw totals, gather and map records
+and the last eight gathers with per-map lines.
+
+### MMR
+
+Every account starts at **1000 MMR**. After a completed gather:
+
+1. Each team's average MMR before the match sets the expected result:
+   `expected = 1 / (1 + 10 ^ ((avg_bravo - avg_alpha) / 400))`.
+2. The actual result is 1 for Alpha's win, 0 for Bravo's and 0.5 for a draw.
+3. Every player on a side moves by `32 × (actual - expected)` in that side's direction.
+4. The new MMR is rounded, written to `accounts`, and recorded on the match row. A
+   completed match adds one to the account's rated-games count.
+
+The gather server reads the session's account at Hello. Because only one gather can run
+and the queue is closed during it, no other match can move a player's MMR between the
+queue and the result.
+
+## The schema
+
+`platform/internal/store/schema.sql` is the single source of truth and the Go platform
+creates it on startup. `apps/server/gather_schema.odin` is a copy the Odin server runs
+with `CREATE TABLE IF NOT EXISTS` so it can also start alone. Keep the two in step.
+
+- `accounts` — username, password hash, MMR, rated games, timestamps.
+- `sessions` — token hash, account, expiry.
+- `matches` — start/end, status (`live`, `completed`, `aborted`), map picks, score and
+  winner.
+- `match_players` — the six players, team, captain, MMR before and after.
+- `match_maps` — each map played, who picked it, caps, winner and duration.
+- `player_map_stats` — one row per player per map.
+
+Only `completed` matches count in profile queries. Stale `live` rows are marked
+`aborted` when a gather server starts, and a voided gather is marked `aborted`
+immediately.
+
+## Running it
+
+### Locally
+
+Build the server and platform, start the platform once to make the database, then start
+the gather server against that file:
+
+```bash
+odin build apps/server -out:build/soldatreloaded-server
+cd platform && go run ./cmd/platform   # DATABASE_PATH, LISTEN_ADDR, PUBLIC_URL as needed
+```
+
+```bash
+cd assets
+../build/soldatreloaded-server -gather -gather-db:../build/gather.db -port:23073
+```
+
+The client's Gather page defaults to `https://soldat.c0ns.gripe` for accounts and
+`soldat.c0ns.gripe:23073` for the server; both addresses are editable on that page for
+local testing (`http://127.0.0.1:8080` and `127.0.0.1:23073`).
+
+### Docker
+
+See [deploy.md](deploy.md). The compose stack starts the platform, one gather server
+and Caddy, with SQLite in the shared `sr-data` volume.
+
+## Player commands and controls
+
+The gather server still accepts normal chat, team chat, radio, the scoreboard and admin
+commands. Two things differ:
+
+- `/team` is refused; teams are set by the gather.
+- The ordinary team menu is closed on a gather server; the gather panel is the
+  queue/vote/results interface.
+
+Use `Y` for team chat, `V` for radio, `F1` for the scoreboard and `Tab` for the weapons
+menu. See the website's tutorial for the full default key list.
+
+## Files
+
+| File | Role |
+|---|---|
+| `core/network/message.odin` | wire messages: `Gather_Pool`, `Gather_State`, `Gather_Action`, and the account token in `Hello` |
+| `platform/internal/store/schema.sql` | shared database schema |
+| `apps/server/gather.odin` | queue, team balancing, votes, Bo3/decider, stats, MMR, database writes |
+| `apps/server/gather_db.odin` | direct SQLite helpers and session authentication |
+| `apps/server/gather_schema.odin` | Odin copy of the schema |
+| `apps/server/gather_test.odin` | real-socket integration tests |
+| `apps/client/menu/account.odin` | account and gather page |
+| `apps/client/match/gather.odin` | queue, vote and result overlay |

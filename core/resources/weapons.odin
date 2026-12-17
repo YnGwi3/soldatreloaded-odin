@@ -120,28 +120,30 @@ WEAPON_INI_KEYS := [?]string {
 @(private = "file", rodata)
 PASSED_KEYS := [?]string{"BulletStyle", "Recoil", "NoCollision"}
 
-// The GatherWM weapons mod (1.7.1v16[Y]), the one gathers play, as its weapons.ini has
-// it: what a server plays by where its weapons.ini says nothing. The thrown knife's is
+// The WM-v4 weapons mod (SoldatReloaded, Version=4), the one gathers play, as its
+// weapons.ini has it: what a server plays by where its weapons.ini says nothing. Its
+// Soldat-only keys (BulletStyle, Recoil) don't apply to this game and are left out; the
+// shuriken, which the mod doesn't list, keeps its own numbers. The thrown knife's is
 // left for the game to work out from the knife's.
 GATHER_WEAPONS :: Weapon_Table {
 	//                damage  fire ammo reload speed  startup bink moveacc spread push     inherit head   chest  legs
 	.Punch         = {330,    6,   1,   3,     5,     0,      0,   0,      0,     0,       0,      1.15,  1,     0.9},
-	.Desert_Eagles = {1.65,   23,  7,   70,    19,    0,      0,   0,      0.1,   0.023,   0.5,    1.03,  1,     1},
-	.MP5           = {1.01,   6,   25,  70,    18.5,  0,      0,   0,      0.147, 0.0114,  0.5,    1.02,  0.95,  0.9},
-	.AK74          = {1.007,  10,  35,  150,   25.25, 0,      0,   0.009,  0.02,  0.01379, 0.5,    1,     0.89,  0.79},
-	.Steyr_AUG     = {0.685,  7,   26,  88,    26.5,  0,      0,   0,      0.064, 0.0086,  0.5,    1,     0.92,  0.83},
-	.Spas12        = {1.11,   33,  7,   175,   14.1,  0,      0,   0,      0.8,   0.0188,  0.5,    1,     0.98,  0.92},
-	.Ruger77       = {2.87,   56,  3,   66,    31,    0,      0,   0.0156, 0,     0.0195,  0.5,    1.005, 1,     1},
+	.Desert_Eagles = {1.65,   25,  7,   70,    19,    0,      0,   0,      0.10,  0.019,   0.5,    1,     0.99,  0.97},
+	.MP5           = {0.985,  6,   25,  70,    18.5,  0,      0,   0,      0.147, 0.0114,  0.5,    1.02,  0.95,  0.9},
+	.AK74          = {0.96,   10,  35,  150,   25.25, 0,      0,   0.009,  0.020, 0.01379, 0.5,    1,     0.89,  0.81},
+	.Steyr_AUG     = {0.67,   7,   26,  88,    26.5,  0,      0,   0,      0.064, 0.0086,  0.5,    1,     0.92,  0.83},
+	.Spas12        = {1.095,  33,  7,   175,   14,    0,      0,   0,      0.85,  0.0188,  0.5,    1,     0.97,  0.90},
+	.Ruger77       = {2.87,   59,  3,   66,    31,    0,      0,   0.0168, 0,     0.0195,  0.5,    1.005, 0.97,  0.94},
 	.M79           = {1550,   6,   1,   180,   10.7,  0,      0,   0,      0,     0.036,   0.5,    1.15,  1,     0.9},
 	.Barrett       = {4.45,   230, 10,  100,   55,    19,     73,  0.05,   0,     0.018,   0.5,    1,     1,     1},
-	.Minimi        = {0.86,   9,   50,  170,   27,    0,      0,   0.013,  0.058, 0.0128,  0.5,    1,     0.91,  0.85},
+	.Minimi        = {0.848,  9,   50,  170,   27,    0,      0,   0.013,  0.058, 0.0128,  0.5,    1,     0.93,  0.85},
 	.Minigun       = {0.466,  3,   100, 480,   29,    25,     0,   0.063,  0.3,   0.0135,  0.5,    1,     0.92,  0.81},
-	.USSOCOM       = {1.38,   11,  12,  67,    18,    0,      0,   0,      0,     0.02,    0.5,    1,     0.9,   0.8},
-	.Knife         = {2310,   6,   1,   3,     6,     0,      0,   0,      0,     0.12,    0,      1.15,  1,     0.98},
+	.USSOCOM       = {1.40,   10,  12,  67,    18,    0,      0,   0,      0,     0.02,    0.5,    1,     0.90,  0.80},
+	.Knife         = {2320,   6,   1,   3,     6,     0,      0,   0,      0,     0.12,    0,      1.15,  1,     0.98},
 	.Chainsaw      = {50,     2,   200, 110,   8,     0,      0,   0,      0,     0.0028,  0,      1.15,  1,     0.9},
-	.LAW           = {2150,   6,   1,   260,   23,    11,     0,   0,      0,     0.028,   0.5,    1.15,  1,     0.9},
+	.LAW           = {2150,   6,   1,   260,   23,    10,     0,   0,      0,     0.028,   0.5,    1.15,  1,     0.9},
 	.Shuriken      = {6.0,    6,   2,   120,   13.33, 0,      0,   0,      0,     0.01,    0,      1,     1,     1},
-	.Frag_Grenade  = {1505,   80,  1,   20,    5,     0,      0,   0,      0,     0,       1,      0.63,  0.63,  1},
+	.Frag_Grenade  = {1505,   80,  1,   20,    5,     0,      0,   0,      0,     0,       1,      0.57,  0.5,   1},
 	.Thrown_Knife  = {},
 }
 
@@ -186,7 +188,7 @@ weapons_ini_read :: proc(path: string, weapons: ^Weapon_Table) -> (name: string,
 
 WEAPONS_INI_HEADER :: `; The server's weapons, as Soldat's weapons.ini has them: a weapons mod made for Soldat or
 ; OpenSoldat may stand here as it is. Each weapon's section holds the numbers the server
-; plays by unless this file says otherwise (GatherWM's), commented out: take a line's ;
+; plays by unless this file says otherwise (WM-v4's), commented out: take a line's ;
 ; off and change it to change that number; a weapon or a number the file doesn't set
 ; keeps its own. The server reads this as it starts, and sends its numbers to every
 ; player who joins, so a mod plays the same for all of them. At the server's console,

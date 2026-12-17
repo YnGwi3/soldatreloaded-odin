@@ -101,6 +101,10 @@ player_command :: proc(sv: ^Server, slot: game.Soldier_Id, text: string) {
 	case "team":
 		team_command(sv, slot, rest)
 	case "votemap", "votekick", "yes", "no":
+		if sv.gather.enabled {
+			tell(sv, slot, "Votes on this server are cast from the gather panel.")
+			return
+		}
 		vote_command(sv, slot, word, rest)
 	case "tabac", "smoke", "takeoff", "victory", "breakdown", "dab", "yeah", "piss", "mercy", "pwn":
 		game.soldier_taunt(&sv.game.world.soldiers[slot], word)
@@ -120,6 +124,10 @@ player_command :: proc(sv: ^Server, slot: game.Soldier_Id, text: string) {
 // watch. The soldier is placed anew on it.
 @(private = "file")
 team_command :: proc(sv: ^Server, slot: game.Soldier_Id, rest: string) {
+	if sv.gather.enabled {
+		tell(sv, slot, "Teams are set by the gather.")
+		return
+	}
 	n, is_number := parse_int(rest)
 	team := res_team(n)
 	if !is_number || (team != .Alpha && team != .Bravo && team != .Spectator) {

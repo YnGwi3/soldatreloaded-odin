@@ -50,6 +50,8 @@ Arguments :: struct {
 	hostname: string `usage:"the game's name, over server.config.mjson's"`,
 	lobby_ip: string `usage:"the IPv4 address the lobby lists, over server.config.mjson's (on fly.io, the app's dedicated one)"`,
 	rcon_ip:  string `usage:"the address rcon listens on over TCP; else the game's (on fly.io 0.0.0.0, as TCP comes to the machine's own address, not fly-global-services)"`,
+	gather:   bool `usage:"host gathers only: accounts required, one 3v3 best-of-three at a time, with the map votes and stats in a shared SQLite database"`,
+	gather_db: string `args:"name=gather-db" usage:"the shared SQLite database gather mode reads and writes (default gather.db, in the install's root)"`,
 }
 
 App :: struct {
@@ -128,6 +130,8 @@ start :: proc(app: ^App, args: Arguments) -> bool {
 		ip          = args.ip,
 		hostname    = args.hostname,
 		weapons     = app.weapons,
+		gather      = args.gather,
+		gather_db   = args.gather_db if args.gather_db != "" else "gather.db",
 	}
 	if !server_init(&app.sv, options) {
 		net.net_shutdown()
@@ -153,7 +157,7 @@ stop :: proc(app: ^App) {
 }
 
 
-// The weapons the server plays by: GatherWM's, and `path` over them. The file made, each
+// The weapons the server plays by: WM-v4's, and `path` over them. The file made, each
 // number commented out, if it isn't there.
 @(private = "package")
 weapons_load :: proc(path: string) -> res.Weapon_Table {
@@ -164,7 +168,7 @@ weapons_load :: proc(path: string) -> res.Weapon_Table {
 	}
 	name, read := res.weapons_ini_read(path, &weapons)
 	if !read {
-		log.errorf("could not read %s: the weapons are GatherWM's", path)
+		log.errorf("could not read %s: the weapons are WM-v4's", path)
 	} else if weapons != res.GATHER_WEAPONS {
 		log.infof("weapons mod %s", name if name != "" else path)
 	}

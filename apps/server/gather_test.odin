@@ -1,0 +1,538 @@
+package server
+
+import sa "core:container/small_array"
+import "core:c"
+import "core:crypto/sha2"
+import "core:os"
+import "core:testing"
+import "core:time"
+
+import "../../core/game"
+import net "../../core/network"
+import res "../../core/resources"
+import "../../core/utils"
+
+// A real-socket gather: six signed-in clients queue, the server balances them by MMR,
+// Alpha votes map 1, Bravo votes map 2, the series reaches a random decider, and the
+// match, map and player rows plus MMR changes are checked in the shared SQLite file.
+//
+//   odin test apps/server -define:ODIN_TEST_THREADS=1
+
+GATHER_TEST_PORT :: 40033
+GATHER_TEST_PORT_2 :: 40034
+GATHER_TEST_TOKEN_MAX :: 64
+
+// The tests read data/ and write no configs; they run from the repository's root and step
+// into assets/ once. (No @(init): this package is imported by tests/server, whose own
+// init enters assets, and a second chdir would fail.)
+gather_test_enter_assets :: proc() {
+	if os.exists("assets/data") {
+		if os.change_directory("assets") != nil do panic("run the tests from the repository's root, where assets/ is")
+	}
+}
+
+GTest_Client :: struct {
+	link:        net.Link,
+	token:       string,
+	name:        string,
+	slot:        game.Soldier_Id,
+	welcomed:    bool,
+	denied:      bool,
+	denial:      net.Msg_Denied,
+	has_state:   bool,
+	state:       net.Msg_Gather_State,
+	has_pool:    bool,
+	pool:        net.Msg_Gather_Pool,
+	maps:        int,
+	closed:      bool,
+}
+
+gtest_open :: proc(c: ^GTest_Client, name, token: string, port := u16(GATHER_TEST_PORT)) -> bool {
+	c^ = {name = name, token = token}
+	return net.net_connect(&c.link, "127.0.0.1", port)
+}
+
+gtest_send_hello :: proc(c: ^GTest_Client) {
+	hello := net.Msg_Hello{
+		version   = net.VERSION,
+		primary   = .AK74,
+		secondary = .Knife,
+		hwid      = utils.short_string(11, "0123456789A"),
+	}
+	utils.short_string_set(&hello.name, c.name)
+	utils.short_string_set(&hello.token, c.token)
+	net.net_send_message(c.link.peer, .Hello, net.msg_hello, &hello)
+}
+
+gtest_pump_client :: proc(c: ^GTest_Client) {
+	e: net.Event
+	for c.link.host != nil && net.net_poll(&c.link, &e, 0) != .None {
+		switch e.kind {
+		case .None:
+		case .Connect:
+			gtest_send_hello(c)
+		case .Disconnect:
+			c.closed = true
+		case .Message:
+			b := net.buffer_reader(e.data[:e.size])
+			kind: net.Msg_Kind
+			net.msg_kind(&b, &kind)
+			#partial switch e.msg {
+			case .Welcome:
+				m: net.Msg_Welcome
+				net.msg_welcome(&b, &m)
+				c.slot = m.slot
+				c.welcomed = true
+			case .Denied:
+				m: net.Msg_Denied
+				net.msg_denied(&b, &m)
+				c.denial = m
+				c.denied = true
+			case .Map:
+				m: net.Msg_Map
+				net.msg_map(&b, &m)
+				c.maps += 1
+			case .Gather_Pool:
+				m: net.Msg_Gather_Pool
+				net.msg_gather_pool(&b, &m)
+				c.pool = m
+				c.has_pool = true
+			case .Gather_State:
+				m: net.Msg_Gather_State
+				net.msg_gather_state(&b, &m)
+				c.state = m
+				c.has_state = true
+			case .Chat, .Weapons, .Snapshot, .Text, .Vote, .Map_Change, .Map_Art, .Map_Part, .Map_Reply:
+			}
+		}
+	}
+}
+
+gtest_action :: proc(c: ^GTest_Client, action: net.Gather_Action, map_index: u8) {
+	m := net.Msg_Gather_Action{action = action, map_index = map_index}
+	net.net_send_message(c.link.peer, .Gather_Action, net.msg_gather_action, &m)
+}
+
+gtest_pump :: proc(sv: ^Server, clients: []^GTest_Client, ticks: int) {
+	for _ in 0 ..< ticks {
+		server_pump(sv, 1.0 / f64(game.TICK_RATE))
+		for c in clients do gtest_pump_client(c)
+		time.sleep(time.Millisecond)
+	}
+}
+
+gtest_seed_account :: proc(db: ^Gather_DB, username, token: string, mmr: i32, now: i64) -> i64 {
+	stmt, prepared := gdb_prepare(db.conn, `INSERT INTO accounts (username, password_hash, created_at, mmr) VALUES (?, 'x', ?, ?)`)
+	if !prepared || stmt == nil do return 0
+	ok := gdb_bind_text(stmt, 1, username) && gdb_bind_i64(stmt, 2, now) && gdb_bind_i64(stmt, 3, i64(mmr))
+	if ok do _, ok = gdb_step(stmt)
+	gdb_finalize(stmt)
+	if !ok do return 0
+	id := gdb_last_id(db.conn)
+	hash: [32]u8
+	ctx: sha2.Context_256
+	sha2.init_256(&ctx)
+	sha2.update(&ctx, transmute([]u8)token)
+	sha2.final(&ctx, hash[:])
+	ins, prepared_ins := gdb_prepare(db.conn, `INSERT INTO sessions (token_hash, account_id, created_at, expires_at) VALUES (?, ?, ?, ?)`)
+	if !prepared_ins || ins == nil do return 0
+	ok = gdb_bind_blob(ins, 1, hash[:]) && gdb_bind_i64(ins, 2, id) && gdb_bind_i64(ins, 3, now) && gdb_bind_i64(ins, 4, now + 3600)
+	if ok do _, ok = gdb_step(ins)
+	gdb_finalize(ins)
+	return id if ok else 0
+}
+
+gtest_scalar :: proc(db: ^Gather_DB, sql: string, args: []i64) -> (value: i64, text: string, ok: bool) {
+	stmt, prepared := gdb_prepare(db.conn, sql)
+	if !prepared || stmt == nil do return
+	defer gdb_finalize(stmt)
+	for arg, i in args {
+		if !gdb_bind_i64(stmt, c.int(i + 1), arg) do return
+	}
+	row, good := gdb_step(stmt)
+	if !good || !row do return
+	return gdb_col_i64(stmt, 0), gdb_col_text(stmt, 0), true
+}
+
+gtest_find_client :: proc(clients: []^GTest_Client, slot: game.Soldier_Id) -> ^GTest_Client {
+	for c in clients do if c.slot == slot do return c
+	return nil
+}
+
+@(test)
+gather_flow :: proc(t: ^testing.T) {
+	gather_test_enter_assets()
+	testing.expect(t, net.net_init())
+	defer net.net_shutdown()
+
+	temp, temp_err := os.temp_directory(context.temp_allocator)
+	testing.expectf(t, temp_err == nil, "temp directory: %v", temp_err)
+	dir := utils.temp_path(temp, "soldatreloaded_gather_test")
+	os.remove_all(dir)
+	os.make_directory_all(dir)
+	defer os.remove_all(dir)
+	db_path := utils.temp_path(dir, "gather.db")
+	now := i64(time.to_unix_seconds(time.now()))
+	db, db_ok := gather_db_open(db_path)
+	testing.expect(t, db_ok)
+	mmrs := [6]i32{1000, 1020, 1040, 1060, 1080, 1100}
+	names := [6]string{"AlphaOne", "BravoOne", "AlphaTwo", "BravoTwo", "AlphaThree", "BravoThree"}
+	tokens := [6]string{"token-one", "token-two", "token-three", "token-four", "token-five", "token-six"}
+	for i in 0 ..< 6 {
+		testing.expectf(t, gtest_seed_account(&db, names[i], tokens[i], mmrs[i], now) != 0, "seed %s", names[i])
+	}
+	gather_db_close(&db)
+
+	config: res.Server_Config = res.DEFAULT_SERVER_CONFIG
+	config.server.port = GATHER_TEST_PORT
+	config.server.hostname = "Gather test"
+	config.server.rcon = false
+	config.lobby.public = false
+	sv := new(Server)
+	defer free(sv)
+	opts := Options{
+		config    = &config,
+		data_dir  = game.DATA_DIR,
+		first_map = "ctf_Guardian",
+		weapons   = res.GATHER_WEAPONS,
+		gather    = true,
+		gather_db = db_path,
+	}
+	testing.expect(t, server_init(sv, opts))
+	defer server_destroy(sv)
+	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Idle)
+	testing.expect_value(t, sv.gather.map_count, net.GATHER_POOL_MAX)
+	testing.expect(t, server_paused(sv), "the idle round is paused")
+
+	// A guest without a token is refused, and the connection closes.
+	guest := new(GTest_Client)
+	defer free(guest)
+	testing.expect(t, gtest_open(guest, "Guest", ""))
+	defer if guest.link.host != nil do net.net_close(&guest.link)
+	gtest_pump(sv, nil, 1)
+	for _ in 0 ..< 120 {
+		gtest_pump(sv, nil, 1)
+		gtest_pump_client(guest)
+		if guest.denied do break
+	}
+	testing.expect(t, guest.denied, "a gather server refuses a guest")
+	testing.expect(t, !guest.welcomed, "the guest never got a slot")
+
+	clients: [6]^GTest_Client
+	// The first gather test uses the first port.
+	for i in 0 ..< 6 {
+		c := new(GTest_Client)
+		clients[i] = c
+		testing.expectf(t, gtest_open(c, names[i], tokens[i]), "connect %s", names[i])
+	}
+	defer for c in clients do free(c)
+	defer for c in clients do if c.link.host != nil do net.net_close(&c.link)
+	live := make([]^GTest_Client, len(clients), context.temp_allocator)
+	copy(live, clients[:])
+	for _ in 0 ..< 180 {
+		done := true
+		for c in clients do done = done && c.welcomed && c.has_state && c.has_pool
+		if done do break
+		gtest_pump(sv, live, 1)
+	}
+	for c in clients {
+		testing.expectf(t, c.welcomed, "%s was welcomed", c.name)
+		testing.expectf(t, c.has_pool && c.pool.count == net.GATHER_POOL_MAX, "%s got the ten-map pool", c.name)
+		testing.expectf(t, c.has_state && c.state.phase == .Idle, "%s got the idle state", c.name)
+	}
+
+	// All six queue: the gather forms immediately, with the best-balanced MMR split.
+	for c in clients do gtest_action(c, .Join_Queue, 0)
+	for _ in 0 ..< 120 {
+		gtest_pump(sv, live, 1)
+		if sv.gather.active && sv.gather.phase == .Vote do break
+	}
+	testing.expect(t, sv.gather.active, "the sixth queue join starts the gather")
+	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Vote)
+	testing.expect_value(t, sv.gather.roster_count, 6)
+	alpha_slots := sv.gather.roster[:3]
+	bravo_slots := sv.gather.roster[3:]
+	alpha_sum, bravo_sum: i32
+	for s in alpha_slots do alpha_sum += sv.players[s].mmr
+	for s in bravo_slots do bravo_sum += sv.players[s].mmr
+	diff := alpha_sum - bravo_sum
+	if diff < 0 do diff = -diff
+	testing.expect_value(t, diff, i32(20)) // the optimal split of 1000..1100
+	testing.expect_value(t, len(alpha_slots), 3)
+	testing.expect_value(t, sv.gather.vote_team, net.Gather_Side.Alpha)
+	testing.expect_value(t, sv.gather.vote_candidates, u16(0x3ff))
+
+	// Only the voting team may vote; Alpha's three all choose pool index 2.
+	bravo_client := gtest_find_client(live, bravo_slots[0])
+	gtest_action(bravo_client, .Vote, 7) // ignored: not Bravo's turn
+	gtest_pump(sv, live, 6)
+	testing.expect_value(t, sv.gather.votes[bravo_slots[0]], u8(0))
+	for s in alpha_slots {
+		c := gtest_find_client(live, s)
+		gtest_action(c, .Vote, 2)
+	}
+	gtest_pump(sv, live, 12)
+	for s in alpha_slots do testing.expect_value(t, sv.gather.votes[s], u8(3))
+	sv.gather.vote_deadline = sv.ticks // the one-minute timer, run out
+	gtest_pump(sv, live, 8)
+	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Playing)
+	testing.expect_value(t, utils.short_string_text(&sv.gather.map_names[0]), "ctf_newLava")
+	testing.expect_value(t, sv.gather.map_number, 1)
+	testing.expect_value(t, sv.gather.map_picks[0], net.Gather_Side.Alpha)
+
+	// Inject one tick of events for AlphaOne (roster slot 0) and BravoOne (slot 3), so
+	// the per-player map stats have something to write.
+	alpha0, bravo0 := alpha_slots[0], bravo_slots[0]
+	sa.clear(&sv.game.output.events)
+	sa.clear(&sv.game.output.rulings)
+	sa.push_back(&sv.game.output.events, game.Fired{soldier = alpha0, weapon = .AK74})
+	sa.push_back(&sv.game.output.events, game.Flag_Drop{soldier = bravo0})
+	sa.push_back(&sv.game.output.rulings, game.Damage{attacker = alpha0, target = bravo0, weapon = .AK74, amount = 70, part = 1, health_before = 100})
+	sa.push_back(&sv.game.output.rulings, game.Kill{killer = alpha0, target = bravo0, weapon = .AK74, part = 0})
+	sa.push_back(&sv.game.output.rulings, game.Flag_Grab{soldier = alpha0})
+	sa.push_back(&sv.game.output.rulings, game.Flag_Capture{soldier = alpha0})
+	sa.push_back(&sv.game.output.rulings, game.Flag_Return{returner = alpha0})
+	gather_observe_tick(sv)
+	testing.expect_value(t, sv.gather.stats[alpha0].kills, i64(1))
+	testing.expect_value(t, sv.gather.stats[alpha0].damage_dealt, f64(70))
+	testing.expect_value(t, sv.gather.stats[alpha0].captures, i64(1))
+	testing.expect_value(t, sv.gather.stats[bravo0].deaths, i64(1))
+	testing.expect_value(t, sv.gather.stats[bravo0].damage_taken, f64(70))
+	testing.expect_value(t, sv.gather.stats[bravo0].drops, i64(1))
+
+	// Alpha takes map 1 at the capture limit. Bravo's vote for map 2 opens.
+	sv.game.round.captures[.Alpha] = 10
+	gtest_pump(sv, live, 8)
+	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Vote)
+	testing.expect_value(t, sv.gather.vote_team, net.Gather_Side.Bravo)
+	testing.expect_value(t, sv.gather.map_results[0], net.Gather_Side.Alpha)
+	testing.expect_value(t, sv.gather.vote_candidates & (u16(1) << 2), u16(0)) // newLava is out
+	testing.expect_value(t, sv.gather.vote_candidates & (u16(1) << 3), u16(1 << 3))
+
+	// Bravo picks pool index 3 (Blade). Alpha's votes are ignored this time.
+	for s in alpha_slots do gtest_action(gtest_find_client(live, s), .Vote, 1)
+	gtest_pump(sv, live, 6)
+	testing.expect_value(t, sv.gather.votes[alpha0], u8(0))
+	for s in bravo_slots do gtest_action(gtest_find_client(live, s), .Vote, 3)
+	gtest_pump(sv, live, 10)
+	for s in bravo_slots do testing.expect_value(t, sv.gather.votes[s], u8(4))
+	sv.gather.vote_deadline = sv.ticks
+	gtest_pump(sv, live, 8)
+	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Playing)
+	testing.expect_value(t, utils.short_string_text(&sv.gather.map_names[1]), "ctf_Blade")
+	testing.expect_value(t, sv.gather.map_number, 2)
+
+	// Bravo takes map 2. At 1-1, the decider is drawn from the maps no one picked.
+	sv.game.round.captures[.Bravo] = 10
+	gtest_pump(sv, live, 8)
+	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Between)
+	testing.expect_value(t, sv.gather.alpha_wins, 1)
+	testing.expect_value(t, sv.gather.bravo_wins, 1)
+	decider := utils.short_string_text(&sv.gather.map_names[2])
+	testing.expect(t, decider != "ctf_newLava" && decider != "ctf_Blade" && decider != "", "the decider is unpicked")
+	testing.expect_value(t, sv.gather.map_decider[2], true)
+	sv.gather.deadline = sv.ticks
+	gtest_pump(sv, live, 8)
+	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Playing)
+	testing.expect_value(t, sv.gather.map_number, 3)
+
+	// Alpha takes the decider; the series and the six accounts are written.
+	sv.game.round.captures[.Alpha] = 10
+	gtest_pump(sv, live, 8)
+	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Results)
+	testing.expect_value(t, sv.gather.final_winner, net.Gather_Side.Alpha)
+	testing.expect_value(t, sv.gather.alpha_wins, 2)
+	testing.expect_value(t, sv.gather.bravo_wins, 1)
+
+	match_id := sv.gather.match_id
+	status, status_text, status_ok := gtest_scalar(&sv.gather.db, "SELECT status FROM matches WHERE id = ?", {match_id})
+	testing.expect(t, status_ok)
+	testing.expect_value(t, status_text, "completed")
+	_ = status
+	winner, winner_text, winner_ok := gtest_scalar(&sv.gather.db, "SELECT winner_team FROM matches WHERE id = ?", {match_id})
+	testing.expect(t, winner_ok)
+	testing.expect_value(t, winner_text, "alpha")
+	_ = winner
+	maps_played, _, maps_ok := gtest_scalar(&sv.gather.db, "SELECT maps_played FROM matches WHERE id = ?", {match_id})
+	testing.expect(t, maps_ok)
+	testing.expect_value(t, maps_played, i64(3))
+	maps, _, maps_rows := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM match_maps WHERE match_id = ?", {match_id})
+	testing.expect(t, maps_rows)
+	testing.expect_value(t, maps, i64(3))
+	players, _, players_rows := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM match_players WHERE match_id = ?", {match_id})
+	testing.expect(t, players_rows)
+	testing.expect_value(t, players, i64(6))
+	stats_rows, _, stats_rows_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM player_map_stats WHERE match_id = ?", {match_id})
+	testing.expect(t, stats_rows_ok)
+	testing.expect_value(t, stats_rows, i64(18))
+
+	alpha0_account := sv.players[alpha0].account_id
+	kills, _, kills_ok := gtest_scalar(&sv.gather.db, `
+		SELECT kills FROM player_map_stats
+		WHERE match_id = ? AND map_number = 1 AND account_id = ?`, {match_id, alpha0_account})
+	testing.expect(t, kills_ok)
+	testing.expect_value(t, kills, i64(1))
+	headshots, _, headshots_ok := gtest_scalar(&sv.gather.db, `
+		SELECT headshots FROM player_map_stats
+		WHERE match_id = ? AND map_number = 1 AND account_id = ?`, {match_id, alpha0_account})
+	testing.expect(t, headshots_ok)
+	testing.expect_value(t, headshots, i64(1))
+	damage, _, damage_ok := gtest_scalar(&sv.gather.db, `
+		SELECT damage_dealt FROM player_map_stats
+		WHERE match_id = ? AND map_number = 1 AND account_id = ?`, {match_id, alpha0_account})
+	testing.expect(t, damage_ok)
+	testing.expect_value(t, damage, i64(70))
+	alpha0_before := mmrs[0]
+	alpha0_after, _, alpha0_after_ok := gtest_scalar(&sv.gather.db, "SELECT mmr FROM accounts WHERE id = ?", {alpha0_account})
+	testing.expect(t, alpha0_after_ok)
+	testing.expect(t, alpha0_after > i64(alpha0_before), "the winning account gained MMR")
+	bravo0_account := sv.players[bravo0].account_id
+	bravo0_after, _, bravo0_after_ok := gtest_scalar(&sv.gather.db, "SELECT mmr FROM accounts WHERE id = ?", {bravo0_account})
+	testing.expect(t, bravo0_after_ok)
+	testing.expect(t, bravo0_after < i64(mmrs[3]), "the losing account lost MMR")
+	rated, _, rated_ok := gtest_scalar(&sv.gather.db, `
+		SELECT COUNT(*) FROM match_players
+		WHERE match_id = ? AND mmr_after IS NOT NULL`, {match_id})
+	testing.expect(t, rated_ok)
+	testing.expect_value(t, rated, i64(6))
+
+	// After the results have stood, the gather server returns to an open queue.
+	sv.gather.deadline = sv.ticks
+	gtest_pump(sv, live, 8)
+	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Idle)
+	testing.expect(t, !sv.gather.active)
+	for c in clients {
+		by_slot := sv.players[c.slot]
+		testing.expect_value(t, by_slot.team, res.Team.Spectator)
+		testing.expect(t, !by_slot.gather_in_match)
+	}
+	// The queue works again.
+	gtest_action(clients[0], .Join_Queue, 0)
+	gtest_pump(sv, live, 12)
+	testing.expect_value(t, sv.gather.queue_count, 1)
+	testing.expect(t, sv.players[clients[0].slot].gather_queued)
+}
+
+// A 2-0 ends the series after two maps, and a player who leaves the next gather before
+// it finishes voids that gather without touching MMR.
+@(test)
+gather_two_zero_then_abort :: proc(t: ^testing.T) {
+	gather_test_enter_assets()
+	testing.expect(t, net.net_init())
+	defer net.net_shutdown()
+
+	temp, temp_err := os.temp_directory(context.temp_allocator)
+	testing.expectf(t, temp_err == nil, "temp directory: %v", temp_err)
+	dir := utils.temp_path(temp, "soldatreloaded_gather_test2")
+	os.remove_all(dir)
+	os.make_directory_all(dir)
+	defer os.remove_all(dir)
+	db_path := utils.temp_path(dir, "gather.db")
+	now := i64(time.to_unix_seconds(time.now()))
+	db, db_ok := gather_db_open(db_path)
+	testing.expect(t, db_ok)
+	names := [6]string{"P1", "P2", "P3", "P4", "P5", "P6"}
+	tokens := [6]string{"t1", "t2", "t3", "t4", "t5", "t6"}
+	ids: [6]i64
+	for i in 0 ..< 6 {
+		ids[i] = gtest_seed_account(&db, names[i], tokens[i], 1000, now)
+		testing.expectf(t, ids[i] != 0, "seed %s", names[i])
+	}
+	gather_db_close(&db)
+
+	config: res.Server_Config = res.DEFAULT_SERVER_CONFIG
+	config.server.port = GATHER_TEST_PORT_2
+	config.server.hostname = "Gather test 2"
+	config.server.rcon = false
+	config.lobby.public = false
+	sv := new(Server)
+	defer free(sv)
+	testing.expect(t, server_init(sv, Options{
+		config = &config, data_dir = game.DATA_DIR, first_map = "ctf_Guardian",
+		weapons = res.GATHER_WEAPONS, gather = true, gather_db = db_path,
+	}))
+	defer server_destroy(sv)
+
+	clients: [6]^GTest_Client
+	for i in 0 ..< 6 {
+		c := new(GTest_Client)
+		clients[i] = c
+		testing.expectf(t, gtest_open(c, names[i], tokens[i], GATHER_TEST_PORT_2), "connect %s", names[i])
+	}
+	defer for c in clients do free(c)
+	defer for c in clients do if c.link.host != nil do net.net_close(&c.link)
+	live := make([]^GTest_Client, len(clients), context.temp_allocator)
+	copy(live, clients[:])
+	for _ in 0 ..< 180 {
+		ready := true
+		for c in clients do ready = ready && c.welcomed && c.has_state
+		if ready do break
+		gtest_pump(sv, live, 1)
+	}
+	for c in clients do testing.expectf(t, c.welcomed && c.has_state, "%s connected and got the gather state", c.name)
+
+	queue_and_start_vote :: proc(t: ^testing.T, sv: ^Server, live: []^GTest_Client) {
+		for c in live do gtest_action(c, .Join_Queue, 0)
+		for _ in 0 ..< 120 {
+			gtest_pump(sv, live, 1)
+			if sv.gather.active && sv.gather.phase == .Vote do break
+		}
+		testing.expect(t, sv.gather.active && sv.gather.phase == .Vote, "the gather forms")
+		for s in sv.gather.roster[:3] {
+			gtest_action(gtest_find_client(live, s), .Vote, 0)
+		}
+		gtest_pump(sv, live, 6)
+		sv.gather.vote_deadline = sv.ticks
+		gtest_pump(sv, live, 8)
+		testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Playing)
+	}
+
+	// Map 1, then Bravo's pick for map 2; Alpha wins both and the series ends 2-0.
+	queue_and_start_vote(t, sv, live)
+	sv.game.round.captures[.Alpha] = 10
+	gtest_pump(sv, live, 8)
+	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Vote)
+	testing.expect_value(t, sv.gather.vote_team, net.Gather_Side.Bravo)
+	for s in sv.gather.roster[3:] {
+		gtest_action(gtest_find_client(live, s), .Vote, 1)
+	}
+	gtest_pump(sv, live, 6)
+	sv.gather.vote_deadline = sv.ticks
+	gtest_pump(sv, live, 8)
+	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Playing)
+	testing.expect_value(t, utils.short_string_text(&sv.gather.map_names[1]), "ctf_Rotten")
+	sv.game.round.captures[.Alpha] = 10
+	gtest_pump(sv, live, 8)
+	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Results)
+	testing.expect_value(t, sv.gather.alpha_wins, 2)
+	testing.expect_value(t, sv.gather.maps_played, 2)
+	testing.expect_value(t, sv.gather.map_names[2].length, u8(0))
+	first_match := sv.gather.match_id
+	played, _, played_ok := gtest_scalar(&sv.gather.db, "SELECT maps_played FROM matches WHERE id = ? AND status = 'completed'", {first_match})
+	testing.expect(t, played_ok)
+	testing.expect_value(t, played, i64(2))
+
+	// The next gather: five stay, one disconnects on its first map. It is voided.
+	sv.gather.deadline = sv.ticks
+	gtest_pump(sv, live, 8)
+	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Idle)
+	mmr_before_abort, _, mmr_before_ok := gtest_scalar(&sv.gather.db, "SELECT mmr FROM accounts WHERE id = ?", {ids[0]})
+	testing.expect(t, mmr_before_ok)
+	queue_and_start_vote(t, sv, live)
+	second_match := sv.gather.match_id
+	leaver := sv.gather.roster[3]
+	net.net_close(&gtest_find_client(live, leaver).link)
+	for _ in 0 ..< 240 {
+		gtest_pump(sv, live, 1)
+		if !sv.gather.active do break
+	}
+	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Idle)
+	testing.expect(t, !sv.gather.active)
+	aborted, aborted_text, aborted_ok := gtest_scalar(&sv.gather.db, "SELECT status FROM matches WHERE id = ?", {second_match})
+	testing.expect(t, aborted_ok)
+	testing.expect_value(t, aborted_text, "aborted")
+	_ = aborted
+	mmr_after_abort, _, mmr_after_ok := gtest_scalar(&sv.gather.db, "SELECT mmr FROM accounts WHERE id = ?", {ids[0]})
+	testing.expect(t, mmr_after_ok)
+	testing.expect_value(t, mmr_after_abort, mmr_before_abort)
+}

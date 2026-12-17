@@ -10,11 +10,12 @@ import "../utils"
 // sent over and over, unreliably, a lost one replaced by the next; news goes once, in
 // order. The two streams' messages are stream.odin's.
 
-VERSION :: 17 // of the wire: a client of another can't join
+VERSION :: 18 // of the wire: a client of another can't join
 DEFAULT_PORT :: 23073
 
 Name :: utils.Short_String(24)     // a player's
 Password :: utils.Short_String(32) // the server's
+Token :: utils.Short_String(64)    // an account session token, from the platform
 Hwid :: utils.Short_String(11)     // a player's hardware ID, eleven hex digits; empty for none
 Text :: utils.Short_String(128)    // a line of chat, a reason
 Map_Name :: utils.Short_String(64)
@@ -41,6 +42,9 @@ Msg_Kind :: enum u8 {
 	Map_Part,     // server -> client: a part of it
 	Map_Art,      // server -> client: one of the round's map's own art files, after its Map
 	Text,         // server -> client: a script's text shown in the world or on the screen, or taken away
+	Gather_Pool,  // server -> client: the gather map pool, on joining a gather server
+	Gather_State, // server -> client: queue, teams, votes, series score and timer
+	Gather_Action,// client -> server: join or leave the queue, or vote for a map
 }
 
 // Every kind but the two streams, which are state sent anew every tick; so a kind added
@@ -73,6 +77,7 @@ Msg_Hello :: struct {
 	primary:   res.Weapon, // the loadout of its first placing
 	secondary: res.Weapon,
 	gear:      res.Gear,
+	token:     Token,      // the account's session token, or empty; public servers ignore it
 	hwid:      Hwid,       // the machine's, for the server's bans and mutes; last, after what a version check needs
 }
 
@@ -84,6 +89,7 @@ msg_hello :: proc(b: ^Buffer, m: ^Msg_Hello) {
 	net_enum(b, &m.primary)
 	net_enum(b, &m.secondary)
 	net_enum(b, &m.gear)
+	net_string(b, &m.token)
 	net_string(b, &m.hwid)
 }
 
@@ -342,6 +348,127 @@ msg_text :: proc(b: ^Buffer, m: ^Msg_Text) {
 	net_u16(b, &m.seconds)
 	net_bool(b, &m.clock)
 	if m.clock do net_u32(b, &m.clock_from)
+}
+
+// ---------------------------------------------------------------------------------
+// Gathers: one 3v3 match at a time on a server started with -gather.
+
+GATHER_POOL_MAX :: 10
+GATHER_ROSTER_MAX :: 6
+
+Gather_Phase :: enum u8 {
+	Idle,    // no match; the queue is open
+	Vote,    // one team is choosing the next map
+	Playing, // a map is being played
+	Between, // the random decider has been drawn and is about to start
+	Results, // the series is decided; the score stands for a few seconds
+}
+
+// A side, or a map result: Draw is only a result.
+Gather_Side :: enum u8 {
+	None,
+	Alpha,
+	Bravo,
+	Draw,
+}
+
+Gather_Action :: enum u8 {
+	Join_Queue,
+	Leave_Queue,
+	Vote,
+}
+
+// The ten maps a gather can be played on, sent once on joining.
+Msg_Gather_Pool :: struct {
+	count: u8,
+	maps:  [GATHER_POOL_MAX]Map_Name,
+}
+
+msg_gather_pool :: proc(b: ^Buffer, m: ^Msg_Gather_Pool) {
+	net_u8(b, &m.count)
+	if m.count > GATHER_POOL_MAX {
+		b.bad = true
+		return
+	}
+	for i in 0 ..< int(m.count) do net_string(b, &m.maps[i])
+}
+
+Gather_Roster_Entry :: struct {
+	slot:    u8,
+	team:    Gather_Side,
+	name:    Name,
+	mmr:     u16,
+	captain: bool,
+}
+
+// Everything the client needs to draw the gather panel: the phase and timer, the series
+// score, the maps played and coming, the vote (candidates, per-map counts, my vote) and
+// the six players with their teams and MMR. `my_*` are this client's own.
+Msg_Gather_State :: struct {
+	phase:       Gather_Phase,
+	match_id:    u32,
+	queue_count: u8,
+	queued:      bool,
+	my_team:     Gather_Side,
+	my_captain:  bool,
+	alpha_wins:  u8,
+	bravo_wins:  u8,
+	drawn_maps:  u8,
+	maps_played: u8,
+	map_number:  u8, // 1 to 3: the map being played or coming
+	map_names:   [3]Map_Name,
+	map_results: [3]Gather_Side, // None until decided
+	vote_team:   Gather_Side,
+	vote_seconds: u16,
+	my_vote:     u8, // 0 none, else the pool index plus one
+	candidates:  u16, // bit i: map pool index i is still in this vote
+	votes:       [GATHER_POOL_MAX]u8, // the voting team's votes, by pool index
+	roster_count: u8,
+	roster:      [GATHER_ROSTER_MAX]Gather_Roster_Entry,
+}
+
+msg_gather_state :: proc(b: ^Buffer, m: ^Msg_Gather_State) {
+	net_enum(b, &m.phase)
+	net_u32(b, &m.match_id)
+	net_u8(b, &m.queue_count)
+	net_bool(b, &m.queued)
+	net_enum(b, &m.my_team)
+	net_bool(b, &m.my_captain)
+	net_u8(b, &m.alpha_wins)
+	net_u8(b, &m.bravo_wins)
+	net_u8(b, &m.drawn_maps)
+	net_u8(b, &m.maps_played)
+	net_u8(b, &m.map_number)
+	for &name in m.map_names do net_string(b, &name)
+	for &result in m.map_results do net_enum(b, &result)
+	net_enum(b, &m.vote_team)
+	net_u16(b, &m.vote_seconds)
+	net_u8(b, &m.my_vote)
+	net_u16(b, &m.candidates)
+	for &vote in m.votes do net_u8(b, &vote)
+	net_u8(b, &m.roster_count)
+	if m.roster_count > GATHER_ROSTER_MAX {
+		b.bad = true
+		return
+	}
+	for i in 0 ..< int(m.roster_count) {
+		entry := &m.roster[i]
+		net_u8(b, &entry.slot)
+		net_enum(b, &entry.team)
+		net_string(b, &entry.name)
+		net_u16(b, &entry.mmr)
+		net_bool(b, &entry.captain)
+	}
+}
+
+Msg_Gather_Action :: struct {
+	action:    Gather_Action,
+	map_index: u8, // for Vote: 0 to 9, the pool index
+}
+
+msg_gather_action :: proc(b: ^Buffer, m: ^Msg_Gather_Action) {
+	net_enum(b, &m.action)
+	net_u8(b, &m.map_index)
 }
 
 // ---------------------------------------------------------------------------------

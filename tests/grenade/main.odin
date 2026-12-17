@@ -29,7 +29,7 @@ import res "../../core/resources"
 
 MAP :: "ctf_Ash"
 
-// The weapons played by: GatherWM's, the servers', and Soldat's own, each with the frag's
+// The weapons played by: WM-v4's, the servers', and Soldat's own, each with the frag's
 // default modifiers.
 Table :: struct {
 	name:    string,
@@ -74,7 +74,7 @@ main :: proc() {
 	}
 
 	failed := false
-	for table in ([]Table{{"servers' (GatherWM)", res.GATHER_WEAPONS}, {"Soldat's own", game.SOLDAT_WEAPONS}}) {
+	for table in ([]Table{{"servers' (WM-v4)", res.GATHER_WEAPONS}, {"Soldat's own", game.SOLDAT_WEAPONS}}) {
 		if !play(table, filter, verbose) do failed = true
 	}
 	if !falling_onto(verbose) do failed = true

@@ -29,6 +29,7 @@ line_poll :: proc(sv: ^Server) {
 			case e.msg == .Client_State: net.server_stream_receive(&sv.streams[slot], sv.game, slot, e.data[:e.size], &sv.words)
 			case e.msg == .Map_Query:    map_query(sv, e.peer, &e)
 			case e.msg == .Map_Fetch:    map_fetch(sv, e.peer, &e)
+			case e.msg == .Gather_Action: gather_action(sv, slot, &e)
 			}
 		}
 	}

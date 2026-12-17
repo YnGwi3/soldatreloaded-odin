@@ -44,6 +44,7 @@ foreign sqlite {
 	sqlite3_bind_int64 :: proc(stmt: ^Sqlite_Stmt, index: c.int, value: i64) -> c.int ---
 	sqlite3_bind_double :: proc(stmt: ^Sqlite_Stmt, index: c.int, value: f64) -> c.int ---
 	sqlite3_bind_text :: proc(stmt: ^Sqlite_Stmt, index: c.int, text: [^]u8, bytes: c.int, destructor: rawptr) -> c.int ---
+	sqlite3_bind_blob :: proc(stmt: ^Sqlite_Stmt, index: c.int, blob: rawptr, bytes: c.int, destructor: rawptr) -> c.int ---
 	sqlite3_bind_null :: proc(stmt: ^Sqlite_Stmt, index: c.int) -> c.int ---
 	sqlite3_column_count :: proc(stmt: ^Sqlite_Stmt) -> c.int ---
 	sqlite3_column_name :: proc(stmt: ^Sqlite_Stmt, column: c.int) -> cstring ---

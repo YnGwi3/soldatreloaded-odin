@@ -90,7 +90,7 @@ lobby: {
   // the server lists itself with the lobby
   public: false
   // the lobby it lists itself with
-  url: "https://sr-lobby.fly.dev"
+  url: "https://soldat.c0ns.gripe"
   // the IPv4 address the lobby lists; empty for the one the server reaches it from
   ip: ""
 }

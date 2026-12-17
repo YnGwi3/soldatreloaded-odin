@@ -42,6 +42,11 @@ Player :: struct {
 	admin:          bool,     // may run the admin commands: on the config's admins, or logged in with the admin password
 	muted:          bool,     // its chat reaches nobody (the config's mutes)
 	hwid:           net.Hwid, // its machine's hardware ID, as its Hello said it; empty for none
+	account_id:     i64,      // its platform account; 0 for a guest on a public server
+	mmr:            i32,      // the account's MMR, as the gather balances and updates it
+	gather_queued:  bool,     // in the gather queue
+	gather_in_match: bool,    // one of the six in the gather being played (or just finished)
+	gather_captain: bool,     // its team's captain for this gather
 	kick_why:       Kick_Why, // set before the kick; the leaving is announced by it
 }
 
@@ -254,6 +259,19 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 		deny(sv, peer, "wrong password")
 		return
 	}
+	account: Gather_Account
+	if sv.gather.enabled {
+		if !gather_authenticate(sv, utils.short_string_text(&m.token), &account) {
+			deny(sv, peer, "this is the gather server: sign in to your Soldat Reloaded account first")
+			return
+		}
+		for &other in sv.players {
+			if other.joined && other.account_id == account.id {
+				deny(sv, peer, "this account is already connected")
+				return
+			}
+		}
+	}
 	if _, said := slot_of(sv, peer); said do return // said hello twice
 	host := net.peer_address(peer)
 	if ban, banned := lists.lists_banned(&sv.lists, host, utils.short_string_text(&hwid), time.to_unix_seconds(time.now())); banned {
@@ -268,7 +286,13 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 
 	player := &sv.players[slot]
 	player^ = {peer = peer, joined = true, hwid = hwid, admin = lists.lists_admin(&sv.lists, host), muted = lists.lists_muted(&sv.lists, host, utils.short_string_text(&hwid))}
-	player.name = unique_name(sv, slot, m.name if m.name.length != 0 else utils.short_string(24, "Player"))
+	name := m.name if m.name.length != 0 else utils.short_string(24, "Player")
+	if sv.gather.enabled {
+		player.account_id = account.id
+		player.mmr = account.mmr
+		name = utils.short_string(24, account.username)
+	}
+	player.name = unique_name(sv, slot, name)
 	net.server_stream_init(&sv.streams[slot], sv.round)
 	sv.streams[slot].event_ack = net.wire_queue_present(&sv.words) // what happened before it came is nobody's news
 	soldier := &sv.game.world.soldiers[slot]
@@ -287,6 +311,7 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 	sv.vote_cooldown[slot] = VOTE_COOLDOWN_TICKS // no votes for two minutes after joining
 	if sv.vote.kind != .None do tell_vote(sv, peer)
 	sv.last_joined = slot
+	if sv.gather.enabled do gather_hello(sv, slot)
 	log.infof("%s joined as %d from %s", utils.short_string_text(&player.name), slot, lists.whom_text(host, utils.short_string_text(&hwid)))
 	if sv.hooks.joined != nil do sv.hooks.joined(sv.hooks.user, slot)
 }
@@ -335,6 +360,7 @@ leave :: proc(sv: ^Server, peer: net.Peer) {
 	kept := player.name // the slot is cleared below, and the name with it
 	name := utils.short_string_text(&kept)
 	joined, why := player.joined, player.kick_why
+	if sv.gather.enabled do gather_player_left(sv, slot)
 	player^ = {}
 	if !joined do return
 	announce_leave(sv, name, team, why)
