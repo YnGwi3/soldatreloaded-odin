@@ -77,12 +77,16 @@ type RecentMatch struct {
 	Maps      []RecentMap `json:"maps"`
 }
 
-// Profile is what the account and profile pages show.
+// Profile is what the account and profile pages show. The public social part (faction,
+// gender, hobbies, avatar_url and updated_at) is flattened into the object; Clan is null
+// when the account is not in a clan.
 type Profile struct {
 	Account    Account         `json:"account"`
 	Stats      Stats           `json:"stats"`
 	Deathmatch DeathmatchStats `json:"deathmatch"`
-	Recent     []RecentMatch   `json:"recent"`
+	ProfileDetails
+	Clan   *Clan         `json:"clan"`
+	Recent []RecentMatch `json:"recent"`
 }
 
 // Overview is the small set of totals the landing page shows.
@@ -258,11 +262,19 @@ func (s *Store) ProfileByID(ctx context.Context, id int64) (Profile, error) {
 	if err != nil {
 		return Profile{}, err
 	}
+	details, err := s.ProfileDetailsFor(ctx, id)
+	if err != nil {
+		return Profile{}, err
+	}
+	clan, err := s.ClanForAccount(ctx, id)
+	if err != nil {
+		return Profile{}, err
+	}
 	recent, err := s.RecentFor(ctx, id, 8)
 	if err != nil {
 		return Profile{}, err
 	}
-	return Profile{Account: a, Stats: st, Deathmatch: dm, Recent: recent}, nil
+	return Profile{Account: a, Stats: st, Deathmatch: dm, ProfileDetails: details, Clan: clan, Recent: recent}, nil
 }
 
 func (s *Store) ProfileByUsername(ctx context.Context, username string) (Profile, error) {

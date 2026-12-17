@@ -10,10 +10,11 @@ import "../utils"
 // sent over and over, unreliably, a lost one replaced by the next; news goes once, in
 // order. The two streams' messages are stream.odin's.
 
-VERSION :: 20 // of the wire: a client of another can't join
+VERSION :: 21 // of the wire: a client of another can't join
 DEFAULT_PORT :: 23073
 
 Name :: utils.Short_String(24)     // a player's
+Clan_Name :: utils.Short_String(32) // a clan's
 Password :: utils.Short_String(32) // the server's
 Token :: utils.Short_String(64)    // an account session token, from the platform
 Hwid :: utils.Short_String(11)     // a player's hardware ID, eleven hex digits; empty for none
@@ -46,6 +47,7 @@ Msg_Kind :: enum u8 {
 	Gather_State, // server -> client: queue, teams, votes, series score and timer
 	Gather_Action,// client -> server: join or leave the queue, or vote for a map
 	Gather_Summary, // server -> client: the series' player stats, for the post-gather screen
+	Pause,        // server -> client: a player or admin paused or unpaused the match
 }
 
 // Every kind but the two streams, which are state sent anew every tick; so a kind added
@@ -359,6 +361,14 @@ msg_text :: proc(b: ^Buffer, m: ^Msg_Text) {
 GATHER_POOL_MAX :: 10
 GATHER_ROSTER_MAX :: 6
 GATHER_HONOUR_NONE :: 0xFF
+GATHER_MVP_NONE :: 0xFF
+PAUSE_NO_PLAYER :: 0xFF
+
+Gather_Queue_Kind :: enum u8 {
+	Open,    // anyone signed in may join
+	Clan,    // only members of the host's clan
+	Friends, // only friends of the host (the first queued player)
+}
 
 Gather_Phase :: enum u8 {
 	Idle,    // no match; the queue is open
@@ -386,6 +396,8 @@ Gather_Action :: enum u8 {
 	Honour,
 	Dishonour,
 	Honour_Ready,
+	Join_Clan_Queue,
+	Join_Friend_Queue,
 }
 
 // The ten maps a gather can be played on, sent once on joining.
@@ -442,6 +454,12 @@ Msg_Gather_State :: struct {
 	dishonour_pick: u8,  // and this player's dishonour target, or GATHER_HONOUR_NONE
 	honour_ready: bool,  // this player has finished choosing
 	honour_ready_count: u8, // how many of the six have finished
+	queue_kind: Gather_Queue_Kind, // the waiting queue's mode
+	queue_host: Name,    // the first player in the queue, for a friend queue
+	queue_clan: Clan_Name, // the clan, for a clan queue
+	queue_eligible: bool, // this player may join the queue now
+	can_clan_queue: bool, // this player is in a clan
+	can_friend_queue: bool, // this player has at least one friend
 }
 
 msg_gather_state :: proc(b: ^Buffer, m: ^Msg_Gather_State) {
@@ -483,6 +501,12 @@ msg_gather_state :: proc(b: ^Buffer, m: ^Msg_Gather_State) {
 	net_u8(b, &m.dishonour_pick)
 	net_bool(b, &m.honour_ready)
 	net_u8(b, &m.honour_ready_count)
+	net_enum(b, &m.queue_kind)
+	net_string(b, &m.queue_host)
+	net_string(b, &m.queue_clan)
+	net_bool(b, &m.queue_eligible)
+	net_bool(b, &m.can_clan_queue)
+	net_bool(b, &m.can_friend_queue)
 }
 
 Msg_Gather_Action :: struct {
@@ -506,6 +530,7 @@ Gather_Summary_Entry :: struct {
 	mmr:           u16,
 	kills:         u32,
 	deaths:        u32,
+	assists:       u32,
 	damage_dealt:  u32,
 	damage_taken:  u32,
 	captures:      u32,
@@ -521,8 +546,9 @@ Gather_Summary_Entry :: struct {
 }
 
 Msg_Gather_Summary :: struct {
-	count:   u8,
-	players: [GATHER_ROSTER_MAX]Gather_Summary_Entry,
+	count:    u8,
+	players:  [GATHER_ROSTER_MAX]Gather_Summary_Entry,
+	mvp_slot: u8, // the MVP's slot, or GATHER_MVP_NONE
 }
 
 msg_gather_summary :: proc(b: ^Buffer, m: ^Msg_Gather_Summary) {
@@ -539,6 +565,7 @@ msg_gather_summary :: proc(b: ^Buffer, m: ^Msg_Gather_Summary) {
 		net_u16(b, &e.mmr)
 		net_u32(b, &e.kills)
 		net_u32(b, &e.deaths)
+		net_u32(b, &e.assists)
 		net_u32(b, &e.damage_dealt)
 		net_u32(b, &e.damage_taken)
 		net_u32(b, &e.captures)
@@ -552,6 +579,22 @@ msg_gather_summary :: proc(b: ^Buffer, m: ^Msg_Gather_Summary) {
 		net_u8(b, &e.honour)
 		net_u8(b, &e.dishonour)
 	}
+	net_u8(b, &m.mvp_slot)
+}
+
+// A pause, by a player or an admin. The server sends this on every pause or unpause, and
+// to a player joining while the game is paused. by_slot is PAUSE_NO_PLAYER for an admin
+// pause; by_name is the player's name (empty for admin).
+Msg_Pause :: struct {
+	paused:  bool,
+	by_slot: u8,
+	by_name: Name,
+}
+
+msg_pause :: proc(b: ^Buffer, m: ^Msg_Pause) {
+	net_bool(b, &m.paused)
+	net_u8(b, &m.by_slot)
+	net_string(b, &m.by_name)
 }
 
 // ---------------------------------------------------------------------------------

@@ -151,3 +151,65 @@ CREATE TABLE IF NOT EXISTS gather_honours (
 );
 
 CREATE INDEX IF NOT EXISTS gather_honours_target ON gather_honours(target_account_id, kind);
+
+-- The editable part of a player's public profile. A missing row means all defaults:
+-- no faction, empty gender and hobbies, never updated.
+CREATE TABLE IF NOT EXISTS account_profiles (
+	account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+	faction    TEXT NOT NULL DEFAULT '' CHECK (faction IN ('', 'communists', 'fascists')),
+	gender     TEXT NOT NULL DEFAULT '',
+	hobbies    TEXT NOT NULL DEFAULT '',
+	updated_at INTEGER NOT NULL DEFAULT 0
+);
+
+-- One uploaded avatar per account. mime is the content type detected from the bytes, not
+-- what the client claimed; the platform serves the data from /avatars/{username}.
+CREATE TABLE IF NOT EXISTS account_avatars (
+	account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+	mime       TEXT NOT NULL,
+	data       BLOB NOT NULL,
+	updated_at INTEGER NOT NULL
+);
+
+-- One clan per owner. Names and tags are unique case-insensitively, and the faction is the
+-- owner's faction when the clan is created; every member must share it.
+CREATE TABLE IF NOT EXISTS clans (
+	id               INTEGER PRIMARY KEY AUTOINCREMENT,
+	name             TEXT NOT NULL COLLATE NOCASE UNIQUE,
+	tag              TEXT NOT NULL COLLATE NOCASE UNIQUE,
+	owner_account_id INTEGER NOT NULL REFERENCES accounts(id),
+	faction          TEXT NOT NULL DEFAULT '' CHECK (faction IN ('', 'communists', 'fascists')),
+	created_at       INTEGER NOT NULL
+);
+
+-- clan_members.account_id is UNIQUE, so one account can be in at most one clan.
+CREATE TABLE IF NOT EXISTS clan_members (
+	clan_id    INTEGER NOT NULL REFERENCES clans(id) ON DELETE CASCADE,
+	account_id INTEGER NOT NULL UNIQUE REFERENCES accounts(id) ON DELETE CASCADE,
+	role       TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('owner', 'member')),
+	joined_at  INTEGER NOT NULL,
+	PRIMARY KEY (clan_id, account_id)
+);
+
+CREATE INDEX IF NOT EXISTS clan_members_clan ON clan_members(clan_id);
+
+-- Friendships are stored both ways: one row per direction. Removing a friend deletes both
+-- rows; accepting a friend request inserts both with the same created_at.
+CREATE TABLE IF NOT EXISTS friends (
+	account_id        INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+	friend_account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+	created_at        INTEGER NOT NULL,
+	PRIMARY KEY (account_id, friend_account_id),
+	CHECK (account_id != friend_account_id)
+);
+
+-- Pending friend requests. Accepting one creates both friends rows and removes it.
+CREATE TABLE IF NOT EXISTS friend_requests (
+	from_account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+	to_account_id   INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+	created_at      INTEGER NOT NULL,
+	PRIMARY KEY (from_account_id, to_account_id),
+	CHECK (from_account_id != to_account_id)
+);
+
+CREATE INDEX IF NOT EXISTS friend_requests_to ON friend_requests(to_account_id);

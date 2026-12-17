@@ -28,7 +28,7 @@ var templateFiles embed.FS
 var staticFiles embed.FS
 
 var pageNames = []string{
-	"home", "tutorial", "leaderboard", "roadmap", "player", "downloads", "servers", "login", "register", "notfound",
+	"home", "tutorial", "leaderboard", "roadmap", "player", "social", "settings", "downloads", "servers", "login", "register", "notfound",
 }
 
 type Server struct {
@@ -86,6 +86,8 @@ func New(cfg Config, st *store.Store, log *slog.Logger) (*Server, error) {
 		"mapPool":      mapPool,
 		"outcome":      outcome,
 		"outcomeClass": outcomeClass,
+		"faction":      factionLabel,
+		"clanRole":     clanRoleLabel,
 		"serverName":   func() string { return "Soldat Reloaded" },
 	}
 	for _, name := range pageNames {
@@ -120,6 +122,19 @@ func (s *Server) routes(static http.Handler) {
 	s.mux.HandleFunc("GET /leaderboard", s.pageLeaderboard)
 	s.mux.HandleFunc("GET /roadmap", s.pageRoadmap)
 	s.mux.HandleFunc("GET /player/{username}", s.pagePlayer)
+	s.mux.HandleFunc("GET /avatars/{username}", s.pageAvatar)
+	s.mux.HandleFunc("GET /social", s.pageSocial)
+	s.mux.HandleFunc("GET /settings/profile", s.pageSettingsProfile)
+	s.mux.HandleFunc("POST /settings/profile", s.settingsProfilePost)
+	s.mux.HandleFunc("POST /social/clan/create", s.socialClanCreate)
+	s.mux.HandleFunc("POST /social/clan/join", s.socialClanJoin)
+	s.mux.HandleFunc("POST /social/clan/leave", s.socialClanLeave)
+	s.mux.HandleFunc("POST /social/clan/disband", s.socialClanDisband)
+	s.mux.HandleFunc("POST /social/friends/add", s.socialFriendAdd)
+	s.mux.HandleFunc("POST /social/friends/accept", s.socialFriendAccept)
+	s.mux.HandleFunc("POST /social/friends/decline", s.socialFriendDecline)
+	s.mux.HandleFunc("POST /social/friends/remove", s.socialFriendRemove)
+	s.mux.HandleFunc("POST /social/friends/cancel", s.socialFriendCancel)
 	s.mux.HandleFunc("GET /downloads", s.pageDownloads)
 	s.mux.HandleFunc("GET /servers", s.pageServers)
 	s.mux.HandleFunc("GET /login", s.pageLogin)
@@ -141,6 +156,7 @@ func (s *Server) routes(static http.Handler) {
 	s.mux.HandleFunc("GET /api/players/{username}", s.apiPlayer)
 	s.mux.HandleFunc("GET /api/leaderboard", s.apiLeaderboard)
 	s.mux.HandleFunc("GET /api/deathmatch", s.apiDeathmatch)
+	s.mux.HandleFunc("GET /api/social", s.apiSocial)
 
 	// The lobby the game server browser and game servers speak (the same protocol as
 	// the soldatreloaded-lobby service).

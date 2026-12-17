@@ -9,6 +9,7 @@ import "core:strings"
 import rl "vendor:raylib"
 
 import "../../../core/http"
+import network "../../../core/network"
 import res "../../../core/resources"
 import "../../../core/utils"
 import "../online"
@@ -279,6 +280,21 @@ account_note :: proc(menu: ^Menu, text: string, color: rl.Color) {
 	if r.shown do ui.text_fit(&menu.kit, ui.BODY, text, r.x + 10, r.y + 11, r.w - 20, color)
 }
 
+@(private = "file")
+account_queue_mode_text :: proc(state: ^network.Msg_Gather_State) -> string {
+	switch state.queue_kind {
+	case .Open:
+		return "Open queue"
+	case .Clan:
+		clan := utils.short_string_text(&state.queue_clan)
+		return fmt.tprintf("Clan queue · %s", clan) if clan != "" else "Clan queue"
+	case .Friends:
+		host := utils.short_string_text(&state.queue_host)
+		return fmt.tprintf("Friend queue · host %s", host) if host != "" else "Friend queue"
+	}
+	return "Open queue"
+}
+
 page_gather :: proc(menu: ^Menu) {
 	k := &menu.kit
 	a := &menu.account
@@ -326,12 +342,130 @@ page_gather :: proc(menu: ^Menu) {
 	account_note(menu, "The captain picks, the team votes on the map for one minute.", ui.MUTED)
 	account_note(menu, "Three maps at most, 10 minutes and 10 captures each.", ui.MUTED)
 
+	// The queue: its mode, count and whether this player may join, from the live line.
+	// Empty, every kind the player qualifies for can be started; with someone waiting, the
+	// queue has its own kind. The social commands and where to manage them are named here.
+	live := online.line_live(menu.line)
+	known := live && menu.line.gather_known
+	ui.section(k, "QUEUE")
+	q := &menu.line.gather
+	opt_count := 0
+	opt_captions: [3]string
+	opt_actions: [3]network.Gather_Action
+	opt_primary: [3]bool
+	opt_enabled := false
+	if !known {
+		switch {
+		case !live && menu.line.state != .Off:
+			account_note(menu, "Connecting to the gather server...", ui.MUTED)
+		case !live:
+			account_note(menu, "Connect to the gather server first: use FIND GATHER below.", ui.MUTED)
+		case:
+			account_note(menu, "Waiting for the gather server's state...", ui.MUTED)
+		}
+		account_note(menu, "Queue modes: Open (anyone), Clan (your clan) or Friends (your friends).", ui.MUTED)
+		opt_captions[0] = "JOIN OPEN QUEUE"
+		opt_actions[0] = .Join_Queue
+		opt_primary[0] = true
+		opt_count = 1
+	} else {
+		status: string
+		switch {
+		case q.queued:
+			status = fmt.tprintf("You are queued. %d/6 players are waiting.", q.queue_count)
+		case q.queue_count == 0:
+			status = "Queue is empty. Start one of the queues below."
+		case:
+			status = fmt.tprintf("%d/6 players are waiting for a gather.", q.queue_count)
+		}
+		account_note(menu, status, ui.TEXT)
+		mode := account_queue_mode_text(q)
+		switch {
+		case q.queued:
+			account_note(menu, fmt.tprintf("Queue mode: %s", mode), ui.ACCENT)
+		case q.queue_count == 0:
+			if q.queue_eligible {
+				account_note(menu, fmt.tprintf("Queue mode: %s · pick a kind to start", mode), ui.MUTED)
+			} else {
+				account_note(menu, fmt.tprintf("Queue mode: %s · not eligible", mode), ui.WARN)
+			}
+		case q.queue_eligible:
+			account_note(menu, fmt.tprintf("Queue mode: %s · you can join", mode), ui.TEXT)
+		case:
+			account_note(menu, fmt.tprintf("Queue mode: %s · not eligible", mode), ui.WARN)
+		}
+		opt_enabled = q.queued || q.queue_eligible
+		if q.queued {
+			opt_captions[0] = "LEAVE QUEUE"
+			opt_actions[0] = .Leave_Queue
+			opt_primary[0] = false
+			opt_count = 1
+		} else if q.queue_count == 0 {
+			opt_captions[opt_count] = "JOIN OPEN QUEUE"
+			opt_actions[opt_count] = .Join_Queue
+			opt_primary[opt_count] = true
+			opt_count += 1
+			if q.can_clan_queue {
+				opt_captions[opt_count] = "JOIN CLAN QUEUE"
+				opt_actions[opt_count] = .Join_Clan_Queue
+				opt_primary[opt_count] = true
+				opt_count += 1
+			}
+			if q.can_friend_queue {
+				opt_captions[opt_count] = "JOIN FRIEND QUEUE"
+				opt_actions[opt_count] = .Join_Friend_Queue
+				opt_primary[opt_count] = true
+				opt_count += 1
+			}
+		} else {
+			if q.queue_eligible {
+				switch q.queue_kind {
+				case .Open:
+					opt_captions[0] = "JOIN OPEN QUEUE"
+					opt_actions[0] = .Join_Queue
+				case .Clan:
+					opt_captions[0] = "JOIN CLAN QUEUE"
+					opt_actions[0] = .Join_Clan_Queue
+				case .Friends:
+					opt_captions[0] = "JOIN FRIEND QUEUE"
+					opt_actions[0] = .Join_Friend_Queue
+				}
+				opt_primary[0] = true
+			} else {
+				switch q.queue_kind {
+				case .Open:    opt_captions[0] = "QUEUE NOT OPEN TO YOU"
+				case .Clan:    opt_captions[0] = "CLAN QUEUE ONLY"
+				case .Friends: opt_captions[0] = "FRIEND QUEUE ONLY"
+				}
+				opt_actions[0] = .Join_Queue
+			}
+			opt_count = 1
+		}
+	}
+	qrow := ui.row(k, ui.CTRL_H + 8, false)
+	if qrow.shown {
+		if opt_count == 1 {
+			bw := max(ui.button_w(k, opt_captions[0]), 180)
+			if ui.button_at(k, qrow.x + 10, qrow.y + 4, bw, ui.CTRL_H, opt_captions[0], opt_primary[0], !opt_enabled) {
+				online.line_gather_action(menu.line, opt_actions[0])
+			}
+		} else {
+			gap := f32(8)
+			bw := (qrow.w - 20 - gap * f32(opt_count - 1)) / f32(opt_count)
+			for i in 0 ..< opt_count {
+				if ui.button_at(k, qrow.x + 10 + f32(i) * (bw + gap), qrow.y + 4, bw, ui.CTRL_H, opt_captions[i], opt_primary[i], !opt_enabled) {
+					online.line_gather_action(menu.line, opt_actions[i])
+				}
+			}
+		}
+	}
+	account_note(menu, "Friends chat: /f <message>   ·   Clan chat: /c <message>", ui.MUTED)
+	account_note(menu, "Profile, clan and friends are managed on the website: soldat.c0ns.gripe/social", ui.MUTED)
+
 	// The waiting-room deathmatch: its toggle, and how it stands, from the live line.
 	// It can only be toggled once the gather server is connected and has said its state.
 	ui.section(k, "DEATHMATCH")
 	dm_state := &menu.line.gather
-	live := online.line_live(menu.line)
-	known := live && menu.line.gather_known
 	dm_open := known && dm_state.phase == .Idle // the waiting room runs while the gather is idle
 	dm_joined := dm_open && dm_state.dm_joined
 	switch {

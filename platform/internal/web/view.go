@@ -114,6 +114,30 @@ func initial(name string) string {
 	return strings.ToUpper(name[:1])
 }
 
+// factionLabel is the player-facing name of a profile faction.
+func factionLabel(faction string) string {
+	switch faction {
+	case store.FactionCommunists:
+		return "Communists"
+	case store.FactionFascists:
+		return "Fascists"
+	default:
+		return "No faction"
+	}
+}
+
+// clanRoleLabel is the player-facing name of a member's role in a clan.
+func clanRoleLabel(role string) string {
+	switch role {
+	case store.ClanRoleOwner:
+		return "Owner"
+	case store.ClanRoleMember:
+		return "Member"
+	default:
+		return role
+	}
+}
+
 func seq(n int) []int {
 	out := make([]int, n)
 	for i := range out {

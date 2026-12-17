@@ -322,8 +322,12 @@ func TestSchemaUpgradesExistingDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Simulate a database created before deathmatch and honours existed.
-	for _, stmt := range []string{`DROP TABLE gather_honours`, `DROP TABLE deathmatch_stats`, `DROP TABLE deathmatch_rounds`} {
+	// Simulate a database created before deathmatch, honours and the social layer existed.
+	for _, stmt := range []string{
+		`DROP TABLE friend_requests`, `DROP TABLE friends`, `DROP TABLE clan_members`, `DROP TABLE clans`,
+		`DROP TABLE account_avatars`, `DROP TABLE account_profiles`,
+		`DROP TABLE gather_honours`, `DROP TABLE deathmatch_stats`, `DROP TABLE deathmatch_rounds`,
+	} {
 		if _, err := st.DB().ExecContext(ctx, stmt); err != nil {
 			t.Fatalf("%s: %v", stmt, err)
 		}
@@ -362,6 +366,42 @@ func TestSchemaUpgradesExistingDatabase(t *testing.T) {
 	if err != nil || upgraded.Honour != 1 || upgraded.Dishonour != 0 || upgraded.HonourScore != 1 {
 		t.Fatalf("honour totals after upgrade: %+v %v", upgraded, err)
 	}
+	// The social tables are recreated too: profile, avatar, clan and friends work on the
+	// upgraded file without touching the rows that were already there.
+	if err := st.SaveProfile(ctx, alice.ID, FactionCommunists, "she/her", "gathers", now+100); err != nil {
+		t.Fatalf("profile after upgrade: %v", err)
+	}
+	if err := st.SaveProfile(ctx, bob.ID, FactionCommunists, "", "", now+100); err != nil {
+		t.Fatalf("second profile after upgrade: %v", err)
+	}
+	if err := st.SetAvatar(ctx, alice.ID, testAvatarPNG(t), now+101); err != nil {
+		t.Fatalf("avatar after upgrade: %v", err)
+	}
+	details, err := st.ProfileDetailsFor(ctx, alice.ID)
+	if err != nil || details.Faction != FactionCommunists || details.Gender != "she/her" ||
+		details.Hobbies != "gathers" || details.AvatarURL != "/avatars/Alice?v=1800000101" {
+		t.Fatalf("profile details after upgrade: %+v %v", details, err)
+	}
+	if _, err := st.CreateClan(ctx, alice.ID, "Red Star", "RS", now+102); err != nil {
+		t.Fatalf("clan after upgrade: %v", err)
+	}
+	if _, err := st.JoinClan(ctx, bob.ID, "RS", now+103); err != nil {
+		t.Fatalf("join after upgrade: %v", err)
+	}
+	if out, err := st.SendFriendRequest(ctx, bob.ID, alice.ID, now+104); err != nil || out != FriendRequestSent {
+		t.Fatalf("friend request after upgrade: %v %v", out, err)
+	}
+	if err := st.AcceptFriendRequest(ctx, alice.ID, bob.ID, now+105); err != nil {
+		t.Fatalf("accept after upgrade: %v", err)
+	}
+	friends, err := st.Friends(ctx, alice.ID)
+	if err != nil || len(friends) != 1 || friends[0].Username != "Bob" {
+		t.Fatalf("friends after upgrade: %+v %v", friends, err)
+	}
+	clan, err := st.ClanForAccount(ctx, alice.ID)
+	if err != nil || clan == nil || clan.Name != "Red Star" || clan.Members != 2 {
+		t.Fatalf("clan after upgrade: %+v %v", clan, err)
+	}
 }
 
 func TestOdinSchemaCopyMatchesSQL(t *testing.T) {
@@ -381,12 +421,15 @@ func TestOdinSchemaCopyMatchesSQL(t *testing.T) {
 	if got != want {
 		t.Fatal("apps/server/gather_schema.odin is out of step with platform/internal/store/schema.sql")
 	}
-	for _, table := range []string{"deathmatch_rounds", "deathmatch_stats", "gather_honours"} {
+	for _, table := range []string{
+		"deathmatch_rounds", "deathmatch_stats", "gather_honours",
+		"account_profiles", "account_avatars", "clans", "clan_members", "friends", "friend_requests",
+	} {
 		if !strings.Contains(got, "CREATE TABLE IF NOT EXISTS "+table+" (") {
 			t.Fatalf("Odin schema copy is missing table %s", table)
 		}
 	}
-	// The DM and honour tables must be present with their indexes in the Go schema too.
+	// The DM, honour and social tables must be present with their indexes in the Go schema too.
 	for _, want := range []string{
 		"CREATE TABLE IF NOT EXISTS deathmatch_rounds (",
 		"CREATE TABLE IF NOT EXISTS deathmatch_stats (",
@@ -394,6 +437,14 @@ func TestOdinSchemaCopyMatchesSQL(t *testing.T) {
 		"CREATE INDEX IF NOT EXISTS deathmatch_stats_account ON deathmatch_stats(account_id);",
 		"CREATE TABLE IF NOT EXISTS gather_honours (",
 		"CREATE INDEX IF NOT EXISTS gather_honours_target ON gather_honours(target_account_id, kind);",
+		"CREATE TABLE IF NOT EXISTS account_profiles (",
+		"CREATE TABLE IF NOT EXISTS account_avatars (",
+		"CREATE TABLE IF NOT EXISTS clans (",
+		"CREATE TABLE IF NOT EXISTS clan_members (",
+		"CREATE INDEX IF NOT EXISTS clan_members_clan ON clan_members(clan_id);",
+		"CREATE TABLE IF NOT EXISTS friends (",
+		"CREATE TABLE IF NOT EXISTS friend_requests (",
+		"CREATE INDEX IF NOT EXISTS friend_requests_to ON friend_requests(to_account_id);",
 	} {
 		if !containsSchemaLine(want) {
 			t.Fatalf("schema.sql is missing %q", want)

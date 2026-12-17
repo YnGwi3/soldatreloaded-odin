@@ -151,20 +151,132 @@ gather_text_mid_fit :: proc(u: ^ui.Ui, style: ui.Style, text: string, cx, y, wid
 // Geometry, shared by drawing and clicks (all in HUD units)
 
 gather_queue_rect :: proc(view_w: f32) -> (x, y, w, h: f32) {
-	w = clamp(view_w - 180, 320, 430)
+	w = clamp(view_w - 140, 420, 500)
 	x = (view_w - w) / 2
-	y, h = 64, 88
+	y, h = 64, 144
 	return
 }
 
-gather_queue_button_rect :: proc(view_w: f32) -> (x, y, w, h: f32) {
+// What the queue's buttons offer: leave it, or start/join a queue of a kind. Whose turn
+// it is to choose is the state's: an empty queue offers every kind this player may start;
+// a queue with someone in it offers only its own kind.
+Queue_Option :: enum {
+	Leave,
+	Open,
+	Clan,
+	Friends,
+}
+
+Queue_Bar :: struct {
+	options:  [3]Queue_Option,
+	count:    int,
+	enabled:  bool, // this player may act on them: leave always; join when eligible
+	queued:   bool,
+	empty:    bool,
+	eligible: bool,
+}
+
+gather_queue_bar :: proc(state: ^net.Msg_Gather_State) -> (bar: Queue_Bar) {
+	bar.queued = state.queued
+	bar.empty = state.queue_count == 0
+	bar.eligible = state.queue_eligible
+	if state.queued {
+		bar.options[0] = .Leave
+		bar.count = 1
+		bar.enabled = true
+		return
+	}
+	if state.queue_count == 0 {
+		bar.options[bar.count] = .Open
+		bar.count += 1
+		if state.can_clan_queue {
+			bar.options[bar.count] = .Clan
+			bar.count += 1
+		}
+		if state.can_friend_queue {
+			bar.options[bar.count] = .Friends
+			bar.count += 1
+		}
+		bar.enabled = state.queue_eligible
+		return
+	}
+	bar.count = 1
+	switch state.queue_kind {
+	case .Open:    bar.options[0] = .Open
+	case .Clan:    bar.options[0] = .Clan
+	case .Friends: bar.options[0] = .Friends
+	}
+	bar.enabled = state.queue_eligible
+	return
+}
+
+gather_queue_choice_rect :: proc(view_w: f32, index, count: int) -> (x, y, w, h: f32) {
 	px, py, pw, _ := gather_queue_rect(view_w)
-	return px + pw - 124, py + 15, 110, 24
+	inner_x, inner_w := px + 14, pw - 28
+	gap := f32(8)
+	cw: f32
+	switch {
+	case count <= 1: cw = min(inner_w, 220)
+	case count == 2: cw = min((inner_w - gap) / 2, 220)
+	case:            cw = (inner_w - gap * f32(count - 1)) / f32(count)
+	}
+	total := f32(count) * cw + gap * f32(max(count - 1, 0))
+	x = inner_x + (inner_w - total) / 2 + f32(index) * (cw + gap)
+	y, w, h = py + 66, cw, 26
+	return
 }
 
 gather_queue_dm_button_rect :: proc(view_w: f32) -> (x, y, w, h: f32) {
 	px, py, pw, _ := gather_queue_rect(view_w)
-	return px + pw - 14 - GATHER_DM_BUTTON_W, py + 52, GATHER_DM_BUTTON_W, 24
+	return px + pw - 14 - GATHER_DM_BUTTON_W, py + 109, GATHER_DM_BUTTON_W, 24
+}
+
+gather_queue_mode_text :: proc(state: ^net.Msg_Gather_State) -> string {
+	switch state.queue_kind {
+	case .Open:
+		return "Open queue"
+	case .Clan:
+		clan := utils.short_string_text(&state.queue_clan)
+		return fmt.tprintf("Clan queue · %s", clan) if clan != "" else "Clan queue"
+	case .Friends:
+		host := utils.short_string_text(&state.queue_host)
+		return fmt.tprintf("Friend queue · host %s", host) if host != "" else "Friend queue"
+	}
+	return "Open queue"
+}
+
+gather_queue_mode_line :: proc(state: ^net.Msg_Gather_State) -> string {
+	mode := gather_queue_mode_text(state)
+	if state.queued do return fmt.tprintf("Queue mode: %s", mode)
+	if state.queue_count == 0 {
+		if state.queue_eligible do return fmt.tprintf("Queue mode: %s  ·  pick a kind to start", mode)
+		return fmt.tprintf("Queue mode: %s  ·  not eligible", mode)
+	}
+	if state.queue_eligible do return fmt.tprintf("Queue mode: %s  ·  you can join", mode)
+	return fmt.tprintf("Queue mode: %s  ·  not eligible", mode)
+}
+
+gather_queue_option_caption :: proc(opt: Queue_Option, bar: Queue_Bar) -> string {
+	switch opt {
+	case .Leave: return "LEAVE QUEUE"
+	case .Open:
+		return "QUEUE NOT OPEN TO YOU" if !bar.enabled && !bar.empty else "JOIN OPEN QUEUE"
+	case .Clan:
+		return "CLAN QUEUE ONLY" if !bar.enabled && !bar.empty else "JOIN CLAN QUEUE"
+	case .Friends:
+		return "FRIEND QUEUE ONLY" if !bar.enabled && !bar.empty else "JOIN FRIEND QUEUE"
+	}
+	return ""
+}
+
+gather_queue_option_action :: proc(opt: Queue_Option) -> net.Gather_Action {
+	switch opt {
+	case .Leave:   return .Leave_Queue
+	case .Open:    return .Join_Queue
+	case .Clan:    return .Join_Clan_Queue
+	case .Friends: return .Join_Friend_Queue
+	}
+	return .Join_Queue
 }
 
 gather_margin :: proc(view_w: f32) -> f32 {
@@ -315,6 +427,13 @@ gather_panel_input :: proc(match: ^Match) {
 	switch state.phase {
 	case .Idle:
 		if gather_dm_active(match) do return // the queue panel is put away during the round
+		bar := gather_queue_bar(&state)
+		for i in 0 ..< bar.count {
+			x, y, w, h := gather_queue_choice_rect(view_w, i, bar.count)
+			if !gather_inside(point, x, y, w, h) do continue
+			if bar.enabled do online.line_gather_action(match.line, gather_queue_option_action(bar.options[i]))
+			return
+		}
 		xd, yd, wd, hd := gather_queue_dm_button_rect(view_w)
 		if gather_inside(point, xd, yd, wd, hd) {
 			if state.dm_joined {
@@ -323,14 +442,6 @@ gather_panel_input :: proc(match: ^Match) {
 				online.line_gather_action(match.line, .Join_Deathmatch)
 			}
 			return
-		}
-		x, y, w, h := gather_queue_button_rect(view_w)
-		if gather_inside(point, x, y, w, h) {
-			if state.queued {
-				online.line_gather_action(match.line, .Leave_Queue)
-			} else {
-				online.line_gather_action(match.line, .Join_Queue)
-			}
 		}
 	case .Vote:
 		if state.my_team != state.vote_team do return
@@ -438,19 +549,31 @@ gather_draw_queue :: proc(match: ^Match, u: ^ui.Ui, view_w: f32) {
 	if state.queued {
 		line = fmt.tprintf("You are queued. %d/6 players are waiting.", state.queue_count)
 	} else if state.queue_count == 0 {
-		line = "Queue is open. Six signed-in players start a gather."
+		line = "Queue is empty. Six signed-in players start a gather."
 	} else {
 		line = fmt.tprintf("%d/6 players are waiting for a gather.", state.queue_count)
 	}
-	ui.write(u, ui.BODY, line, {x + 14, y + 29}, ui.TEXT)
-	xb, yb, wb, hb := gather_queue_button_rect(view_w)
-	gather_button_style(u, xb, yb, wb, hb, "LEAVE QUEUE" if state.queued else "JOIN QUEUE", !state.queued, false, true)
+	ui.write(u, ui.BODY, gather_fit(u, ui.BODY, line, w - 28), {x + 14, y + 28}, ui.TEXT)
+
+	// The queue's mode and whether this player may join it, as the server says.
+	mode_line := gather_queue_mode_line(&state)
+	mode_color := ui.ACCENT if state.queued else ui.WARN if !state.queue_eligible else ui.MUTED
+	ui.write(u, ui.BODY, gather_fit(u, ui.BODY, mode_line, w - 28), {x + 14, y + 46}, mode_color)
+
+	// Choose a queue when the queue is empty, join the one already running, or leave it.
+	bar := gather_queue_bar(&state)
+	for i in 0 ..< bar.count {
+		bx, by, bw, bh := gather_queue_choice_rect(view_w, i, bar.count)
+		opt := bar.options[i]
+		primary := opt != .Leave && bar.enabled
+		gather_button_style(u, bx, by, bw, bh, gather_queue_option_caption(opt, bar), primary, false, bar.enabled)
+	}
 
 	// The waiting-room deathmatch, below the queue: the count and map, and its toggle.
-	ui.rule(u, x + 14, x + w - 14, y + 46, ui.LINE)
+	ui.rule(u, x + 14, x + w - 14, y + 101, ui.LINE)
 	xd, yd, wd, hd := gather_queue_dm_button_rect(view_w)
 	dm_text := gather_dm_status(&state)
-	ui.write(u, ui.BODY, dm_text, {x + 14, yd + (hd - ui.height_of(u, ui.BODY)) / 2}, ui.ACCENT if state.dm_joined else ui.TEXT)
+	ui.write(u, ui.BODY, gather_fit(u, ui.BODY, dm_text, xd - 10 - (x + 14)), {x + 14, yd + (hd - ui.height_of(u, ui.BODY)) / 2}, ui.ACCENT if state.dm_joined else ui.TEXT)
 	gather_button_style(u, xd, yd, wd, hd, "LEAVE DEATHMATCH" if state.dm_joined else "JOIN DEATHMATCH", !state.dm_joined, state.dm_joined, true)
 }
 
@@ -733,24 +856,25 @@ gather_draw_honour :: proc(match: ^Match, u: ^ui.Ui, state: ^net.Msg_Gather_Stat
 
 @(private = "file")
 Gather_Stats :: struct {
-	kills, deaths, dealt, taken, cap, grab, ret, hs, hit, fired, hon, dis: u32,
+	kills, deaths, assists, dealt, taken, cap, grab, ret, hs, hit, fired, hon, dis: u32,
 }
 
 @(private = "file")
 gather_stats_of :: proc(e: ^net.Gather_Summary_Entry) -> Gather_Stats {
 	return {
-		kills  = e.kills,
-		deaths = e.deaths,
-		dealt  = e.damage_dealt,
-		taken  = e.damage_taken,
-		cap    = e.captures,
-		grab   = e.flag_grabs,
-		ret    = e.flag_returns,
-		hs     = e.headshots,
-		hit    = e.shots_hit,
-		fired  = e.shots_fired,
-		hon    = u32(e.honour),
-		dis    = u32(e.dishonour),
+		kills   = e.kills,
+		deaths  = e.deaths,
+		assists = e.assists,
+		dealt   = e.damage_dealt,
+		taken   = e.damage_taken,
+		cap     = e.captures,
+		grab    = e.flag_grabs,
+		ret     = e.flag_returns,
+		hs      = e.headshots,
+		hit     = e.shots_hit,
+		fired   = e.shots_fired,
+		hon     = u32(e.honour),
+		dis     = u32(e.dishonour),
 	}
 }
 
@@ -758,6 +882,7 @@ gather_stats_of :: proc(e: ^net.Gather_Summary_Entry) -> Gather_Stats {
 gather_stats_add :: proc(total: ^Gather_Stats, s: Gather_Stats) {
 	total.kills += s.kills
 	total.deaths += s.deaths
+	total.assists += s.assists
 	total.dealt += s.dealt
 	total.taken += s.taken
 	total.cap += s.cap
@@ -788,7 +913,7 @@ gather_acc_text :: proc(hits, fired: u32) -> string {
 @(private = "file")
 Stats_Cols :: struct {
 	name_x, name_w: f32,
-	k, d, kd:       f32,
+	k, d, a, kd:    f32,
 	dealt, taken:   f32,
 	cap, grab:      f32,
 	hs, acc, hon:   f32,
@@ -798,25 +923,27 @@ Stats_Cols :: struct {
 gather_stats_cols :: proc(x, w: f32) -> (c: Stats_Cols) {
 	right := x + w - 12
 	c.hon = right
-	right -= 42 + 6
+	right -= 48
 	c.acc = right
-	right -= 36 + 6
+	right -= 38
 	c.hs = right
-	right -= 22 + 6
+	right -= 26
 	c.grab = right
-	right -= 50 + 6
+	right -= 54
 	c.cap = right
-	right -= 26 + 6
+	right -= 30
 	c.taken = right
-	right -= 42 + 6
+	right -= 46
 	c.dealt = right
-	right -= 42 + 6
+	right -= 46
 	c.kd = right
-	right -= 34 + 6
+	right -= 36
+	c.a = right
+	right -= 24
 	c.d = right
-	right -= 22 + 6
+	right -= 26
 	c.k = right
-	right -= 22 + 6
+	right -= 24
 	c.name_x = x + 12
 	c.name_w = max(right - c.name_x, 40)
 	return
@@ -826,6 +953,7 @@ gather_stats_cols :: proc(x, w: f32) -> (c: Stats_Cols) {
 gather_draw_stats_values :: proc(u: ^ui.Ui, cols: Stats_Cols, y: f32, style: ui.Style, color: rl.Color, s: Gather_Stats) {
 	gather_text_right(u, style, fmt.tprintf("%d", s.kills), cols.k, y, color)
 	gather_text_right(u, style, fmt.tprintf("%d", s.deaths), cols.d, y, color)
+	gather_text_right(u, style, fmt.tprintf("%d", s.assists), cols.a, y, color)
 	gather_text_right(u, style, gather_kd_text(s.kills, s.deaths), cols.kd, y, color)
 	gather_text_right(u, style, fmt.tprintf("%d", s.dealt), cols.dealt, y, color)
 	gather_text_right(u, style, fmt.tprintf("%d", s.taken), cols.taken, y, color)
@@ -837,9 +965,15 @@ gather_draw_stats_values :: proc(u: ^ui.Ui, cols: Stats_Cols, y: f32, style: ui.
 }
 
 @(private = "file")
-gather_draw_stats_row :: proc(u: ^ui.Ui, cols: Stats_Cols, y: f32, entry: ^net.Gather_Summary_Entry, my_slot: u8) {
+gather_draw_stats_row :: proc(u: ^ui.Ui, cols: Stats_Cols, y: f32, entry: ^net.Gather_Summary_Entry, my_slot: u8, mvp: bool) {
+	if mvp {
+		// the MVP's row stands out: an accent wash, a bar at its left, the name in the accent
+		ui.rrect(u, cols.name_x - 6, y - 2, cols.hon - cols.name_x + 12, 20, 3, {232, 80, 30, 34})
+		ui.rrect(u, cols.name_x - 6, y - 1, 2, 18, 1, ui.ACCENT)
+	}
 	name := utils.short_string_text(&entry.name)
 	color := ui.ACCENT if entry.slot == my_slot else ui.TEXT
+	if mvp do color = ui.ACCENT
 	ui.write(u, ui.BODY, gather_fit(u, ui.BODY, name, cols.name_w), {cols.name_x, y}, color)
 	gather_draw_stats_values(u, cols, y, ui.BODY, ui.TEXT, gather_stats_of(entry))
 }
@@ -862,6 +996,7 @@ gather_draw_stats_panel :: proc(
 	ui.write(u, ui.TINY, "PLAYER", {cols.name_x, hy}, ui.FAINT)
 	gather_text_right(u, ui.TINY, "K", cols.k, hy, ui.FAINT)
 	gather_text_right(u, ui.TINY, "D", cols.d, hy, ui.FAINT)
+	gather_text_right(u, ui.TINY, "A", cols.a, hy, ui.FAINT)
 	gather_text_right(u, ui.TINY, "K/D", cols.kd, hy, ui.FAINT)
 	gather_text_right(u, ui.TINY, "DEALT", cols.dealt, hy, ui.FAINT)
 	gather_text_right(u, ui.TINY, "TAKEN", cols.taken, hy, ui.FAINT)
@@ -878,7 +1013,8 @@ gather_draw_stats_panel :: proc(
 	for i in 0 ..< int(summary.count) {
 		entry := &summary.players[i]
 		if entry.team != team do continue
-		gather_draw_stats_row(u, cols, row_y, entry, my_slot)
+		mvp := summary.mvp_slot != net.GATHER_MVP_NONE && entry.slot == summary.mvp_slot
+		gather_draw_stats_row(u, cols, row_y, entry, my_slot, mvp)
 		gather_stats_add(&total, gather_stats_of(entry))
 		row_y += 23
 		shown += 1
@@ -938,7 +1074,25 @@ gather_draw_stats :: proc(match: ^Match, u: ^ui.Ui, state: ^net.Msg_Gather_State
 	gather_draw_stats_maps(u, state, m, 52, view_w - 2 * m)
 
 	summary := &match.line.gather_summary
-	if !match.line.gather_summary_known || summary.count == 0 {
+	summary_shown := match.line.gather_summary_known && summary.count > 0
+	mvp_name := ""
+	if summary_shown && summary.mvp_slot != net.GATHER_MVP_NONE {
+		for i in 0 ..< int(summary.count) {
+			if summary.players[i].slot == summary.mvp_slot {
+				mvp_name = utils.short_string_text(&summary.players[i].name)
+				break
+			}
+		}
+	}
+	if mvp_name != "" {
+		// the series' MVP, over the header between the title and the clock
+		label := fmt.tprintf("MVP: %s", mvp_name)
+		pw := ui.width_of(u, ui.BOLD, label) + 24
+		px := (view_w - pw) / 2
+		ui.box(u, px, 7, pw, 22, {36, 24, 20, 255}, ui.ACCENT)
+		gather_text_mid(u, ui.BOLD, label, view_w / 2, 7 + (22 - ui.height_of(u, ui.BOLD)) / 2, ui.ACCENT)
+	}
+	if !summary_shown {
 		msg := "Loading stats..." if !match.line.gather_summary_known else "No stats were recorded."
 		gather_text_mid(u, ui.BOLD, msg, view_w / 2, 210, ui.MUTED)
 		if !match.line.gather_summary_known do gather_text_mid(u, ui.TINY, "The gather's summary is on its way.", view_w / 2, 234, ui.FAINT)
@@ -948,7 +1102,7 @@ gather_draw_stats :: proc(match: ^Match, u: ^ui.Ui, state: ^net.Msg_Gather_State
 		gather_draw_stats_panel(u, state, summary, .Bravo, m, 226, view_w - 2 * m, panel_h, u8(match.me))
 	}
 	gather_text_mid(u, ui.BODY, fmt.tprintf("Queue reopens in %d seconds.", state.vote_seconds), view_w / 2, 400, ui.MUTED)
-	legend := "DEALT/TAKEN damage  ·  GRAB/RET flag grabs/returns  ·  ACC shots hit/fired  ·  HON/DIS honour/dishonour received"
+	legend := "A assists  ·  DEALT/TAKEN damage  ·  GRAB/RET flag grabs/returns  ·  ACC shots hit/fired  ·  HON/DIS honour/dishonour"
 	gather_text_mid_fit(u, ui.TINY, legend, view_w / 2, 428, view_w - 2 * m, ui.FAINT)
 	rlgl.EnableBackfaceCulling()
 }

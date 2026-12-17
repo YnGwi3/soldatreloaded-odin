@@ -35,6 +35,7 @@ GATHER_HONOUR_SECONDS :: 45
 GATHER_STATS_SECONDS :: 30
 GATHER_ELO_K :: 32.0
 GATHER_DM_POOL_MAX :: 5
+GATHER_ASSIST_TICKS :: 5 * game.TICK_RATE // a teammate's damage counts for an assist this long
 
 // The pool, by the .pms stems under data/maps; the same list the website shows
 // (platform/internal/web/view.go) and gathers use.
@@ -65,6 +66,7 @@ GATHER_DM_MAP_POOL := [GATHER_DM_POOL_MAX]string {
 Gather_Map_Stats :: struct {
 	kills:        i64,
 	deaths:       i64,
+	assists:      i64,
 	damage_dealt: f64,
 	damage_taken: f64,
 	captures:     i64,
@@ -101,6 +103,9 @@ Gather :: struct {
 	match_started:  i64,
 	queue:          [GATHER_QUEUE_SIZE]game.Soldier_Id,
 	queue_count:    int,
+	queue_kind:     net.Gather_Queue_Kind, // Open, Clan (same clan) or Friends (the host's friends)
+	queue_clan:     net.Clan_Name,         // the clan of a clan queue's host; empty otherwise
+	queue_clan_id:  i64,                   // its id, for checking who may join
 	maps:           [net.GATHER_POOL_MAX]net.Map_Name,
 	map_count:      int,
 	dm_maps:        [GATHER_DM_POOL_MAX]net.Map_Name,
@@ -137,6 +142,11 @@ Gather :: struct {
 	deadline:       u32,
 	decider_index:  int,
 	stats:          [MAX_PLAYERS]Gather_Map_Stats,
+	// Per victim (first index), per attacker (second): the attacker's last damage to the
+	// victim in this map, packed as (tick << 32) | sequence so later rulings in the same
+	// tick count as more recent; 0 for none. Cleared on the victim's death.
+	recent_damage:  [MAX_PLAYERS][MAX_PLAYERS]u64,
+	damage_seq:     u32, // last sequence given to recorded damage; reset each map
 	roster:         [net.GATHER_ROSTER_MAX]game.Soldier_Id,
 	roster_count:   int,
 	mmr_before:     [MAX_PLAYERS]i32,
@@ -269,8 +279,8 @@ gather_action :: proc(sv: ^Server, slot: game.Soldier_Id, e: ^net.Event) {
 	player := &sv.players[slot]
 	if !player.joined || player.account_id == 0 do return
 	switch m.action {
-	case .Join_Queue:
-		gather_queue_join(sv, slot)
+	case .Join_Queue, .Join_Clan_Queue, .Join_Friend_Queue:
+		gather_queue_join(sv, slot, m.action)
 	case .Leave_Queue:
 		gather_queue_leave(sv, slot)
 	case .Vote:
@@ -288,7 +298,19 @@ gather_action :: proc(sv: ^Server, slot: game.Soldier_Id, e: ^net.Event) {
 	}
 }
 
-gather_queue_join :: proc(sv: ^Server, slot: game.Soldier_Id) {
+// The queue is back to an empty open one.
+@(private = "file")
+gather_queue_reset_mode :: proc(g: ^Gather) {
+	g.queue_kind = .Open
+	g.queue_clan = {}
+	g.queue_clan_id = 0
+}
+
+// Join the queue in the mode the action asks for: open (anyone signed in), clan (the same
+// clan as the host) or friends (a friend of the host). The first queued player picks the
+// mode; when the queue is empty a player eligible for that mode starts it. A wrong-mode
+// action is refused with a word to the player. The open queue behaves exactly as before.
+gather_queue_join :: proc(sv: ^Server, slot: game.Soldier_Id, action := net.Gather_Action.Join_Queue) {
 	g := &sv.gather
 	player := &sv.players[slot]
 	if player.gather_queued || player.gather_in_match do return
@@ -297,6 +319,66 @@ gather_queue_join :: proc(sv: ^Server, slot: game.Soldier_Id) {
 		return
 	}
 	if g.queue_count >= GATHER_QUEUE_SIZE do return
+	if !player.joined || player.account_id == 0 do return
+
+	kind: net.Gather_Queue_Kind
+	switch action {
+	case .Join_Queue:        kind = .Open
+	case .Join_Clan_Queue:   kind = .Clan
+	case .Join_Friend_Queue: kind = .Friends
+	case .Leave_Queue, .Vote, .Join_Deathmatch, .Leave_Deathmatch, .Honour, .Dishonour, .Honour_Ready:
+		return
+	}
+
+	// The mode belongs to the queue that is already open: another mode's action is refused.
+	if g.queue_count > 0 && kind != g.queue_kind {
+		switch g.queue_kind {
+		case .Open:
+			tell(sv, slot, "The queue is open. Join it with the normal queue action.")
+		case .Clan:
+			tell(sv, slot, "A clan queue is active. Join it with the clan queue action.")
+		case .Friends:
+			tell(sv, slot, "A friend queue is active. Join it with the friend queue action.")
+		}
+		return
+	}
+
+	switch kind {
+	case .Open:
+		if g.queue_count == 0 do gather_queue_reset_mode(g)
+	case .Clan:
+		clan, has_clan := social_account_clan(&g.db, player.account_id)
+		if g.queue_count == 0 {
+			if !has_clan {
+				tell(sv, slot, "You need to be in a clan to start a clan queue.")
+				return
+			}
+			g.queue_kind = .Clan
+			g.queue_clan_id = clan.id
+			utils.short_string_set(&g.queue_clan, clan.name)
+		} else if !has_clan || clan.id != g.queue_clan_id {
+			name := utils.short_string_text(&g.queue_clan)
+			if name == "" do name = "the host's clan"
+			tell(sv, slot, fmt.tprintf("This clan queue is only for members of %s.", name))
+			return
+		}
+	case .Friends:
+		if g.queue_count == 0 {
+			if !social_account_has_friends(&g.db, player.account_id) {
+				tell(sv, slot, "You need at least one friend to start a friend queue.")
+				return
+			}
+			g.queue_kind = .Friends
+		} else {
+			// The host is the first queued player; only their friends may join.
+			host := &sv.players[g.queue[0]]
+			if host.account_id == 0 || !social_accounts_friends(&g.db, player.account_id, host.account_id) {
+				tell(sv, slot, fmt.tprintf("This friend queue is only for %s's friends.", utils.short_string_text(&host.name)))
+				return
+			}
+		}
+	}
+
 	g.queue[g.queue_count] = slot
 	g.queue_count += 1
 	player.gather_queued = true
@@ -321,6 +403,7 @@ gather_queue_remove :: proc(sv: ^Server, slot: game.Soldier_Id) {
 		break
 	}
 	if slot < MAX_PLAYERS do sv.players[slot].gather_queued = false
+	if g.queue_count == 0 do gather_queue_reset_mode(g)
 }
 
 // A player gone before the match is voided; one gone once the series is decided doesn't
@@ -431,6 +514,9 @@ gather_start_match :: proc(sv: ^Server) {
 	}
 	// Clear the queue (its six are now the roster; no one else could join while active).
 	g.queue_count = 0
+	gather_queue_reset_mode(g)
+	g.recent_damage = {}
+	g.damage_seq = 0
 	// Alpha opens the voting.
 	g.phase = .Vote
 	g.vote_team = .Alpha
@@ -614,6 +700,8 @@ gather_begin_map :: proc(sv: ^Server, pool_index, map_number: int, pick_team: ne
 	g.votes = {}
 	g.vote_candidates = 0
 	g.stats = {}
+	g.recent_damage = {}
+	g.damage_seq = 0
 	g.map_started = sv.ticks
 	g.dirty = true
 	if !gather_db_set_map(g, map_number, utils.short_string_text(&g.map_names[map_number - 1]), pick_team, decider) {
@@ -660,7 +748,7 @@ gather_start_idle_round :: proc(sv: ^Server) -> bool {
 	if !round_start(sv, next) do return false
 	sv.pending_map = {}
 	gather_dm_begin_round(sv)
-	if gather_dm_count(sv) < 2 do game.round_pause(&sv.game.round, true)
+	if gather_dm_count(sv) < 2 do pause_dm_set(sv, true)
 	g.dirty = true
 	return true
 }
@@ -730,9 +818,7 @@ gather_dm_join :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	player.chose_team = true
 	gather_dm_add_player(g, player)
 	player_place(sv, slot, .None)
-	if gather_dm_count(sv) >= 2 {
-		if _, paused := sv.game.round.phase.(game.Paused); paused do game.round_pause(&sv.game.round, false)
-	}
+	if gather_dm_count(sv) >= 2 do pause_dm_set(sv, false)
 	g.dirty = true
 	tell(sv, slot, "Joined the deathmatch waiting room. You stay in the gather queue.")
 }
@@ -745,9 +831,7 @@ gather_dm_leave :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	player.team = .Spectator
 	player.chose_team = false
 	player_place(sv, slot, .Spectator)
-	if gather_dm_count(sv) < 2 {
-		if _, playing := sv.game.round.phase.(game.Playing); playing do game.round_pause(&sv.game.round, true)
-	}
+	if gather_dm_count(sv) < 2 do pause_dm_set(sv, true)
 	g.dirty = true
 	tell(sv, slot, "Left the deathmatch waiting room.")
 }
@@ -765,6 +849,9 @@ gather_dm_interrupt :: proc(sv: ^Server, reason: string) {
 	if playing {
 		if _, ended := sv.game.round.phase.(game.Ended); !ended do game.round_stop(&sv.game.round)
 	}
+	// The waiting room is over: its own hold and any player's pause on it end with it.
+	sv.pause_owner = nil
+	sv.pause_dm = false
 	for &player, i in sv.players {
 		if !player.joined || !player.dm_joined do continue
 		player.dm_joined = false
@@ -787,9 +874,9 @@ gather_dm_tick :: proc(sv: ^Server) {
 	round := &sv.game.round
 	count := gather_dm_count(sv)
 	if _, playing := round.phase.(game.Playing); playing {
-		if count < 2 do game.round_pause(round, true)
+		if count < 2 do pause_dm_set(sv, true)
 	} else if _, paused := round.phase.(game.Paused); paused {
-		if count >= 2 do game.round_pause(round, false)
+		if count >= 2 do pause_dm_set(sv, false)
 	}
 	if _, ended := round.phase.(game.Ended); ended {
 		if !g.dm_recorded {
@@ -828,6 +915,7 @@ gather_reset_idle :: proc(sv: ^Server) {
 	g.match_id = 0
 	g.match_started = 0
 	g.queue_count = 0
+	gather_queue_reset_mode(g)
 	g.roster_count = 0
 	g.map_number = 0
 	g.picking_map = 0
@@ -842,6 +930,8 @@ gather_reset_idle :: proc(sv: ^Server) {
 	g.vote_team = .None
 	g.final_winner = .None
 	g.stats = {}
+	g.recent_damage = {}
+	g.damage_seq = 0
 	g.series_accounts = {}
 	g.series_names = {}
 	g.series_teams = {}
@@ -937,6 +1027,7 @@ gather_series_add_map :: proc(g: ^Gather) {
 		dst, src := &g.series_stats[slot], &g.stats[slot]
 		dst.kills += src.kills
 		dst.deaths += src.deaths
+		dst.assists += src.assists
 		dst.damage_dealt += src.damage_dealt
 		dst.damage_taken += src.damage_taken
 		dst.captures += src.captures
@@ -1095,6 +1186,12 @@ gather_abort :: proc(sv: ^Server, why: string) {
 
 // Read the tick's events and rulings into this map's player stats. Called right after
 // the game ticks, before the output is replaced by the next tick.
+//
+// Assists are kept in memory only, per map: a kill credits the most recent teammate of the
+// killer (not the killer) who damaged the victim within the last five seconds. Real
+// opposing-team damage is remembered per attacker and victim; self-damage, friendly fire
+// and bots are ignored, and the victim's damage record is cleared on death so it can't
+// assist a later kill. One assist per kill.
 gather_observe_tick :: proc(sv: ^Server) {
 	g := &sv.gather
 	if !g.enabled do return
@@ -1121,13 +1218,19 @@ gather_observe_tick :: proc(sv: ^Server) {
 			g.stats[r.attacker].damage_dealt += f64(r.amount)
 			g.stats[r.target].damage_taken += f64(r.amount)
 			g.stats[r.attacker].shots_hit += 1
+			gather_assist_damage(sv, r.attacker, r.target)
 		case game.Kill:
 			if !gather_slot_in_match(sv, r.target) do continue
 			g.stats[r.target].deaths += 1
+			killer_valid := false
 			if r.killer != r.target && gather_slot_in_match(sv, r.killer) {
 				g.stats[r.killer].kills += 1
 				if r.part == 0 do g.stats[r.killer].headshots += 1
+				killer_valid = true
 			}
+			if killer_valid do gather_assist_kill(sv, r.killer, r.target)
+			// The victim's recent damage is done with: a later death can't reuse it.
+			g.recent_damage[r.target] = {}
 		case game.Flag_Grab:
 			if gather_slot_in_match(sv, r.soldier) do g.stats[r.soldier].grabs += 1
 		case game.Flag_Capture:
@@ -1140,6 +1243,51 @@ gather_observe_tick :: proc(sv: ^Server) {
 			if gather_slot_in_match(sv, r.soldier) do g.stats[r.soldier].throws += 1
 		}
 	}
+}
+
+// Remember a real, opposing-team hit for a possible assist: attacker and victim both in the
+// match on Alpha or Bravo and on different teams. Bots (not in the match), self-damage and
+// friendly fire leave no record.
+@(private = "file")
+gather_assist_damage :: proc(sv: ^Server, attacker, target: game.Soldier_Id) {
+	g := &sv.gather
+	if int(attacker) >= MAX_PLAYERS || int(target) >= MAX_PLAYERS do return
+	a, t := &sv.players[attacker], &sv.players[target]
+	if a.team != .Alpha && a.team != .Bravo do return
+	if t.team != .Alpha && t.team != .Bravo do return
+	if a.team == t.team do return
+	g.damage_seq += 1
+	g.recent_damage[target][attacker] = (u64(sv.ticks) << 32) | u64(g.damage_seq)
+}
+
+// Credit a kill's assist: the most recent teammate of the killer (not the killer) who
+// damaged the victim within GATHER_ASSIST_TICKS. The killer has to be a real enemy in the
+// match: a suicide, a team kill or a bot's kill credits nobody. One assist per kill.
+@(private = "file")
+gather_assist_kill :: proc(sv: ^Server, killer, target: game.Soldier_Id) {
+	g := &sv.gather
+	if int(killer) >= MAX_PLAYERS || int(target) >= MAX_PLAYERS do return
+	k, t := &sv.players[killer], &sv.players[target]
+	if k.team != .Alpha && k.team != .Bravo do return
+	if t.team != .Alpha && t.team != .Bravo do return
+	if k.team == t.team do return
+	best: game.Soldier_Id
+	best_stamp: u64
+	for i in 0 ..< MAX_PLAYERS {
+		slot := game.Soldier_Id(i)
+		if slot == killer || slot == target do continue
+		if !gather_slot_in_match(sv, slot) do continue
+		if sv.players[slot].team != k.team do continue
+		stamp := g.recent_damage[target][slot]
+		if stamp == 0 do continue
+		hit_tick := u32(stamp >> 32)
+		if i64(sv.ticks) - i64(hit_tick) > i64(GATHER_ASSIST_TICKS) do continue
+		if best_stamp == 0 || stamp > best_stamp {
+			best_stamp = stamp
+			best = slot
+		}
+	}
+	if best_stamp != 0 do g.stats[best].assists += 1
 }
 
 // Read the tick's events and rulings into the waiting-room deathmatch's per-account
@@ -1277,6 +1425,7 @@ gather_summary_of :: proc(sv: ^Server) -> net.Msg_Gather_Summary {
 		st := &g.series_stats[slot]
 		e.kills = u32(max(st.kills, i64(0)))
 		e.deaths = u32(max(st.deaths, i64(0)))
+		e.assists = u32(max(st.assists, i64(0)))
 		e.damage_dealt = u32(max(i64(st.damage_dealt + 0.5), i64(0)))
 		e.damage_taken = u32(max(i64(st.damage_taken + 0.5), i64(0)))
 		e.captures = u32(max(st.captures, i64(0)))
@@ -1291,7 +1440,72 @@ gather_summary_of :: proc(sv: ^Server) -> net.Msg_Gather_Summary {
 		e.dishonour = g.dishonour_received[slot]
 		m.count += 1
 	}
+	m.mvp_slot = gather_mvp_slot(g)
 	return m
+}
+
+// The series MVP: the best of the six series stat lines by
+//
+//   score = 100*kills + 60*assists + 300*captures + 40*flag_grabs + 60*flag_returns
+//         + 0.25*damage_dealt + 25*min(damage_dealt / max(damage_taken, 1), 3) - 30*deaths
+//
+// Ties break by more kills, more assists, more captures, more damage dealt, fewer deaths,
+// then the lower slot. A series with no recorded stats (no players, or every line all zeros
+// in the formula's inputs) has no MVP: GATHER_MVP_NONE.
+gather_mvp_slot :: proc(g: ^Gather) -> u8 {
+	best_slot := -1
+	best_score: f64
+	best: Gather_Map_Stats
+	any_activity := false
+	for i in 0 ..< g.roster_count {
+		slot := g.roster[i]
+		if g.series_accounts[slot] == 0 do continue
+		st := g.series_stats[slot]
+		kills := f64(max(st.kills, 0))
+		deaths := f64(max(st.deaths, 0))
+		assists := f64(max(st.assists, 0))
+		captures := f64(max(st.captures, 0))
+		grabs := f64(max(st.grabs, 0))
+		returns := f64(max(st.returns, 0))
+		damage_dealt := max(st.damage_dealt, 0.0)
+		damage_taken := max(st.damage_taken, 0.0)
+		if kills != 0 || deaths != 0 || assists != 0 || captures != 0 || grabs != 0 || returns != 0 ||
+		   damage_dealt != 0 || damage_taken != 0 {
+			any_activity = true
+		}
+		ratio := damage_dealt / max(damage_taken, 1.0)
+		if ratio > 3.0 do ratio = 3.0
+		score := 100*kills + 60*assists + 300*captures + 40*grabs + 60*returns +
+			0.25*damage_dealt + 25*ratio - 30*deaths
+		better := false
+		if best_slot < 0 {
+			better = true
+		} else if score > best_score {
+			better = true
+		} else if score == best_score {
+			switch {
+			case st.kills != best.kills:
+				better = st.kills > best.kills
+			case st.assists != best.assists:
+				better = st.assists > best.assists
+			case st.captures != best.captures:
+				better = st.captures > best.captures
+			case st.damage_dealt != best.damage_dealt:
+				better = st.damage_dealt > best.damage_dealt
+			case st.deaths != best.deaths:
+				better = st.deaths < best.deaths
+			case:
+				better = int(slot) < best_slot
+			}
+		}
+		if better {
+			best_slot = int(slot)
+			best_score = score
+			best = st
+		}
+	}
+	if best_slot < 0 || !any_activity do return net.GATHER_MVP_NONE
+	return u8(best_slot)
 }
 
 @(private = "file")
@@ -1309,6 +1523,31 @@ gather_broadcast_summary :: proc(sv: ^Server) {
 		bytes := net.build(buf[:], .Gather_Summary, net.msg_gather_summary, &m)
 		if bytes != nil do net.net_send(player.peer, .Gather_Summary, bytes)
 	}
+}
+
+// Whether this player may join the waiting queue now. A queued player always may; an empty
+// queue takes any signed-in player; otherwise the active mode decides: the open queue for
+// all, the host's clan for a clan queue, the host's friends for a friend queue. While a
+// gather is under way the queue is closed.
+@(private = "file")
+gather_queue_eligible :: proc(sv: ^Server, slot: game.Soldier_Id) -> bool {
+	g := &sv.gather
+	player := &sv.players[slot]
+	if g.active || g.phase != .Idle || player.gather_in_match do return false
+	if player.gather_queued do return true
+	if g.queue_count == 0 do return true
+	switch g.queue_kind {
+	case .Open:
+		return true
+	case .Clan:
+		clan_id, has_clan := social_account_clan_id(&g.db, player.account_id)
+		return has_clan && g.queue_clan_id != 0 && clan_id == g.queue_clan_id
+	case .Friends:
+		if player.account_id == 0 do return false
+		host := &sv.players[g.queue[0]]
+		return host.account_id != 0 && social_accounts_friends(&g.db, player.account_id, host.account_id)
+	}
+	return false
 }
 
 @(private = "file")
@@ -1369,6 +1608,16 @@ gather_state_of :: proc(sv: ^Server, slot: game.Soldier_Id) -> net.Msg_Gather_St
 		m.honour_ready = g.honour_ready[slot]
 	}
 	m.honour_ready_count = u8(clamp(gather_honour_ready_count(g), 0, 255))
+	m.queue_kind = g.queue_kind
+	if g.queue_count > 0 {
+		host := g.queue[0]
+		if sv.players[host].joined do m.queue_host = sv.players[host].name
+	}
+	if g.queue_kind == .Clan do m.queue_clan = g.queue_clan
+	m.queue_eligible = gather_queue_eligible(sv, slot)
+	_, in_clan := social_account_clan_id(&g.db, player.account_id)
+	m.can_clan_queue = in_clan
+	m.can_friend_queue = social_account_has_friends(&g.db, player.account_id)
 	return m
 }
 

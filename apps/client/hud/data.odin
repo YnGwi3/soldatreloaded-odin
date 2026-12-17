@@ -19,6 +19,9 @@ Hud_Data :: struct {
 	captures:     [res.Team]i32,
 	flags_home:   [res.Team]bool, // each team's flag at its base, and nobody's
 	paused:       bool,
+	server_paused: bool, // the server's Pause says paused (the idle DM round's pause is not this)
+	pause_by_slot: u8,   // who paused; network.PAUSE_NO_PLAYER for an admin
+	pause_by_name: string, // their name; empty for an admin
 	ended:        bool, // over, its scores standing until the next
 	hostname:     string, // the server's, over the scoreboard
 

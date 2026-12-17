@@ -23,6 +23,7 @@ package hud
 //   draw_feed.odin        the big message, kill feed, console, respawn count, FPS, last shot
 //   draw_chat.odin        the prompt, what is said over heads, the vote's box, the radio
 //   draw_emotes.odin      the emote wheel
+//   draw_pause.odin       the server's pause banner, over the HUD and net graph
 //   draw_status.odin      my ping, whom I watch, the time left, the demo recorded or played
 //   draw_scoreboard.odin  the scoreboard, my weapon stats, who won
 //   draw_minimap.odin     the minimap
@@ -146,7 +147,7 @@ hud_draw :: proc(u: ^ui.Ui, hud: ^Hud, data: ^Hud_Data, minimap: ^draw.Minimap) 
 	draw_team_scores(u, data)
 	z = zoom_around(u, board_anchor(u), by) // who won, the pause's word, the stats and the scoreboard's, where the scoreboard is
 	if data.ended && hud.scoreboard && players(data) > 1 do draw_round_end(u, data, board_bottom)
-	if data.paused do draw_paused(u)
+	if data.paused && !data.server_paused do draw_paused(u)
 	if hud.stats do draw_stats(u, art, feed, data, hud.scoreboard)
 	if hud.scoreboard do draw_scoreboard(u, data, board_bottom)
 	zoom_end(z)
@@ -203,6 +204,15 @@ hud_draw :: proc(u: ^ui.Ui, hud: ^Hud, data: ^Hud_Data, minimap: ^draw.Minimap) 
 	draw_shot(u, feed, data.seconds)
 	zoom_end(z)
 
+	// The server's pause dims the HUD and net graph; the prompt is drawn again over it so
+	// !up can be typed and read while paused. The menus stay above it, so Escape works.
+	draw_pause(u, data)
+	if data.server_paused && data.prompt.mode != .None {
+		z = zoom_around(u, {5, PROMPT_BASELINE}, by)
+		draw_prompt(u, data)
+		zoom_end(z)
+	}
+
 	draw_menus(u, art, menus, data, hud.scoreboard || hud.stats)
 	draw_demo_bar(u, hud, data) // a demo's player bar, under the pointer
 	if menus_any_open(menus) || mine.dead || mute_board { // the scoreboard's mute signs are clicked
@@ -210,7 +220,7 @@ hud_draw :: proc(u: ^ui.Ui, hud: ^Hud, data: ^Hud_Data, minimap: ^draw.Minimap) 
 		draw_pointer(u, art, data)
 		zoom_end(z)
 	} else if demo_bar_shown(hud) do pointer_draw(u, art, data.mouse, data.pointer.color, data.pointer.scale) // the bar's, at the mouse
-	if mute_board && !menus_any_open(menus) do scoreboard_mute_input(hud, u, data)
+	if mute_board && !menus_any_open(menus) && !data.server_paused do scoreboard_mute_input(hud, u, data)
 }
 
 // What the kill feed is drawn about, unscaled: the side it keeps to, at its top.

@@ -117,6 +117,7 @@ kbd {
   border: 1px solid var(--line-strong); color: var(--text); font-weight: 800; font-size: 0.85rem;
 }
 .avatar-big { width: 76px; height: 76px; border-radius: 20px; font-size: 2rem; }
+.avatar-img { display: block; object-fit: cover; }
 .tag {
   display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px;
   border: 1px solid var(--line-strong); background: rgba(255, 255, 255, 0.04);
@@ -294,9 +295,65 @@ details p { margin: 10px 0 0; color: var(--muted); font-size: 0.93rem; }
 .roadmap-card .roadmap-note { margin-top: auto; padding-top: 4px; color: var(--faint); font-size: 0.78rem; }
 .status-badge { display: inline-flex; align-items: center; flex: none; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line-strong); background: rgba(255, 255, 255, 0.04); font-size: 0.66rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
 .status-next { color: var(--green); border-color: rgba(61, 220, 151, 0.35); background: rgba(61, 220, 151, 0.1); }
+.status-shipped { color: var(--green); border-color: rgba(61, 220, 151, 0.35); background: rgba(61, 220, 151, 0.1); }
 .status-progress { color: var(--accent); border-color: rgba(246, 189, 65, 0.35); background: rgba(246, 189, 65, 0.1); }
 .status-planned { color: var(--muted); }
 .status-insights { color: var(--cyan); border-color: rgba(76, 201, 240, 0.35); background: rgba(76, 201, 240, 0.1); }
+
+/* Social and profile settings */
+.social-layout { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.65fr); gap: 20px; align-items: start; }
+.social-aside { display: grid; gap: 16px; }
+.social-aside .panel p:last-of-type { margin-bottom: 0; }
+.social-aside .panel .button { margin-top: 4px; }
+.profile-form label, .social-form label { display: block; margin: 14px 0 6px; color: var(--text); font-size: 0.83rem; font-weight: 700; }
+.profile-form input[type="text"], .profile-form input[type="file"], .profile-form select, .profile-form textarea,
+.social-form input[type="text"], .social-inline-form input[type="text"] {
+  width: 100%; padding: 11px 12px; border: 1px solid var(--line-strong); border-radius: 9px;
+  background: var(--bg-2); color: var(--text); font: inherit; font-size: 0.95rem;
+}
+.profile-form textarea { resize: vertical; min-height: 96px; }
+.profile-form input[type="file"] { padding: 8px; }
+.profile-form input:focus, .profile-form select:focus, .profile-form textarea:focus,
+.social-form input:focus, .social-inline-form input:focus { outline: 2px solid rgba(246, 189, 65, 0.55); outline-offset: 1px; border-color: var(--accent); }
+.profile-form .button { margin-top: 20px; }
+.profile-form h3 { margin: 0 0 12px; }
+.form-rule { border: 0; border-top: 1px solid var(--line); margin: 24px 0 18px; }
+.avatar-row { display: flex; align-items: flex-start; gap: 18px; }
+.avatar-row > div { flex: 1; min-width: 0; }
+.avatar-row > div > label:first-child { margin-top: 0; }
+.check-label { display: flex !important; align-items: center; gap: 8px; margin-top: 12px !important; color: var(--muted) !important; font-weight: 600 !important; cursor: pointer; }
+.check-label input { width: auto; margin: 0; }
+.form-notice { margin: 0 0 14px; padding: 10px 12px; border: 1px solid rgba(61, 220, 151, 0.4); background: rgba(61, 220, 151, 0.1); border-radius: 8px; color: #9df0c9; font-size: 0.88rem; }
+.social-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.social-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; }
+.social-card h2 { font-size: 1.3rem; margin: 0; }
+.social-card h3 { margin: 18px 0 8px; font-size: 0.95rem; color: var(--muted); }
+.social-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.social-head h2 { margin: 0; }
+.social-head .text-link { font-size: 0.85rem; }
+.social-card p { color: var(--muted); font-size: 0.9rem; }
+.social-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.social-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255, 255, 255, 0.02); }
+.social-inline-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; }
+.social-inline-form input[type="text"] { flex: 1 1 160px; width: auto; min-width: 0; }
+.social-inline-form .button { flex: none; margin: 0; }
+.social-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.social-actions form { margin: 0; }
+.social-actions .button { margin: 0; }
+.social-player { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; }
+.social-player .avatar { width: 28px; height: 28px; border-radius: 8px; font-size: 0.75rem; }
+.social-player .avatar-img { width: 28px; height: 28px; border-radius: 8px; }
+.clan-row { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.clan-tag { font-family: var(--mono); font-size: 0.82rem; color: var(--accent); font-weight: 700; }
+.faction-tag { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line-strong); background: rgba(255, 255, 255, 0.04); font-size: 0.68rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; }
+.faction-communists { color: var(--red); border-color: rgba(255, 97, 112, 0.35); background: rgba(255, 97, 112, 0.1); }
+.faction-fascists { color: var(--bravo); border-color: rgba(88, 166, 255, 0.35); background: rgba(88, 166, 255, 0.1); }
+.faction-none { color: var(--muted); }
+.empty-inline { margin: 4px 0 0; color: var(--muted); font-size: 0.9rem; }
+.about-panel { margin-bottom: 38px; }
+.about-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 8px; }
+.about-head h2 { margin: 0; }
+.about-panel .stat-list dd { overflow-wrap: anywhere; }
 
 /* Profile */
 .profile-head { display: flex; align-items: center; gap: 20px; }
@@ -414,6 +471,7 @@ details p { margin: 10px 0 0; color: var(--muted); font-size: 0.93rem; }
   .toc { position: static; }
   .toc ol { grid-template-columns: 1fr 1fr; }
   .download-grid { grid-template-columns: 1fr; }
+  .social-layout { grid-template-columns: 1fr; }
   .metric-grid { grid-template-columns: repeat(2, 1fr); }
   .footer-inner { grid-template-columns: 1fr 1fr; }
   .footer-note { grid-column: 1 / -1; }
@@ -442,6 +500,8 @@ details p { margin: 10px 0 0; color: var(--muted); font-size: 0.93rem; }
   .fact-grid { grid-template-columns: 1fr 1fr; }
   .role-grid, .map-list { grid-template-columns: 1fr; }
   .roadmap-grid { grid-template-columns: 1fr; }
+  .social-grid { grid-template-columns: 1fr; }
+  .avatar-row { flex-direction: column; }
   .player-grid { grid-template-columns: 1fr; }
   .metric-grid { grid-template-columns: 1fr 1fr; }
   .profile-head { flex-wrap: wrap; }

@@ -287,6 +287,7 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 
 	player := &sv.players[slot]
 	player^ = {peer = peer, joined = true, hwid = hwid, admin = lists.lists_admin(&sv.lists, host), muted = lists.lists_muted(&sv.lists, host, utils.short_string_text(&hwid))}
+	sv.pause_used[slot] = false // a new occupant has its own one pause this round
 	name := m.name if m.name.length != 0 else utils.short_string(24, "Player")
 	if sv.gather.enabled {
 		player.account_id = account.id
@@ -315,6 +316,9 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 	if sv.gather.enabled do gather_hello(sv, slot)
 	log.infof("%s joined as %d from %s", utils.short_string_text(&player.name), slot, lists.whom_text(host, utils.short_string_text(&hwid)))
 	if sv.hooks.joined != nil do sv.hooks.joined(sv.hooks.user, slot)
+	// After its Welcome and Map (and the gather state), so the client doesn't clear this as
+	// part of starting the map: a player joining a paused round is told it stands.
+	if server_paused(sv) do pause_tell(sv, peer)
 }
 
 // A player's soldier on `team`: alive on its spawn, or a spectator, present on the
@@ -362,6 +366,7 @@ leave :: proc(sv: ^Server, peer: net.Peer) {
 	name := utils.short_string_text(&kept)
 	joined, why := player.joined, player.kick_why
 	if sv.gather.enabled do gather_player_left(sv, slot)
+	pause_player_left(sv, slot)
 	player^ = {}
 	if !joined do return
 	announce_leave(sv, name, team, why)

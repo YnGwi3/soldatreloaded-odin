@@ -77,6 +77,9 @@ Line :: struct {
 	guns_off:    res.Weapon_Set, // the guns the server gives nobody, as the Map said
 	rope:        bool, // the rope gear is allowed, as the Map said
 	time_left:   i32, // the round's clock in ticks, as the Map said
+	paused:      bool, // the server's Pause message: a player or an admin paused the game
+	pause_by_slot: u8, // who paused, or network.PAUSE_NO_PLAYER for an admin
+	pause_by_name: network.Name, // their name; empty for an admin
 	map_dir:     string, // where the round's map was found: the data's, or the downloads'
 	mapped:      bool, // a Map not yet taken (line_take_map)
 	fetch:       Fetch, // the round's map, while it comes from the server
@@ -116,6 +119,14 @@ line_shutdown :: proc(n: ^Line) {
 	network.net_shutdown()
 }
 
+// No pause, and no pauser.
+@(private = "file")
+line_clear_pause :: proc(n: ^Line) {
+	n.paused = false
+	n.pause_by_slot = network.PAUSE_NO_PLAYER
+	n.pause_by_name = {}
+}
+
 // The line to `address` (host:port, the port the game's own if none), saying `hello`
 // once it is up. A line already open is closed first.
 line_connect :: proc(n: ^Line, address: string, hello: network.Msg_Hello) {
@@ -142,6 +153,7 @@ line_connect :: proc(n: ^Line, address: string, hello: network.Msg_Hello) {
 	n.gather_pool_known = false
 	n.gather_summary = {}
 	n.gather_summary_known = false
+	line_clear_pause(n)
 	sa.clear(&n.inbox)
 	utils.short_string_set(&n.address, fmt.tprintf("%s:%d", host, port))
 	say(n, .Plain, "Connecting to %s...", utils.short_string_text(&n.address))
@@ -165,6 +177,7 @@ target_join :: proc(address, password: string, allocator := context.temp_allocat
 }
 
 line_disconnect :: proc(n: ^Line) {
+	line_clear_pause(n)
 	if n.playback {
 		n.playback = false
 		n.state = .Off
@@ -261,6 +274,7 @@ line_play :: proc(n: ^Line, slot: sim.Soldier_Id) {
 	n.gather_pool_known = false
 	n.gather_summary = {}
 	n.gather_summary_known = false
+	line_clear_pause(n)
 	n.vote_seq = 0
 	n.hostname = {}
 	sa.clear(&n.inbox)
@@ -431,6 +445,7 @@ heard :: proc(n: ^Line, game: ^sim.Game, data: []u8) {
 		n.rope = m.rope
 		n.time_left = i32(min(m.time_left, u32(max(i32))))
 		n.texts = {} // the new world has none of the old's
+		line_clear_pause(n) // a stale pause does not outlive its map; a Pause follows if one is on
 		network.client_stream_reset(&n.stream, m.round)
 		// the world is made of the map here, or of the server's once it has come, and its
 		// own art with it; a demo plays on whatever copy of its map is here
@@ -473,6 +488,17 @@ heard :: proc(n: ^Line, game: ^sim.Game, data: []u8) {
 		if !network.buffer_done(&b) do return
 		n.gather_summary = m
 		n.gather_summary_known = true
+	case .Pause:
+		m: network.Msg_Pause
+		network.msg_pause(&b, &m)
+		if !network.buffer_done(&b) do return
+		if m.paused {
+			n.paused = true
+			n.pause_by_slot = m.by_slot
+			n.pause_by_name = m.by_name
+		} else {
+			line_clear_pause(n)
+		}
 	case .Map_Reply:
 		m: network.Msg_Map_Reply
 		network.msg_map_reply(&b, &m)

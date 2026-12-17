@@ -25,7 +25,10 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   waiting-room deathmatch: random five-minute maps (Rok, Jungle, Arena, Arena2, Arena3),
   no kill limit, teamless, and saved to a separate deathmatch ranking. After a gather
   the six players give honour and dishonour on a gostek grid, then see a team and player
-  stats screen; a separate Honour score appears on the leaderboard.
+  stats screen with assists and an MVP; a separate Honour score appears on the
+  leaderboard. Players can pause once per map with `!p` and only the pauser can `!up`.
+  The queue can be started as Open, Clan or Friends; friends and clan members can chat
+  in game with `/f` and `/c`.
 - **The client** has its main menu, Offline Play against bots, and online play: the
   server browser, joining by address or by a link
   (`soldatreloaded://join/host:port[/password]`, which a release's game makes its own as
@@ -34,12 +37,15 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   to an account, shows the player's record and joins the gather queue; the gather panel
   over a match runs the queue, map vote, honour grid and post-gather stats screen. A
   **Deathmatch** toggle in the queue panel and on the Gather page joins the waiting-room
-  free-for-all without leaving the queue. Games are recorded as demos and played back.
+  free-for-all without leaving the queue. The Open/Clan/Friends queue choices and the
+  shared pause overlay are in the same panels. Games are recorded as demos and played
+  back.
 - **The platform** (`platform/`) is the website and account API: registration and login
   with salted password hashes and bearer sessions, MMR profiles and ratios, the
   tutorial, the roadmap, the leaderboard (gather MMR with an Honour column, plus a
   separate kills-ranked deathmatch ladder), downloads and the server-list lobby. It
-  shares one SQLite database with the gather server.
+  also has profile settings (faction, gender, hobbies and a picture) and a `/social`
+  page for clans and friends. It shares one SQLite database with the gather server.
 - **Releases** are built and published by tagging (docs/git.md), each package with a
   manifest of its files. **The launcher** keeps a player's install at the newest
   release by them, then opens the game on the Gather page (or Online play, Offline play
@@ -105,6 +111,11 @@ are required for gathers and optional for public servers. The launcher chooses t
 the game opens on: Gather (the default), Online play, Offline play or the player editor.
 While the gather queue is open, choose **Join deathmatch** on the Gather page or in the
 queue panel to play the waiting-room free-for-all; your queue place is kept.
+
+Profile settings are at `https://soldat.c0ns.gripe/settings/profile`; clans, friends and
+your faction are managed at `https://soldat.c0ns.gripe/social`. In game, `!p`/`!up`
+pause and resume (once per player per map), `/f <message>` talks to online friends and
+`/c <message>` to online clan members.
 
 The whole stack deploys with `docker compose up -d --build` behind Caddy on
 `soldat.c0ns.gripe`; see [docs/deploy.md](docs/deploy.md) and

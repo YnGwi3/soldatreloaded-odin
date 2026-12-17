@@ -15,8 +15,11 @@
       <li><a href="#format">Format at a glance</a></li>
       <li><a href="#setup">Account and setup</a></li>
       <li><a href="#queue">Queue and teams</a></li>
+      <li><a href="#queues">Clan and friend queues</a></li>
       <li><a href="#voting">Map voting</a></li>
       <li><a href="#after-gather">Honour and stats</a></li>
+      <li><a href="#social">Factions, clans and friends</a></li>
+      <li><a href="#pause">Pausing</a></li>
       <li><a href="#ctf">How a map plays</a></li>
       <li><a href="#movement">Movement</a></li>
       <li><a href="#aim">Aiming</a></li>
@@ -81,6 +84,17 @@
       </ul>
     </section>
 
+    <section id="queues">
+      <h2>Clan and friend queues</h2>
+      <p>The first signed-in player in an empty queue chooses its mode: <strong>Open</strong>, <strong>Clan</strong> or <strong>Friends</strong>. The queue panel and the Gather page show the mode and offer the starts you are eligible for.</p>
+      <ul class="check-list">
+        <li><strong>Open queue.</strong> Anyone signed in can join, as before.</li>
+        <li><strong>Clan queue.</strong> The starter must be in a clan; only members of that clan can join. The queue shows the clan name.</li>
+        <li><strong>Friend queue.</strong> The starter must have at least one friend; only the starter's friends can join. The first queued player is the host, shown in the panel.</li>
+        <li><strong>One queue at a time.</strong> While a clan or friend queue is waiting, only eligible players can join it. Six eligible players start a normal gather with MMR-balanced teams; if the queue empties, it resets to Open. If the host leaves, the next queued player becomes host.</li>
+      </ul>
+    </section>
+
     <section id="voting">
       <h2>Map voting</h2>
       <p>Map choice belongs to the team whose turn it is. A one-minute vote window opens for map one (Alpha) and then map two (Bravo). During your team's window, a voting panel appears over the game. Select a map to cast your vote; you may change it any time before the timer reaches zero.</p>
@@ -102,8 +116,24 @@
         <li><strong>Everyone ready moves on early.</strong> Otherwise the screen waits for the 45-second timer. Picks still count if the timer runs out.</li>
         <li><strong>Honour score.</strong> The <a href="/leaderboard">leaderboard</a> has a separate Honour column: honours received minus dishonours received. Your profile lists both counts. Honour never changes MMR.</li>
       </ul>
-      <p>The <strong>stats screen</strong> follows for 30 seconds. It shows the series score and maps, each team's totals, and every player's totals across the series: kills, deaths, K/D, damage dealt and taken, captures, flag grabs and returns, headshots, accuracy, and the honour and dishonour they received. Use it to see where the game was won and who did the dirty work. MVP selection is coming later; see the <a href="/roadmap">roadmap</a>.</p>
+      <p>The <strong>stats screen</strong> follows for 30 seconds. It shows the series score and maps, each team's totals, and every player's totals across the series: kills, deaths, assists, K/D, damage dealt and taken, captures, flag grabs and returns, headshots, accuracy, and the honour and dishonour they received. An <strong>assist</strong> goes to the most recent teammate who damaged a victim shortly before that victim was killed. The screen also selects the gather's <strong>MVP</strong> and highlights their row: the highest score from kills, assists, captures, flag grabs and returns, damage (including a damage-ratio bonus), with a penalty for deaths. Use it to see where the game was won and who did the dirty work.</p>
       <p>Leaving after the series is decided does not void the gather. The queue reopens when the stats screen ends, and the waiting room returns to a paused deathmatch map.</p>
+    </section>
+
+    <section id="social">
+      <h2>Factions, clans and friends</h2>
+      <p>Your profile lives on the website. At <a href="/settings/profile">Profile settings</a> you choose a <strong>faction</strong> (Communists or Fascists), write your gender and hobbies, and add a profile picture. Everyone is welcome: Soldat Reloaded is <strong>LGBTQIA+ friendly</strong>.</p>
+      <p>At the <a href="/social">Social page</a> you can create a clan (name and short tag), join an existing clan, and manage friends. A clan belongs to its owner's faction and only players of that faction can join it; one account is in at most one clan, up to 12 members. The owner can disband, members can leave, and you must leave a clan before changing faction. Friends are mutual (send a request, accept or decline) and can be in either faction.</p>
+      <ul class="check-list">
+        <li><strong>Friend chat in game:</strong> type <code>/f your message</code> in chat. Your online friends on that server see it, marked <code>[friends]</code>.</li>
+        <li><strong>Clan chat in game:</strong> type <code>/c your message</code>. Your online clan members see it, marked <code>[clan]</code>.</li>
+        <li>Only signed-in players on the gather server have social chat; friends or clan members on other servers or offline do not receive it.</li>
+      </ul>
+    </section>
+
+    <section id="pause">
+      <h2>Pausing a game</h2>
+      <p>Any player can pause once per map by typing <code>!p</code> in chat. The game freezes for everyone and a pause overlay shows who paused. Only the player who paused can resume it, by typing <code>!up</code>; everyone else is told who can unpause. Spectators and bots cannot pause. Each player gets one pause per map, so use it when it matters. Admins can still pause and unpause with their own commands.</p>
     </section>
 
     <section id="ctf">
@@ -223,7 +253,7 @@
       </details>
       <details>
         <summary>Is there voice chat built in?</summary>
-        <p>The game has text chat, radio calls and the scoreboard mute tools. For voice, use whatever voice chat your group already has open alongside the game.</p>
+        <p>Not yet. In-game voice chat is on the <a href="/roadmap">roadmap</a>: in the lobby and deathmatch everyone will be able to talk with everyone, while in team games only teammates will hear each other. For now the game has text chat, radio calls and the scoreboard mute tools; use whatever voice chat your group already has open alongside the game.</p>
       </details>
       <details>
         <summary>My stats are not updating.</summary>
@@ -231,7 +261,11 @@
       </details>
       <details>
         <summary>What is coming next?</summary>
-        <p>The <a href="/roadmap">roadmap</a> lists what is being built and what is planned: rope and shuriken in gathers, the honour system and stats screen, MVP selection, clans and friends, waiting-room run and climb modes, new weapons and more.</p>
+        <p>The <a href="/roadmap">roadmap</a> lists what has shipped and what is still coming: rope and shuriken in gathers, the admin panel, new weapons, in-game voice chat, waiting-room run and climb modes and more.</p>
+      </details>
+      <details>
+        <summary>How do I pause or talk to friends in game?</summary>
+        <p>Type <code>!p</code> to pause once per map and <code>!up</code> to resume if you are the pauser. Type <code>/f message</code> to talk to online friends and <code>/c message</code> to online clan members. Manage friends, your clan, faction and profile on the website's <a href="/social">Social</a> page and <a href="/settings/profile">Profile settings</a>.</p>
       </details>
     </section>
   </article>

@@ -10,8 +10,9 @@ import res "../../core/resources"
 import "../../core/utils"
 
 // Chat: a player's line relayed to everyone, or its team, with the sender's slot. A
-// line beginning with '/' is a command: a vote, a team, a taunt, an admin's order, or
-// a script's; it is answered and reaches nobody else.
+// line beginning with '/' is a command: a vote, a team, a taunt, an admin's order, social
+// chat or a script's; it is answered and reaches nobody else. A line beginning with '!'
+// may be a pause command (!p, !up); any other '!' line is chat as before.
 
 // A line said by the player in `slot`.
 chat :: proc(sv: ^Server, slot: game.Soldier_Id, e: ^net.Event) {
@@ -43,6 +44,11 @@ chat :: proc(sv: ^Server, slot: game.Soldier_Id, e: ^net.Event) {
 	sv.chat_hold = false
 	defer if heard do chat_release(sv)
 	if kept do return
+	// !p / !up: a player's pause commands, answered here and not relayed. Any other '!'
+	// line falls through to ordinary chat (and to scripts, which heard it above).
+	if strings.has_prefix(text, "!") {
+		if pause_command(sv, slot, text[1:]) do return
+	}
 	if strings.has_prefix(text, "/") {
 		if !admin_command(sv, slot, text[1:]) do player_command(sv, slot, text[1:])
 		return
@@ -93,11 +99,18 @@ next_word :: proc(text: string) -> (word, rest: string) {
 	return word, strings.trim_left(rest, " ")
 }
 
-// A command said in the chat: team <n>, votemap <map>, votekick <player> [reason], yes,
-// no, the taunts, kill; else a script's, if it has one by that name.
+// A command said in the chat, the first word in any case: team <n>, votemap <map>,
+// votekick <player> [reason], yes, no, the taunts, kill, dm, friend chat
+// (f/friends <message>) and clan chat (c/clan <message>); else a script's, if it has one
+// by that name. A leading '!' is handed to the pause commands too, so /!p and /!up work as
+// well as the plain !p and !up forms chat.odin intercepts above.
 player_command :: proc(sv: ^Server, slot: game.Soldier_Id, text: string) {
+	if strings.has_prefix(text, "!") {
+		if pause_command(sv, slot, text[1:]) do return
+	}
 	word, rest := next_word(text)
-	switch word {
+	lower := strings.to_lower(word, context.temp_allocator)
+	switch lower {
 	case "team":
 		team_command(sv, slot, rest)
 	case "votemap", "votekick", "yes", "no":
@@ -115,7 +128,11 @@ player_command :: proc(sv: ^Server, slot: game.Soldier_Id, text: string) {
 		// the body apart
 		soldier := &sv.game.world.soldiers[slot]
 		if !soldier.active || soldier.vitals.dead do return
-		sv.suicides[slot] = word == "brutalkill"
+		sv.suicides[slot] = lower == "brutalkill"
+	case "f", "friends":
+		social_friends_chat(sv, slot, rest)
+	case "c", "clan":
+		social_clan_chat(sv, slot, rest)
 	case:
 		if sv.hooks.command != nil && sv.hooks.command(sv.hooks.user, slot, text) do return
 		tell(sv, slot, fmt.tprintf("Unknown command: /%s", word))

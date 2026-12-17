@@ -9,8 +9,39 @@ var (
 	ErrUsernameTaken = errors.New("username is already taken")
 	ErrNotFound      = errors.New("not found")
 	ErrSessionGone   = errors.New("session has expired")
+
+	// Profile customisation.
+	ErrInvalidFaction = errors.New("faction must be empty, communists or fascists")
+	ErrGenderTooLong  = errors.New("gender must be at most 40 characters")
+	ErrHobbiesTooLong = errors.New("hobbies must be at most 200 characters")
+	ErrAvatarType     = errors.New("avatar must be a PNG, JPEG or WebP image")
+	ErrAvatarTooLarge = errors.New("avatar must be at most 512 KiB")
+
+	// Clans.
+	ErrInvalidClanName     = errors.New("clan name must be 3 to 32 characters")
+	ErrInvalidClanTag      = errors.New("clan tag must be 2 to 6 characters A-Z or 0-9")
+	ErrClanNameTaken       = errors.New("clan name is already taken")
+	ErrClanTagTaken        = errors.New("clan tag is already taken")
+	ErrClanFactionRequired = errors.New("choose a faction before creating or joining a clan")
+	ErrClanFactionMismatch = errors.New("you can only join a clan of your own faction")
+	ErrClanFactionLocked   = errors.New("you are in a clan; leave or disband it before changing faction")
+	ErrAlreadyInClan       = errors.New("you are already in a clan")
+	ErrNotInClan           = errors.New("you are not in a clan")
+	ErrClanFull            = errors.New("clan is full")
+	ErrClanNotFound        = errors.New("no clan has that tag or name")
+	ErrOwnerCannotLeave    = errors.New("the clan owner must disband the clan instead of leaving")
+	ErrNotClanOwner        = errors.New("only the clan owner can disband the clan")
+
+	// Friends.
+	ErrCannotFriendSelf = errors.New("you cannot add yourself as a friend")
+	ErrPlayerNotFound   = errors.New("no player by that name")
+	ErrRequestNotFound  = errors.New("friend request is no longer pending")
 )
 
 func isUniqueErr(err error) bool {
 	return err != nil && strings.Contains(strings.ToLower(err.Error()), "unique constraint")
+}
+
+func isForeignKeyErr(err error) bool {
+	return err != nil && strings.Contains(strings.ToLower(err.Error()), "foreign key constraint")
 }

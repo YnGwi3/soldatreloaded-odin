@@ -46,6 +46,10 @@ GTest_Client :: struct {
 	pool:        net.Msg_Gather_Pool,
 	has_summary: bool,
 	summary:     net.Msg_Gather_Summary,
+	has_pause:   bool,
+	pause:       net.Msg_Pause,
+	pauses:      int,
+	chat_lines:  sa.Small_Array(32, net.Msg_Chat),
 	maps:        int,
 	map_mode:    game.Game_Mode,
 	map_limit:   u16,
@@ -116,10 +120,25 @@ gtest_pump_client :: proc(c: ^GTest_Client) {
 				net.msg_gather_summary(&b, &m)
 				c.summary = m
 				c.has_summary = true
-			case .Chat, .Weapons, .Snapshot, .Text, .Vote, .Map_Change, .Map_Art, .Map_Part, .Map_Reply:
+			case .Chat:
+				m: net.Msg_Chat
+				net.msg_chat(&b, &m)
+				sa.append(&c.chat_lines, m)
+			case .Pause:
+				m: net.Msg_Pause
+				net.msg_pause(&b, &m)
+				c.pause = m
+				c.has_pause = true
+				c.pauses += 1
+			case .Weapons, .Snapshot, .Text, .Vote, .Map_Change, .Map_Art, .Map_Part, .Map_Reply:
 			}
 		}
 	}
+}
+
+gtest_say :: proc(c: ^GTest_Client, text: string) {
+	m := net.Msg_Chat{text = utils.short_string(128, text)}
+	net.net_send_message(c.link.peer, .Chat, net.msg_chat, &m)
 }
 
 gtest_action :: proc(c: ^GTest_Client, action: net.Gather_Action, map_index: u8, target: u8 = 0) {
@@ -294,13 +313,15 @@ gather_flow :: proc(t: ^testing.T) {
 	testing.expect_value(t, sv.gather.map_number, 1)
 	testing.expect_value(t, sv.gather.map_picks[0], net.Gather_Side.Alpha)
 
-	// Inject one tick of events for AlphaOne (roster slot 0) and BravoOne (slot 3), so
-	// the per-player map stats have something to write.
-	alpha0, bravo0 := alpha_slots[0], bravo_slots[0]
+	// Inject one tick of events for AlphaOne (roster slot 0), its teammate AlphaTwo (slot
+	// 1) and BravoOne (slot 3), so the per-player map stats have something to write.
+	// AlphaTwo damages BravoOne before AlphaOne finishes him: AlphaTwo gets the assist.
+	alpha0, alpha1, bravo0 := alpha_slots[0], alpha_slots[1], bravo_slots[0]
 	sa.clear(&sv.game.output.events)
 	sa.clear(&sv.game.output.rulings)
 	sa.push_back(&sv.game.output.events, game.Fired{soldier = alpha0, weapon = .AK74})
 	sa.push_back(&sv.game.output.events, game.Flag_Drop{soldier = bravo0})
+	sa.push_back(&sv.game.output.rulings, game.Damage{attacker = alpha1, target = bravo0, weapon = .AK74, amount = 10, part = 1, health_before = 100})
 	sa.push_back(&sv.game.output.rulings, game.Damage{attacker = alpha0, target = bravo0, weapon = .AK74, amount = 70, part = 1, health_before = 100})
 	sa.push_back(&sv.game.output.rulings, game.Kill{killer = alpha0, target = bravo0, weapon = .AK74, part = 0})
 	sa.push_back(&sv.game.output.rulings, game.Flag_Grab{soldier = alpha0})
@@ -308,10 +329,13 @@ gather_flow :: proc(t: ^testing.T) {
 	sa.push_back(&sv.game.output.rulings, game.Flag_Return{returner = alpha0})
 	gather_observe_tick(sv)
 	testing.expect_value(t, sv.gather.stats[alpha0].kills, i64(1))
+	testing.expect_value(t, sv.gather.stats[alpha0].assists, i64(0))
 	testing.expect_value(t, sv.gather.stats[alpha0].damage_dealt, f64(70))
 	testing.expect_value(t, sv.gather.stats[alpha0].captures, i64(1))
+	testing.expect_value(t, sv.gather.stats[alpha1].assists, i64(1))
+	testing.expect_value(t, sv.gather.stats[alpha1].damage_dealt, f64(10))
 	testing.expect_value(t, sv.gather.stats[bravo0].deaths, i64(1))
-	testing.expect_value(t, sv.gather.stats[bravo0].damage_taken, f64(70))
+	testing.expect_value(t, sv.gather.stats[bravo0].damage_taken, f64(80))
 	testing.expect_value(t, sv.gather.stats[bravo0].drops, i64(1))
 
 	// Alpha takes map 1 at the capture limit. Bravo's vote for map 2 opens.
@@ -474,7 +498,7 @@ gather_flow :: proc(t: ^testing.T) {
 
 	summary := c0.summary
 	testing.expect_value(t, summary.count, u8(6))
-	found_alpha0, found_bravo0 := false, false
+	found_alpha0, found_alpha1, found_bravo0 := false, false, false
 	for i in 0 ..< int(summary.count) {
 		e := summary.players[i]
 		testing.expect_value(t, e.honour, u8(1))
@@ -483,6 +507,7 @@ gather_flow :: proc(t: ^testing.T) {
 			found_alpha0 = true
 			testing.expect_value(t, e.kills, u32(1))
 			testing.expect_value(t, e.deaths, u32(1))
+			testing.expect_value(t, e.assists, u32(0))
 			testing.expect_value(t, e.damage_dealt, u32(70))
 			testing.expect_value(t, e.damage_taken, u32(40))
 			testing.expect_value(t, e.captures, u32(1))
@@ -491,23 +516,39 @@ gather_flow :: proc(t: ^testing.T) {
 			testing.expect_value(t, e.headshots, u32(1))
 			testing.expect_value(t, e.shots_fired, u32(1))
 		}
+		if e.slot == u8(alpha1) {
+			found_alpha1 = true
+			testing.expect_value(t, e.assists, u32(1))
+			testing.expect_value(t, e.kills, u32(0))
+			testing.expect_value(t, e.deaths, u32(0))
+			testing.expect_value(t, e.damage_dealt, u32(10))
+			testing.expect_value(t, e.damage_taken, u32(0))
+		}
 		if e.slot == u8(bravo0) {
 			found_bravo0 = true
 			testing.expect_value(t, e.kills, u32(1))
 			testing.expect_value(t, e.deaths, u32(1))
+			testing.expect_value(t, e.assists, u32(0))
 			testing.expect_value(t, e.damage_dealt, u32(40))
-			testing.expect_value(t, e.damage_taken, u32(70))
+			testing.expect_value(t, e.damage_taken, u32(80))
 			testing.expect_value(t, e.flag_drops, u32(1))
 			testing.expect_value(t, e.shots_fired, u32(1))
 		}
 	}
-	testing.expect(t, found_alpha0 && found_bravo0, "the summary covers the series' recorded stats")
+	testing.expect(t, found_alpha0 && found_alpha1 && found_bravo0, "the summary covers the series' recorded stats")
+	// AlphaOne's kill, capture, grab, return and damage beat AlphaTwo's assist; the MVP is
+	// the server's pick and travels in the summary every client got.
+	testing.expect_value(t, summary.mvp_slot, u8(alpha0))
+	for c in clients do testing.expectf(t, c.summary.mvp_slot == u8(alpha0), "%s received the MVP slot", c.name)
 
 	// After the results have stood, the gather server returns to an open queue.
 	sv.gather.deadline = sv.ticks
 	gtest_pump(sv, live, 8)
 	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Idle)
 	testing.expect(t, !sv.gather.active)
+	// Returning to idle resets the queue to an empty open one.
+	testing.expect_value(t, sv.gather.queue_kind, net.Gather_Queue_Kind.Open)
+	testing.expect_value(t, sv.gather.queue_clan.length, u8(0))
 	for c in clients {
 		by_slot := sv.players[c.slot]
 		testing.expect_value(t, by_slot.team, res.Team.Spectator)
@@ -518,6 +559,8 @@ gather_flow :: proc(t: ^testing.T) {
 	gtest_pump(sv, live, 12)
 	testing.expect_value(t, sv.gather.queue_count, 1)
 	testing.expect(t, sv.players[clients[0].slot].gather_queued)
+	testing.expect_value(t, clients[0].state.queue_kind, net.Gather_Queue_Kind.Open)
+	testing.expect_value(t, utils.short_string_text(&clients[0].state.queue_host), "AlphaOne")
 }
 
 // A 2-0 ends the series after two maps, and a player who leaves the next gather before

@@ -3,11 +3,11 @@
 <section class="page-head page-head-player">
   <div class="wrap">
     <div class="profile-head">
-      <span class="avatar avatar-big">{{initial $p.Account.Username}}</span>
+      {{if $p.AvatarURL}}<img class="avatar avatar-big avatar-img" src="{{$p.AvatarURL}}" alt="{{$p.Account.Username}} avatar" width="76" height="76">{{else}}<span class="avatar avatar-big">{{initial $p.Account.Username}}</span>{{end}}
       <div class="profile-title">
         <p class="eyebrow">Player profile</p>
         <h1>{{$p.Account.Username}}{{if and .Account (eq .Account.ID $p.Account.ID)}} <span class="you-tag">you</span>{{end}}</h1>
-        <p class="profile-meta">Joined {{date $p.Account.CreatedAt}} · {{$p.Account.MMRGames}} rated gather{{if ne $p.Account.MMRGames 1}}s{{end}}</p>
+        <p class="profile-meta">Joined {{date $p.Account.CreatedAt}} · {{$p.Account.MMRGames}} rated gather{{if ne $p.Account.MMRGames 1}}s{{end}}{{if $p.Faction}} · <span class="faction-tag faction-{{$p.Faction}}">{{faction $p.Faction}}</span>{{end}}{{if $p.Clan}} · <span class="clan-tag">[{{$p.Clan.Tag}}]</span> {{$p.Clan.Name}}{{end}}</p>
       </div>
       <div class="mmr-badge">
         <span>MMR</span>
@@ -67,6 +67,19 @@
         </dl>
       </section>
     </div>
+
+    <section class="panel about-panel">
+      <div class="about-head">
+        <h2>About</h2>
+        {{if and .Account (eq .Account.ID $p.Account.ID)}}<a class="button button-ghost button-small" href="/settings/profile">Edit profile settings</a>{{end}}
+      </div>
+      <dl class="stat-list">
+        <div><dt>Faction</dt><dd>{{if $p.Faction}}{{faction $p.Faction}}{{else}}No faction yet{{end}}</dd></div>
+        <div><dt>Clan</dt><dd>{{if $p.Clan}}[{{$p.Clan.Tag}}] {{$p.Clan.Name}} · {{clanRole $p.Clan.Role}}{{else}}No clan{{end}}</dd></div>
+        <div><dt>Gender</dt><dd>{{if $p.Gender}}{{$p.Gender}}{{else}}—{{end}}</dd></div>
+        <div><dt>Hobbies</dt><dd>{{if $p.Hobbies}}{{$p.Hobbies}}{{else}}—{{end}}</dd></div>
+      </dl>
+    </section>
 
     <section class="recent deathmatch">
       <div class="section-head">

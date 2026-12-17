@@ -122,6 +122,9 @@ Server :: struct {
 	chat_hold:   bool,                     // a script hears a player's line: the server's chat held until the line has gone (chat_release)
 	chat_held:   [dynamic]Held_Chat,       // and what it held, in order
 	texts:       [net.Text_Place][net.TEXT_LAYERS]Maybe(Kept_Text), // a script's texts shown to everyone, for whoever joins (texts.odin)
+	pause_owner: Maybe(Slot),              // the player whose !p paused the round; nil for an admin's or the waiting room's pause (pause.odin)
+	pause_dm:    bool,                     // the waiting-room deathmatch paused itself for lack of a second player
+	pause_used:  [MAX_PLAYERS]bool,        // this round's !p already spent, per slot
 	gather:      Gather,                   // the gather, when started with -gather (gather.odin)
 }
 
@@ -265,9 +268,34 @@ server_change_map :: proc(sv: ^Server, map_name: string) {
 	sv.next_round = true
 }
 
-// Paused, nothing moves and the clock stands; true if the state changed.
+// Paused, nothing moves and the clock stands; true if the state changed. An admin's or
+// script's pause always owns the pause: it overrides a player's !p (clearing its owner) and
+// clears the waiting room's hold. Every change is told to every joined player as Msg_Pause,
+// with PAUSE_NO_PLAYER for the admin (pause.odin).
 server_pause :: proc(sv: ^Server, paused: bool) -> bool {
-	return game.round_pause(&sv.game.round, paused)
+	if paused {
+		if server_paused(sv) {
+			// An admin (or script) pause over an existing player pause takes it over.
+			if sv.pause_owner != nil {
+				sv.pause_owner = nil
+				sv.pause_dm = false
+				pause_broadcast(sv, true, net.PAUSE_NO_PLAYER, {})
+				return true
+			}
+			return false
+		}
+		if !game.round_pause(&sv.game.round, true) do return false
+		sv.pause_owner = nil
+		sv.pause_dm = false
+		pause_broadcast(sv, true, net.PAUSE_NO_PLAYER, {})
+		return true
+	}
+	if !server_paused(sv) do return false
+	if !game.round_pause(&sv.game.round, false) do return false
+	sv.pause_owner = nil
+	sv.pause_dm = false
+	pause_broadcast(sv, false, net.PAUSE_NO_PLAYER, {})
+	return true
 }
 
 server_paused :: proc(sv: ^Server) -> bool {

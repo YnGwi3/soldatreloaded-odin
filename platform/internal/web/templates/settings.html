@@ -1,0 +1,54 @@
+{{template "header" .}}
+<section class="page-head page-head-small">
+  <div class="wrap">
+    <p class="eyebrow">Your profile</p>
+    <h1>Profile settings</h1>
+    <p class="lede">Choose a faction, add a picture and tell people a little about yourself. Everything here is optional and shown on your public profile.</p>
+  </div>
+</section>
+<section class="section section-tight">
+  <div class="wrap social-layout">
+    <form class="panel profile-form" method="post" action="/settings/profile" enctype="multipart/form-data">
+      <h2>Public profile</h2>
+      {{if .Notice}}<p class="form-notice" role="status">{{.Notice}}</p>{{end}}
+      {{if .Error}}<p class="form-error" role="alert">{{.Error}}</p>{{end}}
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label for="profile-faction">Faction</label>
+      <select id="profile-faction" name="faction">
+        <option value=""{{if eq .Profile.Faction ""}} selected{{end}}>No faction</option>
+        <option value="communists"{{if eq .Profile.Faction "communists"}} selected{{end}}>Communists</option>
+        <option value="fascists"{{if eq .Profile.Faction "fascists"}} selected{{end}}>Fascists</option>
+      </select>
+      {{if .InClan}}<p class="form-note">You are in a clan. Leave or disband it before changing faction.</p>{{end}}
+      <label for="profile-gender">Gender</label>
+      <input id="profile-gender" name="gender" type="text" maxlength="40" value="{{.Profile.Gender}}" placeholder="e.g. she/her, he/him, they/them — or leave blank">
+      <label for="profile-hobbies">Hobbies</label>
+      <textarea id="profile-hobbies" name="hobbies" rows="4" maxlength="200" placeholder="What do you enjoy outside the game?">{{.Profile.Hobbies}}</textarea>
+      <p class="form-note">Up to 40 characters for gender and 200 for hobbies. Both can be left empty.</p>
+      <hr class="form-rule">
+      <h3>Avatar</h3>
+      <div class="avatar-row">
+        {{if .Profile.AvatarURL}}<img class="avatar avatar-big avatar-img" src="{{.Profile.AvatarURL}}" alt="Your current avatar" width="76" height="76">{{else}}<span class="avatar avatar-big">{{initial .Account.Username}}</span>{{end}}
+        <div>
+          <label for="profile-avatar">Upload an avatar</label>
+          <input id="profile-avatar" name="avatar" type="file" accept="image/png,image/jpeg,image/webp">
+          <p class="form-note">PNG, JPEG or WebP, up to 512 KiB. Your avatar is shown on your profile.</p>
+          <label class="check-label" for="profile-remove-avatar"><input id="profile-remove-avatar" type="checkbox" name="remove_avatar" value="1"> Remove my avatar</label>
+        </div>
+      </div>
+      <button class="button" type="submit">Save profile</button>
+    </form>
+    <aside class="social-aside">
+      <div class="panel">
+        <h2>Self-expression</h2>
+        <p><strong>Soldat Reloaded is LGBTQIA+ friendly.</strong> Everyone is welcome here: describe your gender and share your hobbies in whatever way feels right, or leave both blank.</p>
+      </div>
+      <div class="panel">
+        <h2>Clans and friends</h2>
+        <p>Once you have picked a faction you can create or join a clan and add friends on the <a href="/social">Social page</a>.</p>
+        <a class="button button-ghost button-small" href="/social">Go to Social</a>
+      </div>
+    </aside>
+  </div>
+</section>
+{{template "footer" .}}

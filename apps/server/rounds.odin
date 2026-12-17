@@ -96,6 +96,7 @@ round_start :: proc(sv: ^Server, map_name: string) -> bool {
 	sv.round += 1
 	utils.short_string_set(&sv.map_name, map_name)
 	map_identify(sv) // the new map's hash, and its file read anew when first asked for
+	pause_round_reset(sv) // a new round or map starts unpaused, with everyone's one pause back
 	net.wire_queue_init(&sv.words) // the old round's news is nobody's now
 	texts_clear(sv)                // and the scripts' texts of the old round
 	for &player, i in sv.players {

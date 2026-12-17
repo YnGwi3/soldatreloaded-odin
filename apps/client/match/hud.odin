@@ -83,6 +83,18 @@ hud_data :: proc(match: ^Match, config: ^res.Client_Config) -> (data: hud.Hud_Da
 	}
 	_, data.paused = round.phase.(sim.Paused)
 	_, data.ended = round.phase.(sim.Ended)
+	if match.line != nil && match.line.paused && data.paused {
+		// The gather waiting room pauses its deathmatch round for want of players, and a
+		// joiner may be told of that pause; it is nobody's pause to resume, so no banner.
+		waiting_room := match.mode == .Online && match.line.gather_known &&
+			match.line.gather.phase == .Idle && settings.mode == .Deathmatch &&
+			match.line.pause_by_slot == network.PAUSE_NO_PLAYER && match.line.gather.dm_count < 2
+		if !waiting_room {
+			data.server_paused = true
+			data.pause_by_slot = match.line.pause_by_slot
+			data.pause_by_name = utils.short_string_text(&match.line.pause_by_name)
+		}
+	}
 	data.hostname = "Soldat Reloaded"
 	if match.mode != .Offline && match.line.hostname.length > 0 do data.hostname = utils.short_string_text(&match.line.hostname)
 
@@ -329,7 +341,22 @@ limbo_tick :: proc(match: ^Match) {
 	// weapons menu works during it.
 	gather_waiting := gather_waiting_for_play(match)
 	if gather_waiting && .Weapons in menus.open do hud.menus_show(menus, .Weapons, false)
-	if match.mode != .Demo && me.active && me.team == .Spectator && !limbo.team_asked && .Escape not_in menus.open && !(match.mode == .Online && match.line != nil && match.line.gather_known) {
+	// A server pause covers the HUD: the weapons and team menus wait under it (the
+	// weapons menu comes back at the first life once unpaused); Escape and the chat stay
+	// usable.
+	server_paused := false
+	if match.line != nil && match.line.paused {
+		_, round_paused := match.game.round.phase.(sim.Paused)
+		server_paused = round_paused
+	}
+	if server_paused {
+		if .Weapons in menus.open {
+			hud.menus_show(menus, .Weapons, false)
+			limbo.placed = false
+		}
+		if .Team in menus.open do hud.menus_show(menus, .Team, false)
+	}
+	if match.mode != .Demo && me.active && me.team == .Spectator && !limbo.team_asked && .Escape not_in menus.open && !server_paused && !(match.mode == .Online && match.line != nil && match.line.gather_known) {
 		hud.menus_show(menus, .Team, true)
 		limbo.team_asked = true
 	}
@@ -356,10 +383,10 @@ limbo_tick :: proc(match: ^Match) {
 	// Not once the round is over; my first life's menu waits for the next.
 	_, ended := match.game.round.phase.(sim.Ended)
 	first_life := !limbo.placed && !dead
-	if !ended do limbo.placed = true
+	if !ended && !server_paused do limbo.placed = true
 	died_at, dying := limbo.died_at.?
 	due := first_life || (dying && world.tick - died_at >= sim.TICK_RATE)
-	if due && !ended && !limbo.locked && menus.open & {.Weapons, .Escape} == {} && any_primary(match) && !gather_waiting {
+	if due && !ended && !limbo.locked && menus.open & {.Weapons, .Escape} == {} && any_primary(match) && !gather_waiting && !server_paused {
 		weapons_show(match)
 		limbo.died_at = nil
 	}

@@ -691,7 +691,7 @@ func TestRoadmapPageContentAndNav(t *testing.T) {
 	}
 	// Groups appear in priority order.
 	last := -1
-	for _, marker := range []string{`id="next"`, `id="in-progress"`, `id="planned"`, `id="needs-insights"`} {
+	for _, marker := range []string{`id="next"`, `id="shipped"`, `id="planned"`, `id="needs-insights"`} {
 		at := strings.Index(text, marker)
 		if at < 0 {
 			t.Fatalf("roadmap missing group %s", marker)
@@ -713,9 +713,10 @@ func TestRoadmapPageContentAndNav(t *testing.T) {
 		"Rope and shuriken in gathers", "enabled in gathers", "First to add", "Next",
 		"New weapons", "homing missile", "land mines", "community-driven weapons",
 		"Dragonflies",
-		"Honour system", "post-gather honour and dishonour", "separate honour score", "In progress",
+		"In-game voice chat", "lobby", "deathmatch", "team games", "only your teammates",
+		"Honour system", "post-gather honour and dishonour", "separate honour score", "Shipped",
 		"Post-gather stats screen", "team and player stats",
-		"MVP selection", "Planned next", "formula",
+		"MVP selection", "formula", "Live in v0.35.0",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("roadmap missing %q", want)
@@ -728,28 +729,32 @@ func TestRoadmapPageContentAndNav(t *testing.T) {
 			t.Errorf("needs-insights group missing %q", want)
 		}
 	}
-	// Rope and shuriken is the first item in Next; the honour and stats work is in progress.
-	next := text[strings.Index(text, `id="next"`):strings.Index(text, `id="in-progress"`)]
+	// Rope and shuriken is the first item in Next; the shipped work follows.
+	next := text[strings.Index(text, `id="next"`):strings.Index(text, `id="shipped"`)]
 	if !strings.Contains(next, "Rope and shuriken in gathers") || strings.Contains(next, "MVP selection") {
 		t.Error("Next group should hold the first item only")
 	}
-	progress := text[strings.Index(text, `id="in-progress"`):strings.Index(text, `id="planned"`)]
-	for _, want := range []string{"Honour system", "Post-gather stats screen"} {
-		if !strings.Contains(progress, want) {
-			t.Errorf("in-progress group missing %q", want)
+	shipped := text[strings.Index(text, `id="shipped"`):strings.Index(text, `id="planned"`)]
+	for _, want := range []string{
+		"Honour system", "Post-gather stats screen", "MVP selection",
+		"Factions, clans and friends", "Clan gather queue", "Friend gather queue",
+		"Profile customization", "Player pause commands",
+	} {
+		if !strings.Contains(shipped, want) {
+			t.Errorf("shipped group missing %q", want)
 		}
 	}
 	// The remaining requested features sit in Planned with their own badges.
 	planned := text[strings.Index(text, `id="planned"`):strings.Index(text, `id="needs-insights"`)]
 	for _, want := range []string{
-		"MVP selection", "Factions, clans and friends", "Clan gather queue", "Friend gather queue",
-		"Profile customization", "Player pause commands", "Admin panel", "New weapons", "Dragonflies",
+		"Admin panel", "New weapons", "Dragonflies",
+		"In-game voice chat", "lobby", "team games", "only your teammates",
 	} {
 		if !strings.Contains(planned, want) {
 			t.Errorf("planned group missing %q", want)
 		}
 	}
-	for _, badge := range []string{"status-next", "status-progress", "status-planned", "status-insights"} {
+	for _, badge := range []string{"status-next", "status-shipped", "status-planned", "status-insights"} {
 		if !strings.Contains(text, badge) {
 			t.Errorf("roadmap has no %s badge", badge)
 		}

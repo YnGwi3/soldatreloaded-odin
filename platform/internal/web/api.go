@@ -204,3 +204,62 @@ func (s *Server) apiDeathmatch(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"entries": entries})
 }
+
+// apiAccount accepts either an Authorization: Bearer token or the website's session
+// cookie, so /api/social works for clients and for the signed-in website alike.
+func (s *Server) apiAccount(r *http.Request) (*store.Account, error) {
+	if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+		return s.bearerAccount(r)
+	}
+	if a := s.webAccount(r); a != nil {
+		return a, nil
+	}
+	return nil, errors.New("sign in first")
+}
+
+func (s *Server) apiSocial(w http.ResponseWriter, r *http.Request) {
+	account, err := s.apiAccount(r)
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "sign in first")
+		return
+	}
+	ctx := r.Context()
+	details, err := s.store.ProfileDetailsFor(ctx, account.ID)
+	if err != nil {
+		s.log.Error("api social profile", "err", err)
+		writeError(w, http.StatusInternalServerError, "could not read your profile")
+		return
+	}
+	clan, err := s.store.ClanForAccount(ctx, account.ID)
+	if err != nil {
+		s.log.Error("api social clan", "err", err)
+		writeError(w, http.StatusInternalServerError, "could not read your clan")
+		return
+	}
+	friends, err := s.store.Friends(ctx, account.ID)
+	if err != nil {
+		s.log.Error("api social friends", "err", err)
+		writeError(w, http.StatusInternalServerError, "could not read your friends")
+		return
+	}
+	incoming, err := s.store.IncomingFriendRequests(ctx, account.ID)
+	if err != nil {
+		s.log.Error("api social incoming requests", "err", err)
+		writeError(w, http.StatusInternalServerError, "could not read your friend requests")
+		return
+	}
+	outgoing, err := s.store.OutgoingFriendRequests(ctx, account.ID)
+	if err != nil {
+		s.log.Error("api social outgoing requests", "err", err)
+		writeError(w, http.StatusInternalServerError, "could not read your friend requests")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"account":           account,
+		"profile":           details,
+		"clan":              clan,
+		"friends":           friends,
+		"incoming_requests": incoming,
+		"outgoing_requests": outgoing,
+	})
+}

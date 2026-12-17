@@ -6,7 +6,8 @@ shared database. While the gather is idle, signed-in players can also play the
 **waiting-room deathmatch**, a teamless free-for-all with no kill limit, five minutes
 per random map and its own kills-ranked ladder. This document is the reference for both
 formats, the post-gather **honour** and **stats** screens, and how the server implements
-them.
+them, the social layer (factions, clans, friends and chat) and the clan and friend
+queues.
 
 The in-game version of this guide, with the map notes and competitive advice, is the
 website's **How to play** page (`platform/internal/web/templates/tutorial.html`).
@@ -53,6 +54,27 @@ decides when it is for one of the tied maps; otherwise the server chooses at ran
 among the tied maps. A team that casts no votes at all leaves every candidate tied, so
 the map is random.
 
+### Clan and friend queues
+
+The gather queue can be started in one of three modes. The first signed-in player to
+join when the queue is empty chooses the mode:
+
+- **Open queue**: anyone signed in may join. This is the ordinary gather queue.
+- **Clan queue**: the first player must be in a clan. Only members of that clan may
+  join. The queue shows the clan's name.
+- **Friend queue**: the first player must have at least one friend. Only that player's
+  friends may join. The first queued player is the host; the queue shows the host's
+  name.
+
+Only one queue runs at a time. While a clan or friend queue is waiting, players who
+are not eligible cannot join it; they wait until the six eligible players start a
+gather or the queue empties. A gather started from any mode is a normal gather: the
+six are split into MMR-balanced teams. If the host leaves, the next queued player
+becomes host and the mode stays; if the queue empties the mode resets to Open. The
+mode also resets when a gather starts and when the server returns to idle after the
+stats screen. The client's queue panel and Gather page show the active mode and
+offer Open, Clan and Friends starts when the queue is empty.
+
 After map 3, the team with more map wins takes the gather. Equal map wins is a draw.
 Only completed gathers count toward profiles and MMR.
 
@@ -83,12 +105,24 @@ dishonours received. Player profiles show the received counts and the score, and
 leaderboard order.
 
 The **stats screen** follows for 30 seconds. It shows the series result and maps, each
-team's totals, and every player's series totals for kills, deaths, K/D, damage
+team's totals, and every player's series totals for kills, deaths, assists, K/D, damage
 dealt/taken, captures, flag grabs and returns, headshots, accuracy and the honour and
-dishonour they received. The numbers are every map's `player_map_stats` added up, sent
-to the clients in a `Gather_Summary` message. MVP selection is not part of this screen
-yet; the roadmap covers it. When the stats screen ends the queue reopens, and the
-waiting room returns to a paused deathmatch map.
+dishonour they received. The numbers are every map's stats added up, sent to the
+clients in a `Gather_Summary` message, together with the selected **MVP**. When the
+stats screen ends the queue reopens, and the waiting room returns to a paused
+deathmatch map.
+
+**Assists and MVP.** An assist is credited to the most recent teammate (other than the
+killer) who damaged a victim in the five seconds before that victim was killed; one
+assist per kill, and self-damage, bots and suicides never count. The series MVP is the
+player with the highest score over all six players:
+
+`100 × kills + 60 × assists + 300 × captures + 40 × flag grabs + 60 × flag returns + 0.25 × damage dealt + 25 × min(damage dealt ÷ max(damage taken, 1), 3) − 30 × deaths`
+
+Ties break by more kills, more assists, more captures, more damage dealt, fewer
+deaths, then lower slot. The stats screen marks the MVP with a banner and highlights
+the row. The MVP and assists are per gather; they are not stored on the profile or
+counted toward MMR.
 
 ### Waiting-room deathmatch
 
@@ -142,6 +176,38 @@ and required for gathers.
 The client's **Gather** page signs in (or creates an account) and stores the token and
 username. Signing out deletes the server session and clears the stored token.
 
+### Profile, factions, clans and friends
+
+Profile customization and social management live on the website:
+
+- **Profile settings** — `soldat.c0ns.gripe/settings/profile`: choose a **faction**
+  (Communists or Fascists), write your **gender** and **hobbies**, and upload a
+  **profile picture** (PNG, JPEG or WebP, up to 512 KiB) or remove it. Gender and
+  hobbies are free text, and Soldat Reloaded is LGBTQIA+ friendly. A player's avatar
+  is served at `/avatars/{username}` and shown on their profile page.
+- **Factions and clans** — `soldat.c0ns.gripe/social`: a player with a faction can
+  create a clan (name 3–32 characters, tag 2–6 uppercase letters/digits), or join an
+  existing clan by tag or name. A clan belongs to its owner's faction; only players of
+  the same faction may join it. A clan holds at most 12 members. One clan per account;
+  the owner can disband, members can leave, and a player in a clan must leave before
+  changing faction.
+- **Friends** — also on `/social`: send a friend request by username, accept or
+  decline incoming requests, cancel outgoing ones and remove friends. Friendship is
+  mutual and stored in both directions; friends may be in different factions. A
+  request sent to someone who already has a pending request to you accepts it
+  automatically.
+- **In-game social chat** — on the gather server, `/f <message>` (or `/friends`) sends
+  a line to your friends who are online on that server, and `/c <message>` (or
+  `/clan`) sends one to your online clan members. Only those recipients and the sender
+  see the `[friends]` or `[clan]` line. If nobody is online, the server tells you so.
+  Guests and public servers without the account database cannot use social chat.
+
+The website API exposes the same data: `/api/me` and `/api/players/{username}` include
+the player's faction, gender, hobbies, avatar URL and clan; `GET /api/social` returns
+the signed-in player's profile, clan, friends and incoming/outgoing requests. Profile
+and social changes are made on the website; the client shows the current queue modes
+and lets you chat with friends and clan in game.
+
 ## Stats
 
 The server collects each map's events and rulings and writes one row per player per map
@@ -181,6 +247,11 @@ The honour screen writes `gather_honours` (the match, voter, target, `honour` or
 `dishonour`, and when it was given). The gather leaderboard's Honour column and the
 profile's honour counts aggregate those rows; they never change MMR.
 
+Assists used by the post-gather stats screen and MVP are counted live from the series'
+rulings; they are not written to `player_map_stats` and do not affect MMR. The MVP is
+selected from the series totals and shown on the stats screen; it is not stored on the
+profile.
+
 ### MMR
 
 Every account starts at **1000 MMR**. After a completed gather:
@@ -216,6 +287,14 @@ with `CREATE TABLE IF NOT EXISTS` so it can also start alone. Keep the two in st
 - `gather_honours` — one row per honour or dishonour given after a gather, with the
   match, voter, target, category and time. At most one honour and one dishonour per
   voter per match; picks are optional.
+- `account_profiles` — faction (`communists` or `fascists`), gender, hobbies and update
+  time, one row per account that has set something.
+- `account_avatars` — the profile picture's bytes, MIME type and update time.
+- `clans` — clan name, tag, owner, faction and creation time.
+- `clan_members` — one row per clan member, with role (`owner` or `member`); an account
+  can be in at most one clan.
+- `friends` — two rows per friendship, one in each direction.
+- `friend_requests` — pending outgoing requests from one account to another.
 
 Only `completed` matches count in profile queries. Stale `live` rows are marked
 `aborted` when a gather server starts, and a voided gather is marked `aborted`
@@ -250,11 +329,30 @@ and Caddy, with SQLite in the shared `sr-data` volume.
 ## Player commands and controls
 
 The gather server still accepts normal chat, team chat, radio, the scoreboard and admin
-commands. Two things differ:
+commands. In a gather:
 
 - `/team` is refused; teams are set by the gather.
 - The ordinary team menu is closed on a gather server; the gather panel is the
   queue, vote, honour and stats interface.
+
+On any game server:
+
+- The pause commands are chat lines **`!p`** and **`!up`**. `!p` pauses the game and
+  `!up` resumes it. Each player may pause **once
+  per map**; only the player who paused may unpause with `!up`, and other players are
+  told who can resume. Spectators and bots cannot pause. Admin `/pause` and `/unpause`
+  still work and override a player pause. While paused, the server freezes the round
+  and shows a pause overlay to everyone, including a player who joins mid-pause. The
+  waiting-room deathmatch's automatic pause does not need this command.
+
+On the gather server, signed-in players also have social chat:
+
+- `/f <message>` or `/friends <message>` — to your online friends.
+- `/c <message>` or `/clan <message>` — to your online clan members.
+
+Only the matching friends/clan members online on that server and the sender receive
+the line, marked `[friends]` or `[clan]`. If none are online the server says so.
+Friend/clan lists and profile settings are managed on the website.
 
 Use `Y` for team chat, `V` for radio, `F1` for the scoreboard and `Tab` for the weapons
 menu. See the website's tutorial for the full default key list.
@@ -263,11 +361,18 @@ menu. See the website's tutorial for the full default key list.
 
 | File | Role |
 |---|---|
-| `core/network/message.odin` | wire messages: `Gather_Pool`, `Gather_State`, `Gather_Action`, `Gather_Summary`, and the account token in `Hello` |
-| `platform/internal/store/schema.sql` | shared database schema |
-| `apps/server/gather.odin` | queue, team balancing, votes, Bo3/decider, honour, stats, MMR, database writes |
+| `core/network/message.odin` | wire messages: `Gather_Pool`, `Gather_State`, `Gather_Action`, `Gather_Summary`, `Pause`, and the account token in `Hello` |
+| `platform/internal/store/schema.sql` | shared database schema, kept identical to `apps/server/gather_schema.odin` |
+| `platform/internal/store/social.go` | profile, avatar, clan and friend data and queries |
+| `platform/internal/web/settings.go` | profile settings and avatar serving |
+| `platform/internal/web/social.go` | social page actions (clans and friends) |
+| `apps/server/gather.odin` | queue and clan/friend modes, team balancing, votes, Bo3/decider, assists, MVP, honour, stats, MMR, database writes |
+| `apps/server/pause.odin` | `!p`/`!up`, admin pause ownership and pause broadcasts |
+| `apps/server/social.odin` | friends/clan reads and `/f`, `/c` chat delivery |
 | `apps/server/gather_db.odin` | direct SQLite helpers and session authentication |
 | `apps/server/gather_schema.odin` | Odin copy of the schema |
 | `apps/server/gather_test.odin` | real-socket integration tests |
+| `apps/server/gather_social_test.odin` | assists/MVP, pause, social chat and clan/friend queue tests |
 | `apps/client/menu/account.odin` | account and gather page |
-| `apps/client/match/gather.odin` | queue, vote, honour grid and post-gather stats overlays |
+| `apps/client/match/gather.odin` | queue modes, vote, honour grid and post-gather stats/MVP overlays |
+| `apps/client/hud/draw_pause.odin` | the shared pause overlay |
