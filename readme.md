@@ -18,19 +18,31 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
 - **The simulation** is ported and plays capture the flag exactly as the C game does,
   checked tick by tick against it (`tests/compare`).
 - **The dedicated server** hosts games over the network, with bots, votes, admin
-  commands, bans and mutes, a listing in the server browser and Lua scripts.
+  commands, bans and mutes, a listing in the server browser and Lua scripts. Its
+  **gather mode** (`-gather`) hosts one account-only 3v3 best-of-three at a time, with
+  MMR-balanced teams, one-minute team map votes, a random decider and full per-map
+  stats in SQLite.
 - **The client** has its main menu, Offline Play against bots, and online play: the
   server browser, joining by address or by a link
   (`soldatreloaded://join/host:port[/password]`, which a release's game makes its own as
   it starts, on Windows and Linux), the chat, votes, the radio and spectating, with
-  the HUD, sound and the full look of the game. Games are recorded as demos and played
-  back.
+  the HUD, sound and the full look of the game. Its **Gather** page creates or signs in
+  to an account, shows the player's record and joins the gather queue; the gather panel
+  over a match runs the queue, map vote and result. Games are recorded as demos and
+  played back.
+- **The platform** (`platform/`) is the website and account API: registration and login
+  with salted password hashes and bearer sessions, MMR profiles and ratios, the
+  tutorial, the leaderboard, downloads and the server-list lobby. It shares one SQLite
+  database with the gather server.
 - **Releases** are built and published by tagging (docs/git.md), each package with a
   manifest of its files. **The launcher** keeps a player's install at the newest
-  release by them, then starts the game.
+  release by them, then opens the game on the Gather page (or Online play, Offline play
+  or the Gostek editor, chosen from its console menu).
 
 The game is capture the flag alone: deathmatch and the C game's other modes, the rope,
-the bonus kits, the flamer and the bows are left out.
+the bonus kits, the flamer and the bows are left out. Gathers use the **WM-v4** weapon
+mod (`docs/wm-v4.weapons.ini`; the active numbers are `res.GATHER_WEAPONS` and
+`assets/weapons.ini`).
 
 ## Running it
 
@@ -60,8 +72,33 @@ with every setting at its default: `client.config.mjson` and `server.config.mjso
 setting with a comment saying what it does. The server's weapons are `weapons.ini`, as
 Soldat's are. `assets/` holds the server's two at their defaults. The server takes
 `-map:<name>`, `-port:<port>`, `-ip:<address>`, `-hostname:<name>`, `-lobby-ip:<IPv4>` and
-`-rcon-ip:<address>` over its config, and commands typed at its console
+`-rcon-ip:<address>` over its config, plus `-gather` and `-gather-db:<path>` for gather
+mode, and commands typed at its console
 (`apps/server/console.odin` lists them).
+
+### Gathers and the website
+
+The platform runs a website, account API, player profiles and server-list lobby:
+
+```bash
+cd platform && go run ./cmd/platform
+```
+
+The gather server shares its SQLite database:
+
+```bash
+odin build apps/server -out:build/soldatreloaded-server
+cd assets && ../build/soldatreloaded-server -gather -gather-db:../build/gather.db
+```
+
+The client's **Gather** page defaults to `https://soldat.c0ns.gripe` and
+`soldat.c0ns.gripe:23073`; both addresses can be changed there for a local run. Accounts
+are required for gathers and optional for public servers. The launcher chooses the page
+the game opens on: Gather (the default), Online play, Offline play or the player editor.
+
+The whole stack deploys with `docker compose up -d --build` behind Caddy on
+`soldat.c0ns.gripe`; see [docs/deploy.md](docs/deploy.md) and
+[docs/gather.md](docs/gather.md) for the format, schema, API and update/rebrand steps.
 
 Admins run the admin commands (`/help` lists them) from the game's chat after
 `/login <password>`, or from anywhere over rcon: with `admin_password` set, the server
@@ -90,6 +127,14 @@ The other suites run the same way: `tests/bots`, `tests/configs`, `tests/lists`,
 `tests/script` and `tests/client`. The server's and the client's tests use real sockets
 on the loopback, so they run one at a time.
 
+The gather flow has its own real-socket, real-database tests in the server package, and
+the platform has Go tests:
+
+```bash
+odin test apps/server -define:ODIN_TEST_THREADS=1
+cd platform && go test ./...
+```
+
 `tests/compare` plays the simulation against the C game, every field after every tick.
 It needs the C game checked out beside this repository (`../bettersoldat`, or set
 `BETTERSOLDAT`), clang and llvm-lib on the path, and miniz's source (found where xmake
@@ -116,6 +161,8 @@ apps/client      the game a player runs
 apps/launcher    what a player starts: updates the install, then starts the game
 apps/resources   on Windows, the game's and the launcher's icon, manifest and version
 assets/          the install: data/ and mods/
+platform/        the website, account API, profiles and lobby (Go)
+docs/            the design, netcode, scripting, gather and deployment guides
 tests/           a package of tests each
 ```
 
@@ -141,6 +188,8 @@ community's, are at
 ## Docs
 
 - [design.md](docs/design.md): how the code is laid out.
+- [gather.md](docs/gather.md): accounts, the 3v3 format, map votes, stats, MMR and the database.
+- [deploy.md](docs/deploy.md): Docker, Caddy and soldat.c0ns.gripe, and moving to a new release repository.
 - [netcode.md](docs/netcode.md): the network model.
 - [porting.md](docs/porting.md): porting the simulation from C, and checking it.
 - [scripting.md](docs/scripting.md): the server's Lua API.

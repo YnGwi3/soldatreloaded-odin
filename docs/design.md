@@ -18,6 +18,7 @@ what it is and which file does what.
 apps/server    ─► core/network, core/bots, core/http
 apps/client    ─► core/network, core/bots, core/http
 apps/launcher  ─► core/http, core/resources
+platform/      ─► SQLite (shared with apps/server's gather mode)
 
 core/network   ─► core/game
 core/http      ─► (curl)
@@ -41,6 +42,7 @@ network.
 | `apps/client` | The game a player runs: a screen at a time, each screen and system a package of its own. |
 | `apps/launcher` | What a player starts: it brings the install up to the newest release, then starts the game. |
 | `apps/resources` | Not a package: the Windows resources the release builds into the game and the launcher (`-resource:`), their icon, manifest and version information. |
+| `platform/` | The Go website, account/session API, profiles, tutorial and server-list lobby. Its SQLite driver is pure Go; its templates and static files are embedded. |
 
 ## The install
 
@@ -175,6 +177,23 @@ Each part is a package:
 The rule across them is the C client's: the logic decides, the drawing reads. Nothing
 that draws changes the game, and the HUD and menus turn input into actions the match
 carries out.
+
+## Gathers
+
+`apps/server/gather.odin` is a mode of the same server (`-gather`), not another program:
+it keeps the queue, balances six accounts into two teams by MMR, runs the 60-second
+Alpha and Bravo map votes, holds the ordinary round rotation during the series, draws a
+random unpicked decider and writes each match, map and player stat into the shared
+SQLite database. The platform's `platform/internal/store/schema.sql` is the schema's
+source; `apps/server/gather_schema.odin` is the server's copy for starting alone.
+`docs/gather.md` is the format and the API reference.
+
+The account UI is the client's Gather page (`apps/client/menu/account.odin`): it calls
+the platform over HTTPS, keeps only the session token, and sends that token in the Game
+Hello. The gather server checks it against `sessions`; public servers ignore it, so
+guests still play there. The in-match panel (`apps/client/match/gather.odin`) draws the
+queue, vote and results from the server's `Gather_State` messages and sends
+`Gather_Action`s for clicks.
 
 ## The code
 

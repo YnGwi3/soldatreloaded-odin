@@ -1,0 +1,124 @@
+# Deploying the platform at soldat.c0ns.gripe
+
+The stack is three containers: **web** (website, accounts, profiles, server-list lobby),
+**gather-server** (one 3v3 gather at a time) and **caddy** (TLS and reverse proxy). The
+website and gather server share one SQLite file in the `sr-data` Docker volume.
+
+## First deploy
+
+Requirements: Docker Engine with Compose v2, DNS for `soldat.c0ns.gripe` pointing at the
+host (an A/AAAA record), and incoming TCP 80/443 plus UDP 23073 reachable.
+
+```bash
+cp .env.example .env
+# edit .env: set SITE_ADDRESS, PUBLIC_URL, GAME_ADDRESS, GATHER_ADDRESS,
+# GITHUB_REPOSITORY, and the ports if something already uses 80/443
+docker compose up -d --build
+docker compose ps
+curl -fsS https://soldat.c0ns.gripe/healthz
+```
+
+Caddy obtains and renews the certificate for `SITE_ADDRESS` automatically once DNS
+points at the host. Until then, set `SITE_ADDRESS=:80` and open the host over plain HTTP.
+
+To update later:
+
+```bash
+git pull
+docker compose up -d --build
+```
+
+The database is on the named volume and is not touched by a rebuild. Back it up with:
+
+```bash
+docker compose exec web sh -c 'cat /data/gather.db' > gather-$(date +%F).db
+```
+
+For a consistent hot backup, use SQLite's backup command or stop the gather server
+first; WAL files (`-wal`, `-shm`) sit beside the database and are checkpointed on a
+clean shutdown.
+
+## Ports and addresses
+
+| Name | Default | Notes |
+|---|---|---|
+| `SITE_ADDRESS` | `soldat.c0ns.gripe` | Caddy site address; `:80` for an HTTP-only local run |
+| `PUBLIC_URL` | `https://soldat.c0ns.gripe` | links in the site and footer |
+| `GAME_ADDRESS` | `soldat.c0ns.gripe:23073` | shown on the Servers page |
+| `GATHER_ADDRESS` | `soldat.c0ns.gripe:23073` | shown on the Servers/How to play pages |
+| `GITHUB_REPOSITORY` | `soldatreloaded/soldatreloaded` | release repository the Download page points at |
+| `GATHER_PORT` | `23073` | host UDP port forwarded to the gather server |
+| `WEB_PORT` | `8080` | host loopback-only port for the web service (local debugging) |
+
+The public web service is not published directly except on `127.0.0.1:8080`; Caddy is
+the public entry point. To run a **public server for guests**, any normal Soldat Reloaded
+server works: guests join it without an account. Point its `lobby.url` at
+`https://soldat.c0ns.gripe` and turn on `lobby.public` (see `assets/server.config.mjson`),
+or use the older server deployment. The gather server itself is not listed publicly.
+
+## New repository and auto-update
+
+The game's launcher already follows GitHub's latest release over fixed URLs. The
+release repository is now a build setting:
+
+```odin
+REPOSITORY :: #config(SOLDATRELOADED_REPOSITORY, "soldatreloaded/soldatreloaded")
+```
+
+The release workflow passes `-define:SOLDATRELOADED_REPOSITORY=${GITHUB_REPOSITORY}` when
+it builds the launcher (`.github/actions/package/action.yml`), so a copy of this repository
+under a new owner automatically builds a launcher that updates from that new repository.
+For the website, set `GITHUB_REPOSITORY` in `.env` to the same `owner/repo` so Download
+buttons point at its releases.
+
+To move to a new repo:
+
+1. Create the new repository and push this branch/tag history to it. Keep the
+   `vMAJOR.MINOR.PATCH` release-tag convention (`docs/git.md`).
+2. Push an annotated tag, for example `v0.2.0`. The existing release workflow tests,
+   packages the client for Windows/Linux/macOS, packages the server, and publishes the
+   release and manifests. The launcher built by that tag points at the new repository.
+3. On the server, set `GITHUB_REPOSITORY` and `SITE_ADDRESS` in `.env`, point DNS at the
+   host and run `docker compose up -d --build`.
+4. Existing players who already have the old launcher will keep following the old
+   repository until they install the new release once. Announce that one migration
+   download; every later update is automatic again.
+
+The product name stays **Soldat Reloaded** for now. When it is rebranded, change the
+visible names in the client/menu, the website templates, the launcher URLs and the
+release constants together; the gather protocol and database do not depend on the name.
+
+## Public-server lobby
+
+The web service implements the same server-list API the old lobby did:
+
+| | | |
+|---|---|---|
+| `POST /v1/servers` | `{"port":23074}` or `{"port":23074,"address":"203.0.113.10"}` | heartbeat; returns `{"address","port","heartbeat_seconds"}` |
+| `DELETE /v1/servers` | `{"port":23074}` | remove the caller's listing |
+| `GET /v1/servers` | | JSON list with `last_seen` |
+| `GET /v1/servers.txt` | | one `address:port` per line; what the game browser reads |
+
+Heartbeat listings live in memory and expire after 95 seconds. Up to 16 servers per
+source address are accepted. An advertised address must be a public IPv4 address.
+
+## Updating the shared schema
+
+Change `platform/internal/store/schema.sql`, then update
+`apps/server/gather_schema.odin` with the same statements. The platform runs the schema
+on every start; the gather server also runs its copy with `IF NOT EXISTS`. For an
+existing production database, add a migration for any column change that `CREATE TABLE
+IF NOT EXISTS` cannot apply.
+
+## Tests
+
+```bash
+cd platform && go test ./...
+cd .. && odin test apps/server -define:ODIN_TEST_THREADS=1
+odin test tests/server -define:ODIN_TEST_THREADS=1
+```
+
+The Go tests cover password hashing, sessions, stats aggregation, the JSON API, cookies
+and CSRF, page rendering and the lobby. The Odin gather tests start a real server and
+six clients, use a temporary SQLite file, run the full vote/decider and 2–0 paths, and
+check voiding and MMR.

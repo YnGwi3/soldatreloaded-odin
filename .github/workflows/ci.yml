@@ -37,6 +37,17 @@ jobs:
             odin build apps/$app -vet $ODIN_FLAGS $res -out:build/ci/$app$ext
           done
 
+      - name: platform
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: platform/go.mod
+          cache-dependency-path: platform/go.sum
+
+      - name: platform tests
+        run: |
+          cd platform
+          go test ./...
+
       # tests/compare is left out: it needs the C game and a C toolchain (docs/porting.md).
       - name: test
         continue-on-error: ${{ runner.os == 'macOS' }} # macOS's tests are watched, not yet held to
@@ -44,5 +55,8 @@ jobs:
           for suite in air-animation bots configs launcher lists lobby mods network poahair script; do
             odin test tests/$suite $ODIN_FLAGS
           done
-          if [ "$RUNNER_OS" != macOS ]; then odin test tests/server -define:ODIN_TEST_THREADS=1 $ODIN_FLAGS; fi # real sockets, one at a time; the server is not built for macOS
+          if [ "$RUNNER_OS" != macOS ]; then
+            odin test apps/server -define:ODIN_TEST_THREADS=1 $ODIN_FLAGS # the gather flow, with a real database and sockets
+            odin test tests/server -define:ODIN_TEST_THREADS=1 $ODIN_FLAGS # real sockets, one at a time; the server is not built for macOS
+          fi
           odin test tests/client -define:ODIN_TEST_THREADS=1 $ODIN_FLAGS
