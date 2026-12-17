@@ -1,0 +1,58 @@
+{{template "header" .}}
+<section class="page-head page-head-small">
+  <div class="wrap">
+    <p class="eyebrow">Clan rankings</p>
+    <h1>Clans</h1>
+    <p class="lede">Every clan in Soldat Reloaded and its record from completed gathers. Clans belong to a faction; create or join one on the <a href="/social">Social page</a> and compare the <a href="/factions">factions</a>.</p>
+  </div>
+</section>
+<section class="section section-tight">
+  <div class="wrap">
+    {{if .Clans}}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Clan</th>
+            <th>Faction</th>
+            <th class="num">Members</th>
+            <th class="num">Avg MMR</th>
+            <th class="num">Gathers</th>
+            <th class="num">W–L</th>
+            <th class="num">Kills</th>
+            <th class="num">Deaths</th>
+            <th class="num">K/D</th>
+            <th class="num">Captures</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range $i, $c := .Clans}}
+          <tr>
+            <td class="rank">{{add $i 1}}</td>
+            <td><a class="player-cell" href="/clans/{{$c.Tag}}"><span class="clan-tag">[{{$c.Tag}}]</span>{{$c.Name}}</a></td>
+            <td>{{if $c.Faction}}<span class="faction-tag faction-{{$c.Faction}}">{{faction $c.Faction}}</span>{{else}}—{{end}}</td>
+            <td class="num">{{$c.MemberCount}}</td>
+            <td class="num">{{printf "%.1f" $c.AverageMMR}}</td>
+            <td class="num strong">{{$c.Gathers}}</td>
+            <td class="num">{{$c.Wins}}–{{$c.Losses}}</td>
+            <td class="num">{{$c.Kills}}</td>
+            <td class="num">{{$c.Deaths}}</td>
+            <td class="num">{{ratio $c.KDRatio}}</td>
+            <td class="num">{{$c.Captures}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    <p class="table-note">Only completed gathers count; aborted, voided and live matches are excluded. Stats cover each clan's <strong>current members</strong>: <strong>gathers</strong> counts completed-match appearances by members, so two members in the same gather count twice; <strong>W–L</strong> counts won and lost appearances (a draw is an appearance, not a win or loss). Kills, deaths and captures are summed from members' completed map stats. <strong>Avg MMR</strong> is the average rating of the current members. <strong>K/D</strong> = kills ÷ deaths; zero deaths shows the kills. A player who leaves or switches faction takes their record with them.</p>
+    {{else}}
+    <div class="empty-state">
+      <h2>No clans yet.</h2>
+      <p>Once a player creates a clan on the <a href="/social">Social page</a>, it appears here with its completed-gather record.</p>
+      <a class="button" href="/social">Go to Social</a>
+    </div>
+    {{end}}
+  </div>
+</section>
+{{template "footer" .}}

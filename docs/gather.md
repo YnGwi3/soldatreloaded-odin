@@ -196,17 +196,48 @@ Profile customization and social management live on the website:
   mutual and stored in both directions; friends may be in different factions. A
   request sent to someone who already has a pending request to you accepts it
   automatically.
-- **In-game social chat** — on the gather server, `/f <message>` (or `/friends`) sends
-  a line to your friends who are online on that server, and `/c <message>` (or
-  `/clan`) sends one to your online clan members. Only those recipients and the sender
-  see the `[friends]` or `[clan]` line. If nobody is online, the server tells you so.
-  Guests and public servers without the account database cannot use social chat.
+- **In-game Social page** — in the game client, above the Customize group, the
+  **Social** page has three tabs: **Faction** (your side and faction chat), **Clan**
+  (your clan's roster and clan chat) and **Friends** (your friend list; select a
+  friend for direct messages). It needs a signed-in account but not a game-server
+  connection: it reads `/api/social` and polls `/api/social/chat`.
+- **In-game chat commands** — on the gather server, `/f <message>` (or `/friends`)
+  broadcasts to your online friends, `/w <username> <message>` (also `/pm`, `/msg`)
+  sends a direct message to one friend, `/c <message>` (or `/clan`) talks to your
+  clan, and `/faction <message>` (or `/fa`) talks to your faction. `/dm` (and
+  `/deathmatch`) remains the waiting-room deathmatch toggle. Guests and public
+  servers without the account database cannot use the gather-server commands.
+- **One shared chat** — faction, clan and direct messages are rows in
+  `social_messages`. The menu Social page reads them through the platform API; the
+  gather server polls the same table and delivers new rows to the matching online
+  players (and the sender's echo) as `.Chat` lines. If the sender is online they
+  appear player-coloured with a `[faction]`, `[clan]` or `[DM]` prefix; a menu-only
+  sender appears as an `[faction] Name: ...` server line. A direct message to an
+  offline friend stays in the table for their Social page. `/f` is a direct
+  broadcast to online friends and is not stored.
 
 The website API exposes the same data: `/api/me` and `/api/players/{username}` include
 the player's faction, gender, hobbies, avatar URL and clan; `GET /api/social` returns
-the signed-in player's profile, clan, friends and incoming/outgoing requests. Profile
-and social changes are made on the website; the client shows the current queue modes
-and lets you chat with friends and clan in game.
+the signed-in player's profile, clan, friends and incoming/outgoing requests.
+`GET /api/social/chat?after=<id>&limit=<n>` returns the visible chat messages and
+`POST /api/social/chat` sends one (`channel` is `faction`, `clan` or `dm`; `to` names
+the friend for a DM); both require the session or bearer token. Profile and social
+management remain on the website, and the Social page and queue controls are in the
+client.
+
+The public stats pages use the same social data:
+
+- **Clans** — `/clans` ranks every clan; `/clans/{tag}` shows one clan and its roster.
+  Only completed gathers count. "Gathers" counts completed-match appearances by
+  current members (two members in the same gather count twice); W–L counts won and
+  lost appearances (a draw is an appearance, not a win or loss); kills, deaths and
+  captures sum members' completed map stats; average MMR is over current members; a
+  player who leaves takes their record with them.
+- **Factions** — `/factions` compares Communists and Fascists: members, clans,
+  average MMR, gather appearances, W–L, kills, deaths, K/D and captures, plus each
+  faction's clans and top members. Both factions are always shown.
+
+Both pages are linked from the header nav, footer, Social page and leaderboard.
 
 ## Stats
 
@@ -295,6 +326,10 @@ with `CREATE TABLE IF NOT EXISTS` so it can also start alone. Keep the two in st
   can be in at most one clan.
 - `friends` — two rows per friendship, one in each direction.
 - `friend_requests` — pending outgoing requests from one account to another.
+- `social_messages` — the unified faction, clan and direct-message chat: channel,
+  faction or clan scope, sender, optional DM target, text and time. The menu Social
+  page reads it through `/api/social/chat`; the gather server polls it and delivers new
+  rows to online recipients.
 
 Only `completed` matches count in profile queries. Stale `live` rows are marked
 `aborted` when a gather server starts, and a voided gather is marked `aborted`
@@ -347,12 +382,20 @@ On any game server:
 
 On the gather server, signed-in players also have social chat:
 
-- `/f <message>` or `/friends <message>` — to your online friends.
-- `/c <message>` or `/clan <message>` — to your online clan members.
+- `/f <message>` or `/friends <message>` — a broadcast to your online friends; it is
+  not stored in the shared chat.
+- `/w <username> <message>`, `/pm ...` or `/msg ...` — a direct message to one
+  friend. It is stored, reaches them in game if online and stays for their Social
+  page if not.
+- `/c <message>` or `/clan <message>` — to your clan (online clan members receive it;
+  it is stored in the shared chat).
+- `/faction <message>` or `/fa <message>` — to your faction (online same-faction
+  players receive it; it is stored in the shared chat).
 
-Only the matching friends/clan members online on that server and the sender receive
-the line, marked `[friends]` or `[clan]`. If none are online the server says so.
-Friend/clan lists and profile settings are managed on the website.
+The shared messages are delivered to the matching online players and echoed to the
+sender; unrelated players receive nothing. The in-game **Social** page above Customize
+shows the same conversations and lets you DM a friend from the menu even when you are
+not connected to a server. `/dm` is still the deathmatch waiting-room toggle.
 
 Use `Y` for team chat, `V` for radio, `F1` for the scoreboard and `Tab` for the weapons
 menu. See the website's tutorial for the full default key list.
@@ -364,15 +407,21 @@ menu. See the website's tutorial for the full default key list.
 | `core/network/message.odin` | wire messages: `Gather_Pool`, `Gather_State`, `Gather_Action`, `Gather_Summary`, `Pause`, and the account token in `Hello` |
 | `platform/internal/store/schema.sql` | shared database schema, kept identical to `apps/server/gather_schema.odin` |
 | `platform/internal/store/social.go` | profile, avatar, clan and friend data and queries |
+| `platform/internal/store/chat.go` | social chat messages and validation |
+| `platform/internal/store/clanstats.go` | clan and faction stats aggregates |
 | `platform/internal/web/settings.go` | profile settings and avatar serving |
 | `platform/internal/web/social.go` | social page actions (clans and friends) |
+| `platform/internal/web/chat.go` | `/api/social/chat` |
+| `platform/internal/web/clans.go` | `/clans`, `/clans/{tag}` and `/factions` pages |
 | `apps/server/gather.odin` | queue and clan/friend modes, team balancing, votes, Bo3/decider, assists, MVP, honour, stats, MMR, database writes |
 | `apps/server/pause.odin` | `!p`/`!up`, admin pause ownership and pause broadcasts |
-| `apps/server/social.odin` | friends/clan reads and `/f`, `/c` chat delivery |
+| `apps/server/social.odin` | social chat poll/delivery, `/f`, `/c`, `/faction` and `/w` |
 | `apps/server/gather_db.odin` | direct SQLite helpers and session authentication |
 | `apps/server/gather_schema.odin` | Odin copy of the schema |
 | `apps/server/gather_test.odin` | real-socket integration tests |
 | `apps/server/gather_social_test.odin` | assists/MVP, pause, social chat and clan/friend queue tests |
 | `apps/client/menu/account.odin` | account and gather page |
+| `apps/client/menu/social.odin` | social API data and the menu Social page state |
+| `apps/client/menu/social_page.odin` | Faction, Clan and Friends tabs, chat and DM |
 | `apps/client/match/gather.odin` | queue modes, vote, honour grid and post-gather stats/MVP overlays |
 | `apps/client/hud/draw_pause.odin` | the shared pause overlay |

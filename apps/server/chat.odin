@@ -100,9 +100,10 @@ next_word :: proc(text: string) -> (word, rest: string) {
 }
 
 // A command said in the chat, the first word in any case: team <n>, votemap <map>,
-// votekick <player> [reason], yes, no, the taunts, kill, dm, friend chat
-// (f/friends <message>) and clan chat (c/clan <message>); else a script's, if it has one
-// by that name. A leading '!' is handed to the pause commands too, so /!p and /!up work as
+// votekick <player> [reason], yes, no, the taunts, kill, dm/deathmatch, friend chat
+// (f/friends <message>), clan chat (c/clan <message>), faction chat (faction/fa <message>)
+// and direct messages (w/pm/msg <username> <message>); else a script's, if it has one by
+// that name. A leading '!' is handed to the pause commands too, so /!p and /!up work as
 // well as the plain !p and !up forms chat.odin intercepts above.
 player_command :: proc(sv: ^Server, slot: game.Soldier_Id, text: string) {
 	if strings.has_prefix(text, "!") {
@@ -133,6 +134,10 @@ player_command :: proc(sv: ^Server, slot: game.Soldier_Id, text: string) {
 		social_friends_chat(sv, slot, rest)
 	case "c", "clan":
 		social_clan_chat(sv, slot, rest)
+	case "faction", "fa":
+		social_faction_chat(sv, slot, rest)
+	case "w", "pm", "msg":
+		social_dm_chat(sv, slot, rest)
 	case:
 		if sv.hooks.command != nil && sv.hooks.command(sv.hooks.user, slot, text) do return
 		tell(sv, slot, fmt.tprintf("Unknown command: /%s", word))

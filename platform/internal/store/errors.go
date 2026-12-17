@@ -36,6 +36,15 @@ var (
 	ErrCannotFriendSelf = errors.New("you cannot add yourself as a friend")
 	ErrPlayerNotFound   = errors.New("no player by that name")
 	ErrRequestNotFound  = errors.New("friend request is no longer pending")
+
+	// Social chat.
+	ErrInvalidChatChannel  = errors.New("channel must be faction, clan or dm")
+	ErrInvalidChatText     = errors.New("message must be 1 to 200 characters on one line")
+	ErrChatFactionRequired = errors.New("choose a faction before using faction chat")
+	ErrChatClanRequired    = errors.New("join a clan before using clan chat")
+	ErrChatDMNoTarget      = errors.New("a direct message needs a recipient username")
+	ErrChatDMSelf          = errors.New("you cannot send a direct message to yourself")
+	ErrChatDMNotFriends    = errors.New("you can only send a direct message to a friend")
 )
 
 func isUniqueErr(err error) bool {

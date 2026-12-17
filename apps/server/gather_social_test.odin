@@ -1,6 +1,7 @@
 package server
 
 import sa "core:container/small_array"
+import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:testing"
@@ -23,6 +24,9 @@ GATHER_TEST_PORT_6 :: 40038 // clan queue
 GATHER_TEST_PORT_7 :: 40039 // friend queue
 GATHER_TEST_PORT_8 :: 40040 // pause in the waiting-room deathmatch
 GATHER_TEST_PORT_9 :: 40041 // pause in a gather map
+GATHER_TEST_PORT_10 :: 40042 // faction chat
+GATHER_TEST_PORT_11 :: 40043 // direct messages
+GATHER_TEST_PORT_12 :: 40044 // social poll: menu-origin rows and the startup cursor
 
 // A fresh temporary directory with an opened gather database.
 gtest_temp_db :: proc(t: ^testing.T, dir_name: string) -> (dir, db_path: string, db: Gather_DB, ok: bool) {
@@ -128,6 +132,68 @@ gtest_chat_count :: proc(c: ^GTest_Client, needle: string, player_only: bool) ->
 		if strings.contains(utils.short_string_text(&m.text), needle) do n += 1
 	}
 	return n
+}
+
+// The first chat line `c` heard containing `needle`.
+gtest_find_chat :: proc(c: ^GTest_Client, needle: string) -> (m: net.Msg_Chat, found: bool) {
+	for &line in sa.slice(&c.chat_lines) {
+		if strings.contains(utils.short_string_text(&line.text), needle) do return line, true
+	}
+	return {}, false
+}
+
+// A player's chosen faction on the platform profile (account_profiles).
+gtest_seed_faction :: proc(db: ^Gather_DB, account_id: i64, faction: string, now: i64) -> bool {
+	stmt, prepared := gdb_prepare(db.conn, `
+		INSERT OR REPLACE INTO account_profiles (account_id, faction, updated_at)
+		VALUES (?, ?, ?)`)
+	if !prepared || stmt == nil do return false
+	ok := gdb_bind_i64(stmt, 1, account_id) && gdb_bind_text(stmt, 2, faction) && gdb_bind_i64(stmt, 3, now)
+	if ok do _, ok = gdb_step(stmt)
+	gdb_finalize(stmt)
+	return ok
+}
+
+// A social_messages row as the platform's POST /api/social/chat writes it; returns its id
+// (0 on failure). `clan_id` and `target_id` are 0 for NULL.
+gtest_seed_social_message :: proc(db: ^Gather_DB, channel, faction: string, clan_id, sender_id, target_id: i64, text: string, now: i64) -> i64 {
+	stmt, prepared := gdb_prepare(db.conn, `
+		INSERT INTO social_messages (channel, faction, clan_id, sender_account_id, target_account_id, text, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`)
+	if !prepared || stmt == nil do return 0
+	ok := gdb_bind_text(stmt, 1, channel) && gdb_bind_text(stmt, 2, faction)
+	if ok {
+		if clan_id != 0 {
+			ok = gdb_bind_i64(stmt, 3, clan_id)
+		} else {
+			ok = gdb_bind_null(stmt, 3)
+		}
+	}
+	if ok do ok = gdb_bind_i64(stmt, 4, sender_id)
+	if ok {
+		if target_id != 0 {
+			ok = gdb_bind_i64(stmt, 5, target_id)
+		} else {
+			ok = gdb_bind_null(stmt, 5)
+		}
+	}
+	if ok do ok = gdb_bind_text(stmt, 6, text) && gdb_bind_i64(stmt, 7, now)
+	if ok do _, ok = gdb_step(stmt)
+	gdb_finalize(stmt)
+	if !ok do return 0
+	return gdb_last_id(db.conn)
+}
+
+// Count the social_messages rows matching `filter` (a test-controlled SQL fragment).
+gtest_social_count :: proc(db: ^Gather_DB, filter: string) -> i64 {
+	n, _, ok := gtest_scalar(db, fmt.tprintf("SELECT COUNT(*) FROM social_messages WHERE %s", filter), nil)
+	return n if ok else -1
+}
+
+// Social tests send several commands in a burst; the separate chat-flood kick (tested in
+// tests/server) counts every line, so keep the sender's warnings well below its threshold.
+gtest_no_chat_flood :: proc(sv: ^Server, slot: game.Soldier_Id) {
+	if int(slot) < MAX_PLAYERS do sv.players[slot].chat_warnings = -1000
 }
 
 // ---------------------------------------------------------------------------------
@@ -302,7 +368,8 @@ gather_mvp_rules :: proc(t: ^testing.T) {
 // ---------------------------------------------------------------------------------
 // Social chat
 
-// Off the gather server (a guest on a public one), /f and /c are refused clearly.
+// Off the gather server (a guest on a public one), every social chat command is refused
+// clearly; /dm and /deathmatch stay the waiting-room deathmatch toggle.
 @(test)
 social_chat_requires_gather :: proc(t: ^testing.T) {
 	gather_test_enter_assets()
@@ -325,16 +392,27 @@ social_chat_requires_gather :: proc(t: ^testing.T) {
 	defer if guest.link.host != nil do net.net_close(&guest.link)
 	live := []^GTest_Client{guest}
 	testing.expect(t, gtest_clients_welcomed(sv, live), "the guest joined the public server")
+	gtest_no_chat_flood(sv, guest.slot)
 	gtest_say(guest, "/f hello")
 	gtest_say(guest, "/c hello")
+	gtest_say(guest, "/faction hello")
+	gtest_say(guest, "/fa hello")
+	gtest_say(guest, "/w Bob hello")
+	gtest_say(guest, "/pm Bob hello")
+	gtest_say(guest, "/msg Bob hello")
+	gtest_say(guest, "/dm Bob hello")
 	gtest_pump(sv, live, 10)
 	testing.expect(t, gtest_chat_text_has(guest, "Friends chat is only available on the gather server."), "friends chat is refused off the gather server")
 	testing.expect(t, gtest_chat_text_has(guest, "Clan chat is only available on the gather server."), "clan chat is refused off the gather server")
+	testing.expect(t, gtest_chat_text_has(guest, "Faction chat is only available on the gather server."), "faction chat is refused off the gather server")
+	testing.expect(t, gtest_chat_text_has(guest, "Direct messages are only available on the gather server."), "direct messages are refused off the gather server")
+	testing.expect(t, gtest_chat_text_has(guest, "Deathmatch is the gather server's waiting room."), "/dm stays the deathmatch toggle")
 	testing.expect_value(t, gtest_chat_count(guest, "hello", true), 0)
 }
 
-// /f and /c on the gather server: only online friends / clan members (by account) and the
-// sender's echo see the line, player-coloured and prefixed; everyone else sees nothing.
+// /f is the direct friend broadcast; /c is stored as a clan social_messages row and let
+// the poll deliver it to online clan members and the sender's echo. Only the right accounts
+// see either, player-coloured and prefixed; everyone else sees nothing.
 @(test)
 gather_social_chat :: proc(t: ^testing.T) {
 	gather_test_enter_assets()
@@ -353,7 +431,8 @@ gather_social_chat :: proc(t: ^testing.T) {
 		testing.expectf(t, ids[i] != 0, "seed %s", names[i])
 	}
 	// Alice and Bobby share a clan; Alice and Cara are friends; Dan has neither.
-	if _, clan_ok := gtest_seed_clan(&db, "Comrades", "CMD", ids[0], []i64{ids[0], ids[1]}, now); !clan_ok {
+	clan_id, clan_ok := gtest_seed_clan(&db, "Comrades", "CMD", ids[0], []i64{ids[0], ids[1]}, now)
+	if !clan_ok {
 		testing.expect(t, false, "seed the clan")
 	}
 	testing.expect(t, gtest_seed_friends(&db, ids[0], ids[2], now), "seed Alice and Cara as friends")
@@ -377,6 +456,7 @@ gather_social_chat :: proc(t: ^testing.T) {
 	for c in clients do append(&live, c)
 	testing.expect(t, gtest_clients_ready(sv, live[:], true), "all four connected")
 	alice, bobby, cara, dan := clients[0], clients[1], clients[2], clients[3]
+	for c in live do gtest_no_chat_flood(sv, c.slot)
 
 	// /f: Alice's only friend is Cara. Bobby is only a clanmate, Dan neither.
 	gtest_say(alice, "/f hello friends")
@@ -390,14 +470,33 @@ gather_social_chat :: proc(t: ^testing.T) {
 		if slot, has := m.slot.?; has do testing.expect_value(t, slot, alice.slot)
 		testing.expect(t, strings.has_prefix(utils.short_string_text(&m.text), "[friends] "), "the friends line is prefixed")
 	}
+	// Friend chat is direct and not stored in the platform's social_messages.
+	testing.expect_value(t, gtest_social_count(&sv.gather.db, "1 = 1"), i64(0))
 
-	// /c: Alice's only clanmate is Bobby; Cara and Dan don't see it.
+	// /c: stored as a clan row; the poll delivers it to Alice and Bobby, and the sender's
+	// echo is player-coloured with the [clan] prefix; Cara and Dan don't see it.
 	gtest_say(alice, "/c clan talk")
 	gtest_pump(sv, live[:], 10)
 	testing.expect_value(t, gtest_chat_count(alice, "clan talk", true), 1)
 	testing.expect_value(t, gtest_chat_count(bobby, "clan talk", true), 1)
 	testing.expect_value(t, gtest_chat_count(cara, "clan talk", false), 0)
 	testing.expect_value(t, gtest_chat_count(dan, "clan talk", false), 0)
+	if m, found := gtest_find_chat(bobby, "clan talk"); found {
+		testing.expect(t, strings.has_prefix(utils.short_string_text(&m.text), "[clan] "), "the clan line is prefixed")
+		if slot, has := m.slot.?; has do testing.expect_value(t, slot, alice.slot)
+	} else {
+		testing.expect(t, false, "Bobby heard the clan line")
+	}
+	testing.expect_value(t, gtest_social_count(&sv.gather.db, "channel = 'clan'"), i64(1))
+	_, clan_row_text, clan_text_ok := gtest_scalar(&sv.gather.db, "SELECT text FROM social_messages WHERE channel = 'clan' ORDER BY id DESC LIMIT 1", nil)
+	testing.expect(t, clan_text_ok)
+	testing.expect_value(t, clan_row_text, "clan talk")
+	clan_row_clan, _, clan_row_clan_ok := gtest_scalar(&sv.gather.db, "SELECT clan_id FROM social_messages WHERE channel = 'clan' ORDER BY id DESC LIMIT 1", nil)
+	testing.expect(t, clan_row_clan_ok)
+	testing.expect_value(t, clan_row_clan, clan_id)
+	clan_row_sender, _, clan_row_sender_ok := gtest_scalar(&sv.gather.db, "SELECT sender_account_id FROM social_messages WHERE channel = 'clan' ORDER BY id DESC LIMIT 1", nil)
+	testing.expect(t, clan_row_sender_ok)
+	testing.expect_value(t, clan_row_sender, ids[0])
 
 	// The long forms work, and the first word is case-insensitive.
 	gtest_say(alice, "/Friends alias friends")
@@ -407,6 +506,7 @@ gather_social_chat :: proc(t: ^testing.T) {
 	gtest_pump(sv, live[:], 10)
 	testing.expect_value(t, gtest_chat_count(alice, "alias clan", true), 1)
 	testing.expect_value(t, gtest_chat_count(dan, "alias clan", false), 0)
+	testing.expect_value(t, gtest_social_count(&sv.gather.db, "channel = 'clan'"), i64(2))
 
 	// Dan has no friends and no clan: he is told, and only his own echo (friends) is seen.
 	gtest_say(dan, "/f secret friendless")
@@ -418,6 +518,9 @@ gather_social_chat :: proc(t: ^testing.T) {
 	testing.expect(t, gtest_chat_text_has(dan, "You are not in a clan."), "a player with no clan is told")
 	testing.expect_value(t, gtest_chat_count(alice, "secret friendless", false), 0)
 	testing.expect_value(t, gtest_chat_count(cara, "secret friendless", false), 0)
+	// Neither Dan's friend line nor his refused clan line is stored.
+	testing.expect_value(t, gtest_social_count(&sv.gather.db, "channel = 'clan'"), i64(2))
+	testing.expect_value(t, gtest_social_count(&sv.gather.db, "1 = 1"), i64(2))
 
 	// With the friend offline, the sender still gets an echo and is told nobody is online.
 	net.net_close(&cara.link)
@@ -436,6 +539,461 @@ gather_social_chat :: proc(t: ^testing.T) {
 	testing.expect_value(t, gtest_chat_count(alice, "offline clan", true), 1)
 	testing.expect(t, gtest_chat_text_has(alice, "No other clan members are online."), "an empty clan chat is told")
 	testing.expect_value(t, gtest_chat_count(dan, "offline clan", false), 0)
+	// The offline clanmate's copy stays in social_messages for the Social page.
+	testing.expect_value(t, gtest_social_count(&sv.gather.db, "channel = 'clan'"), i64(3))
+}
+
+// /faction and /fa: stored as a faction social_messages row and delivered by the poll to
+// the online players of the sender's chosen faction (echo included), not to other factions
+// or players without one. A player without a faction, an empty message, and menu-origin
+// rows (online and offline sender) are covered too.
+@(test)
+gather_social_faction_chat :: proc(t: ^testing.T) {
+	gather_test_enter_assets()
+	testing.expect(t, net.net_init())
+	defer net.net_shutdown()
+
+	dir, db_path, db, db_ok := gtest_temp_db(t, "soldatreloaded_faction_chat_test")
+	if !db_ok do return
+	defer os.remove_all(dir)
+	now := i64(time.to_unix_seconds(time.now()))
+	// Alice, Cara and the offline Eve are Communists; Bobby is a Fascist; Dan has none.
+	names := [5]string{"Alice", "Bobby", "Cara", "Dan", "Eve"}
+	tokens := [5]string{"fa1", "fb2", "fc3", "fd4", "fe5"}
+	ids: [5]i64
+	for i in 0 ..< 5 {
+		ids[i] = gtest_seed_account(&db, names[i], tokens[i], 1000, now)
+		testing.expectf(t, ids[i] != 0, "seed %s", names[i])
+	}
+	testing.expect(t, gtest_seed_faction(&db, ids[0], "communists", now), "Alice's faction")
+	testing.expect(t, gtest_seed_faction(&db, ids[1], "fascists", now), "Bobby's faction")
+	testing.expect(t, gtest_seed_faction(&db, ids[2], "communists", now), "Cara's faction")
+	testing.expect(t, gtest_seed_faction(&db, ids[4], "communists", now), "Eve's faction")
+	gather_db_close(&db)
+
+	config: res.Server_Config
+	sv := gtest_start_gather(t, &config, GATHER_TEST_PORT_10, db_path)
+	defer free(sv)
+	defer server_destroy(sv)
+
+	clients: [4]^GTest_Client
+	for i in 0 ..< 4 {
+		c := new(GTest_Client)
+		clients[i] = c
+		testing.expectf(t, gtest_open(c, names[i], tokens[i], GATHER_TEST_PORT_10), "connect %s", names[i])
+	}
+	defer for c in clients do free(c)
+	defer for c in clients do if c.link.host != nil do net.net_close(&c.link)
+	live := make([dynamic]^GTest_Client)
+	defer delete(live)
+	for c in clients do append(&live, c)
+	testing.expect(t, gtest_clients_ready(sv, live[:], true), "all four connected")
+	alice, bobby, cara, dan := clients[0], clients[1], clients[2], clients[3]
+	for c in live do gtest_no_chat_flood(sv, c.slot)
+
+	// /faction: Alice's Communists reach Alice (echo) and Cara, not Bobby (Fascist) or Dan.
+	gtest_say(alice, "/faction hello commies")
+	gtest_pump(sv, live[:], 10)
+	testing.expect_value(t, gtest_chat_count(alice, "hello commies", true), 1)
+	testing.expect_value(t, gtest_chat_count(cara, "hello commies", true), 1)
+	testing.expect_value(t, gtest_chat_count(bobby, "hello commies", false), 0)
+	testing.expect_value(t, gtest_chat_count(dan, "hello commies", false), 0)
+	if m, found := gtest_find_chat(cara, "hello commies"); found {
+		testing.expect(t, strings.has_prefix(utils.short_string_text(&m.text), "[faction] "), "the faction line is prefixed")
+		if slot, has := m.slot.?; has do testing.expect_value(t, slot, alice.slot)
+	} else {
+		testing.expect(t, false, "Cara heard the faction line")
+	}
+	testing.expect_value(t, gtest_social_count(&sv.gather.db, "channel = 'faction'"), i64(1))
+	_, faction_text, faction_text_ok := gtest_scalar(&sv.gather.db, "SELECT text FROM social_messages WHERE channel = 'faction' ORDER BY id DESC LIMIT 1", nil)
+	testing.expect(t, faction_text_ok)
+	testing.expect_value(t, faction_text, "hello commies")
+	_, faction_name, faction_name_ok := gtest_scalar(&sv.gather.db, "SELECT faction FROM social_messages WHERE channel = 'faction' ORDER BY id DESC LIMIT 1", nil)
+	testing.expect(t, faction_name_ok)
+	testing.expect_value(t, faction_name, "communists")
+	faction_sender, _, faction_sender_ok := gtest_scalar(&sv.gather.db, "SELECT sender_account_id FROM social_messages WHERE channel = 'faction' ORDER BY id DESC LIMIT 1", nil)
+	testing.expect(t, faction_sender_ok)
+	testing.expect_value(t, faction_sender, ids[0])
+	faction_nulls, _, faction_nulls_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM social_messages WHERE channel = 'faction' AND clan_id IS NULL AND target_account_id IS NULL", nil)
+	testing.expect(t, faction_nulls_ok)
+	testing.expect_value(t, faction_nulls, i64(1))
+
+	// /FA is the same command; the first word is case-insensitive.
+	gtest_say(cara, "/FA from cara")
+	gtest_pump(sv, live[:], 10)
+	testing.expect_value(t, gtest_chat_count(alice, "from cara", true), 1)
+	testing.expect_value(t, gtest_chat_count(cara, "from cara", true), 1)
+	testing.expect_value(t, gtest_chat_count(bobby, "from cara", false), 0)
+	testing.expect_value(t, gtest_chat_count(dan, "from cara", false), 0)
+
+	// The Fascist's faction chat reaches only the Fascists (Bobby's own echo).
+	gtest_say(bobby, "/faction fascist only")
+	gtest_pump(sv, live[:], 10)
+	testing.expect_value(t, gtest_chat_count(bobby, "fascist only", true), 1)
+	testing.expect_value(t, gtest_chat_count(alice, "fascist only", false), 0)
+	testing.expect_value(t, gtest_chat_count(cara, "fascist only", false), 0)
+	testing.expect_value(t, gtest_chat_count(dan, "fascist only", false), 0)
+	testing.expect_value(t, gtest_social_count(&sv.gather.db, "channel = 'faction'"), i64(3))
+
+	// Dan has no faction, and an empty message is refused: neither writes a row.
+	gtest_say(dan, "/faction needs faction")
+	gtest_say(alice, "/faction")
+	gtest_say(alice, "/fa   ")
+	gtest_pump(sv, live[:], 10)
+	testing.expect(t, gtest_chat_text_has(dan, "Choose a faction on the Social page before using faction chat."), "a player without a faction is refused")
+	testing.expect(t, gtest_chat_text_has(alice, "Usage: /faction <message>"), "an empty faction message is refused")
+	testing.expect_value(t, gtest_social_count(&sv.gather.db, "channel = 'faction'"), i64(3))
+	testing.expect_value(t, gtest_chat_count(dan, "needs faction", false), 0)
+
+	// A menu-origin row from an online sender is player-coloured and goes to that faction.
+	if gtest_seed_social_message(&sv.gather.db, "faction", "communists", 0, ids[2], 0, "menu online note", now) == 0 {
+		testing.expect(t, false, "seed the online menu faction row")
+	}
+	gtest_pump(sv, live[:], 10)
+	for c in ([2]^GTest_Client{alice, cara}) do testing.expectf(t, gtest_chat_count(c, "menu online note", true) == 1, "%s heard the online menu faction line", c.name)
+	testing.expect_value(t, gtest_chat_count(bobby, "menu online note", false), 0)
+	testing.expect_value(t, gtest_chat_count(dan, "menu online note", false), 0)
+	if m, found := gtest_find_chat(cara, "menu online note"); found {
+		if slot, has := m.slot.?; has do testing.expect_value(t, slot, cara.slot)
+		testing.expect_value(t, utils.short_string_text(&m.text), "[faction] menu online note")
+	} else {
+		testing.expect(t, false, "Cara heard the online menu faction line")
+	}
+
+	// A menu-origin row from an offline sender is a server .Game line with the username.
+	if gtest_seed_social_message(&sv.gather.db, "faction", "communists", 0, ids[4], 0, "menu offline note", now) == 0 {
+		testing.expect(t, false, "seed the offline menu faction row")
+	}
+	gtest_pump(sv, live[:], 10)
+	for c in ([2]^GTest_Client{alice, cara}) {
+		m, found := gtest_find_chat(c, "menu offline note")
+		testing.expectf(t, found, "%s heard the offline menu faction line", c.name)
+		if found {
+			testing.expect(t, m.slot == nil, "an offline sender has no player slot")
+			testing.expect_value(t, m.kind, net.Chat_Kind.Game)
+			testing.expect_value(t, utils.short_string_text(&m.text), "[faction] Eve: menu offline note")
+		}
+	}
+	testing.expect_value(t, gtest_chat_count(bobby, "menu offline note", false), 0)
+	testing.expect_value(t, gtest_chat_count(dan, "menu offline note", false), 0)
+	testing.expect_value(t, gtest_social_count(&sv.gather.db, "channel = 'faction'"), i64(5))
+}
+
+// Direct messages: /w, /pm and /msg store a DM row for a friend and the poll delivers it
+// to the target and the sender's echo. Self, unknown, non-friend and empty messages are
+// refused without a row; an offline friend's copy stays in the table.
+@(test)
+gather_social_dm_chat :: proc(t: ^testing.T) {
+	gather_test_enter_assets()
+	testing.expect(t, net.net_init())
+	defer net.net_shutdown()
+
+	dir, db_path, db, db_ok := gtest_temp_db(t, "soldatreloaded_dm_chat_test")
+	if !db_ok do return
+	defer os.remove_all(dir)
+	now := i64(time.to_unix_seconds(time.now()))
+	// Alice is friends with Bobby and with the offline Dan; Cara is not her friend.
+	names := [4]string{"Alice", "Bobby", "Cara", "Dan"}
+	tokens := [4]string{"wa1", "wb2", "wc3", "wd4"}
+	ids: [4]i64
+	for i in 0 ..< 4 {
+		ids[i] = gtest_seed_account(&db, names[i], tokens[i], 1000, now)
+		testing.expectf(t, ids[i] != 0, "seed %s", names[i])
+	}
+	if !gtest_seed_friends(&db, ids[0], ids[1], now) do testing.expect(t, false, "seed Alice and Bobby as friends")
+	if !gtest_seed_friends(&db, ids[0], ids[3], now) do testing.expect(t, false, "seed Alice and Dan as friends")
+	gather_db_close(&db)
+
+	config: res.Server_Config
+	sv := gtest_start_gather(t, &config, GATHER_TEST_PORT_11, db_path)
+	defer free(sv)
+	defer server_destroy(sv)
+
+	clients: [3]^GTest_Client
+	for i in 0 ..< 3 {
+		c := new(GTest_Client)
+		clients[i] = c
+		testing.expectf(t, gtest_open(c, names[i], tokens[i], GATHER_TEST_PORT_11), "connect %s", names[i])
+	}
+	defer for c in clients do free(c)
+	defer for c in clients do if c.link.host != nil do net.net_close(&c.link)
+	live := make([dynamic]^GTest_Client)
+	defer delete(live)
+	for c in clients do append(&live, c)
+	testing.expect(t, gtest_clients_ready(sv, live[:], true), "the three online accounts connected")
+	alice, bobby, cara := clients[0], clients[1], clients[2]
+	for c in live do gtest_no_chat_flood(sv, c.slot)
+
+	// /w: delivers to Bobby and the sender's echo, not to Cara.
+	gtest_say(alice, "/w Bobby hello bobby")
+	gtest_pump(sv, live[:], 10)
+	testing.expect_value(t, gtest_chat_count(alice, "hello bobby", true), 1)
+	testing.expect_value(t, gtest_chat_count(bobby, "hello bobby", true), 1)
+	testing.expect_value(t, gtest_chat_count(cara, "hello bobby", false), 0)
+	for c in ([2]^GTest_Client{alice, bobby}) {
+		m, found := gtest_find_chat(c, "hello bobby")
+		testing.expectf(t, found, "%s heard the direct message", c.name)
+		if found {
+			if slot, has := m.slot.?; has do testing.expect_value(t, slot, alice.slot)
+			testing.expect_value(t, utils.short_string_text(&m.text), "[DM] hello bobby")
+		}
+	}
+	testing.expect_value(t, gtest_social_count(&sv.gather.db, "channel = 'dm'"), i64(1))
+	_, dm_text, dm_text_ok := gtest_scalar(&sv.gather.db, "SELECT text FROM social_messages WHERE channel = 'dm' ORDER BY id DESC LIMIT 1", nil)
+	testing.expect(t, dm_text_ok)
+	testing.expect_value(t, dm_text, "hello bobby")
+	dm_sender, _, dm_sender_ok := gtest_scalar(&sv.gather.db, "SELECT sender_account_id FROM social_messages WHERE channel = 'dm' ORDER BY id DESC LIMIT 1", nil)
+	testing.expect(t, dm_sender_ok)
+	testing.expect_value(t, dm_sender, ids[0])
+	dm_target, _, dm_target_ok := gtest_scalar(&sv.gather.db, "SELECT target_account_id FROM social_messages WHERE channel = 'dm' ORDER BY id DESC LIMIT 1", nil)
+	testing.expect(t, dm_target_ok)
+	testing.expect_value(t, dm_target, ids[1])
+	dm_nulls, _, dm_nulls_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM social_messages WHERE channel = 'dm' AND faction = '' AND clan_id IS NULL AND target_account_id IS NOT NULL", nil)
+	testing.expect(t, dm_nulls_ok)
+	testing.expect_value(t, dm_nulls, i64(1))
+
+	// The target username is found in any case; /pm and /msg are the same command.
+	gtest_say(alice, "/w bobby lower case")
+	gtest_pump(sv, live[:], 10)
+	testing.expect_value(t, gtest_chat_count(bobby, "lower case", true), 1)
+	testing.expect_value(t, gtest_chat_count(alice, "lower case", true), 1)
+	gtest_say(alice, "/pm BoBbY pm alias")
+	gtest_pump(sv, live[:], 10)
+	testing.expect_value(t, gtest_chat_count(bobby, "pm alias", true), 1)
+	gtest_say(alice, "/msg Bobby msg alias")
+	gtest_pump(sv, live[:], 10)
+	testing.expect_value(t, gtest_chat_count(bobby, "msg alias", true), 1)
+	testing.expect_value(t, gtest_social_count(&sv.gather.db, "channel = 'dm'"), i64(4))
+	testing.expect_value(t, gtest_chat_count(cara, "lower case", false), 0)
+	testing.expect_value(t, gtest_chat_count(cara, "pm alias", false), 0)
+	testing.expect_value(t, gtest_chat_count(cara, "msg alias", false), 0)
+
+	// Empty target/message, unknown account, self and non-friend are refused with no row.
+	gtest_say(alice, "/w")
+	gtest_say(alice, "/w Bobby")
+	gtest_say(alice, "/w Bobby   ")
+	gtest_say(alice, "/w Nobody hello")
+	gtest_say(alice, "/w Alice self note")
+	gtest_say(alice, "/w alice self lower")
+	gtest_say(alice, "/w Cara friendless note")
+	gtest_pump(sv, live[:], 10)
+	testing.expect(t, gtest_chat_text_has(alice, "Usage: /w <username> <message>"), "an empty direct message is refused")
+	testing.expect(t, gtest_chat_text_has(alice, "No account named Nobody."), "an unknown target is refused")
+	testing.expect(t, gtest_chat_text_has(alice, "You can't send a direct message to yourself."), "a self message is refused")
+	testing.expect(t, gtest_chat_text_has(alice, "Cara isn't on your friends list."), "a non-friend is refused")
+	testing.expect_value(t, gtest_chat_count(cara, "friendless note", false), 0)
+	testing.expect_value(t, gtest_chat_count(alice, "friendless note", false), 0)
+	testing.expect_value(t, gtest_chat_count(alice, "self note", false), 0)
+	testing.expect_value(t, gtest_social_count(&sv.gather.db, "channel = 'dm'"), i64(4))
+
+	// An offline friend still gets the row, to read on the Social page; the sender's echo
+	// arrives in game and nobody else sees it.
+	gtest_say(alice, "/w Dan offline note")
+	gtest_pump(sv, live[:], 10)
+	testing.expect_value(t, gtest_chat_count(alice, "offline note", true), 1)
+	testing.expect_value(t, gtest_chat_count(bobby, "offline note", false), 0)
+	testing.expect_value(t, gtest_chat_count(cara, "offline note", false), 0)
+	offline_dm, _, offline_dm_ok := gtest_scalar(&sv.gather.db, "SELECT target_account_id FROM social_messages WHERE channel = 'dm' AND text = 'offline note'", nil)
+	testing.expect(t, offline_dm_ok)
+	testing.expect_value(t, offline_dm, ids[3])
+	testing.expect_value(t, gtest_social_count(&sv.gather.db, "channel = 'dm'"), i64(5))
+	// No duplicate delivery on later ticks.
+	gtest_pump(sv, live[:], 12)
+	testing.expect_value(t, gtest_chat_count(alice, "offline note", true), 1)
+	testing.expect_value(t, gtest_chat_count(bobby, "hello bobby", true), 1)
+
+	// /dm (and /deathmatch) is still the waiting-room deathmatch toggle, not a DM command.
+	gtest_say(alice, "/dm")
+	gtest_pump(sv, live[:], 8)
+	testing.expect(t, sv.players[alice.slot].dm_joined, "/dm still joins the deathmatch waiting room")
+	gtest_say(alice, "/dm")
+	gtest_pump(sv, live[:], 8)
+	testing.expect(t, !sv.players[alice.slot].dm_joined, "/dm still leaves the deathmatch waiting room")
+	testing.expect_value(t, gtest_social_count(&sv.gather.db, "channel = 'dm'"), i64(5))
+}
+
+// The social poll: old rows are not replayed, rows inserted by the platform while nobody is
+// online are consumed without delivery, and menu-origin faction/clan/DM rows reach only the
+// online players who may see them, with the sender's echo and the offline-sender format.
+@(test)
+gather_social_poll :: proc(t: ^testing.T) {
+	gather_test_enter_assets()
+	testing.expect(t, net.net_init())
+	defer net.net_shutdown()
+
+	dir, db_path, db, db_ok := gtest_temp_db(t, "soldatreloaded_social_poll_test")
+	if !db_ok do return
+	defer os.remove_all(dir)
+	now := i64(time.to_unix_seconds(time.now()))
+	// Alice, Bobby and the offline Eve are Communists in the Comrades clan; Cara is a
+	// Fascist with no clan; Dan has neither. Alice and Bobby are friends.
+	names := [5]string{"Alice", "Bobby", "Cara", "Dan", "Eve"}
+	tokens := [5]string{"pa1", "pb2", "pc3", "pd4", "pe5"}
+	ids: [5]i64
+	for i in 0 ..< 5 {
+		ids[i] = gtest_seed_account(&db, names[i], tokens[i], 1000, now)
+		testing.expectf(t, ids[i] != 0, "seed %s", names[i])
+	}
+	testing.expect(t, gtest_seed_faction(&db, ids[0], "communists", now), "Alice's faction")
+	testing.expect(t, gtest_seed_faction(&db, ids[1], "communists", now), "Bobby's faction")
+	testing.expect(t, gtest_seed_faction(&db, ids[2], "fascists", now), "Cara's faction")
+	testing.expect(t, gtest_seed_faction(&db, ids[4], "communists", now), "Eve's faction")
+	clan_id, clan_ok := gtest_seed_clan(&db, "Comrades", "CMD", ids[0], []i64{ids[0], ids[1], ids[4]}, now)
+	if !clan_ok do testing.expect(t, false, "seed the Comrades clan")
+	if !gtest_seed_friends(&db, ids[0], ids[1], now) do testing.expect(t, false, "seed Alice and Bobby as friends")
+
+	// Old rows, before the server opens the database: none may be replayed.
+	old_faction := gtest_seed_social_message(&db, "faction", "communists", 0, ids[4], 0, "old faction line", now)
+	old_clan := gtest_seed_social_message(&db, "clan", "", clan_id, ids[4], 0, "old clan line", now)
+	old_dm := gtest_seed_social_message(&db, "dm", "", 0, ids[0], ids[1], "old dm line", now)
+	testing.expect(t, old_faction != 0 && old_clan != 0 && old_dm != 0, "seed the old rows")
+	old_last := old_dm
+	gather_db_close(&db)
+
+	config: res.Server_Config
+	sv := gtest_start_gather(t, &config, GATHER_TEST_PORT_12, db_path)
+	defer free(sv)
+	defer server_destroy(sv)
+	testing.expect_value(t, sv.gather.social_last_id, old_last)
+
+	// A second connection is the platform writing while the server runs. A row inserted
+	// while nobody is online is consumed by the poll and not shown to later joiners.
+	writer, writer_ok := gather_db_open(db_path)
+	testing.expect(t, writer_ok, "open the platform-side database connection")
+	defer gather_db_close(&writer)
+	pre := gtest_seed_social_message(&writer, "faction", "communists", 0, ids[4], 0, "before join line", now)
+	if pre == 0 do testing.expect(t, false, "seed the pre-join row")
+	gtest_pump(sv, nil, 6)
+	testing.expect_value(t, sv.gather.social_last_id, pre)
+
+	clients: [4]^GTest_Client
+	for i in 0 ..< 4 {
+		c := new(GTest_Client)
+		clients[i] = c
+		testing.expectf(t, gtest_open(c, names[i], tokens[i], GATHER_TEST_PORT_12), "connect %s", names[i])
+	}
+	defer for c in clients do free(c)
+	defer for c in clients do if c.link.host != nil do net.net_close(&c.link)
+	live := make([dynamic]^GTest_Client)
+	defer delete(live)
+	for c in clients do append(&live, c)
+	testing.expect(t, gtest_clients_ready(sv, live[:], true), "all four connected")
+	alice, bobby, cara, dan := clients[0], clients[1], clients[2], clients[3]
+	gtest_pump(sv, live[:], 10)
+	for c in live {
+		testing.expectf(t, gtest_chat_count(c, "old faction line", false) == 0, "%s was not replayed an old faction row", c.name)
+		testing.expectf(t, gtest_chat_count(c, "old clan line", false) == 0, "%s was not replayed an old clan row", c.name)
+		testing.expectf(t, gtest_chat_count(c, "old dm line", false) == 0, "%s was not replayed an old DM row", c.name)
+		testing.expectf(t, gtest_chat_count(c, "before join line", false) == 0, "%s was not sent a row from before it joined", c.name)
+	}
+
+	// Menu-origin rows, written as the platform's POST /api/social/chat would.
+	m1 := gtest_seed_social_message(&writer, "faction", "fascists", 0, ids[2], 0, "menu faction online", now)
+	m2 := gtest_seed_social_message(&writer, "faction", "communists", 0, ids[4], 0, "menu faction offline", now)
+	m3 := gtest_seed_social_message(&writer, "clan", "", clan_id, ids[0], 0, "menu clan online", now)
+	m4 := gtest_seed_social_message(&writer, "clan", "", clan_id, ids[4], 0, "menu clan offline", now)
+	m5 := gtest_seed_social_message(&writer, "dm", "", 0, ids[0], ids[1], "menu dm online", now)
+	m6 := gtest_seed_social_message(&writer, "dm", "", 0, ids[4], ids[0], "menu dm offline", now)
+	m7 := gtest_seed_social_message(&writer, "dm", "", 0, ids[0], ids[4], "menu dm to offline", now)
+	m8 := gtest_seed_social_message(&writer, "faction", "fascists", 0, ids[2], 0, "menu fascist only", now)
+	if m1 == 0 || m2 == 0 || m3 == 0 || m4 == 0 || m5 == 0 || m6 == 0 || m7 == 0 || m8 == 0 {
+		testing.expect(t, false, "seed the menu-origin rows")
+	}
+	gtest_pump(sv, live[:], 12)
+	testing.expect_value(t, sv.gather.social_last_id, m8)
+
+	// Alice (Communist, Comrades): faction offline, both clan lines, her DM echo/target and
+	// Eve's DM to her; not Cara's Fascist lines and not the DM she isn't in.
+	testing.expect_value(t, gtest_chat_count(alice, "menu faction online", false), 0)
+	testing.expect_value(t, gtest_chat_count(alice, "menu fascist only", false), 0)
+	testing.expect_value(t, gtest_chat_count(alice, "menu faction offline", false), 1)
+	testing.expect_value(t, gtest_chat_count(alice, "menu clan online", true), 1)
+	testing.expect_value(t, gtest_chat_count(alice, "menu clan offline", false), 1)
+	testing.expect_value(t, gtest_chat_count(alice, "menu dm online", true), 1)
+	testing.expect_value(t, gtest_chat_count(alice, "menu dm offline", false), 1)
+	testing.expect_value(t, gtest_chat_count(alice, "menu dm to offline", true), 1)
+	// Online sender: player-coloured, no sender name in the text (the client shows it).
+	if m, found := gtest_find_chat(alice, "menu clan online"); found {
+		if slot, has := m.slot.?; has do testing.expect_value(t, slot, alice.slot)
+		testing.expect_value(t, utils.short_string_text(&m.name), "Alice")
+		testing.expect_value(t, utils.short_string_text(&m.text), "[clan] menu clan online")
+	} else {
+		testing.expect(t, false, "Alice heard the online menu clan line")
+	}
+	if m, found := gtest_find_chat(alice, "menu dm online"); found {
+		if slot, has := m.slot.?; has do testing.expect_value(t, slot, alice.slot)
+		testing.expect_value(t, utils.short_string_text(&m.text), "[DM] menu dm online")
+	} else {
+		testing.expect(t, false, "Alice heard the online menu DM echo")
+	}
+	if m, found := gtest_find_chat(alice, "menu dm to offline"); found {
+		if slot, has := m.slot.?; has do testing.expect_value(t, slot, alice.slot)
+		testing.expect_value(t, utils.short_string_text(&m.text), "[DM] menu dm to offline")
+	} else {
+		testing.expect(t, false, "Alice heard her DM to the offline friend")
+	}
+	// Offline sender: a server .Game line with the sender's username.
+	if m, found := gtest_find_chat(alice, "menu faction offline"); found {
+		testing.expect(t, m.slot == nil, "an offline sender has no player slot")
+		testing.expect_value(t, m.kind, net.Chat_Kind.Game)
+		testing.expect_value(t, utils.short_string_text(&m.text), "[faction] Eve: menu faction offline")
+	} else {
+		testing.expect(t, false, "Alice heard the offline menu faction line")
+	}
+	if m, found := gtest_find_chat(alice, "menu clan offline"); found {
+		testing.expect(t, m.slot == nil, "an offline sender has no player slot")
+		testing.expect_value(t, m.kind, net.Chat_Kind.Game)
+		testing.expect_value(t, utils.short_string_text(&m.text), "[clan] Eve: menu clan offline")
+	} else {
+		testing.expect(t, false, "Alice heard the offline menu clan line")
+	}
+	if m, found := gtest_find_chat(alice, "menu dm offline"); found {
+		testing.expect(t, m.slot == nil, "an offline sender has no player slot")
+		testing.expect_value(t, m.kind, net.Chat_Kind.Game)
+		testing.expect_value(t, utils.short_string_text(&m.text), "[DM] Eve: menu dm offline")
+	} else {
+		testing.expect(t, false, "Alice heard Eve's offline DM to her")
+	}
+
+	// Bobby: the Communist faction line, the clan lines, the DM to him; not the other DM.
+	testing.expect_value(t, gtest_chat_count(bobby, "menu faction online", false), 0)
+	testing.expect_value(t, gtest_chat_count(bobby, "menu fascist only", false), 0)
+	testing.expect_value(t, gtest_chat_count(bobby, "menu faction offline", false), 1)
+	testing.expect_value(t, gtest_chat_count(bobby, "menu clan online", true), 1)
+	testing.expect_value(t, gtest_chat_count(bobby, "menu clan offline", false), 1)
+	testing.expect_value(t, gtest_chat_count(bobby, "menu dm online", true), 1)
+	testing.expect_value(t, gtest_chat_count(bobby, "menu dm offline", false), 0)
+	testing.expect_value(t, gtest_chat_count(bobby, "menu dm to offline", false), 0)
+
+	// Cara (Fascist, no clan): only the Fascist faction lines.
+	testing.expect_value(t, gtest_chat_count(cara, "menu faction online", true), 1)
+	testing.expect_value(t, gtest_chat_count(cara, "menu fascist only", true), 1)
+	testing.expect_value(t, gtest_chat_count(cara, "menu faction offline", false), 0)
+	testing.expect_value(t, gtest_chat_count(cara, "menu clan online", false), 0)
+	testing.expect_value(t, gtest_chat_count(cara, "menu clan offline", false), 0)
+	testing.expect_value(t, gtest_chat_count(cara, "menu dm online", false), 0)
+	testing.expect_value(t, gtest_chat_count(cara, "menu dm offline", false), 0)
+	if m, found := gtest_find_chat(cara, "menu faction online"); found {
+		if slot, has := m.slot.?; has do testing.expect_value(t, slot, cara.slot)
+		testing.expect_value(t, utils.short_string_text(&m.text), "[faction] menu faction online")
+	} else {
+		testing.expect(t, false, "Cara heard her own menu faction line")
+	}
+
+	// Dan (no faction, no clan, no friends): none of the menu-origin lines.
+	dan_needles := [8]string{"menu faction online", "menu faction offline", "menu clan online", "menu clan offline", "menu dm online", "menu dm offline", "menu dm to offline", "menu fascist only"}
+	for needle in dan_needles {
+		testing.expectf(t, gtest_chat_count(dan, needle, false) == 0, "Dan heard nothing of %s", needle)
+	}
+
+	// No row was delivered twice on later ticks.
+	testing.expect_value(t, gtest_social_count(&sv.gather.db, "1 = 1"), i64(12))
+	gtest_pump(sv, live[:], 15)
+	testing.expect_value(t, gtest_chat_count(alice, "menu clan online", true), 1)
+	testing.expect_value(t, gtest_chat_count(alice, "menu dm offline", false), 1)
+	testing.expect_value(t, gtest_chat_count(bobby, "menu dm online", true), 1)
+	testing.expect_value(t, gtest_chat_count(cara, "menu faction online", true), 1)
+	testing.expect_value(t, gtest_chat_count(dan, "menu clan online", false), 0)
 }
 
 // ---------------------------------------------------------------------------------

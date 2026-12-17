@@ -1,0 +1,88 @@
+{{template "header" .}}
+<section class="page-head page-head-small">
+  <div class="wrap">
+    <p class="eyebrow">Two sides</p>
+    <h1>Factions</h1>
+    <p class="lede">Communists and Fascists: who plays for each side and how their members have done in completed gathers. Pick a faction in <a href="/settings/profile">profile settings</a>, then create or join a <a href="/clans">clan</a> of the same side.</p>
+  </div>
+</section>
+<section class="section section-tight">
+  <div class="wrap">
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Faction</th>
+            <th class="num">Members</th>
+            <th class="num">Clans</th>
+            <th class="num">Avg MMR</th>
+            <th class="num">Gathers</th>
+            <th class="num">W–L</th>
+            <th class="num">Kills</th>
+            <th class="num">Deaths</th>
+            <th class="num">K/D</th>
+            <th class="num">Captures</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range $f := .Factions}}
+          <tr>
+            <td><span class="faction-tag faction-{{$f.Faction}}">{{faction $f.Faction}}</span></td>
+            <td class="num">{{$f.MemberCount}}</td>
+            <td class="num">{{$f.ClanCount}}</td>
+            <td class="num strong">{{printf "%.1f" $f.AverageMMR}}</td>
+            <td class="num">{{$f.Gathers}}</td>
+            <td class="num">{{$f.Wins}}–{{$f.Losses}}</td>
+            <td class="num">{{$f.Kills}}</td>
+            <td class="num">{{$f.Deaths}}</td>
+            <td class="num">{{ratio $f.KDRatio}}</td>
+            <td class="num">{{$f.Captures}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    <p class="table-note">Both factions are always shown, even when empty. Only completed gathers count; aborted, voided and live matches are excluded. Stats cover every <strong>current member</strong> of the faction, whether or not they are in a clan: <strong>gathers</strong> counts completed-match appearances, so two members in the same gather count twice; <strong>W–L</strong> counts won and lost appearances (a draw is an appearance, not a win or loss). Kills, deaths and captures are summed from members' completed map stats. <strong>Avg MMR</strong> is over current members, and the <strong>clan count</strong> is the clans created for that faction. <strong>K/D</strong> = kills ÷ deaths; zero deaths shows the kills.</p>
+  </div>
+</section>
+<section class="section section-tight">
+  <div class="wrap">
+    <div class="social-grid">
+      {{range $f := .Factions}}
+      <section class="social-card">
+        <div class="social-head">
+          <h2><span class="faction-tag faction-{{$f.Faction}}">{{faction $f.Faction}}</span></h2>
+          <a class="text-link" href="/clans">All clans</a>
+        </div>
+        <h3>Clans ({{$f.ClanCount}})</h3>
+        {{if $f.Clans}}
+        <ul class="social-list">
+          {{range $c := $f.Clans}}
+          <li>
+            <a class="player-cell" href="/clans/{{$c.Tag}}"><span class="clan-tag">[{{$c.Tag}}]</span>{{$c.Name}}</a>
+            <span class="muted">{{$c.MemberCount}} member{{if ne $c.MemberCount 1}}s{{end}} · {{$c.Gathers}} gathers · {{$c.Wins}}–{{$c.Losses}}</span>
+          </li>
+          {{end}}
+        </ul>
+        {{else}}
+        <p class="empty-inline">No clans for this faction yet. <a href="/social">Create one</a>.</p>
+        {{end}}
+        <h3>Top members by MMR</h3>
+        {{if $f.TopMembers}}
+        <ul class="social-list">
+          {{range $m := $f.TopMembers}}
+          <li>
+            <a class="player-cell" href="/player/{{$m.Username}}"><span class="avatar">{{initial $m.Username}}</span>{{$m.Username}}</a>
+            <span class="muted">{{$m.MMR}} MMR · {{$m.Gathers}} gathers · {{$m.Wins}}–{{$m.Losses}} · {{$m.Captures}} caps</span>
+          </li>
+          {{end}}
+        </ul>
+        {{else}}
+        <p class="empty-inline">No members have joined this faction yet.</p>
+        {{end}}
+      </section>
+      {{end}}
+    </div>
+  </div>
+</section>
+{{template "footer" .}}

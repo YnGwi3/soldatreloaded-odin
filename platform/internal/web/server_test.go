@@ -714,6 +714,8 @@ func TestRoadmapPageContentAndNav(t *testing.T) {
 		"New weapons", "homing missile", "land mines", "community-driven weapons",
 		"Pet mode in the gather queue", "choose a pet", "build it a house", "pet it", "food", "Other players",
 		"Dragonflies mode", "ctf_run", "gostek rides above",
+		"Street Fighter 3 mode", "1v1 fighting mode", "combos", "Ryu", "Ken", "Blanka", "Dhalsim", "Soldat gosteks", "leaderboard",
+		"In-game Social page", "Clan and faction stats", "/clans", "/factions",
 		"In-game voice chat", "lobby", "deathmatch", "team games", "only your teammates",
 		"Honour system", "post-gather honour and dishonour", "separate honour score", "Shipped",
 		"Post-gather stats screen", "team and player stats",
@@ -739,7 +741,7 @@ func TestRoadmapPageContentAndNav(t *testing.T) {
 	for _, want := range []string{
 		"Honour system", "Post-gather stats screen", "MVP selection",
 		"Factions, clans and friends", "Clan gather queue", "Friend gather queue",
-		"Profile customization", "Player pause commands",
+		"Profile customization", "Player pause commands", "In-game Social page", "Clan and faction stats",
 	} {
 		if !strings.Contains(shipped, want) {
 			t.Errorf("shipped group missing %q", want)
@@ -756,7 +758,7 @@ func TestRoadmapPageContentAndNav(t *testing.T) {
 		}
 	}
 	lastGroup := text[strings.Index(text, `id="last"`):]
-	for _, want := range []string{"Pet mode in the gather queue", "Dragonflies mode", "ctf_run", "gostek rides above", "One of the last additions.", "Last on the roadmap."} {
+	for _, want := range []string{"Pet mode in the gather queue", "Dragonflies mode", "ctf_run", "gostek rides above", "Street Fighter 3 mode", "Ryu", "Ken", "Blanka", "Dhalsim", "combos", "Soldat gosteks", "One of the last additions.", "Last on the roadmap."} {
 		if !strings.Contains(lastGroup, want) {
 			t.Errorf("last group missing %q", want)
 		}

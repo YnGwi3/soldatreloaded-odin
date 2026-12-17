@@ -1,0 +1,100 @@
+{{template "header" .}}
+{{$c := .Clan}}
+<section class="page-head page-head-small">
+  <div class="wrap">
+    <p class="eyebrow"><a href="/clans">Clans</a> / {{$c.Tag}}</p>
+    <h1>[{{$c.Tag}}] {{$c.Name}}</h1>
+    <p class="lede">{{if $c.Faction}}A <span class="faction-tag faction-{{$c.Faction}}">{{faction $c.Faction}}</span> clan{{else}}A clan{{end}} with {{$c.MemberCount}} current member{{if ne $c.MemberCount 1}}s{{end}}, created {{date $c.CreatedAt}}. The record below covers completed gathers played by its current members.</p>
+  </div>
+</section>
+<section class="section section-tight">
+  <div class="wrap">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">Aggregate record</p>
+        <h2>Clan stats</h2>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th class="num">Members</th>
+            <th class="num">Avg MMR</th>
+            <th class="num">Gathers</th>
+            <th class="num">W–L</th>
+            <th class="num">Kills</th>
+            <th class="num">Deaths</th>
+            <th class="num">K/D</th>
+            <th class="num">Captures</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="num">{{$c.MemberCount}}</td>
+            <td class="num strong">{{printf "%.1f" $c.AverageMMR}}</td>
+            <td class="num">{{$c.Gathers}}</td>
+            <td class="num">{{$c.Wins}}–{{$c.Losses}}</td>
+            <td class="num">{{$c.Kills}}</td>
+            <td class="num">{{$c.Deaths}}</td>
+            <td class="num">{{ratio $c.KDRatio}}</td>
+            <td class="num">{{$c.Captures}}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="table-note">Only completed gathers count; aborted, voided and live matches are excluded. Stats cover the current members: <strong>gathers</strong> counts completed-match appearances, so two members in the same gather count twice; <strong>W–L</strong> counts won and lost appearances (a draw is an appearance, not a win or loss). Kills, deaths and captures come from members' completed map stats. <strong>Avg MMR</strong> is the average current-member rating. <strong>K/D</strong> = kills ÷ deaths; zero deaths shows the kills.</p>
+  </div>
+</section>
+<section class="section section-tight">
+  <div class="wrap">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">Roster</p>
+        <h2>Members</h2>
+      </div>
+      <p class="section-lede">The owner is listed first; the player rows show each member's own completed-gather record, which adds up to the clan totals above.</p>
+    </div>
+    {{if $c.Roster}}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Player</th>
+            <th>Role</th>
+            <th class="num">MMR</th>
+            <th class="num">Gathers</th>
+            <th class="num">W–L</th>
+            <th class="num">Kills</th>
+            <th class="num">Deaths</th>
+            <th class="num">K/D</th>
+            <th class="num">Captures</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range $m := $c.Roster}}
+          <tr>
+            <td><a class="player-cell" href="/player/{{$m.Username}}"><span class="avatar">{{initial $m.Username}}</span>{{$m.Username}}</a></td>
+            <td><span class="tag">{{clanRole $m.Role}}</span></td>
+            <td class="num strong">{{$m.MMR}}</td>
+            <td class="num">{{$m.Gathers}}</td>
+            <td class="num">{{$m.Wins}}–{{$m.Losses}}</td>
+            <td class="num">{{$m.Kills}}</td>
+            <td class="num">{{$m.Deaths}}</td>
+            <td class="num">{{ratio $m.KDRatio}}</td>
+            <td class="num">{{$m.Captures}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    <p class="table-note">Member MMR is the player's current rating. Leave or disband a clan on the <a href="/social">Social page</a>; see <a href="/clans">all clans</a> or the <a href="/factions">faction stats</a>.</p>
+    {{else}}
+    <div class="empty-state">
+      <h2>No members.</h2>
+      <p>This clan has no roster rows.</p>
+    </div>
+    {{end}}
+  </div>
+</section>
+{{template "footer" .}}

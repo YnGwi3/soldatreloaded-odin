@@ -97,6 +97,7 @@ Gather_DM_Player :: struct {
 Gather :: struct {
 	enabled:        bool,
 	db:             Gather_DB,
+	social_last_id: i64, // last social_messages id delivered; starts at the max id when the DB opens
 	phase:          net.Gather_Phase,
 	active:         bool, // a match is locked: queue closed until Results ends
 	match_id:       i64,
@@ -186,6 +187,13 @@ gather_init :: proc(sv: ^Server) -> bool {
 	g.db = db
 	if !gather_db_abort_stale(&g.db) {
 		log.error("gather: stale live matches couldn't be marked aborted")
+	}
+	// Don't replay the social chat that came before this server started: the poll begins
+	// after the newest row already in the table.
+	if last_id, id_ok := social_max_id(&g.db); id_ok {
+		g.social_last_id = last_id
+	} else {
+		log.error("gather: the social chat cursor couldn't be read")
 	}
 	for name in GATHER_MAP_POOL {
 		file, found := map_file_name(sv, name)
@@ -1345,6 +1353,7 @@ gather_slot_in_match :: proc(sv: ^Server, slot: game.Soldier_Id) -> bool {
 gather_tick :: proc(sv: ^Server) {
 	g := &sv.gather
 	if !g.enabled do return
+	social_poll(sv) // new social_messages rows, delivered as Chat
 	if !g.active do gather_dm_tick(sv)
 	if g.active {
 		switch g.phase {

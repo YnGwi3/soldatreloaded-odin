@@ -28,7 +28,7 @@ var templateFiles embed.FS
 var staticFiles embed.FS
 
 var pageNames = []string{
-	"home", "tutorial", "leaderboard", "roadmap", "player", "social", "settings", "downloads", "servers", "login", "register", "notfound",
+	"home", "tutorial", "leaderboard", "clans", "clan", "factions", "roadmap", "player", "social", "settings", "downloads", "servers", "login", "register", "notfound",
 }
 
 type Server struct {
@@ -88,6 +88,7 @@ func New(cfg Config, st *store.Store, log *slog.Logger) (*Server, error) {
 		"outcomeClass": outcomeClass,
 		"faction":      factionLabel,
 		"clanRole":     clanRoleLabel,
+		"hasPrefix":    strings.HasPrefix,
 		"serverName":   func() string { return "Soldat Reloaded" },
 	}
 	for _, name := range pageNames {
@@ -120,6 +121,9 @@ func (s *Server) routes(static http.Handler) {
 	s.mux.HandleFunc("GET /{$}", s.pageHome)
 	s.mux.HandleFunc("GET /tutorial", s.pageTutorial)
 	s.mux.HandleFunc("GET /leaderboard", s.pageLeaderboard)
+	s.mux.HandleFunc("GET /clans", s.pageClans)
+	s.mux.HandleFunc("GET /clans/{tag}", s.pageClan)
+	s.mux.HandleFunc("GET /factions", s.pageFactions)
 	s.mux.HandleFunc("GET /roadmap", s.pageRoadmap)
 	s.mux.HandleFunc("GET /player/{username}", s.pagePlayer)
 	s.mux.HandleFunc("GET /avatars/{username}", s.pageAvatar)
@@ -157,6 +161,8 @@ func (s *Server) routes(static http.Handler) {
 	s.mux.HandleFunc("GET /api/leaderboard", s.apiLeaderboard)
 	s.mux.HandleFunc("GET /api/deathmatch", s.apiDeathmatch)
 	s.mux.HandleFunc("GET /api/social", s.apiSocial)
+	s.mux.HandleFunc("GET /api/social/chat", s.apiSocialChatGet)
+	s.mux.HandleFunc("POST /api/social/chat", s.apiSocialChatPost)
 
 	// The lobby the game server browser and game servers speak (the same protocol as
 	// the soldatreloaded-lobby service).

@@ -189,4 +189,20 @@ CREATE TABLE IF NOT EXISTS friend_requests (
 );
 
 CREATE INDEX IF NOT EXISTS friend_requests_to ON friend_requests(to_account_id);
+
+CREATE TABLE IF NOT EXISTS social_messages (
+	id                INTEGER PRIMARY KEY AUTOINCREMENT,
+	channel           TEXT NOT NULL CHECK (channel IN ('faction', 'clan', 'dm')),
+	faction           TEXT NOT NULL DEFAULT '' CHECK (faction IN ('', 'communists', 'fascists')),
+	clan_id           INTEGER REFERENCES clans(id) ON DELETE CASCADE,
+	sender_account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+	target_account_id INTEGER REFERENCES accounts(id) ON DELETE CASCADE,
+	text              TEXT NOT NULL,
+	created_at        INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS social_messages_faction ON social_messages(faction, id);
+CREATE INDEX IF NOT EXISTS social_messages_clan ON social_messages(clan_id, id);
+CREATE INDEX IF NOT EXISTS social_messages_target ON social_messages(target_account_id, id);
+CREATE INDEX IF NOT EXISTS social_messages_sender ON social_messages(sender_account_id, id);
 `

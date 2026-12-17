@@ -324,6 +324,7 @@ func TestSchemaUpgradesExistingDatabase(t *testing.T) {
 	}
 	// Simulate a database created before deathmatch, honours and the social layer existed.
 	for _, stmt := range []string{
+		`DROP TABLE social_messages`,
 		`DROP TABLE friend_requests`, `DROP TABLE friends`, `DROP TABLE clan_members`, `DROP TABLE clans`,
 		`DROP TABLE account_avatars`, `DROP TABLE account_profiles`,
 		`DROP TABLE gather_honours`, `DROP TABLE deathmatch_stats`, `DROP TABLE deathmatch_rounds`,
@@ -402,6 +403,15 @@ func TestSchemaUpgradesExistingDatabase(t *testing.T) {
 	if err != nil || clan == nil || clan.Name != "Red Star" || clan.Members != 2 {
 		t.Fatalf("clan after upgrade: %+v %v", clan, err)
 	}
+	// The unified social chat table is created too and accepts messages after the upgrade.
+	if _, err := st.SendSocialChat(ctx, alice.ID, "faction", "hello after upgrade", "", now+106); err != nil {
+		t.Fatalf("chat after upgrade: %v", err)
+	}
+	chat, err := st.SocialChatMessages(ctx, alice.ID, 0, 10)
+	if err != nil || len(chat) != 1 || chat[0].Text != "hello after upgrade" ||
+		chat[0].Channel != "faction" || chat[0].Faction != FactionCommunists || chat[0].Sender != "Alice" {
+		t.Fatalf("chat after upgrade: %+v %v", chat, err)
+	}
 }
 
 func TestOdinSchemaCopyMatchesSQL(t *testing.T) {
@@ -424,6 +434,7 @@ func TestOdinSchemaCopyMatchesSQL(t *testing.T) {
 	for _, table := range []string{
 		"deathmatch_rounds", "deathmatch_stats", "gather_honours",
 		"account_profiles", "account_avatars", "clans", "clan_members", "friends", "friend_requests",
+		"social_messages",
 	} {
 		if !strings.Contains(got, "CREATE TABLE IF NOT EXISTS "+table+" (") {
 			t.Fatalf("Odin schema copy is missing table %s", table)
@@ -445,6 +456,11 @@ func TestOdinSchemaCopyMatchesSQL(t *testing.T) {
 		"CREATE TABLE IF NOT EXISTS friends (",
 		"CREATE TABLE IF NOT EXISTS friend_requests (",
 		"CREATE INDEX IF NOT EXISTS friend_requests_to ON friend_requests(to_account_id);",
+		"CREATE TABLE IF NOT EXISTS social_messages (",
+		"CREATE INDEX IF NOT EXISTS social_messages_faction ON social_messages(faction, id);",
+		"CREATE INDEX IF NOT EXISTS social_messages_clan ON social_messages(clan_id, id);",
+		"CREATE INDEX IF NOT EXISTS social_messages_target ON social_messages(target_account_id, id);",
+		"CREATE INDEX IF NOT EXISTS social_messages_sender ON social_messages(sender_account_id, id);",
 	} {
 		if !containsSchemaLine(want) {
 			t.Fatalf("schema.sql is missing %q", want)

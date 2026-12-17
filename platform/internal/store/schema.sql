@@ -213,3 +213,24 @@ CREATE TABLE IF NOT EXISTS friend_requests (
 );
 
 CREATE INDEX IF NOT EXISTS friend_requests_to ON friend_requests(to_account_id);
+
+-- Unified social chat: one row per faction, clan or direct message. The platform writes
+-- these through /api/social/chat; the gather server polls this table directly and
+-- delivers new rows (id > its cursor) to online players, so the columns are a contract.
+-- faction is set only for channel 'faction'; clan_id only for 'clan'; target_account_id
+-- only for 'dm'. Text is trimmed, single-line and at most 200 code points.
+CREATE TABLE IF NOT EXISTS social_messages (
+	id                INTEGER PRIMARY KEY AUTOINCREMENT,
+	channel           TEXT NOT NULL CHECK (channel IN ('faction', 'clan', 'dm')),
+	faction           TEXT NOT NULL DEFAULT '' CHECK (faction IN ('', 'communists', 'fascists')),
+	clan_id           INTEGER REFERENCES clans(id) ON DELETE CASCADE,
+	sender_account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+	target_account_id INTEGER REFERENCES accounts(id) ON DELETE CASCADE,
+	text              TEXT NOT NULL,
+	created_at        INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS social_messages_faction ON social_messages(faction, id);
+CREATE INDEX IF NOT EXISTS social_messages_clan ON social_messages(clan_id, id);
+CREATE INDEX IF NOT EXISTS social_messages_target ON social_messages(target_account_id, id);
+CREATE INDEX IF NOT EXISTS social_messages_sender ON social_messages(sender_account_id, id);

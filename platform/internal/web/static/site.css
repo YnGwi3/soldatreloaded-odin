@@ -111,6 +111,8 @@ kbd {
 .text-link { font-weight: 700; color: var(--accent); white-space: nowrap; }
 .text-link::after { content: " →"; }
 .eyebrow { margin: 0 0 10px; color: var(--accent); font-size: 0.76rem; font-weight: 800; letter-spacing: 0.16em; text-transform: uppercase; }
+.eyebrow a { color: inherit; }
+.eyebrow a:hover { color: var(--text); text-decoration: none; }
 .avatar {
   display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px;
   border-radius: 9px; background: linear-gradient(135deg, rgba(76, 201, 240, 0.25), rgba(246, 189, 65, 0.2));
@@ -332,6 +334,8 @@ details p { margin: 10px 0 0; color: var(--muted); font-size: 0.93rem; }
 .social-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
 .social-head h2 { margin: 0; }
 .social-head .text-link { font-size: 0.85rem; }
+.social-head-links { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.social-list .muted { font-size: 0.8rem; }
 .social-card p { color: var(--muted); font-size: 0.9rem; }
 .social-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
 .social-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255, 255, 255, 0.02); }
@@ -463,6 +467,10 @@ details p { margin: 10px 0 0; color: var(--muted); font-size: 0.93rem; }
 .footer-note p { max-width: none; }
 
 @media (max-width: 980px) {
+  .header-inner { gap: 14px; }
+  .site-nav { gap: 0; }
+  .site-nav a { padding: 7px 8px; font-size: 0.86rem; }
+  .account-nav { gap: 8px; font-size: 0.86rem; }
   .hero-grid { grid-template-columns: 1fr; gap: 38px; }
   .hero-copy { max-width: 760px; }
   .map-grid { grid-template-columns: repeat(3, 1fr); }

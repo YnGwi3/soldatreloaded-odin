@@ -15,7 +15,10 @@
       <section class="social-card">
         <div class="social-head">
           <h2>Your faction</h2>
-          <a class="text-link" href="/settings/profile">Profile settings</a>
+          <span class="social-head-links">
+            <a class="text-link" href="/factions">Faction stats</a>
+            <a class="text-link" href="/settings/profile">Profile settings</a>
+          </span>
         </div>
         {{if .Profile.Faction}}
         <p>You fight for the <span class="faction-tag faction-{{.Profile.Faction}}">{{faction .Profile.Faction}}</span> faction.</p>
@@ -28,6 +31,7 @@
       <section class="social-card">
         <div class="social-head">
           <h2>Your clan</h2>
+          {{if .Clan}}<a class="text-link" href="/clans/{{.Clan.Tag}}">Clan page</a>{{end}}
         </div>
         {{if .Clan}}
         <p><strong>[{{.Clan.Tag}}] {{.Clan.Name}}</strong> · <span class="faction-tag faction-{{.Clan.Faction}}">{{faction .Clan.Faction}}</span> · {{.Clan.Members}} / 12 members</p>
@@ -60,6 +64,7 @@
       <section class="social-card" id="clans">
         <div class="social-head">
           <h2>Clans</h2>
+          <a class="text-link" href="/clans">All clan stats</a>
         </div>
         <form class="social-inline-form" method="post" action="/social/clan/join">
           <input type="hidden" name="csrf" value="{{.CSRF}}">

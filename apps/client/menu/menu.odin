@@ -59,6 +59,7 @@ Page :: enum {
 	Servers,
 	Offline,
 	Demos,
+	Social,   // faction, clan and friends
 	Player,   // Gostek
 	Controls, // Keybinds
 	Settings,
@@ -86,6 +87,7 @@ Menu :: struct {
 	offline:      Offline,
 	demos:        Demos,
 	mods:         Mods,
+	social:       Social,        // the Social page: faction, clan, friends and chat
 	account:      Account_UI,     // the Gather page: account, profile and the gather server
 	taunts:       Taunt_Editor,
 	custom_size:  Custom_Size, // the Graphics tab's resolution typed
@@ -165,6 +167,7 @@ menu_init :: proc(menu: ^Menu, config: ^res.Client_Config, mod: res.Mod, last_ma
 	for info, weapon in sim.weapons_default() do menu.weapon_names[weapon] = info.name
 	offline_init(&menu.offline, last_map)
 	account_init(&menu.account, config)
+	social_init(&menu.social)
 	menu.taunts.slot = -1
 	menu.taunts.modifier = taunts_modifier(menu.config) // the one the taunts are already on
 	go_page(menu, .Settings if in_game else page)
@@ -192,6 +195,7 @@ page_from_args :: proc(args: []string) -> Page {
 menu_destroy :: proc(menu: ^Menu) {
 	offline_destroy(&menu.offline)
 	account_destroy(&menu.account)
+	social_destroy(&menu.social)
 	demos_destroy(&menu.demos)
 	mods_destroy(&menu.mods)
 	delete(menu.servers.search)
@@ -217,6 +221,7 @@ menu_mods_changed :: proc(menu: ^Menu, mod: res.Mod) {
 
 // The keys and the mouse since the last pass; and what that pass asked, once.
 menu_update :: proc(menu: ^Menu) -> Request {
+	social_update(menu)
 	ui.kit_input(&menu.kit)
 	request := menu.request
 	menu.request = nil
@@ -254,6 +259,7 @@ menu_draw :: proc(menu: ^Menu, u: ^ui.Ui) {
 	case .Servers:  page_servers(menu)
 	case .Offline:  page_offline(menu)
 	case .Demos:    page_demos(menu)
+	case .Social:   page_social(menu)
 	case .Player:   page_player(menu)
 	case .Controls: page_controls(menu)
 	case .Settings: k.w = min(w, 520); page_settings(menu)
@@ -293,7 +299,7 @@ BODY_TOP :: PANEL_TOP + HEADER_H + 10
 BODY_BOTTOM :: PANEL_BOTTOM - FOOTER_H - 8
 ACTION_CY :: PANEL_BOTTOM - FOOTER_H / 2
 BIG_H :: 30 // the footer's button
-RAIL_ITEM_H :: 24
+RAIL_ITEM_H :: 22 // ten pages in three groups fit above Quit at 480
 RAIL_PAD :: 10
 
 @(rodata)
@@ -302,6 +308,7 @@ PAGE_NAMES := [Page]string {
 	.Servers  = "Online play",
 	.Offline  = "Offline play",
 	.Demos    = "Demos",
+	.Social   = "Social",
 	.Player   = "Gostek",
 	.Controls = "Keybinds",
 	.Settings = "Settings",
@@ -315,6 +322,7 @@ PAGE_LINES := [Page]string {
 	.Servers  = "The games being played now, from the lobby; or a server by its address.",
 	.Offline  = "Capture the flag against bots, on this machine alone.",
 	.Demos    = "Games recorded here, to watch again.",
+	.Social   = "Your faction, clan and friends, and the chat that goes with them.",
 	.Player   = "Your name, and how your soldier looks and what it carries.",
 	.Controls = "The keys. Click a binding, then press the new key; Escape cancels.",
 	.Settings = "What is drawn, the sound, the mouse and the interface.",
@@ -329,6 +337,7 @@ PAGE_NOTES := #partial [Page]string {
 	.Controls = "Changes take effect at once, and are saved in client.config.mjson when the game closes.",
 	.Player   = "Changes take effect at once, and are saved in client.config.mjson when the game closes.",
 	.Settings = "Changes take effect at once, and are saved in client.config.mjson when the game closes.",
+	.Social   = "In game: /f friends · /c clan · /faction faction · /w <user> <message> direct.",
 }
 
 // The rail's groups, top to bottom. Every Page must be in exactly one group, or it can
@@ -341,6 +350,7 @@ Rail_Group :: struct {
 @(rodata)
 RAIL_GROUPS := [?]Rail_Group{
 	{"PLAY", .Gather, .Demos},
+	{"SOCIAL", .Social, .Social},
 	{"CUSTOMIZE", .Player, .Mods},
 }
 
@@ -383,11 +393,13 @@ set_text :: proc(s: ^string, text: string) {
 // The pages and the rail
 
 go_page :: proc(menu: ^Menu, page: Page) {
+	if menu.page == .Social && page != .Social do social_leave(&menu.social)
 	if page == .Demos && menu.page != .Demos do menu.demos.listed = false // demos/ as it is now
 	if page == .Mods && menu.page != .Mods do menu.mods.listed = false // mods/ as it is now
 	menu.page = page
 	menu.side = rail_index(menu, page)
 	ui.kit_reset_page(&menu.kit)
+	if page == .Social do social_enter(menu)
 }
 
 // The rail's pages, in its order: every one, or over a game its settings alone.
@@ -476,7 +488,7 @@ rail :: proc(menu: ^Menu) {
 	ui.rect(u, RAIL_W - ui.hairline(u), 0, RAIL_W, VIEW_H, ui.DIVIDER)
 
 	x, y := f32(RAIL_PAD + 8), f32(24)
-	y += logo(k, x, y, RAIL_W - 2 * x) + 28
+	y += logo(k, x, y, RAIL_W - 2 * x) + 20
 
 	focus_rail := !k.in_page
 	pages := rail_pages(menu)
@@ -507,7 +519,7 @@ rail :: proc(menu: ^Menu) {
 			}
 			y += RAIL_ITEM_H + 2
 		}
-		y += 18
+		y += 10
 	}
 
 	// the bottom, from the bottom up: the version, and Quit
