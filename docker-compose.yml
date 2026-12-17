@@ -63,11 +63,13 @@ services:
       context: .
       dockerfile: Dockerfile
     restart: unless-stopped
+    # The shell form lets PUBLIC_IP stay out of the command when it is unset, which the
+    # server's flag parser needs (it refuses an empty -lobby-ip).
+    entrypoint: ["/bin/sh", "-c"]
     command:
-      - "-port:23073"
-      - "-lobby-port:${PUBLIC_PORT:-23073}"
-      - "-hostname:Soldat Reloaded Public"
-      - "-public"
+      - >-
+        exec /app/soldatreloaded-server -port:23073 -lobby-port:$${PUBLIC_PORT:-23073}
+        -hostname:'Soldat Reloaded Public' -public $${PUBLIC_IP:+-lobby-ip:$$PUBLIC_IP}
     ports:
       - "${PUBLIC_PORT:-23073}:23073/udp"
 
