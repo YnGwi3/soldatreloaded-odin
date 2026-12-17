@@ -195,3 +195,12 @@ func (s *Server) apiLeaderboard(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"players": players})
 }
+
+func (s *Server) apiDeathmatch(w http.ResponseWriter, r *http.Request) {
+	entries, err := s.store.DeathmatchLeaderboard(r.Context(), 50)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not read the deathmatch leaderboard")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"entries": entries})
+}

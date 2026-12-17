@@ -74,6 +74,7 @@ hud_data :: proc(match: ^Match, config: ^res.Client_Config) -> (data: hud.Hud_Da
 
 	data.time_left = round.time_left / sim.TICK_RATE
 	data.time_of_day = time_of_day(match.zone, match.config.interface.clock_24h)
+	data.mode = settings.mode
 	data.limit = settings.capture_limit
 	data.captures = round.captures
 	for &home in data.flags_home do home = true
@@ -322,9 +323,11 @@ limbo_tick :: proc(match: ^Match) {
 	menus := &match.hud.menus
 	world := &match.game.world
 	me := &world.soldiers[match.me]
-	// A gather server's vote and result screens own the screen; the ordinary weapons
-	// menu waits until the map starts (a player's first spawn of it opens it then).
-	gather_waiting := match.mode == .Online && match.line != nil && match.line.gather_known && match.line.gather.phase != .Playing
+	// A gather server's queue, vote and result screens own the screen; the ordinary
+	// weapons menu waits until the map starts (a player's first spawn of it opens it
+	// then). A deathmatch played while the gather is idle is ordinary play, so the
+	// weapons menu works during it.
+	gather_waiting := gather_waiting_for_play(match)
 	if gather_waiting && .Weapons in menus.open do hud.menus_show(menus, .Weapons, false)
 	if match.mode != .Demo && me.active && me.team == .Spectator && !limbo.team_asked && .Escape not_in menus.open && !(match.mode == .Online && match.line != nil && match.line.gather_known) {
 		hud.menus_show(menus, .Team, true)

@@ -139,6 +139,7 @@ func (s *Server) routes(static http.Handler) {
 	s.mux.HandleFunc("GET /api/me", s.apiMe)
 	s.mux.HandleFunc("GET /api/players/{username}", s.apiPlayer)
 	s.mux.HandleFunc("GET /api/leaderboard", s.apiLeaderboard)
+	s.mux.HandleFunc("GET /api/deathmatch", s.apiDeathmatch)
 
 	// The lobby the game server browser and game servers speak (the same protocol as
 	// the soldatreloaded-lobby service).

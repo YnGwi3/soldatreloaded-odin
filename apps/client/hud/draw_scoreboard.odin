@@ -11,23 +11,29 @@ import res "../../../core/resources"
 import "../ui"
 
 // The scoreboard (the frags menu, F1, and up while a round's scores stand): everyone by
-// rank, in their teams, with kills, deaths and captures; the clock; who won. And my
-// weapon stats (F2). The original's RenderFragsMenuTexts, RenderEndGameTexts and
-// RenderWeaponStatsTexts, over the boxes RenderInterface lays under them.
+// rank, in their teams, with kills, deaths and captures; the clock; who won. In a
+// deathmatch everyone is on their own: one list by kills, then fewer deaths, no teams,
+// captions or captures, and the top killer wins. And my weapon stats (F2). The
+// original's RenderFragsMenuTexts, RenderEndGameTexts and RenderWeaponStatsTexts, over
+// the boxes RenderInterface lays under them.
 
 PLAYER_ROW :: 15 // FRAGSMENU_PLAYER_HEIGHT
 
 Ranks :: sa.Small_Array(sim.MAX_PLAYERS, sim.Soldier_Id)
 
 // Who is in the game, best first, as the original's SortPlayers ranks them: by
-// captures, then kills, then the fewer deaths.
+// captures, then kills, then the fewer deaths. A deathmatch has no captures: by kills,
+// then the fewer deaths.
 rank_players :: proc(data: ^Hud_Data) -> (ranks: Ranks) {
+	dm := deathmatch(data)
 	for &player, id in data.players {
-		if player.active do sa.append(&ranks, sim.Soldier_Id(id))
+		if !player.active do continue
+		if dm && player.team == .Spectator do continue // watching the waiting room is not playing it
+		sa.append(&ranks, sim.Soldier_Id(id))
 	}
 	ids := sa.slice(&ranks)
 	for i in 1 ..< len(ids) {
-		for j := i; j > 0 && ranked_before(&data.players[ids[j]], &data.players[ids[j - 1]]); j -= 1 {
+		for j := i; j > 0 && ranked_before(&data.players[ids[j]], &data.players[ids[j - 1]], dm); j -= 1 {
 			ids[j], ids[j - 1] = ids[j - 1], ids[j]
 		}
 	}
@@ -35,8 +41,8 @@ rank_players :: proc(data: ^Hud_Data) -> (ranks: Ranks) {
 }
 
 @(private = "file")
-ranked_before :: proc(a, b: ^Player) -> bool {
-	if a.flags != b.flags do return a.flags > b.flags
+ranked_before :: proc(a, b: ^Player, dm: bool) -> bool {
+	if !dm && a.flags != b.flags do return a.flags > b.flags
 	if a.kills != b.kills do return a.kills > b.kills
 	return a.deaths < b.deaths
 }
@@ -58,6 +64,10 @@ Group :: struct {
 
 @(private = "file")
 groups_of :: proc(data: ^Hud_Data, ranks: []sim.Soldier_Id) -> (groups: sa.Small_Array(len(res.Team), Group)) {
+	if deathmatch(data) {
+		if len(ranks) > 0 do sa.append(&groups, Group{team = .None, count = len(ranks), top = 50})
+		return
+	}
 	step, above := f32(0), 0
 	for team in ([?]res.Team{.Alpha, .Bravo, .Charlie, .Delta, .Spectator}) {
 		count := 0
@@ -86,7 +96,9 @@ draw_scoreboard_box :: proc(u: ^ui.Ui, art: ^Art, data: ^Hud_Data) -> f32 {
 	ranks := sa.slice(&ranked)
 	grouped := groups_of(data, ranks)
 	groups := sa.slice(&grouped)
+	dm := deathmatch(data)
 	bottom := 70 + f32((len(ranks) + 1) * PLAYER_ROW) + f32(len(groups) * 15)
+	if dm do bottom = 70 + f32((len(ranks) + 1) * PLAYER_ROW)
 	box(u, art, {25 + x, 5, 590, bottom})
 	if bottom > ui.VIEW_HEIGHT - 80 { // more than fits: the scroll hint blinks
 		blink := u8(abs(math.sin(5.1 * data.seconds)) * 255)
@@ -102,7 +114,7 @@ draw_scoreboard_box :: proc(u: ^ui.Ui, art: ^Art, data: ^Hud_Data) -> f32 {
 		placed[g] += 1
 		if player.dead do picture(u, art.pictures[.Dead_Dot], {align(u, 32 + x), align(u, row + 1)}, mark)
 		if id == data.me do picture(u, art.pictures[.Small_Dot], {align(u, 31 + x), align(u, row + 1)}, mark)
-		if player.flags > 0 do picture(u, art.pictures[.Flag], {align(u, 337 + x), align(u, row - 1)}, mark)
+		if !dm && player.flags > 0 do picture(u, art.pictures[.Flag], {align(u, 337 + x), align(u, row - 1)}, mark)
 		if player.bot do picture(u, art.pictures[.Bot], {align(u, 534 + x), align(u, row)}, mark)
 		// the mute sign, faint until it is muted, so every row shows it can be clicked to
 		// mute; never on my own row, which can't be muted. None at all with the setting off
@@ -115,7 +127,7 @@ draw_scoreboard_box :: proc(u: ^ui.Ui, art: ^Art, data: ^Hud_Data) -> f32 {
 	}
 	// each team's caption shows the sign too, faint until the team is muted: its caption is
 	// clicked to mute the whole team
-	if data.scoreboard_mute {
+	if data.scoreboard_mute && !dm {
 		for g in groups {
 			picture(u, art.pictures[.Mute], mute_sign_at(u, x, g.top), {255, 255, 255, u8(STATUS_ALPHA) if data.team_muted[g.team] else MUTE_HINT_ALPHA})
 		}
@@ -153,20 +165,26 @@ draw_scoreboard :: proc(u: ^ui.Ui, data: ^Hud_Data, bottom: f32) {
 	ranks := sa.slice(&ranked)
 	grouped := groups_of(data, ranks)
 	groups := sa.slice(&grouped)
+	dm := deathmatch(data)
 
-	for g in groups do line(u, {x + 35, g.top + 15}, 565, group_color(g.team))
-	write(u, "Points:", {x + 280, 40}, MENU_FONT, HEADING_COLOR)
+	if !dm do for g in groups do line(u, {x + 35, g.top + 15}, 565, group_color(g.team))
+	write(u, "Kills:" if dm else "Points:", {x + 280, 40}, MENU_FONT, HEADING_COLOR)
 	write(u, "Deaths:", {x + 390, 40}, MENU_FONT, HEADING_COLOR)
 	write(u, "Ping:", {x + 530, 40}, MENU_FONT, HEADING_COLOR)
 	write(u, data.hostname, {x + 30, 15}, SMALL_FONT, HOST_COLOR)
 	write(u, fmt.tprintf("Time %02d:%02d", data.time_left / 60, data.time_left % 60), {x + 485, 15}, SMALL_FONT, CLOCK_COLOR)
 	write(u, data.time_of_day, {x + 485, 30}, SMALL_FONT, CLOCK_COLOR)
 	write(u, "Players", {x + 330, 15}, SMALL_FONT, COUNT_COLOR)
-	for team, i in ([2]res.Team{.Alpha, .Bravo}) {
-		count := 0
-		for id in ranks do count += int(data.players[id].team == team)
-		color := rl.Color{233, 0, 0, 240} if team == .Alpha else rl.Color{0, 0, 233, 240}
-		write(u, fmt.tprintf("%d", count), {x + 440, 10 + 10 * f32(i)}, SMALL_FONT, color)
+	if dm {
+		// no teams: one count of everyone in the deathmatch
+		write(u, fmt.tprintf("%d", len(ranks)), {x + 440, 15}, SMALL_FONT, COUNT_COLOR)
+	} else {
+		for team, i in ([2]res.Team{.Alpha, .Bravo}) {
+			count := 0
+			for id in ranks do count += int(data.players[id].team == team)
+			color := rl.Color{233, 0, 0, 240} if team == .Alpha else rl.Color{0, 0, 233, 240}
+			write(u, fmt.tprintf("%d", count), {x + 440, 10 + 10 * f32(i)}, SMALL_FONT, color)
+		}
 	}
 
 	placed: [len(res.Team)]int
@@ -176,20 +194,23 @@ draw_scoreboard :: proc(u: ^ui.Ui, data: ^Hud_Data, bottom: f32) {
 		g := group_of(groups, player.team)
 		y := groups[g].top + 20 + f32(placed[g] * PLAYER_ROW)
 		placed[g] += 1
-		totals[g] += player.kills
+		if !dm do totals[g] += player.kills
 		color := rl.Color{220, 50, 200, 113} if player.team == .Spectator else with_alpha(player.shirt, 255)
+		if dm && player.team != .Spectator do color = ui.TEXT // no team shirts in a deathmatch
 		// the small font the counts above left set: the original's rows set none of their own
 		write(u, player.name, {x + 44, y}, SMALL_FONT, color)
 		write(u, fmt.tprintf("%d", player.kills), {x + 284, y}, SMALL_FONT, color)
 		write(u, fmt.tprintf("%d", player.deaths), {x + 394, y}, SMALL_FONT, color)
-		if player.flags > 0 do write(u, fmt.tprintf("x%d", player.flags), {x + 348, y}, SMALL_FONT, color)
+		if !dm && player.flags > 0 do write(u, fmt.tprintf("x%d", player.flags), {x + 348, y}, SMALL_FONT, color)
 		if !player.bot do write(u, fmt.tprintf("%d", player.ping), {x + 534, y}, SMALL_FONT, color)
 	}
 
-	for g, i in groups {
-		write(u, team_name(g.team), {x + 35, g.top}, SMALL_FONT, group_color(g.team))
-		if g.team >= .Alpha && g.team <= .Delta {
-			write(u, fmt.tprintf("%d", totals[i]), {x + 284, g.top + 3}, SMALL_FONT, TOTAL_COLORS[g.team])
+	if !dm {
+		for g, i in groups {
+			write(u, team_name(g.team), {x + 35, g.top}, SMALL_FONT, group_color(g.team))
+			if g.team >= .Alpha && g.team <= .Delta {
+				write(u, fmt.tprintf("%d", totals[i]), {x + 284, g.top + 3}, SMALL_FONT, TOTAL_COLORS[g.team])
+			}
 		}
 	}
 	// the demo being recorded, its name blinking above the board's bottom (the original's)
@@ -199,9 +220,18 @@ draw_scoreboard :: proc(u: ^ui.Ui, data: ^Hud_Data, bottom: f32) {
 	}
 }
 
-// The round over, at the board's bottom: the team that won, or a tie.
+// The round over, at the board's bottom: the team that won, or a tie; in a deathmatch
+// the top killer.
 draw_round_end :: proc(u: ^ui.Ui, data: ^Hud_Data, bottom: f32) {
 	x := board_x(u)
+	if deathmatch(data) {
+		ranked := rank_players(data)
+		ranks := sa.slice(&ranked)
+		if len(ranks) == 0 do return
+		text := fmt.tprintf("%s wins the deathmatch", data.players[ranks[0]].name)
+		write(u, text, {x + 320 - text_width(u, text, MENU_FONT) / 2, bottom}, MENU_FONT, {245, 245, 245, 255}, vertical = .Bottom)
+		return
+	}
 	alpha, bravo := data.captures[.Alpha], data.captures[.Bravo]
 	switch {
 	case alpha == bravo: write(u, "It's a tie", {x + 137, bottom}, MENU_FONT, {245, 245, 245, 255}, vertical = .Bottom)
@@ -284,9 +314,11 @@ scoreboard_at :: proc(u: ^ui.Ui, data: ^Hud_Data, sign: [2]f32) -> (Mute_Target,
 	grouped := groups_of(data, ranks)
 	groups := sa.slice(&grouped)
 
-	// the team captions, each on its own line
-	for g in groups {
-		if sign_hit(at, mute_sign_at(u, x, g.top), sign) do return Mute_Team{g.team}, true
+	// the team captions, each on its own line: a deathmatch has none to mute
+	if !deathmatch(data) {
+		for g in groups {
+			if sign_hit(at, mute_sign_at(u, x, g.top), sign) do return Mute_Team{g.team}, true
+		}
 	}
 	// the player rows
 	placed: [len(res.Team)]int

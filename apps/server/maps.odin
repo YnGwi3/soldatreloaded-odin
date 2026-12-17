@@ -116,7 +116,8 @@ map_read :: proc(sv: ^Server) -> ([]u8, bool) {
 
 // The round's map to one peer, its own art after it, and the scripts' texts in it.
 tell_map :: proc(sv: ^Server, peer: net.Peer) {
-	m := net.Msg_Map{round = sv.round, map_name = sv.map_name, limit = u16(clamp(sv.game.settings.capture_limit, 0, i32(max(u16)))), hash = sv.map_hash, art = u8(len(sv.map_art))}
+	limit := u16(0) if sv.game.settings.mode == .Deathmatch else u16(clamp(sv.game.settings.capture_limit, 0, i32(max(u16))))
+	m := net.Msg_Map{round = sv.round, map_name = sv.map_name, mode = sv.game.settings.mode, limit = limit, hash = sv.map_hash, art = u8(len(sv.map_art))}
 	m.grenades = u8(clamp(sv.game.settings.max_grenades, 0, 255))
 	m.guns_off = sv.game.settings.guns_off
 	m.time_left = u32(max(sv.game.round.time_left, 0)) // the clock as it stands, for the HUD before the first snapshot

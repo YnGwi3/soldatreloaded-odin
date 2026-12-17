@@ -65,6 +65,7 @@ Resources :: struct {
 // What the round decides that the world plays by.
 Rules :: struct {
 	frozen:           bool, // between rounds and while paused nothing moves
+	flags:            bool, // the map's flags are placed: capture the flag, not deathmatch
 	kits_collide:     bool, // bullets and blasts knock kits about; flags always
 	guns_collide:     bool, // and dropped guns
 	respawn_time:     i32,  // ticks

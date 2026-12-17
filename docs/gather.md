@@ -2,8 +2,10 @@
 
 Soldat Reloaded's competitive side is a **gather**: six signed-in players, two teams
 of three, best of three maps, with a team map vote and a full stat sheet saved to the
-shared database. This document is the reference for the format and for how the server
-implements it.
+shared database. While the gather is idle, signed-in players can also play the
+**waiting-room deathmatch**, a teamless free-for-all with no kill limit, five minutes
+per random map and its own kills-ranked ladder. This document is the reference for both
+formats and for how the server implements them.
 
 The in-game version of this guide, with the map notes and competitive advice, is the
 website's **How to play** page (`platform/internal/web/templates/tutorial.html`).
@@ -59,6 +61,40 @@ opens again. Disconnecting after the result has been written (the 15-second resu
 screen) does not void it. A queue player who leaves before the six are locked in is
 simply removed from the queue.
 
+### Waiting-room deathmatch
+
+While the gather is idle (the queue is open), any signed-in player connected to the
+gather server can opt in from the in-game queue panel or the Gather page. Opting in does
+**not** leave the gather queue.
+
+| | |
+|---|---|
+| Players | any signed-in players, at least 2 for the clock to run |
+| Teams | none: every soldier is on its own, with friendly fire |
+| Maps | random from **Rok**, **Jungle**, **Arena**, **Arena2**, **Arena3**; no immediate repeat |
+| Map length | 5 minutes |
+| Kill limit | none: the map always runs the full five minutes |
+| Respawns | the gather server's 3 to 5 second waves |
+| Weapons | all guns, WM-v4 numbers, one grenade at spawn |
+| Saved as | one `deathmatch_rounds` row and one `deathmatch_stats` row per participant |
+
+The round starts paused with nobody opted in and resumes when two players are in. It
+pauses again if the room drops below two. At five minutes the clock's end freezes the
+score, the map is saved, and the next random deathmatch map starts after the scoreboard
+countdown. If a gather's sixth player queues while a deathmatch is running, the
+deathmatch map is saved with reason `gather`, the free-for-all ends, and the six go to
+the gather's team map vote. After the gather the waiting room resets to a paused
+deathmatch map and players opt in again.
+
+The in-game queue panel and the Gather page have the Join/Leave Deathmatch toggle; from
+chat, `/dm` (or `/deathmatch`) toggles it too, including while spectating.
+
+Deathmatch kills and deaths do **not** affect gather MMR. The website's
+`/leaderboard` page shows the separate **Deathmatch ranking** ordered by total kills,
+then fewer deaths; `/api/deathmatch` exposes the same list, and `/api/me` and player
+profiles include a `deathmatch` career block. The DM map pool lives under
+`assets/data/maps` and is separate from the ten-map gather pool.
+
 ## Accounts
 
 Accounts live in the platform's SQLite database. They are optional for public servers
@@ -106,6 +142,12 @@ Zero denominators show the numerator for kills and captures and 0 for the others
 profile never divides by zero. The profile also lists raw totals, gather and map records
 and the last eight gathers with per-map lines.
 
+The waiting-room deathmatch records its own round and player rows:
+`deathmatch_rounds` (map, start, end, duration, reason: `time`, `gather` or `server`) and
+`deathmatch_stats` (kills, deaths, damage dealt/taken, headshots, shots fired/hit per
+account and round). The DM ranking and profile block sum those rows; no gather queries or
+MMR touch them.
+
 ### MMR
 
 Every account starts at **1000 MMR**. After a completed gather:
@@ -134,6 +176,10 @@ with `CREATE TABLE IF NOT EXISTS` so it can also start alone. Keep the two in st
 - `match_players` — the six players, team, captain, MMR before and after.
 - `match_maps` — each map played, who picked it, caps, winner and duration.
 - `player_map_stats` — one row per player per map.
+- `deathmatch_rounds` — one row per waiting-room deathmatch map, with its map, start/end,
+  duration and why it ended.
+- `deathmatch_stats` — one row per player per deathmatch round, with kills, deaths,
+  damage, headshots and shots.
 
 Only `completed` matches count in profile queries. Stale `live` rows are marked
 `aborted` when a gather server starts, and a voided gather is marked `aborted`

@@ -366,7 +366,8 @@ bot_say :: proc(user: rawptr, slot: game.Soldier_Id, text: string) {
 @(private = "file")
 answer_query :: proc(user: rawptr, info: ^net.Server_Info) {
 	sv := (^Server)(user)
-	info^ = {protocol = net.VERSION, max_players = game.MAX_PLAYERS, mode = net.QUERY_MODE_CTF, password = server_password(sv) != ""}
+	mode: u8 = net.QUERY_MODE_DEATHMATCH if sv.game.settings.mode == .Deathmatch else net.QUERY_MODE_CTF
+	info^ = {protocol = net.VERSION, max_players = game.MAX_PLAYERS, mode = mode, password = server_password(sv) != ""}
 	for &player in sv.players {
 		if player.bot do info.bots += 1
 		else if player.joined do info.players += 1

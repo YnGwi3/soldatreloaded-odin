@@ -36,6 +36,23 @@ type Stats struct {
 	Accuracy    float64 `json:"accuracy"`
 }
 
+// DeathmatchStats is a player's career across waiting-room deathmatch rounds. Rounds are
+// counted distinctly: deathmatch_stats has one row per player per round. Ratios are
+// derived in Go from the raw counters, like Stats.
+type DeathmatchStats struct {
+	Rounds      int     `json:"rounds"`
+	Kills       int     `json:"kills"`
+	Deaths      int     `json:"deaths"`
+	DamageDealt int     `json:"damage_dealt"`
+	DamageTaken int     `json:"damage_taken"`
+	Headshots   int     `json:"headshots"`
+	ShotsFired  int     `json:"shots_fired"`
+	ShotsHit    int     `json:"shots_hit"`
+	KDRatio     float64 `json:"kd_ratio"`
+	DamageRatio float64 `json:"damage_ratio"`
+	Accuracy    float64 `json:"accuracy"`
+}
+
 // RecentMap is one map in a player's recent match.
 type RecentMap struct {
 	Number   int    `json:"number"`
@@ -62,9 +79,10 @@ type RecentMatch struct {
 
 // Profile is what the account and profile pages show.
 type Profile struct {
-	Account Account       `json:"account"`
-	Stats   Stats         `json:"stats"`
-	Recent  []RecentMatch `json:"recent"`
+	Account    Account         `json:"account"`
+	Stats      Stats           `json:"stats"`
+	Deathmatch DeathmatchStats `json:"deathmatch"`
+	Recent     []RecentMatch   `json:"recent"`
 }
 
 // Overview is the small set of totals the landing page shows.
@@ -135,6 +153,29 @@ func (s *Store) StatsFor(ctx context.Context, accountID int64) (Stats, error) {
 	st.WinRate = ratio(st.MatchWins, st.Matches)
 	st.DamageRatio = ratio(st.DamageDealt, st.DamageTaken)
 	st.CapsPerMap = ratio(st.Captures, st.MapsPlayed)
+	st.Accuracy = ratio(st.ShotsHit, st.ShotsFired)
+	return st, nil
+}
+
+// DeathmatchStatsFor sums an account's deathmatch career. An account that never played a
+// deathmatch round gets zeroes and zero ratios.
+func (s *Store) DeathmatchStatsFor(ctx context.Context, accountID int64) (DeathmatchStats, error) {
+	var st DeathmatchStats
+	if err := s.db.QueryRowContext(ctx, `
+		SELECT COUNT(DISTINCT round_id),
+		       COALESCE(SUM(kills), 0), COALESCE(SUM(deaths), 0),
+		       COALESCE(SUM(damage_dealt), 0), COALESCE(SUM(damage_taken), 0),
+		       COALESCE(SUM(headshots), 0),
+		       COALESCE(SUM(shots_fired), 0), COALESCE(SUM(shots_hit), 0)
+		FROM deathmatch_stats
+		WHERE account_id = ?`, accountID).Scan(
+		&st.Rounds, &st.Kills, &st.Deaths, &st.DamageDealt, &st.DamageTaken,
+		&st.Headshots, &st.ShotsFired, &st.ShotsHit,
+	); err != nil {
+		return DeathmatchStats{}, err
+	}
+	st.KDRatio = ratio(st.Kills, st.Deaths)
+	st.DamageRatio = ratio(st.DamageDealt, st.DamageTaken)
 	st.Accuracy = ratio(st.ShotsHit, st.ShotsFired)
 	return st, nil
 }
@@ -213,11 +254,15 @@ func (s *Store) ProfileByID(ctx context.Context, id int64) (Profile, error) {
 	if err != nil {
 		return Profile{}, err
 	}
+	dm, err := s.DeathmatchStatsFor(ctx, id)
+	if err != nil {
+		return Profile{}, err
+	}
 	recent, err := s.RecentFor(ctx, id, 8)
 	if err != nil {
 		return Profile{}, err
 	}
-	return Profile{Account: a, Stats: st, Recent: recent}, nil
+	return Profile{Account: a, Stats: st, Deathmatch: dm, Recent: recent}, nil
 }
 
 func (s *Store) ProfileByUsername(ctx context.Context, username string) (Profile, error) {

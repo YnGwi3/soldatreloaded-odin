@@ -35,6 +35,7 @@ QUERY_HOSTNAME_MAX :: 23
 QUERY_MAP_MAX :: 63
 QUERY_REPLY_MAX :: 12 + 2 + 5 + 1 + QUERY_HOSTNAME_MAX + 1 + QUERY_MAP_MAX
 QUERY_FLAG_PASSWORD :: 1
+QUERY_MODE_DEATHMATCH :: 0 // every soldier for itself, as the C game numbers deathmatch
 QUERY_MODE_CTF :: 1 // capture the flag, as the C server and the lobby number the modes
 
 #assert(QUERY_REPLY_MAX <= QUERY_REQUEST_SIZE, "a reply is never longer than the request it answers")

@@ -13,10 +13,11 @@ import "../ui"
 // Along the bottom: health, the ammo and the reload, the wait between shots, the jets
 // and the grenades, each a bar beside its icon; the rounds left and the weapon's name;
 // my place, my kills and the limit. The team box with the scores and the flags away
-// from home. The original's RenderInterface and RenderPlayerInterfaceTexts, as its
-// default interface lays them out. Each group is drawn `by` as big about its icon as it
-// is laid out (zoom.odin), and the status and the team box about their corners, as the
-// original's interface unscaled keeps their distances in pixels.
+// from home, in capture the flag only: a deathmatch has neither. The original's
+// RenderInterface and RenderPlayerInterfaceTexts, as its default interface lays them
+// out. Each group is drawn `by` as big about its icon as it is laid out (zoom.odin),
+// and the status and the team box about their corners, as the original's interface
+// unscaled keeps their distances in pixels.
 
 // The default interface (LoadDefaultInterfaceData), in the layout's units: each icon's
 // place, anchored across the view; each bar's and text's beside its icon, which it
@@ -109,11 +110,13 @@ draw_bar_texts :: proc(u: ^ui.Ui, data: ^Hud_Data) {
 		standing = fmt.tprintf("%d (%d)", kills, behind)
 	}
 	write(u, standing, at + {0, 10}, SMALL_FONT, KILLS_COLOR)
-	write(u, fmt.tprintf("%d", data.limit), at + {0, 20}, SMALL_FONT, LIMIT_COLOR)
+	// A deathmatch has no capture limit to show; the place and kills above are its own.
+	if !deathmatch(data) do write(u, fmt.tprintf("%d", data.limit), at + {0, 20}, SMALL_FONT, LIMIT_COLOR)
 }
 
 // A box with each team's flag shown where it is away from its base.
 draw_team_box :: proc(u: ^ui.Ui, art: ^Art, data: ^Hud_Data) {
+	if deathmatch(data) do return
 	z := zoom_around(u, spread(u, TEAM_BOX), shrink_of(u, data))
 	defer zoom_end(z)
 	box(u, art, {TEAM_BOX.x * wide(u), TEAM_BOX.y, 57, 88}, FULL_BOX_ALPHA)
@@ -124,6 +127,7 @@ draw_team_box :: proc(u: ^ui.Ui, art: ^Art, data: ^Hud_Data) {
 
 // And in it, the teams' captures, the leader's first.
 draw_team_scores :: proc(u: ^ui.Ui, data: ^Hud_Data) {
+	if deathmatch(data) do return
 	order := [2]res.Team{.Alpha, .Bravo}
 	if data.captures[.Bravo] > data.captures[.Alpha] do order = {.Bravo, .Alpha}
 	z := zoom_around(u, spread(u, TEAM_BOX), shrink_of(u, data))

@@ -65,7 +65,8 @@ func (s *Server) pageTutorial(w http.ResponseWriter, r *http.Request) {
 
 type leaderboardData struct {
 	Base
-	Entries []leaderEntry
+	Entries    []leaderEntry
+	Deathmatch []store.DeathmatchEntry
 }
 
 func (s *Server) pageLeaderboard(w http.ResponseWriter, r *http.Request) {
@@ -83,9 +84,16 @@ func (s *Server) pageLeaderboard(w http.ResponseWriter, r *http.Request) {
 		}
 		entries = append(entries, leaderEntry{Account: a, Stats: st})
 	}
+	deathmatch, err := s.store.DeathmatchLeaderboard(r.Context(), 50)
+	if err != nil {
+		s.log.Error("deathmatch leaderboard", "err", err)
+		http.Error(w, "could not read the deathmatch leaderboard", http.StatusInternalServerError)
+		return
+	}
 	s.render(w, r, "leaderboard", http.StatusOK, leaderboardData{
-		Base:    s.baseFor(w, r, "Leaderboard — Soldat Reloaded", "The Soldat Reloaded gather ladder, ordered by MMR, with match records and ratios."),
-		Entries: entries,
+		Base:       s.baseFor(w, r, "Leaderboard — Soldat Reloaded", "The Soldat Reloaded gather ladder, ordered by MMR, and the waiting-room deathmatch ranking by kills, deaths and K/D."),
+		Entries:    entries,
+		Deathmatch: deathmatch,
 	})
 }
 

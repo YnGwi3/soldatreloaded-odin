@@ -4,10 +4,10 @@ import sa "core:container/small_array"
 
 import res "../resources"
 
-// A round: one map of capture the flag, alpha against bravo, played from the start until
-// the scoreboard has stood. The clock, the captures, and the end: at the capture limit,
-// or when the clock runs out. Updated where the game has authority; a client learns its
-// round from the snapshots.
+// A round: one map, capture the flag or teamless deathmatch, played from the start until
+// the scoreboard has stood. The clock, the captures (CTF only), and the end: at the
+// capture limit in CTF, or when the clock runs out. Updated where the game has authority;
+// a client learns its round from the snapshots.
 
 ROUND_END_TICKS :: 5 * TICK_RATE + 20 // the scores stand this long before the next round
 
@@ -35,9 +35,10 @@ Ended :: struct {
 // ---------------------------------------------------------------------------------
 // A round's life
 
-// A round about to start: no captures, the clock full.
+// A round about to start: no captures, the clock full. A deathmatch is five minutes;
+// capture the flag keeps the server's limit.
 round_init :: proc(settings: ^Game_Settings) -> Round {
-	return {phase = Playing{}, time_left = settings.time_limit}
+	return {phase = Playing{}, time_left = DEATHMATCH_TIME_LIMIT if settings.mode == .Deathmatch else settings.time_limit}
 }
 
 // Every tick, after the world's: the soldiers' lives, this tick's captures, the clock,
@@ -54,12 +55,15 @@ round_update :: proc(round: ^Round, settings: ^Game_Settings, world: ^World, res
 
 	judge_lives(world, resources, out)
 
-	for ruling in sa.slice(&out.rulings) {
-		if capture, is_capture := ruling.(Flag_Capture); is_capture {
-			round.captures[world.soldiers[capture.soldier].team] += 1
+	won := false
+	if settings.mode == .CTF {
+		for ruling in sa.slice(&out.rulings) {
+			if capture, is_capture := ruling.(Flag_Capture); is_capture {
+				round.captures[world.soldiers[capture.soldier].team] += 1
+			}
 		}
+		won = round.captures[.Alpha] >= settings.capture_limit || round.captures[.Bravo] >= settings.capture_limit
 	}
-	won := round.captures[.Alpha] >= settings.capture_limit || round.captures[.Bravo] >= settings.capture_limit
 
 	round.time_left -= 1
 	if won || round.time_left <= 0 {
@@ -122,6 +126,7 @@ round_rules :: proc(round: ^Round, settings: ^Game_Settings) -> Rules {
 	_, playing := round.phase.(Playing)
 	return {
 		frozen           = !playing,
+		flags            = settings.mode == .CTF,
 		kits_collide     = settings.kits_collide,
 		guns_collide     = settings.guns_collide,
 		respawn_time     = settings.respawn_time,

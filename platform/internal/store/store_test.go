@@ -2,8 +2,11 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -122,4 +125,289 @@ func TestStatsOnlyCountCompletedMatches(t *testing.T) {
 	if err != nil || len(recent) != 1 || len(recent[0].Maps) != 3 || recent[0].Winner != "draw" {
 		t.Fatalf("gathers: %+v %v", recent, err)
 	}
+}
+
+func TestDeathmatchStatsLeaderboardAndProfile(t *testing.T) {
+	st := openTest(t)
+	ctx := context.Background()
+	now := int64(1_800_000_000)
+	mustExec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := st.DB().ExecContext(ctx, sql, args...); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	mustCreate := func(name string) Account {
+		t.Helper()
+		a, err := st.CreateAccount(ctx, name, "hash", now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	alice := mustCreate("Alice")
+	bob := mustCreate("Bob")
+	carol := mustCreate("carol")
+	dave := mustCreate("dave")
+	eve := mustCreate("Eve")
+	mustCreate("Frank") // never played a deathmatch
+
+	// The account fields travel with each entry, so a non-default MMR must come through.
+	mustExec(`UPDATE accounts SET mmr = 1150, mmr_games = 4 WHERE id = ?`, alice.ID)
+
+	mustExec(`INSERT INTO deathmatch_rounds (id, map_name, started_at, ended_at, duration_seconds, reason)
+		VALUES (1, 'Arena', ?, ?, 300, 'time'), (2, 'Jungle', ?, ?, 240, 'gather')`,
+		now, now+300, now+900, now+1140)
+	// Round 1: Alice 7/3, Bob 5/5, carol 7/1, dave 4/2, Eve 3/2.
+	mustExec(`INSERT INTO deathmatch_stats (round_id, account_id, username, kills, deaths, damage_dealt, damage_taken, headshots, shots_fired, shots_hit)
+		VALUES
+		(1, ?, 'Alice', 7, 3, 800, 300, 3, 20, 10),
+		(1, ?, 'Bob', 5, 5, 500, 500, 1, 20, 8),
+		(1, ?, 'carol', 7, 1, 700, 200, 2, 18, 9),
+		(1, ?, 'dave', 4, 2, 400, 300, 1, 15, 6),
+		(1, ?, 'Eve', 3, 2, 300, 250, 0, 12, 4)`,
+		alice.ID, bob.ID, carol.ID, dave.ID, eve.ID)
+	// Round 2: Alice 5/4, carol 3/5, dave 3/0, Eve 4/0; Bob sits this one out.
+	mustExec(`INSERT INTO deathmatch_stats (round_id, account_id, username, kills, deaths, damage_dealt, damage_taken, headshots, shots_fired, shots_hit)
+		VALUES
+		(2, ?, 'Alice', 5, 4, 600, 500, 2, 20, 10),
+		(2, ?, 'carol', 3, 5, 350, 450, 1, 16, 7),
+		(2, ?, 'dave', 3, 0, 300, 100, 1, 10, 6),
+		(2, ?, 'Eve', 4, 0, 350, 80, 2, 10, 7)`,
+		alice.ID, carol.ID, dave.ID, eve.ID)
+
+	// Totals: Alice 12/7 in 2 rounds, carol 10/6, dave 7/2, Eve 7/2, Bob 5/5 in 1.
+	// dave and Eve tie on kills and deaths, so the username NOCASE tie-break puts dave
+	// first (a binary sort would put "Eve" first). Frank has no rows and is left out.
+	entries, err := st.DeathmatchLeaderboard(ctx, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantOrder := []string{"Alice", "carol", "dave", "Eve", "Bob"}
+	if len(entries) != len(wantOrder) {
+		t.Fatalf("leaderboard entries: %d %+v", len(entries), entries)
+	}
+	for i, want := range wantOrder {
+		if entries[i].Account.Username != want {
+			t.Fatalf("entry %d: got %q, want %q (%+v)", i, entries[i].Account.Username, want, entries)
+		}
+	}
+	first := entries[0]
+	if first.Account.ID != alice.ID || first.Account.Username != "Alice" || first.Account.MMR != 1150 ||
+		first.Account.MMRGames != 4 || first.Account.CreatedAt != now {
+		t.Fatalf("account fields: %+v", first.Account)
+	}
+	if first.Kills != 12 || first.Deaths != 7 || first.Rounds != 2 || first.KDRatio != 12.0/7.0 {
+		t.Fatalf("Alice entry: %+v", first)
+	}
+	daveEntry := entries[2]
+	if daveEntry.Account.Username != "dave" || daveEntry.Kills != 7 || daveEntry.Deaths != 2 || daveEntry.Rounds != 2 || daveEntry.KDRatio != 7.0/2.0 {
+		t.Fatalf("dave entry: %+v", daveEntry)
+	}
+	bobEntry := entries[4]
+	if bobEntry.Kills != 5 || bobEntry.Deaths != 5 || bobEntry.Rounds != 1 || bobEntry.KDRatio != 1 {
+		t.Fatalf("Bob entry: %+v", bobEntry)
+	}
+
+	top, err := st.DeathmatchLeaderboard(ctx, 2)
+	if err != nil || len(top) != 2 || top[0].Account.Username != "Alice" || top[1].Account.Username != "carol" {
+		t.Fatalf("limited leaderboard: %+v %v", top, err)
+	}
+
+	profile, err := st.ProfileByID(ctx, alice.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dm := profile.Deathmatch
+	if dm.Rounds != 2 || dm.Kills != 12 || dm.Deaths != 7 || dm.KDRatio != 12.0/7.0 {
+		t.Fatalf("deathmatch profile: %+v", dm)
+	}
+	if dm.DamageDealt != 1400 || dm.DamageTaken != 800 || dm.DamageRatio != 1.75 ||
+		dm.Headshots != 5 || dm.ShotsFired != 40 || dm.ShotsHit != 20 || dm.Accuracy != 0.5 {
+		t.Fatalf("deathmatch profile counters: %+v", dm)
+	}
+	byName, err := st.ProfileByUsername(ctx, "alice")
+	if err != nil || byName.Deathmatch != dm {
+		t.Fatalf("profile by username: %+v %v", byName.Deathmatch, err)
+	}
+	frank, err := st.ProfileByUsername(ctx, "frank")
+	if err != nil || frank.Deathmatch != (DeathmatchStats{}) {
+		t.Fatalf("profile without rounds: %+v %v", frank.Deathmatch, err)
+	}
+	// The JSON field is what /api/me and the player API serve.
+	raw, err := json.Marshal(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"deathmatch":{"rounds":2,"kills":12,"deaths":7,`) {
+		t.Fatalf("profile JSON missing deathmatch: %s", raw)
+	}
+
+	// A board with no deathmatch rows is an empty array, never null.
+	emptyStore := openTest(t)
+	empty, err := emptyStore.DeathmatchLeaderboard(ctx, 50)
+	if err != nil || empty == nil || len(empty) != 0 {
+		t.Fatalf("empty leaderboard: %#v %v", empty, err)
+	}
+	if encoded, err := json.Marshal(empty); err != nil || string(encoded) != "[]" {
+		t.Fatalf("empty leaderboard JSON: %s %v", encoded, err)
+	}
+}
+
+func TestDeathmatchSchemaCascadeAndDefaults(t *testing.T) {
+	st := openTest(t)
+	ctx := context.Background()
+	now := int64(1_800_000_000)
+	alice, err := st.CreateAccount(ctx, "Alice", "hash", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustExec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := st.DB().ExecContext(ctx, sql, args...); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	// The reason check and foreign keys are enforced by the schema.
+	if _, err := st.DB().ExecContext(ctx, `INSERT INTO deathmatch_rounds (map_name, started_at, ended_at, reason) VALUES ('Arena', ?, ?, 'bogus')`, now, now+60); err == nil {
+		t.Fatal("invalid deathmatch reason was accepted")
+	}
+	if _, err := st.DB().ExecContext(ctx, `INSERT INTO deathmatch_stats (round_id, account_id, username) VALUES (999, ?, 'Alice')`, alice.ID); err == nil {
+		t.Fatal("stats for a missing round were accepted")
+	}
+	if _, err := st.DB().ExecContext(ctx, `INSERT INTO deathmatch_stats (round_id, account_id, username) VALUES (1, 999, 'Ghost')`); err == nil {
+		t.Fatal("stats for a missing account were accepted")
+	}
+
+	// Defaults: reason is 'time' and duration is 0 when omitted.
+	mustExec(`INSERT INTO deathmatch_rounds (id, map_name, started_at, ended_at) VALUES (1, 'Arena', ?, ?)`, now, now+120)
+	var reason string
+	var duration int
+	if err := st.DB().QueryRowContext(ctx, `SELECT reason, duration_seconds FROM deathmatch_rounds WHERE id = 1`).Scan(&reason, &duration); err != nil {
+		t.Fatal(err)
+	}
+	if reason != "time" || duration != 0 {
+		t.Fatalf("round defaults: reason=%q duration=%d", reason, duration)
+	}
+
+	mustExec(`INSERT INTO deathmatch_stats (round_id, account_id, username, kills, deaths) VALUES (1, ?, 'Alice', 4, 2)`, alice.ID)
+	// Deleting a round takes its stats with it.
+	mustExec(`DELETE FROM deathmatch_rounds WHERE id = 1`)
+	var count int
+	if err := st.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM deathmatch_stats`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("stats rows left after round delete: %d", count)
+	}
+	dm, err := st.DeathmatchStatsFor(ctx, alice.ID)
+	if err != nil || dm != (DeathmatchStats{}) {
+		t.Fatalf("deathmatch totals after cascade: %+v %v", dm, err)
+	}
+}
+
+func TestSchemaUpgradesExistingDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "gather.db")
+	ctx := context.Background()
+	now := int64(1_800_000_000)
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alice, err := st.CreateAccount(ctx, "Alice", "hash", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Simulate a database created before the waiting-room deathmatch existed.
+	for _, stmt := range []string{`DROP TABLE deathmatch_stats`, `DROP TABLE deathmatch_rounds`} {
+		if _, err := st.DB().ExecContext(ctx, stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Opening the same file creates the new tables and keeps the old rows.
+	st, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	kept, err := st.AccountByID(ctx, alice.ID)
+	if err != nil || kept.Username != "Alice" {
+		t.Fatalf("account after upgrade: %+v %v", kept, err)
+	}
+	if _, err := st.DB().ExecContext(ctx, `INSERT INTO deathmatch_rounds (id, map_name, started_at, ended_at, reason) VALUES (1, 'Arena', ?, ?, 'time')`, now, now+60); err != nil {
+		t.Fatalf("insert round after upgrade: %v", err)
+	}
+	if _, err := st.DB().ExecContext(ctx, `INSERT INTO deathmatch_stats (round_id, account_id, username, kills, deaths) VALUES (1, ?, 'Alice', 3, 1)`, alice.ID); err != nil {
+		t.Fatalf("insert stats after upgrade: %v", err)
+	}
+	dm, err := st.DeathmatchStatsFor(ctx, alice.ID)
+	if err != nil || dm.Rounds != 1 || dm.Kills != 3 || dm.Deaths != 1 || dm.KDRatio != 3 {
+		t.Fatalf("deathmatch totals after upgrade: %+v %v", dm, err)
+	}
+}
+
+func TestOdinSchemaCopyMatchesSQL(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "apps", "server", "gather_schema.odin"))
+	if err != nil {
+		t.Fatalf("read Odin schema copy: %v", err)
+	}
+	text := string(raw)
+	start := strings.Index(text, "`")
+	end := strings.LastIndex(text, "`")
+	if start < 0 || end <= start {
+		t.Fatal("Odin schema copy has no backtick SQL string")
+	}
+	odinSchema := text[start+1 : end]
+	want := normalizeSchema(schema)
+	got := normalizeSchema(odinSchema)
+	if got != want {
+		t.Fatal("apps/server/gather_schema.odin is out of step with platform/internal/store/schema.sql")
+	}
+	for _, table := range []string{"deathmatch_rounds", "deathmatch_stats"} {
+		if !strings.Contains(got, "CREATE TABLE IF NOT EXISTS "+table+" (") {
+			t.Fatalf("Odin schema copy is missing table %s", table)
+		}
+	}
+	// The DM tables must be present with their indexes in the Go schema too.
+	for _, want := range []string{
+		"CREATE TABLE IF NOT EXISTS deathmatch_rounds (",
+		"CREATE TABLE IF NOT EXISTS deathmatch_stats (",
+		"CREATE INDEX IF NOT EXISTS deathmatch_rounds_ended ON deathmatch_rounds(ended_at DESC);",
+		"CREATE INDEX IF NOT EXISTS deathmatch_stats_account ON deathmatch_stats(account_id);",
+	} {
+		if !containsSchemaLine(want) {
+			t.Fatalf("schema.sql is missing %q", want)
+		}
+	}
+}
+
+// containsSchemaLine reports whether want is a line of the normalized Go schema.
+func containsSchemaLine(want string) bool {
+	for _, line := range strings.Split(normalizeSchema(schema), "\n") {
+		if line == want {
+			return true
+		}
+	}
+	return false
+}
+
+// normalizeSchema removes SQL line comments, trailing whitespace and blank lines so the
+// comment-free Odin copy can be compared with schema.sql.
+func normalizeSchema(sqlText string) string {
+	var lines []string
+	for _, line := range strings.Split(sqlText, "\n") {
+		if i := strings.Index(line, "--"); i >= 0 {
+			line = line[:i]
+		}
+		line = strings.TrimRight(line, " \t\r")
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		lines = append(lines, line)
+	}
+	return strings.Join(lines, "\n")
 }

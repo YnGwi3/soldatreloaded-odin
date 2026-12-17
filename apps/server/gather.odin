@@ -16,6 +16,10 @@ import "../../core/utils"
 // still hosts the game (server.odin); this file is the queue, the MMR-balanced teams,
 // the one-minute team map votes, the random decider, and every match, map and player
 // stat written to the SQLite database the platform also serves.
+// While the gather is idle, signed-in players can opt into a teamless five-minute
+// deathmatch (Rok, Jungle, Arena, Arena2, Arena3) without leaving the queue; it is
+// recorded in its own tables for the deathmatch ranking and interrupted when a gather
+// forms.
 //
 //   Idle -> Vote (Alpha, map 1) -> Playing -> Vote (Bravo, map 2) -> Playing
 //        -> 2-0: Results; else Between (random decider) -> Playing map 3 -> Results -> Idle
@@ -28,6 +32,7 @@ GATHER_PICK_SECONDS :: 60
 GATHER_BETWEEN_SECONDS :: 6
 GATHER_RESULTS_SECONDS :: 15
 GATHER_ELO_K :: 32.0
+GATHER_DM_POOL_MAX :: 5
 
 // The pool, by the .pms stems under data/maps; the same list the website shows
 // (platform/internal/web/view.go) and gathers use.
@@ -45,6 +50,16 @@ GATHER_MAP_POOL := [net.GATHER_POOL_MAX]string {
 	"ctf_Tv",
 }
 
+// The deathmatch waiting room's pool, random each map: the classic small DM maps.
+@(rodata)
+GATHER_DM_MAP_POOL := [GATHER_DM_POOL_MAX]string {
+	"Rok",
+	"Jungle",
+	"Arena",
+	"Arena2",
+	"Arena3",
+}
+
 Gather_Map_Stats :: struct {
 	kills:        i64,
 	deaths:       i64,
@@ -55,6 +70,21 @@ Gather_Map_Stats :: struct {
 	returns:      i64,
 	drops:        i64,
 	throws:       i64,
+	headshots:    i64,
+	shots_fired:  i64,
+	shots_hit:    i64,
+}
+
+// One account's deathmatch waiting-room stats for the map being played. Kept by account
+// rather than by slot, so a player who leaves or is replaced still gets the round's
+// numbers saved.
+Gather_DM_Player :: struct {
+	account_id:   i64,
+	name:         net.Name,
+	kills:        i64,
+	deaths:       i64,
+	damage_dealt: f64,
+	damage_taken: f64,
 	headshots:    i64,
 	shots_fired:  i64,
 	shots_hit:    i64,
@@ -71,6 +101,12 @@ Gather :: struct {
 	queue_count:    int,
 	maps:           [net.GATHER_POOL_MAX]net.Map_Name,
 	map_count:      int,
+	dm_maps:        [GATHER_DM_POOL_MAX]net.Map_Name,
+	dm_map_count:   int,
+	dm_players:     [MAX_PLAYERS]Gather_DM_Player,
+	dm_player_count: int,
+	dm_started_at:  i64,
+	dm_recorded:    bool,
 	map_number:     int, // the map being played, 0 before the first
 	picking_map:    int, // the map the open vote is choosing
 	map_names:      [3]net.Map_Name,
@@ -102,6 +138,7 @@ Gather :: struct {
 // The gather's game rules: 10 minutes, 10 captures, respawns 3 to 5 seconds, one
 // grenade at spawn, every gun available (the WM-v4 table the server was started with).
 gather_tune_settings :: proc(settings: ^game.Game_Settings) {
+	settings.mode = .CTF
 	settings.time_limit = 10 * 60 * game.TICK_RATE
 	settings.capture_limit = 10
 	settings.respawn_min_wave = 3 * game.TICK_RATE
@@ -139,12 +176,23 @@ gather_init :: proc(sv: ^Server) -> bool {
 		utils.short_string_set(&g.maps[g.map_count], file)
 		g.map_count += 1
 	}
+	for name in GATHER_DM_MAP_POOL {
+		file, found := map_file_name(sv, name)
+		if !found {
+			log.errorf("gather: the deathmatch pool's %s isn't in %s/maps", name, sv.options.data_dir)
+			gather_db_close(&g.db)
+			g.enabled = false
+			return false
+		}
+		utils.short_string_set(&g.dm_maps[g.dm_map_count], file)
+		g.dm_map_count += 1
+	}
 	if !gather_start_idle_round(sv) {
 		gather_db_close(&g.db)
 		g.enabled = false
 		return false
 	}
-	log.infof("gather: hosting one 3v3 at a time, account database %s, %d maps", g.db.path, g.map_count)
+	log.infof("gather: hosting one 3v3 at a time, account database %s, %d gather maps, %d deathmatch maps", g.db.path, g.map_count, g.dm_map_count)
 	return true
 }
 
@@ -155,6 +203,9 @@ gather_destroy :: proc(sv: ^Server) {
 		if g.phase == .Vote || g.phase == .Playing || g.phase == .Between {
 			gather_db_set_aborted(g, "server stopped")
 		}
+	}
+	if !g.active && g.phase == .Idle && g.dm_player_count > 0 && !g.dm_recorded && g.db.conn != nil {
+		if !gather_dm_finalize(sv, "server") do log.error("gather: the deathmatch waiting-room map couldn't be saved on shutdown")
 	}
 	gather_db_close(&g.db)
 	g.enabled = false
@@ -170,7 +221,9 @@ gather_authenticate :: proc(sv: ^Server, token: string, account: ^Gather_Account
 // Whether the gather is deciding rounds and maps right now, so the usual automatic
 // rotation stays out of its way.
 gather_round_held :: proc(sv: ^Server) -> bool {
-	return sv.gather.enabled && sv.gather.active
+	// The gather owns every round while it runs: CTF gathers and the idle deathmatch
+	// waiting room both choose their next map themselves.
+	return sv.gather.enabled
 }
 
 // ---------------------------------------------------------------------------------
@@ -209,6 +262,10 @@ gather_action :: proc(sv: ^Server, slot: game.Soldier_Id, e: ^net.Event) {
 		gather_queue_leave(sv, slot)
 	case .Vote:
 		gather_vote(sv, slot, m.map_index)
+	case .Join_Deathmatch:
+		gather_dm_join(sv, slot)
+	case .Leave_Deathmatch:
+		gather_dm_leave(sv, slot)
 	}
 }
 
@@ -252,6 +309,7 @@ gather_player_left :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	g := &sv.gather
 	if !g.enabled do return
 	player := &sv.players[slot]
+	player.dm_joined = false
 	if player.gather_queued {
 		gather_queue_remove(sv, slot)
 		g.dirty = true
@@ -267,6 +325,7 @@ gather_player_left :: proc(sv: ^Server, slot: game.Soldier_Id) {
 gather_start_match :: proc(sv: ^Server) {
 	g := &sv.gather
 	if g.queue_count != GATHER_QUEUE_SIZE || g.active do return
+	gather_dm_interrupt(sv, "gather")
 	slots := g.queue
 	// Load the account's current MMR; the player's session carried a value that may be
 	// from before this server started.
@@ -529,6 +588,8 @@ gather_begin_map :: proc(sv: ^Server, pool_index, map_number: int, pick_team: ne
 	sv.ending_told = false
 	sv.chosen_map = {}
 	sv.pending_map = {}
+	sv.settings.mode = .CTF
+	sv.game.settings.mode = .CTF
 	if !round_start(sv, utils.short_string_text(&g.map_names[map_number - 1])) {
 		log.errorf("gather: %s couldn't be started", utils.short_string_text(&g.map_names[map_number - 1]))
 		gather_abort(sv, "the next map couldn't be loaded")
@@ -536,16 +597,180 @@ gather_begin_map :: proc(sv: ^Server, pool_index, map_number: int, pick_team: ne
 }
 
 @(private = "file")
+gather_dm_pick_map :: proc(sv: ^Server) -> string {
+	g := &sv.gather
+	if g.dm_map_count == 0 do return ""
+	index := game.rng_below(&g.rng, g.dm_map_count)
+	if g.dm_map_count > 1 {
+		current := utils.short_string_text(&sv.map_name)
+		if current != "" && utils.short_string_text(&g.dm_maps[index]) == current {
+			index = (index + 1 + game.rng_below(&g.rng, g.dm_map_count - 1)) %% g.dm_map_count
+		}
+	}
+	return utils.short_string_text(&g.dm_maps[index])
+}
+
+@(private = "file")
 gather_start_idle_round :: proc(sv: ^Server) -> bool {
 	g := &sv.gather
-	if g.map_count == 0 do return false
+	if g.dm_map_count == 0 do return false
+	next := utils.short_string_text(&sv.pending_map)
+	if next == "" do next = gather_dm_pick_map(sv)
+	if next == "" do return false
 	sv.next_round = false
 	sv.ending_told = false
 	sv.chosen_map = {}
+	sv.settings.mode = .Deathmatch
+	sv.game.settings.mode = .Deathmatch
+	if !round_start(sv, next) do return false
 	sv.pending_map = {}
-	if !round_start(sv, utils.short_string_text(&g.maps[0])) do return false
-	game.round_pause(&sv.game.round, true)
+	gather_dm_begin_round(sv)
+	if gather_dm_count(sv) < 2 do game.round_pause(&sv.game.round, true)
+	g.dirty = true
 	return true
+}
+
+// ---------------------------------------------------------------------------------
+// The deathmatch waiting room
+
+// How many signed-in players have opted in to the idle deathmatch right now.
+@(private = "file")
+gather_dm_count :: proc(sv: ^Server) -> int {
+	n := 0
+	for &player in sv.players do if player.joined && player.dm_joined do n += 1
+	return n
+}
+
+// The opted-in player's record for the map being played, or nil when it isn't one.
+@(private = "file")
+gather_dm_participant :: proc(sv: ^Server, slot: game.Soldier_Id) -> ^Gather_DM_Player {
+	g := &sv.gather
+	if int(slot) >= MAX_PLAYERS do return nil
+	player := &sv.players[slot]
+	if !player.joined || !player.dm_joined || player.account_id == 0 do return nil
+	for i in 0 ..< g.dm_player_count {
+		if g.dm_players[i].account_id == player.account_id do return &g.dm_players[i]
+	}
+	return nil
+}
+
+@(private = "file")
+gather_dm_begin_round :: proc(sv: ^Server) {
+	g := &sv.gather
+	g.dm_players = {}
+	g.dm_player_count = 0
+	for &player in sv.players {
+		if !player.joined || !player.dm_joined do continue
+		if g.dm_player_count >= len(g.dm_players) do break
+		g.dm_players[g.dm_player_count] = {account_id = player.account_id, name = player.name}
+		g.dm_player_count += 1
+	}
+	g.dm_started_at = i64(time.to_unix_seconds(time.now()))
+	g.dm_recorded = false
+}
+
+@(private = "file")
+gather_dm_add_player :: proc(g: ^Gather, player: ^Player) {
+	for i in 0 ..< g.dm_player_count {
+		if g.dm_players[i].account_id == player.account_id {
+			g.dm_players[i].name = player.name
+			return
+		}
+	}
+	if g.dm_player_count >= len(g.dm_players) do return
+	g.dm_players[g.dm_player_count] = {account_id = player.account_id, name = player.name}
+	g.dm_player_count += 1
+}
+
+gather_dm_join :: proc(sv: ^Server, slot: game.Soldier_Id) {
+	g := &sv.gather
+	player := &sv.players[slot]
+	if g.active || g.phase != .Idle {
+		tell(sv, slot, "Deathmatch opens while the gather is idle.")
+		return
+	}
+	if player.dm_joined || player.gather_in_match do return
+	player.dm_joined = true
+	player.team = .None
+	player.chose_team = true
+	gather_dm_add_player(g, player)
+	player_place(sv, slot, .None)
+	if gather_dm_count(sv) >= 2 {
+		if _, paused := sv.game.round.phase.(game.Paused); paused do game.round_pause(&sv.game.round, false)
+	}
+	g.dirty = true
+	tell(sv, slot, "Joined the deathmatch waiting room. You stay in the gather queue.")
+}
+
+gather_dm_leave :: proc(sv: ^Server, slot: game.Soldier_Id) {
+	g := &sv.gather
+	player := &sv.players[slot]
+	if !player.dm_joined do return
+	player.dm_joined = false
+	player.team = .Spectator
+	player.chose_team = false
+	player_place(sv, slot, .Spectator)
+	if gather_dm_count(sv) < 2 {
+		if _, playing := sv.game.round.phase.(game.Playing); playing do game.round_pause(&sv.game.round, true)
+	}
+	g.dirty = true
+	tell(sv, slot, "Left the deathmatch waiting room.")
+}
+
+// A gather is forming, or the server is stopping: save the deathmatch map if it hasn't
+// been saved, freeze it if it was being played, and take everyone back to spectator.
+// The gather's six are placed on their teams immediately afterwards.
+gather_dm_interrupt :: proc(sv: ^Server, reason: string) {
+	g := &sv.gather
+	if g.active || g.phase != .Idle do return
+	playing := g.dm_player_count > 0 || gather_dm_count(sv) > 0
+	if g.dm_player_count > 0 && !g.dm_recorded {
+		if !gather_dm_finalize(sv, reason) do log.error("gather: the deathmatch waiting-room map couldn't be saved")
+	}
+	if playing {
+		if _, ended := sv.game.round.phase.(game.Ended); !ended do game.round_stop(&sv.game.round)
+	}
+	for &player, i in sv.players {
+		if !player.joined || !player.dm_joined do continue
+		player.dm_joined = false
+		player.team = .Spectator
+		player.chose_team = false
+		player_place(sv, game.Soldier_Id(i), .Spectator)
+	}
+	g.dm_players = {}
+	g.dm_player_count = 0
+	g.dm_recorded = true
+	g.dirty = true
+}
+
+// One tick while the gather is idle: keep the DM clock in step with the number of
+// players, record a map that reached five minutes, and roll the next random map.
+@(private = "file")
+gather_dm_tick :: proc(sv: ^Server) {
+	g := &sv.gather
+	if g.active || g.phase != .Idle do return
+	round := &sv.game.round
+	count := gather_dm_count(sv)
+	if _, playing := round.phase.(game.Playing); playing {
+		if count < 2 do game.round_pause(round, true)
+	} else if _, paused := round.phase.(game.Paused); paused {
+		if count >= 2 do game.round_pause(round, false)
+	}
+	if _, ended := round.phase.(game.Ended); ended {
+		if !g.dm_recorded {
+			if !gather_dm_finalize(sv, "time") do log.error("gather: the deathmatch map couldn't be saved")
+		}
+		if !sv.ending_told {
+			next := gather_dm_pick_map(sv)
+			utils.short_string_set(&sv.pending_map, next)
+			sv.ending_told = true
+			tell_map_change(sv, nil)
+			log.infof("deathmatch next map: %s", next)
+		}
+		if game.round_over(round) {
+			if !gather_start_idle_round(sv) do log.error("gather: the next deathmatch map couldn't be loaded")
+		}
+	}
 }
 
 @(private = "file")
@@ -553,6 +778,7 @@ gather_reset_idle :: proc(sv: ^Server) {
 	g := &sv.gather
 	for &player, i in sv.players {
 		if !player.joined do continue
+		player.dm_joined = false
 		player.gather_in_match = false
 		player.gather_captain = false
 		player.gather_queued = false
@@ -703,7 +929,12 @@ gather_abort :: proc(sv: ^Server, why: string) {
 // the game ticks, before the output is replaced by the next tick.
 gather_observe_tick :: proc(sv: ^Server) {
 	g := &sv.gather
-	if !g.enabled || !g.active || g.phase != .Playing do return
+	if !g.enabled do return
+	if !g.active {
+		if g.phase == .Idle do gather_dm_observe_tick(sv)
+		return
+	}
+	if g.phase != .Playing do return
 	out := &sv.game.output
 	for event in sa.slice(&out.events) {
 		#partial switch e in event {
@@ -743,6 +974,44 @@ gather_observe_tick :: proc(sv: ^Server) {
 	}
 }
 
+// Read the tick's events and rulings into the waiting-room deathmatch's per-account
+// stats. Kills and deaths are by account; damage and shots use the same rules as gathers.
+@(private = "file")
+gather_dm_observe_tick :: proc(sv: ^Server) {
+	g := &sv.gather
+	if g.dm_player_count == 0 do return
+	out := &sv.game.output
+	for event in sa.slice(&out.events) {
+		#partial switch e in event {
+		case game.Fired:
+			if !gather_shot_weapon(e.weapon) do continue
+			if p := gather_dm_participant(sv, e.soldier); p != nil do p.shots_fired += 1
+		}
+	}
+	for ruling in sa.slice(&out.rulings) {
+		#partial switch r in ruling {
+		case game.Damage:
+			attacker := gather_dm_participant(sv, r.attacker)
+			target := gather_dm_participant(sv, r.target)
+			if attacker == nil || target == nil do continue
+			if r.amount <= 0 || r.health_before <= 0 || r.attacker == r.target do continue
+			attacker.damage_dealt += f64(r.amount)
+			target.damage_taken += f64(r.amount)
+			attacker.shots_hit += 1
+		case game.Kill:
+			target := gather_dm_participant(sv, r.target)
+			if target == nil do continue
+			target.deaths += 1
+			if r.killer != r.target {
+				if killer := gather_dm_participant(sv, r.killer); killer != nil {
+					killer.kills += 1
+					if r.part == 0 do killer.headshots += 1
+				}
+			}
+		}
+	}
+}
+
 @(private = "file")
 gather_shot_weapon :: proc(weapon: res.Weapon) -> bool {
 	#partial switch weapon {
@@ -760,6 +1029,7 @@ gather_slot_in_match :: proc(sv: ^Server, slot: game.Soldier_Id) -> bool {
 gather_tick :: proc(sv: ^Server) {
 	g := &sv.gather
 	if !g.enabled do return
+	if !g.active do gather_dm_tick(sv)
 	if g.active {
 		switch g.phase {
 		case .Idle:
@@ -865,6 +1135,9 @@ gather_state_of :: proc(sv: ^Server, slot: game.Soldier_Id) -> net.Msg_Gather_St
 		entry.captain = sv.players[roster_slot].gather_captain
 		m.roster_count += 1
 	}
+	m.dm_joined = player.dm_joined
+	m.dm_count = u8(clamp(gather_dm_count(sv), 0, 255))
+	if g.phase == .Idle && g.dm_map_count > 0 do m.dm_map = sv.map_name
 	return m
 }
 
@@ -1129,4 +1402,71 @@ gather_db_set_aborted :: proc(g: ^Gather, why: string) {
 		gdb_step(stmt)
 	}
 	log.infof("gather %d aborted: %s", g.match_id, why)
+}
+
+// ---------------------------------------------------------------------------------
+// Writing a waiting-room deathmatch map
+
+// Save the current DM map once. A map that never had a participant writes nothing.
+@(private = "file")
+gather_dm_finalize :: proc(sv: ^Server, reason: string) -> bool {
+	g := &sv.gather
+	if g.dm_recorded do return true
+	g.dm_recorded = true
+	if g.dm_player_count == 0 || g.db.conn == nil do return true
+	return gather_db_record_dm(g, sv, reason)
+}
+
+@(private = "file")
+gather_db_record_dm :: proc(g: ^Gather, sv: ^Server, reason: string) -> bool {
+	if !gather_db_begin(&g.db) do return false
+	ok := true
+	now := i64(time.to_unix_seconds(time.now()))
+	started := g.dm_started_at
+	if started <= 0 do started = now
+	duration := max(now - started, 0)
+	{
+		stmt, prepared := gdb_prepare(g.db.conn, `
+			INSERT INTO deathmatch_rounds (map_name, started_at, ended_at, duration_seconds, reason)
+			VALUES (?, ?, ?, ?, ?)`)
+		if !prepared { ok = false }
+		if ok {
+			good := gdb_bind_text(stmt, 1, utils.short_string_text(&sv.map_name)) &&
+				gdb_bind_i64(stmt, 2, started) &&
+				gdb_bind_i64(stmt, 3, now) &&
+				gdb_bind_i64(stmt, 4, duration) &&
+				gdb_bind_text(stmt, 5, reason)
+			if good do _, good = gdb_step(stmt)
+			gdb_finalize(stmt)
+			ok = ok && good
+		}
+	}
+	round_id := gdb_last_id(g.db.conn)
+	if ok {
+		for i in 0 ..< g.dm_player_count {
+			p := &g.dm_players[i]
+			if p.account_id == 0 do continue
+			stmt, prepared := gdb_prepare(g.db.conn, `
+				INSERT INTO deathmatch_stats (round_id, account_id, username,
+					kills, deaths, damage_dealt, damage_taken, headshots, shots_fired, shots_hit)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+			if !prepared { ok = false; break }
+			good := gdb_bind_i64(stmt, 1, round_id) &&
+				gdb_bind_i64(stmt, 2, p.account_id) &&
+				gdb_bind_text(stmt, 3, utils.short_string_text(&p.name)) &&
+				gdb_bind_i64(stmt, 4, p.kills) &&
+				gdb_bind_i64(stmt, 5, p.deaths) &&
+				gdb_bind_i64(stmt, 6, i64(p.damage_dealt + 0.5)) &&
+				gdb_bind_i64(stmt, 7, i64(p.damage_taken + 0.5)) &&
+				gdb_bind_i64(stmt, 8, p.headshots) &&
+				gdb_bind_i64(stmt, 9, p.shots_fired) &&
+				gdb_bind_i64(stmt, 10, p.shots_hit)
+			if good do _, good = gdb_step(stmt)
+			gdb_finalize(stmt)
+			if !good { ok = false; break }
+		}
+	}
+	if ok do ok = gather_db_commit(&g.db)
+	if !ok do gather_db_rollback(&g.db)
+	return ok
 }

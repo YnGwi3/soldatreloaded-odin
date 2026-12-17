@@ -71,6 +71,7 @@ Line :: struct {
 	round:       u16, // the round being played, as of the last Map
 	map_name:    network.Map_Name, // on which map
 	hostname:    network.Name, // the server's, as the Map said
+	mode:        sim.Game_Mode, // what the Map said is played
 	limit:       i32, // the captures that win, as the Map said
 	grenades:    i32, // the grenades a soldier carries at most, as the Map said
 	guns_off:    res.Weapon_Set, // the guns the server gives nobody, as the Map said
@@ -126,6 +127,7 @@ line_connect :: proc(n: ^Line, address: string, hello: network.Msg_Hello) {
 	n.state = .Connecting
 	n.slot = 0
 	n.round = 0
+	n.mode = .CTF
 	n.mapped = false
 	n.map_change = nil
 	n.map_replied = false
@@ -238,6 +240,7 @@ line_play :: proc(n: ^Line, slot: sim.Soldier_Id) {
 	n.state = .Joined
 	n.slot = slot
 	n.round = 0
+	n.mode = .CTF
 	n.mapped = false
 	n.map_change = nil
 	n.map_replied = false
@@ -411,6 +414,7 @@ heard :: proc(n: ^Line, game: ^sim.Game, data: []u8) {
 		n.round = m.round
 		n.map_name = m.map_name
 		n.hostname = m.hostname
+		n.mode = m.mode
 		n.limit = i32(m.limit)
 		n.grenades = i32(m.grenades)
 		n.guns_off = m.guns_off

@@ -11,6 +11,7 @@ import rl "vendor:raylib"
 import "../../../core/http"
 import res "../../../core/resources"
 import "../../../core/utils"
+import "../online"
 import "../ui"
 
 // The Gather page: the optional account (sign in, create one, see your record), the
@@ -40,6 +41,10 @@ Account_UI :: struct {
 	win_rate:       f64,
 	damage_ratio:   f64,
 	caps_per_map:   f64,
+	dm_rounds:      i32,
+	dm_kills:       i32,
+	dm_deaths:      i32,
+	dm_kd:          f64,
 }
 
 Auth_Request :: struct {
@@ -65,6 +70,13 @@ Api_Stats :: struct {
 	caps_per_map: f64 `json:"caps_per_map"`,
 }
 
+Api_Deathmatch_Stats :: struct {
+	rounds:   i32 `json:"rounds"`,
+	kills:    i32 `json:"kills"`,
+	deaths:   i32 `json:"deaths"`,
+	kd_ratio: f64 `json:"kd_ratio"`,
+}
+
 Api_Error :: struct {
 	error: string `json:"error"`,
 }
@@ -75,8 +87,9 @@ Api_Auth :: struct {
 }
 
 Api_Profile :: struct {
-	account: Api_Account `json:"account"`,
-	stats:   Api_Stats   `json:"stats"`,
+	account:    Api_Account           `json:"account"`,
+	stats:      Api_Stats             `json:"stats"`,
+	deathmatch: Api_Deathmatch_Stats  `json:"deathmatch"`,
 }
 
 account_allocator :: proc(menu: ^Menu) -> mem.Allocator {
@@ -121,6 +134,7 @@ account_clear_session :: proc(menu: ^Menu) {
 	menu.account.mmr, menu.account.mmr_games = 0, 0
 	menu.account.matches, menu.account.wins, menu.account.draws, menu.account.losses = 0, 0, 0, 0
 	menu.account.kd_ratio, menu.account.win_rate, menu.account.damage_ratio, menu.account.caps_per_map = 0, 0, 0, 0
+	menu.account.dm_rounds, menu.account.dm_kills, menu.account.dm_deaths, menu.account.dm_kd = 0, 0, 0, 0
 }
 
 // The stored token, asked about once per menu: /api/me fills the record the page shows,
@@ -167,6 +181,10 @@ account_fetch_profile :: proc(menu: ^Menu) -> bool {
 	menu.account.win_rate = profile.stats.win_rate
 	menu.account.damage_ratio = profile.stats.damage_ratio
 	menu.account.caps_per_map = profile.stats.caps_per_map
+	menu.account.dm_rounds = profile.deathmatch.rounds
+	menu.account.dm_kills = profile.deathmatch.kills
+	menu.account.dm_deaths = profile.deathmatch.deaths
+	menu.account.dm_kd = profile.deathmatch.kd_ratio
 	menu.account.profile_loaded = true
 	menu.config.account.username = strings.clone(profile.account.username, config_allocator(menu))
 	menu.account.username = strings.clone(profile.account.username, account_allocator(menu))
@@ -284,6 +302,12 @@ page_gather :: proc(menu: ^Menu) {
 		account_note(menu, ratios, ui.MUTED)
 		record2 := fmt.tprintf("%dW · %dD · %dL in completed gathers", a.wins, a.draws, a.losses)
 		account_note(menu, record2, ui.MUTED)
+		if a.dm_rounds > 0 {
+			dm_record := fmt.tprintf("Deathmatch: %d rounds · %d kills · K/D %.2f", a.dm_rounds, a.dm_kills, a.dm_kd)
+			account_note(menu, dm_record, ui.MUTED)
+		} else {
+			account_note(menu, "Deathmatch: no rounds yet — join the waiting room below.", ui.MUTED)
+		}
 		r2 := ui.row(k, ui.CTRL_H + 8, false)
 		if r2.shown {
 			bw := (r2.w - 28) / 2
@@ -301,6 +325,53 @@ page_gather :: proc(menu: ^Menu) {
 	account_note(menu, "Queue alone; the first six signed-in players form the gather.", ui.MUTED)
 	account_note(menu, "The captain picks, the team votes on the map for one minute.", ui.MUTED)
 	account_note(menu, "Three maps at most, 10 minutes and 10 captures each.", ui.MUTED)
+
+	// The waiting-room deathmatch: its toggle, and how it stands, from the live line.
+	// It can only be toggled once the gather server is connected and has said its state.
+	ui.section(k, "DEATHMATCH")
+	dm_state := &menu.line.gather
+	live := online.line_live(menu.line)
+	known := live && menu.line.gather_known
+	dm_open := known && dm_state.phase == .Idle // the waiting room runs while the gather is idle
+	dm_joined := dm_open && dm_state.dm_joined
+	switch {
+	case !live && menu.line.state != .Off:
+		account_note(menu, "Connecting to the gather server...", ui.MUTED)
+	case !live:
+		account_note(menu, "Connect to the gather server first: use FIND GATHER below.", ui.MUTED)
+	case !known:
+		account_note(menu, "Waiting for the gather server's state...", ui.MUTED)
+	case !dm_open:
+		account_note(menu, "A gather is under way. The deathmatch opens while the gather is idle.", ui.MUTED)
+	case:
+		map_name := utils.short_string_text(&dm_state.dm_map)
+		if strings.has_prefix(map_name, "ctf_") do map_name = map_name[4:]
+		count := int(dm_state.dm_count)
+		status: string
+		if map_name != "" {
+			status = fmt.tprintf("Deathmatch: %d player%s · %s", count, "" if count == 1 else "s", map_name)
+		} else {
+			status = fmt.tprintf("Deathmatch: %d player%s", count, "" if count == 1 else "s")
+		}
+		account_note(menu, status, ui.ACCENT if dm_joined else ui.TEXT)
+		if dm_joined {
+			account_note(menu, "You are in. Close this menu to play; your gather queue place is kept.", ui.MUTED)
+		} else {
+			account_note(menu, "Five minutes, free-for-all. Your gather queue place is kept; a gather forming ends it.", ui.MUTED)
+		}
+	}
+	dm_row := ui.row(k, ui.CTRL_H + 8, false)
+	if dm_row.shown {
+		caption := "LEAVE DEATHMATCH" if dm_joined else "JOIN DEATHMATCH"
+		bw := max(ui.button_w(k, caption), 160)
+		if ui.button_at(k, dm_row.x + 10, dm_row.y + 4, bw, ui.CTRL_H, caption, !dm_joined, !dm_open) {
+			if dm_joined {
+				online.line_gather_action(menu.line, .Leave_Deathmatch)
+			} else {
+				online.line_gather_action(menu.line, .Join_Deathmatch)
+			}
+		}
+	}
 
 	signed_in := account_signed_in(menu)
 	joining := menu.line.state != .Off

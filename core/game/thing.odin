@@ -47,10 +47,12 @@ things_place :: proc(world: ^World, resources: ^Resources) {
 	for &thing in world.things {
 		thing_kill(&thing)
 	}
-	alpha, alpha_spot := thing_spawn_point(world.polymap, .Alpha_Flag, &world.rng)
-	bravo, bravo_spot := thing_spawn_point(world.polymap, .Bravo_Flag, &world.rng)
-	if alpha_spot do thing_create(world, resources, .Alpha_Flag, alpha)
-	if bravo_spot do thing_create(world, resources, .Bravo_Flag, bravo)
+	if world.rules.flags {
+		alpha, alpha_spot := thing_spawn_point(world.polymap, .Alpha_Flag, &world.rng)
+		bravo, bravo_spot := thing_spawn_point(world.polymap, .Bravo_Flag, &world.rng)
+		if alpha_spot do thing_create(world, resources, .Alpha_Flag, alpha)
+		if bravo_spot do thing_create(world, resources, .Bravo_Flag, bravo)
+	}
 	kits_spawn(world, resources, .Medical_Kit, int(world.polymap.medikits))
 	if world.rules.max_grenades > 0 do kits_spawn(world, resources, .Grenade_Kit, int(world.polymap.grenade_packs))
 }

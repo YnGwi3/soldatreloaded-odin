@@ -47,6 +47,7 @@ Player :: struct {
 	gather_queued:  bool,     // in the gather queue
 	gather_in_match: bool,    // one of the six in the gather being played (or just finished)
 	gather_captain: bool,     // its team's captain for this gather
+	dm_joined:      bool,     // in the gather server's idle deathmatch waiting room
 	kick_why:       Kick_Why, // set before the kick; the leaving is announced by it
 }
 

@@ -21,28 +21,33 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   commands, bans and mutes, a listing in the server browser and Lua scripts. Its
   **gather mode** (`-gather`) hosts one account-only 3v3 best-of-three at a time, with
   MMR-balanced teams, one-minute team map votes, a random decider and full per-map
-  stats in SQLite.
+  stats in SQLite. While the queue is open, signed-in players can also opt into the
+  waiting-room deathmatch: random five-minute maps (Rok, Jungle, Arena, Arena2, Arena3),
+  no kill limit, teamless, and saved to a separate deathmatch ranking.
 - **The client** has its main menu, Offline Play against bots, and online play: the
   server browser, joining by address or by a link
   (`soldatreloaded://join/host:port[/password]`, which a release's game makes its own as
   it starts, on Windows and Linux), the chat, votes, the radio and spectating, with
   the HUD, sound and the full look of the game. Its **Gather** page creates or signs in
   to an account, shows the player's record and joins the gather queue; the gather panel
-  over a match runs the queue, map vote and result. Games are recorded as demos and
-  played back.
+  over a match runs the queue, map vote and result. A **Deathmatch** toggle in the queue
+  panel and on the Gather page joins the waiting-room free-for-all without leaving the
+  queue. Games are recorded as demos and played back.
 - **The platform** (`platform/`) is the website and account API: registration and login
   with salted password hashes and bearer sessions, MMR profiles and ratios, the
-  tutorial, the leaderboard, downloads and the server-list lobby. It shares one SQLite
-  database with the gather server.
+  tutorial, the leaderboard (gather MMR plus a separate kills-ranked deathmatch ladder),
+  downloads and the server-list lobby. It shares one SQLite database with the gather
+  server.
 - **Releases** are built and published by tagging (docs/git.md), each package with a
   manifest of its files. **The launcher** keeps a player's install at the newest
   release by them, then opens the game on the Gather page (or Online play, Offline play
   or the Gostek editor, chosen from its console menu).
 
-The game is capture the flag alone: deathmatch and the C game's other modes, the bonus
-kits, the flamer and the bows are left out. The **shuriken** secondary and the **rope**
-boots are in. Gathers use the **WM-v4** weapon mod (`docs/wm-v4.weapons.ini`; the active
-numbers are `res.GATHER_WEAPONS` and `assets/weapons.ini`).
+The game has capture the flag and a teamless deathmatch waiting room; the C game's
+other modes, the bonus kits, the flamer and the bows are left out. The **shuriken**
+secondary and the **rope** boots are in. Gathers use the **WM-v4** weapon mod
+(`docs/wm-v4.weapons.ini`; the active numbers are `res.GATHER_WEAPONS` and
+`assets/weapons.ini`).
 
 ## Running it
 
@@ -96,6 +101,8 @@ The client's **Gather** page defaults to `https://soldat.c0ns.gripe` and
 `soldat.c0ns.gripe:23074`; both addresses can be changed there for a local run. Accounts
 are required for gathers and optional for public servers. The launcher chooses the page
 the game opens on: Gather (the default), Online play, Offline play or the player editor.
+While the gather queue is open, choose **Join deathmatch** on the Gather page or in the
+queue panel to play the waiting-room free-for-all; your queue place is kept.
 
 The whole stack deploys with `docker compose up -d --build` behind Caddy on
 `soldat.c0ns.gripe`; see [docs/deploy.md](docs/deploy.md) and

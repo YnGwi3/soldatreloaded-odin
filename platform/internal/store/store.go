@@ -122,3 +122,50 @@ func (s *Store) Leaderboard(ctx context.Context, limit int) ([]Account, error) {
 	}
 	return out, rows.Err()
 }
+
+// DeathmatchEntry is one player on the deathmatch ranking: their account and their
+// career counters from the waiting-room rounds.
+type DeathmatchEntry struct {
+	Account Account `json:"account"`
+	Kills   int     `json:"kills"`
+	Deaths  int     `json:"deaths"`
+	Rounds  int     `json:"rounds"`
+	KDRatio float64 `json:"kd_ratio"`
+}
+
+// DeathmatchLeaderboard ranks accounts that have played at least one deathmatch round by
+// total kills, then by fewer deaths, then case-insensitively by username. Accounts with
+// no deathmatch rows are left out.
+func (s *Store) DeathmatchLeaderboard(ctx context.Context, limit int) ([]DeathmatchEntry, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT a.id, a.username, a.mmr, a.mmr_games, a.created_at, a.last_seen_at,
+		       totals.kills, totals.deaths, totals.rounds
+		FROM (
+			SELECT account_id,
+			       SUM(kills) AS kills, SUM(deaths) AS deaths,
+			       COUNT(DISTINCT round_id) AS rounds
+			FROM deathmatch_stats
+			GROUP BY account_id
+		) totals
+		JOIN accounts a ON a.id = totals.account_id
+		ORDER BY totals.kills DESC, totals.deaths ASC, a.username COLLATE NOCASE
+		LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]DeathmatchEntry, 0)
+	for rows.Next() {
+		var e DeathmatchEntry
+		if err := rows.Scan(&e.Account.ID, &e.Account.Username, &e.Account.MMR, &e.Account.MMRGames,
+			&e.Account.CreatedAt, &e.Account.LastSeenAt, &e.Kills, &e.Deaths, &e.Rounds); err != nil {
+			return nil, err
+		}
+		e.KDRatio = ratio(e.Kills, e.Deaths)
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}

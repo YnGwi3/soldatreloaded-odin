@@ -104,3 +104,35 @@ CREATE TABLE IF NOT EXISTS player_map_stats (
 );
 
 CREATE INDEX IF NOT EXISTS player_map_stats_account ON player_map_stats(account_id);
+
+-- Deathmatch rounds: free-for-all matches played from the waiting room before a gather
+-- starts. The server writes one row when the round ends; reason says why it ended. Every
+-- deathmatch_stats row belongs to one round and is removed with it.
+CREATE TABLE IF NOT EXISTS deathmatch_rounds (
+	id               INTEGER PRIMARY KEY AUTOINCREMENT,
+	map_name         TEXT NOT NULL,
+	started_at       INTEGER NOT NULL,
+	ended_at         INTEGER NOT NULL,
+	duration_seconds INTEGER NOT NULL DEFAULT 0,
+	reason           TEXT NOT NULL DEFAULT 'time' CHECK (reason IN ('time', 'gather', 'server'))
+);
+
+CREATE INDEX IF NOT EXISTS deathmatch_rounds_ended ON deathmatch_rounds(ended_at DESC);
+
+-- One row per player per deathmatch round. account_id links to the platform account;
+-- username is the name as it was during the round.
+CREATE TABLE IF NOT EXISTS deathmatch_stats (
+	round_id      INTEGER NOT NULL REFERENCES deathmatch_rounds(id) ON DELETE CASCADE,
+	account_id    INTEGER NOT NULL REFERENCES accounts(id),
+	username      TEXT NOT NULL,
+	kills         INTEGER NOT NULL DEFAULT 0,
+	deaths        INTEGER NOT NULL DEFAULT 0,
+	damage_dealt  INTEGER NOT NULL DEFAULT 0,
+	damage_taken  INTEGER NOT NULL DEFAULT 0,
+	headshots     INTEGER NOT NULL DEFAULT 0,
+	shots_fired   INTEGER NOT NULL DEFAULT 0,
+	shots_hit     INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (round_id, account_id)
+);
+
+CREATE INDEX IF NOT EXISTS deathmatch_stats_account ON deathmatch_stats(account_id);

@@ -64,6 +64,43 @@
       </section>
     </div>
 
+    <section class="recent deathmatch">
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">Waiting room</p>
+          <h2>Deathmatch</h2>
+        </div>
+      </div>
+      {{if $p.Deathmatch.Rounds}}
+      <div class="metric-grid">
+        <article class="metric">
+          <span>Rounds played</span>
+          <b>{{$p.Deathmatch.Rounds}}</b>
+          <small>{{$p.Deathmatch.Kills}} kills · {{$p.Deathmatch.Deaths}} deaths</small>
+        </article>
+        <article class="metric">
+          <span>K/D ratio</span>
+          <b>{{ratio $p.Deathmatch.KDRatio}}</b>
+          <small>{{$p.Deathmatch.Kills}} kills ÷ {{$p.Deathmatch.Deaths}} deaths</small>
+        </article>
+        <article class="metric">
+          <span>Headshot kills</span>
+          <b>{{$p.Deathmatch.Headshots}}</b>
+          <small>{{pct $p.Deathmatch.Accuracy}} shot accuracy</small>
+        </article>
+        <article class="metric">
+          <span>Damage ratio</span>
+          <b>{{ratio $p.Deathmatch.DamageRatio}}</b>
+          <small>{{$p.Deathmatch.DamageDealt}} dealt · {{$p.Deathmatch.DamageTaken}} taken</small>
+        </article>
+      </div>
+      {{else}}
+      <div class="empty-state">
+        <p>No deathmatch rounds yet. They are played in the waiting room before a gather starts.</p>
+      </div>
+      {{end}}
+    </section>
+
     <section class="recent">
       <div class="section-head section-head-split">
         <div>

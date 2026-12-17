@@ -106,6 +106,8 @@ player_command :: proc(sv: ^Server, slot: game.Soldier_Id, text: string) {
 			return
 		}
 		vote_command(sv, slot, word, rest)
+	case "dm", "deathmatch":
+		deathmatch_command(sv, slot)
 	case "tabac", "smoke", "takeoff", "victory", "breakdown", "dab", "yeah", "piss", "mercy", "pwn":
 		game.soldier_taunt(&sv.game.world.soldiers[slot], word)
 	case "kill", "brutalkill":
@@ -117,6 +119,21 @@ player_command :: proc(sv: ^Server, slot: game.Soldier_Id, text: string) {
 	case:
 		if sv.hooks.command != nil && sv.hooks.command(sv.hooks.user, slot, text) do return
 		tell(sv, slot, fmt.tprintf("Unknown command: /%s", word))
+	}
+}
+
+// /dm: opt in to or out of the gather server's waiting-room deathmatch. A shorthand for
+// the Gather page's toggle, usable from chat while playing or spectating.
+@(private = "file")
+deathmatch_command :: proc(sv: ^Server, slot: game.Soldier_Id) {
+	if !sv.gather.enabled {
+		tell(sv, slot, "Deathmatch is the gather server's waiting room.")
+		return
+	}
+	if sv.players[slot].dm_joined {
+		gather_dm_leave(sv, slot)
+	} else {
+		gather_dm_join(sv, slot)
 	}
 }
 

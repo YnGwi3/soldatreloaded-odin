@@ -2,11 +2,23 @@ package game
 
 import res "../resources"
 
-// How the game is played: the same for every round, given to game_init and never
-// changed. A server has them from its config; a client from the server, as it joins.
-// OpenSoldat's synced server variables, by and large (sv_timelimit, sv_ctf_limit,
-// sv_respawntime, sv_maxgrenades, sv_healthcooldown, sv_gravity, …).
+// What is played: capture the flag with alpha and bravo, or a deathmatch in which every
+// soldier is on its own and the most kills at the clock wins the map. CTF is zero so a
+// settings value made without the field is the game's existing mode.
+Game_Mode :: enum u8 {
+	CTF,
+	Deathmatch,
+}
+
+DEATHMATCH_TIME_LIMIT :: 5 * 60 * TICK_RATE
+
+// How the game is played. A server has them from its config; a client from the server,
+// as it joins. A gather server switches `mode` between its idle deathmatch and a CTF
+// gather before each round; other servers keep one mode. OpenSoldat's synced server
+// variables, by and large (sv_timelimit, sv_ctf_limit, sv_respawntime, sv_maxgrenades,
+// sv_healthcooldown, sv_gravity, …).
 Game_Settings :: struct {
+	mode:             Game_Mode,
 	time_limit:       i32,  // ticks
 	capture_limit:    i32,  // captures that win a round
 	respawn_time:     i32,  // ticks: sv_respawntime, which only a medikit's timeout is reckoned from, and it never runs out
@@ -23,6 +35,7 @@ Game_Settings :: struct {
 }
 
 DEFAULT_GAME_SETTINGS :: Game_Settings {
+	mode             = .CTF,
 	time_limit       = 15 * 60 * TICK_RATE,
 	capture_limit    = 10,
 	respawn_time     = 180,

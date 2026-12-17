@@ -10,7 +10,7 @@ import "../utils"
 // sent over and over, unreliably, a lost one replaced by the next; news goes once, in
 // order. The two streams' messages are stream.odin's.
 
-VERSION :: 18 // of the wire: a client of another can't join
+VERSION :: 19 // of the wire: a client of another can't join
 DEFAULT_PORT :: 23073
 
 Name :: utils.Short_String(24)     // a player's
@@ -154,6 +154,7 @@ Msg_Map :: struct {
 	round:    u16,
 	map_name: Map_Name,
 	hostname: Name,              // the server's, for the scoreboard
+	mode:     game.Game_Mode,    // capture the flag, or deathmatch
 	limit:    u16,               // the captures that win the round, for the HUD
 	grenades: u8,                // the grenades a soldier carries at most: none, and no grenade kits, for 0
 	guns_off: res.Weapon_Set,    // the guns the server gives nobody, for the weapons menu
@@ -167,6 +168,7 @@ msg_map :: proc(b: ^Buffer, m: ^Msg_Map) {
 	net_u16(b, &m.round)
 	net_string(b, &m.map_name)
 	net_string(b, &m.hostname)
+	net_enum(b, &m.mode)
 	net_u16(b, &m.limit)
 	net_u8(b, &m.grenades)
 	off := transmute(u32)m.guns_off
@@ -376,6 +378,8 @@ Gather_Action :: enum u8 {
 	Join_Queue,
 	Leave_Queue,
 	Vote,
+	Join_Deathmatch,
+	Leave_Deathmatch,
 }
 
 // The ten maps a gather can be played on, sent once on joining.
@@ -425,6 +429,9 @@ Msg_Gather_State :: struct {
 	votes:       [GATHER_POOL_MAX]u8, // the voting team's votes, by pool index
 	roster_count: u8,
 	roster:      [GATHER_ROSTER_MAX]Gather_Roster_Entry,
+	dm_joined:   bool,   // this player is in the waiting-room deathmatch
+	dm_count:    u8,     // players currently in it
+	dm_map:      Map_Name, // the map it is on, while the gather is idle
 }
 
 msg_gather_state :: proc(b: ^Buffer, m: ^Msg_Gather_State) {
@@ -459,6 +466,9 @@ msg_gather_state :: proc(b: ^Buffer, m: ^Msg_Gather_State) {
 		net_u16(b, &entry.mmr)
 		net_bool(b, &entry.captain)
 	}
+	net_bool(b, &m.dm_joined)
+	net_u8(b, &m.dm_count)
+	net_string(b, &m.dm_map)
 }
 
 Msg_Gather_Action :: struct {

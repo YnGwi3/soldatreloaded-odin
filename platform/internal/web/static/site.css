@@ -306,6 +306,7 @@ details p { margin: 10px 0 0; color: var(--muted); font-size: 0.93rem; }
 .stat-list dt { color: var(--muted); }
 .stat-list dd { margin: 0; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
 .recent .section-head { margin-bottom: 18px; }
+.deathmatch { margin-bottom: 38px; }
 .match-list { display: grid; gap: 14px; }
 .match-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px; }
 .match-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; }

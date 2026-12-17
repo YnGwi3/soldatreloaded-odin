@@ -3,7 +3,7 @@
   <div class="wrap">
     <p class="eyebrow">The ladder</p>
     <h1>Gather leaderboard</h1>
-    <p class="lede">Every completed gather moves MMR. Players are ordered by MMR, then by the number of rated games. A draw moves both teams halfway.</p>
+    <p class="lede">Every completed gather moves MMR. Players are ordered by MMR, then by the number of rated games. A draw moves both teams halfway. The waiting-room deathmatch ranking is below.</p>
   </div>
 </section>
 <section class="section section-tight">
@@ -51,6 +51,51 @@
       <h2>No rated gathers yet.</h2>
       <p>Once six players finish a gather, the ladder fills in automatically. Everyone starts at 1000 MMR.</p>
       <a class="button" href="/register">Create an account</a>
+    </div>
+    {{end}}
+  </div>
+</section>
+<section class="section section-tight">
+  <div class="wrap">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">Waiting-room deathmatch</p>
+        <h2>Deathmatch ranking</h2>
+      </div>
+      <p class="section-lede">Free-for-all rounds played while the gather queue fills. Players are ordered by total kills, then by fewer deaths.</p>
+    </div>
+    {{if .Deathmatch}}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Player</th>
+            <th class="num">Kills</th>
+            <th class="num">Deaths</th>
+            <th class="num">K/D</th>
+            <th class="num">Maps</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range $i, $e := .Deathmatch}}
+          <tr>
+            <td class="rank">{{add $i 1}}</td>
+            <td><a class="player-cell" href="/player/{{$e.Account.Username}}"><span class="avatar">{{initial $e.Account.Username}}</span>{{$e.Account.Username}}</a></td>
+            <td class="num strong">{{$e.Kills}}</td>
+            <td class="num">{{$e.Deaths}}</td>
+            <td class="num">{{ratio $e.KDRatio}}</td>
+            <td class="num">{{$e.Rounds}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    <p class="table-note">Kills and deaths are summed over every deathmatch round. K/D = kills ÷ deaths, and maps is the number of deathmatch rounds played.</p>
+    {{else}}
+    <div class="empty-state">
+      <h2>No deathmatch rounds yet.</h2>
+      <p>When the waiting room runs a deathmatch before a gather, its scores appear here.</p>
     </div>
     {{end}}
   </div>

@@ -5,6 +5,7 @@ import "core:strings"
 
 import rl "vendor:raylib"
 
+import sim "../../../core/game"
 import net "../../../core/network"
 import "../../../core/utils"
 import "../hud"
@@ -22,6 +23,28 @@ GATHER_PANEL_H :: f32(ui.VIEW_HEIGHT)
 GATHER_VIEW_Y :: f32(480)
 
 GATHER_BLUE :: rl.Color{84, 150, 255, 255}
+
+GATHER_DM_BUTTON_W :: 136
+
+// A deathmatch is played while the gather stays idle: its map is a deathmatch and its
+// round is running (or standing at the end). A paused round is the waiting room, where
+// the queue panel is still shown.
+gather_dm_active :: proc(match: ^Match) -> bool {
+	if match.game == nil || match.game.settings.mode != .Deathmatch do return false
+	_, playing := match.game.round.phase.(sim.Playing)
+	_, ended := match.game.round.phase.(sim.Ended)
+	return playing || ended
+}
+
+// Whether a gather server's own screens own the match: the queue, the vote or the
+// result. A deathmatch round played while the gather is idle is ordinary play, so its
+// weapons menu and HUD work as on any server.
+gather_waiting_for_play :: proc(match: ^Match) -> bool {
+	if match.mode != .Online || match.line == nil || !match.line.gather_known do return false
+	if match.line.gather.phase == .Playing do return false
+	if match.line.gather.phase == .Idle && gather_dm_active(match) do return false
+	return true
+}
 
 gather_map_title :: proc(name: string) -> string {
 	return name[4:] if strings.has_prefix(name, "ctf_") else name
@@ -83,13 +106,18 @@ gather_button_style :: proc(u: ^ui.Ui, x, y, w, h: f32, label: string, primary, 
 gather_queue_rect :: proc(view_w: f32) -> (x, y, w, h: f32) {
 	w = clamp(view_w - 180, 320, 430)
 	x = (view_w - w) / 2
-	y, h = 64, 54
+	y, h = 64, 88
 	return
 }
 
 gather_queue_button_rect :: proc(view_w: f32) -> (x, y, w, h: f32) {
 	px, py, pw, _ := gather_queue_rect(view_w)
 	return px + pw - 124, py + 15, 110, 24
+}
+
+gather_queue_dm_button_rect :: proc(view_w: f32) -> (x, y, w, h: f32) {
+	px, py, pw, _ := gather_queue_rect(view_w)
+	return px + pw - 14 - GATHER_DM_BUTTON_W, py + 52, GATHER_DM_BUTTON_W, 24
 }
 
 gather_vote_rect :: proc(view_w: f32) -> (x, y, w, h: f32) {
@@ -135,7 +163,7 @@ gather_panel_input :: proc(match: ^Match) {
 	// The ordinary team menu has no meaning on a gather server; close it if the first
 	// tick after joining opened it before the gather state arrived.
 	if .Team in match.hud.menus.open do hud.menus_show(&match.hud.menus, .Team, false)
-	if match.line.gather.phase != .Playing && .Weapons in match.hud.menus.open do hud.menus_show(&match.hud.menus, .Weapons, false)
+	if gather_waiting_for_play(match) && .Weapons in match.hud.menus.open do hud.menus_show(&match.hud.menus, .Weapons, false)
 	if !rl.IsMouseButtonPressed(.LEFT) || match.input.clicked do return
 	if match.settings || hud.menus_any_open(&match.hud.menus) do return
 	state := match.line.gather
@@ -143,6 +171,16 @@ gather_panel_input :: proc(match: ^Match) {
 	view_w := match.camera.view.x
 	switch state.phase {
 	case .Idle:
+		if gather_dm_active(match) do return // the queue panel is put away during the round
+		xd, yd, wd, hd := gather_queue_dm_button_rect(view_w)
+		if gather_inside(point, xd, yd, wd, hd) {
+			if state.dm_joined {
+				online.line_gather_action(match.line, .Leave_Deathmatch)
+			} else {
+				online.line_gather_action(match.line, .Join_Deathmatch)
+			}
+			return
+		}
 		x, y, w, h := gather_queue_button_rect(view_w)
 		if gather_inside(point, x, y, w, h) {
 			if state.queued {
@@ -175,7 +213,11 @@ gather_panel_draw :: proc(match: ^Match, u: ^ui.Ui) {
 	view_w := u.width
 	switch state.phase {
 	case .Idle:
-		gather_draw_queue(match, u, view_w)
+		if gather_dm_active(match) {
+			gather_draw_dm_hint(match, u, view_w, &state)
+		} else {
+			gather_draw_queue(match, u, view_w)
+		}
 	case .Vote:
 		gather_draw_vote(match, u, view_w)
 	case .Playing:
@@ -185,6 +227,15 @@ gather_panel_draw :: proc(match: ^Match, u: ^ui.Ui) {
 	case .Results:
 		gather_draw_results(match, u, view_w)
 	}
+}
+
+@(private = "file")
+gather_dm_status :: proc(state: ^net.Msg_Gather_State) -> string {
+	count := int(state.dm_count)
+	players := fmt.tprintf("%d player%s", count, "" if count == 1 else "s")
+	map_name := gather_map_title(utils.short_string_text(&state.dm_map))
+	if map_name != "" do return fmt.tprintf("Deathmatch: %s · %s", players, map_name)
+	return fmt.tprintf("Deathmatch: %s", players)
 }
 
 @(private = "file")
@@ -204,6 +255,30 @@ gather_draw_queue :: proc(match: ^Match, u: ^ui.Ui, view_w: f32) {
 	ui.write(u, ui.BODY, line, {x + 14, y + 29}, ui.TEXT)
 	xb, yb, wb, hb := gather_queue_button_rect(view_w)
 	gather_button_style(u, xb, yb, wb, hb, "LEAVE QUEUE" if state.queued else "JOIN QUEUE", !state.queued, false, true)
+
+	// The waiting-room deathmatch, below the queue: the count and map, and its toggle.
+	ui.rule(u, x + 14, x + w - 14, y + 46, ui.LINE)
+	xd, yd, wd, hd := gather_queue_dm_button_rect(view_w)
+	dm_text := gather_dm_status(&state)
+	ui.write(u, ui.BODY, dm_text, {x + 14, yd + (hd - ui.height_of(u, ui.BODY)) / 2}, ui.ACCENT if state.dm_joined else ui.TEXT)
+	gather_button_style(u, xd, yd, wd, hd, "LEAVE DEATHMATCH" if state.dm_joined else "JOIN DEATHMATCH", !state.dm_joined, state.dm_joined, true)
+}
+
+// Small and out of the way while a deathmatch round is played: the HUD is the game's.
+@(private = "file")
+gather_draw_dm_hint :: proc(match: ^Match, u: ^ui.Ui, view_w: f32, state: ^net.Msg_Gather_State) {
+	map_name := gather_map_title(utils.short_string_text(&state.dm_map))
+	if map_name == "" do map_name = gather_map_title(utils.short_string_text(&match.line.map_name))
+	text := "DEATHMATCH"
+	if map_name != "" && state.dm_count > 0 {
+		text = fmt.tprintf("DEATHMATCH  ·  %s  ·  %d PLAYERS", map_name, state.dm_count)
+	} else if map_name != "" {
+		text = fmt.tprintf("DEATHMATCH  ·  %s", map_name)
+	}
+	w := min(max(ui.width_of(u, ui.BOLD, text) + 28, 220), view_w - 40)
+	x, y := (view_w - w) / 2, f32(8)
+	ui.box(u, x, y, w, 24, {10, 13, 21, 205}, ui.BORDER)
+	gather_text_mid(u, ui.BOLD, text, view_w / 2, y + (24 - ui.height_of(u, ui.BOLD)) / 2, ui.TEXT)
 }
 
 @(private = "file")

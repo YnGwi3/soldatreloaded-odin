@@ -20,6 +20,7 @@ import "../../core/utils"
 
 GATHER_TEST_PORT :: 40033
 GATHER_TEST_PORT_2 :: 40034
+GATHER_TEST_PORT_3 :: 40035
 GATHER_TEST_TOKEN_MAX :: 64
 
 // The tests read data/ and write no configs; they run from the repository's root and step
@@ -44,6 +45,9 @@ GTest_Client :: struct {
 	has_pool:    bool,
 	pool:        net.Msg_Gather_Pool,
 	maps:        int,
+	map_mode:    game.Game_Mode,
+	map_limit:   u16,
+	map_time_left: u32,
 	closed:      bool,
 }
 
@@ -92,6 +96,9 @@ gtest_pump_client :: proc(c: ^GTest_Client) {
 				m: net.Msg_Map
 				net.msg_map(&b, &m)
 				c.maps += 1
+				c.map_mode = m.mode
+				c.map_limit = m.limit
+				c.map_time_left = m.time_left
 			case .Gather_Pool:
 				m: net.Msg_Gather_Pool
 				net.msg_gather_pool(&b, &m)
@@ -535,4 +542,220 @@ gather_two_zero_then_abort :: proc(t: ^testing.T) {
 	mmr_after_abort, _, mmr_after_ok := gtest_scalar(&sv.gather.db, "SELECT mmr FROM accounts WHERE id = ?", {ids[0]})
 	testing.expect(t, mmr_after_ok)
 	testing.expect_value(t, mmr_after_abort, mmr_before_abort)
+}
+
+// The waiting-room deathmatch: signed-in players opt in while remaining in the gather
+// queue, play a 5-minute no-kill-limit map, have the map saved, rotate to a random next
+// map, and lose the waiting room to the gather when six queue.
+@(test)
+gather_deathmatch_waiting_room :: proc(t: ^testing.T) {
+	gather_test_enter_assets()
+	testing.expect(t, net.net_init())
+	defer net.net_shutdown()
+
+	temp, temp_err := os.temp_directory(context.temp_allocator)
+	testing.expectf(t, temp_err == nil, "temp directory: %v", temp_err)
+	dir := utils.temp_path(temp, "soldatreloaded_dm_test")
+	os.remove_all(dir)
+	os.make_directory_all(dir)
+	defer os.remove_all(dir)
+	db_path := utils.temp_path(dir, "gather.db")
+	now := i64(time.to_unix_seconds(time.now()))
+	db, db_ok := gather_db_open(db_path)
+	testing.expect(t, db_ok)
+	names := [6]string{"D1", "D2", "D3", "D4", "D5", "D6"}
+	tokens := [6]string{"d1", "d2", "d3", "d4", "d5", "d6"}
+	for i in 0 ..< 6 {
+		testing.expectf(t, gtest_seed_account(&db, names[i], tokens[i], 1000, now) != 0, "seed %s", names[i])
+	}
+	gather_db_close(&db)
+
+	config: res.Server_Config = res.DEFAULT_SERVER_CONFIG
+	config.server.port = GATHER_TEST_PORT_3
+	config.server.hostname = "DM test"
+	config.server.rcon = false
+	config.lobby.public = false
+	sv := new(Server)
+	defer free(sv)
+	testing.expect(t, server_init(sv, Options{
+		config = &config, data_dir = game.DATA_DIR, first_map = "ctf_Guardian",
+		weapons = res.GATHER_WEAPONS, gather = true, gather_db = db_path,
+	}))
+	defer server_destroy(sv)
+
+	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Idle)
+	testing.expect(t, !sv.gather.active)
+	testing.expect_value(t, sv.gather.dm_map_count, GATHER_DM_POOL_MAX)
+	testing.expect_value(t, sv.game.settings.mode, game.Game_Mode.Deathmatch)
+	testing.expect(t, sv.map_name.length > 0, "an idle deathmatch map is loaded")
+	if _, paused := sv.game.round.phase.(game.Paused); !paused {
+		testing.expect(t, false, "the idle deathmatch starts paused with nobody opted in")
+	}
+	{
+		in_pool := false
+		for name in GATHER_DM_MAP_POOL do in_pool ||= utils.short_string_text(&sv.map_name) == name
+		testing.expect(t, in_pool, "the idle map is one of the five deathmatch maps")
+	}
+	for thing in sv.game.world.things do if thing.kind == .Alpha_Flag || thing.kind == .Bravo_Flag do testing.expect(t, false, "a deathmatch map has no flags")
+
+	clients: [6]^GTest_Client
+	for i in 0 ..< 6 {
+		c := new(GTest_Client)
+		clients[i] = c
+		testing.expectf(t, gtest_open(c, names[i], tokens[i], GATHER_TEST_PORT_3), "connect %s", names[i])
+	}
+	defer for c in clients do free(c)
+	defer for c in clients do if c.link.host != nil do net.net_close(&c.link)
+	live := make([]^GTest_Client, len(clients), context.temp_allocator)
+	copy(live, clients[:])
+	for _ in 0 ..< 240 {
+		ready := true
+		for c in clients do ready = ready && c.welcomed && c.has_state && c.has_pool
+		if ready do break
+		gtest_pump(sv, live, 1)
+	}
+	for c in clients {
+		testing.expectf(t, c.welcomed, "%s was welcomed", c.name)
+		testing.expectf(t, !c.state.dm_joined, "%s starts out of deathmatch", c.name)
+		testing.expectf(t, c.state.dm_count == 0, "%s sees an empty waiting room", c.name)
+	}
+
+	// Two players queue, then opt in to the waiting-room deathmatch and stay queued.
+	for i in 0 ..< 2 do gtest_action(clients[i], .Join_Queue, 0)
+	gtest_pump(sv, live, 8)
+	testing.expect_value(t, sv.gather.queue_count, 2)
+	gtest_action(clients[0], .Join_Deathmatch, 0)
+	gtest_pump(sv, live, 8)
+	testing.expect(t, sv.players[clients[0].slot].dm_joined, "one player can enter the waiting room")
+	testing.expect_value(t, clients[0].state.dm_count, u8(1))
+	if _, paused := sv.game.round.phase.(game.Paused); !paused {
+		testing.expect(t, false, "the deathmatch clock waits for a second player")
+	}
+	gtest_action(clients[1], .Join_Deathmatch, 0)
+	gtest_pump(sv, live, 12)
+	for i in 0 ..< 2 {
+		c := clients[i]
+		testing.expectf(t, sv.players[c.slot].dm_joined, "%s is in deathmatch", c.name)
+		testing.expect_value(t, sv.players[c.slot].team, res.Team.None)
+		testing.expect_value(t, sv.players[c.slot].gather_queued, true)
+		testing.expectf(t, c.state.dm_joined, "%s hears that it joined", c.name)
+		testing.expectf(t, c.state.dm_count == 2, "%s hears two players", c.name)
+		testing.expectf(t, c.state.dm_map.length > 0, "%s hears the deathmatch map", c.name)
+		testing.expectf(t, c.map_mode == .Deathmatch, "%s got the deathmatch mode", c.name)
+		testing.expect_value(t, c.map_limit, u16(0))
+	}
+	testing.expect_value(t, sv.game.settings.mode, game.Game_Mode.Deathmatch)
+	if _, playing := sv.game.round.phase.(game.Playing); !playing {
+		testing.expect(t, false, "a deathmatch round starts with two players")
+	}
+	dm_map := sv.map_name
+	testing.expect(t, sv.game.round.time_left <= 5 * 60 * game.TICK_RATE, "a deathmatch map is at most five minutes")
+	testing.expect(t, sv.game.round.time_left > 5 * 60 * game.TICK_RATE - 120, "a deathmatch map starts at about five minutes")
+	for i in 0 ..< 2 {
+		soldier := &sv.game.world.soldiers[clients[i].slot]
+		testing.expectf(t, soldier.active && !soldier.vitals.dead, "%s is alive in the deathmatch", clients[i].name)
+		testing.expect_value(t, soldier.team, res.Team.None)
+	}
+
+	// Leaving the room pauses the clock without touching the gather queue place; joining
+	// again resumes the same map.
+	gtest_action(clients[1], .Leave_Deathmatch, 0)
+	gtest_pump(sv, live, 8)
+	if _, paused := sv.game.round.phase.(game.Paused); !paused {
+		testing.expect(t, false, "the deathmatch pauses when the room drops below two")
+	}
+	testing.expect_value(t, sv.players[clients[1].slot].team, res.Team.Spectator)
+	testing.expect_value(t, sv.players[clients[1].slot].gather_queued, true)
+	testing.expect_value(t, clients[1].state.dm_count, u8(1))
+	gtest_action(clients[1], .Join_Deathmatch, 0)
+	gtest_pump(sv, live, 8)
+	if _, playing := sv.game.round.phase.(game.Playing); !playing {
+		testing.expect(t, false, "the deathmatch resumes when a second player returns")
+	}
+	testing.expect_value(t, clients[1].state.dm_count, u8(2))
+
+	// No kill limit: a huge tally and capture count leave the map running; only the
+	// clock ends it.
+	sv.game.round.captures[.Alpha] = 99
+	sv.game.world.soldiers[clients[0].slot].tally.kills = 99
+	gtest_pump(sv, live, 8)
+	if _, playing := sv.game.round.phase.(game.Playing); !playing {
+		testing.expect(t, false, "the deathmatch ended at a kill or capture limit")
+	}
+
+	// Inject one kill tick into the waiting-room stats.
+	a := clients[0].slot
+	b := clients[1].slot
+	sa.clear(&sv.game.output.events)
+	sa.clear(&sv.game.output.rulings)
+	sa.push_back(&sv.game.output.events, game.Fired{soldier = a, weapon = .AK74})
+	sa.push_back(&sv.game.output.rulings, game.Damage{attacker = a, target = b, weapon = .AK74, amount = 70, part = 1, health_before = 100})
+	sa.push_back(&sv.game.output.rulings, game.Kill{killer = a, target = b, weapon = .AK74, part = 0})
+	gather_observe_tick(sv)
+	a_account := sv.players[a].account_id
+	b_account := sv.players[b].account_id
+	a_kills, b_deaths: i64
+	for i in 0 ..< sv.gather.dm_player_count {
+		p := &sv.gather.dm_players[i]
+		if p.account_id == a_account do a_kills = p.kills
+		if p.account_id == b_account do b_deaths = p.deaths
+	}
+	testing.expect_value(t, a_kills, i64(1))
+	testing.expect_value(t, b_deaths, i64(1))
+
+	// The clock runs out: the map is written, and the next random map is told to clients.
+	sv.game.round.time_left = 2
+	gtest_pump(sv, live, 5)
+	if _, ended := sv.game.round.phase.(game.Ended); !ended {
+		testing.expect(t, false, "the deathmatch did not end at the clock")
+	}
+	testing.expect(t, sv.gather.dm_recorded, "the timed-out map was recorded")
+	rounds, _, rounds_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM deathmatch_rounds", nil)
+	testing.expect(t, rounds_ok)
+	testing.expect_value(t, rounds, i64(1))
+	_, reason_text, reason_ok := gtest_scalar(&sv.gather.db, "SELECT reason FROM deathmatch_rounds ORDER BY id DESC LIMIT 1", nil)
+	testing.expect(t, reason_ok)
+	testing.expect_value(t, reason_text, "time")
+	_, map_text, map_ok := gtest_scalar(&sv.gather.db, "SELECT map_name FROM deathmatch_rounds ORDER BY id DESC LIMIT 1", nil)
+	testing.expect(t, map_ok)
+	testing.expect_value(t, map_text, utils.short_string_text(&dm_map))
+	stat_rows, _, stat_rows_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM deathmatch_stats", nil)
+	testing.expect(t, stat_rows_ok)
+	testing.expect_value(t, stat_rows, i64(2))
+	db_kills, _, db_kills_ok := gtest_scalar(&sv.gather.db, "SELECT kills FROM deathmatch_stats WHERE account_id = ?", {a_account})
+	testing.expect(t, db_kills_ok)
+	testing.expect_value(t, db_kills, i64(1))
+	db_deaths, _, db_deaths_ok := gtest_scalar(&sv.gather.db, "SELECT deaths FROM deathmatch_stats WHERE account_id = ?", {b_account})
+	testing.expect(t, db_deaths_ok)
+	testing.expect_value(t, db_deaths, i64(1))
+
+	// The countdown passes and the next random map starts with the two still opted in.
+	gtest_pump(sv, live, game.ROUND_END_TICKS + 25)
+	testing.expect(t, utils.short_string_text(&sv.map_name) != utils.short_string_text(&dm_map), "the next deathmatch map is a different one")
+	testing.expect_value(t, sv.game.settings.mode, game.Game_Mode.Deathmatch)
+	if _, playing := sv.game.round.phase.(game.Playing); !playing {
+		testing.expect(t, false, "the next deathmatch map starts with the opted-in players")
+	}
+	testing.expect(t, sv.game.round.time_left > 5 * 60 * game.TICK_RATE - 120, "the next map gets a full five minutes")
+
+	// The other four queue; the sixth starts a gather, which interrupts and records the
+	// deathmatch waiting-room map and pulls everyone into the team map vote.
+	for i in 2 ..< 6 do gtest_action(clients[i], .Join_Queue, 0)
+	for _ in 0 ..< 240 {
+		gtest_pump(sv, live, 1)
+		if sv.gather.active do break
+	}
+	testing.expect(t, sv.gather.active, "the sixth queue join starts a gather")
+	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Vote)
+	testing.expect_value(t, sv.gather.dm_player_count, 0)
+	for c in clients do testing.expectf(t, !sv.players[c.slot].dm_joined, "%s left the waiting room for the gather", c.name)
+	rounds_after, _, rounds_after_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM deathmatch_rounds", nil)
+	testing.expect(t, rounds_after_ok)
+	testing.expect_value(t, rounds_after, i64(2))
+	gather_reason, _, gather_reason_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM deathmatch_rounds WHERE reason = 'gather'", nil)
+	testing.expect(t, gather_reason_ok)
+	testing.expect_value(t, gather_reason, i64(1))
+	stat_rows_after, _, stat_rows_after_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM deathmatch_stats", nil)
+	testing.expect(t, stat_rows_after_ok)
+	testing.expect_value(t, stat_rows_after, i64(4))
 }
