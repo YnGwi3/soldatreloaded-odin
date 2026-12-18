@@ -19,7 +19,7 @@ var (
 
 	// Clans.
 	ErrInvalidClanName     = errors.New("clan name must be 3 to 32 characters")
-	ErrInvalidClanTag      = errors.New("clan tag must be 2 to 6 characters A-Z or 0-9")
+	ErrInvalidClanTag      = errors.New("clan tag must be 2 to 6 printable characters")
 	ErrClanNameTaken       = errors.New("clan name is already taken")
 	ErrClanTagTaken        = errors.New("clan tag is already taken")
 	ErrClanFactionRequired = errors.New("choose a faction before creating or joining a clan")

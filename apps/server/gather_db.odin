@@ -21,6 +21,7 @@ Gather_DB :: struct {
 Gather_Account :: struct {
 	id:       i64,
 	username: string,
+	clan_tag: string, // the account's clan tag, or "" when not in a clan
 	mmr:      i32,
 }
 
@@ -142,15 +143,23 @@ gather_db_authenticate :: proc(db: ^Gather_DB, token: string) -> (account: Gathe
 	sha2.update(&ctx, transmute([]u8)token)
 	sha2.final(&ctx, hash[:])
 	stmt := gdb_prepare(db.conn, `
-		SELECT a.id, a.username, a.mmr
-		FROM sessions s JOIN accounts a ON a.id = s.account_id
+		SELECT a.id, a.username, a.mmr, COALESCE(c.tag, '')
+		FROM sessions s
+		JOIN accounts a ON a.id = s.account_id
+		LEFT JOIN clan_members cm ON cm.account_id = a.id
+		LEFT JOIN clans c ON c.id = cm.clan_id
 		WHERE s.token_hash = ? AND s.expires_at > ?
 		LIMIT 1`) or_return
 	defer gdb_finalize(stmt)
 	if !gdb_bind_blob(stmt, 1, hash[:]) || !gdb_bind_i64(stmt, 2, i64(time.to_unix_seconds(time.now()))) do return
 	row, good := gdb_step(stmt)
 	if !good || !row do return
-	account = {id = gdb_col_i64(stmt, 0), username = gdb_col_text(stmt, 1), mmr = i32(gdb_col_i64(stmt, 2))}
+	account = {
+		id       = gdb_col_i64(stmt, 0),
+		username = gdb_col_text(stmt, 1),
+		mmr      = i32(gdb_col_i64(stmt, 2)),
+		clan_tag = gdb_col_text(stmt, 3),
+	}
 	return account, true
 }
 

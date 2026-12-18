@@ -14,10 +14,12 @@ import "../../../core/utils"
 // (match/ssf3.odin). No drawing here, so both the menu and the match can use it.
 //
 //   SSF3 runs on the real Soldat movement: the server steps each fighter with the core
-//   soldier state machines on a flat arena, so running, jumping, crouch-rolling, prone,
-//   the fuel-limited jetpack (thrust, side jumps, backflips, prone glide), gravity and
-//   wall collisions are the same as the rest of the game. SSF3 adds the melee buttons and
-//   their hit detection, health, rounds and the super powers on top. Forward means toward
+//   soldier state machines on a flat arena, scaled 3x faster with 3x gravity and a strong
+//   jump, so running, jumping, crouch-rolling, prone, the no-fuel jet movement trigger
+//   (backflip and jet-triggered moves, no flying) and wall collisions are the same as the
+//   rest of the game. SSF3 adds the melee buttons and their hit detection, health,
+//   rounds and the super powers on top; punches and powers combine with moving, rolling
+//   and jumping. Forward means toward
 //   the opponent; mouse aim turns the fighter. LMB light, MMB secondary, M4 heavy, M5
 //   block (J/K/U/L alternates); the secondary power has a 3 s cooldown. The overlay's
 //   guide shows only the fighter picker and each fighter's superpower inputs.

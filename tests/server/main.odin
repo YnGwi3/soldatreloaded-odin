@@ -73,7 +73,7 @@ client_pump :: proc(c: ^Test_Client) {
 		case .None:
 		case .Connect:
 			c.connected = true
-			hello := net.Msg_Hello{version = c.version, name = utils.short_string(24, c.name), primary = .AK74, secondary = .Knife, hwid = utils.short_string(11, c.hwid)}
+			hello := net.Msg_Hello{version = c.version, name = utils.short_string(net.NAME_LEN, c.name), primary = .AK74, secondary = .Knife, hwid = utils.short_string(11, c.hwid)}
 			net.net_send_message(c.link.peer, .Hello, net.msg_hello, &hello)
 		case .Disconnect:
 			c.closed = true

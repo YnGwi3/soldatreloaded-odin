@@ -11,8 +11,13 @@ formats, the post-gather **honour** and **stats** screens, voice chat, and how t
 implements them, the social layer (factions, clans, friends and chat), the parties and
 queues.
 
-This is the **v0.42.0** release and wire **VERSION 26**: v0.41.0 and older clients are
-incompatible and must update. v0.42.0 rebuilds SSF3 on the **real core Soldat movement**
+This is the **v0.43.0** release and wire **VERSION 27**: v0.42.0 and older clients are
+incompatible and must update. v0.43.0 tunes SSF3 to 3x faster movement and 3x gravity
+with a stronger jump, makes the jet a no-fuel movement trigger with no fuel bar, lets
+punches and powers combine with running/rolling/prone/air, spawns projectiles at hand
+height, lowers the background ground line halfway between the old deck line and the image bottom, allows special characters and spaces
+in clan tags/names, and shows `<clan tag> <account name>` on gathers (32-byte wire name).
+v0.42.0 rebuilt SSF3 on the **real core Soldat movement**
 (the same gravity, running, jumping, crouch/roll, prone, wall collisions and
 fuel-limited jetpack as the game) with the melee buttons, hit detection and superpowers
 layered on top. The backdrop is fitted whole (contained, never cropped), the overlay is
@@ -318,10 +323,11 @@ inside the SSF3 overlay itself — there is no fighter picker on the Gather page
 the overlay is up, a queued player, the waiting champion and the champion during the
 result screen can choose or change fighter while not fighting. Fights run on the real
 Soldat movement: the gather server steps both fighters with the game's core soldier
-simulation on a flat enclosed core map (the same gravity, running, jumping,
-crouch/roll, prone, wall collisions and fuel-limited jetpack as the rest of the game),
-and SSF3 adds its melee buttons, hit detection, health, rounds, combos, primary and
-secondary powers and ratings on top. The stage is over the supplied Soldat map
+simulation on a flat enclosed core map (the same movement at 3x speed and 3x gravity
+with a strong jump, running, crouch/roll, prone, wall collisions and a no-fuel jet
+movement trigger), and SSF3 adds its melee buttons, hit detection, health, rounds,
+combos, primary and secondary powers and ratings on top (punches and powers combine with
+moving, rolling and air). The stage is over the supplied Soldat map
 background (a beach-hut and deck scene: the whole image is shown, never cropped, always
 the same image, independent of the waiting-room map). The client sends input and draws
 the frames it receives, including the server's real Soldat legs/body animations, jet
@@ -379,18 +385,18 @@ extra buttons) and the wheel can be bound. Defaults:
 | Right | `D` / Right arrow |
 | Jump | `W` / Up arrow |
 | Crouch / roll | `S` / Down arrow |
-| Jetpack (hold to fly / flip) | Right mouse button (RMB) / `Shift` |
+| Jet (movement trigger: backflip) | Right mouse button (RMB) / `Shift` |
 | Prone (toggle; jet while prone glides) | `X` |
 | Light (primary / special) | Left mouse button (LMB) / `J` |
 | Heavy | Mouse 4 / `K` |
 | Block | Mouse 5 / `L` |
 | Secondary power | Middle mouse button (MMB) / `U` |
 
-The Keybinds note reads "SSF3: the same Soldat movement and jetpack (with fuel); any
-key, mouse button or wheel can be bound." The overlay's controls panel shows only the
+The Keybinds note reads "SSF3: the same Soldat movement, 3x faster; the jet is a
+movement trigger (no fuel, no flying); any key, mouse button or wheel can be bound." The overlay's controls panel shows only the
 four-fighter picker and the selected fighter's two superpower inputs (the movement is
-Soldat's own, so it is not explained). The jetpack has the real Soldat fuel tank, shown
-as a fuel bar under each health bar. A config from v0.40 or earlier migrates its old
+Soldat's own, so it is not explained). The jet has no fuel and no bar: it is only the
+movement trigger. A config from v0.40 or earlier migrates its old
 mouse defaults on first load (M2 heavy becomes M4 heavy, M4 block becomes M5 block, M2
 becomes the jet) and keeps custom binds.
 
@@ -402,20 +408,20 @@ aim bits use spare high bits of the SSF3 input direction and add no field of the
 attacks, projectiles, specials, forward/back motions and the side/back jump directions
 all use the resulting facing.
 
-**Real Soldat movement (with jet fuel).** SSF3 steps each fighter with the game's core
-Soldier update on a flat, enclosed core map: the same gravity, running acceleration and
-friction, jump wind-up/variable height/side jumps, crouch/roll, prone/get-up/crawl,
-solid walls and the fuel-limited jetpack as every other mode. The stage is flat ground
+**Real Soldat movement (3x speed, no fuel).** SSF3 steps each fighter with the game's
+core Soldier update on a flat, enclosed core map: the same running acceleration and
+friction, jump wind-up/variable height/side jumps, crouch/roll, prone/get-up/crawl and
+solid walls as every other mode, scaled 3x faster. The stage is flat ground
 from x = 0 to 2000 with solid walls at both ends; there are no slopes, ice or climbable
-walls, so terrain-only Soldat tricks do not apply. The jetpack starts each life/round
-with the map-default charge (119 ticks): holding the jet on the ground lifts off and
-thrusts, holding it in the air thrusts and flames, a side jump against the held
-direction plus jet gives Soldat's backflip (`Roll_Back`), and holding jet while prone
-gives the prone glide. Fuel refills while the jet is off (every tick on the ground,
-every other tick in the air), and an empty tank cuts the thrust and flames. The client
-receives the exact legs/body animation ids and frames, jet flames and a 0..100 fuel
-reading, and draws them directly; a fuel bar sits under each health bar. SSF3's own
-layer only adds the melee buttons and hit collisions, health, rounds and powers.
+walls, so terrain-only Soldat tricks do not apply. SSF3 scales the core movement 3x faster
+with 3x gravity and a stronger jump (2.5x jump force) so jumps stay tall and diagonal
+jumps work, with shorter air time. The jet has **no fuel** (map jet fuel 0): holding it
+cannot lift or fly, there is no fuel bar, and the jet button is only the movement
+trigger (Soldat's side-jump-against-jet backflip, etc.). Projectiles spawn at hand/chest height. The client receives the exact legs/body
+animation ids and frames and jetting flag and draws them directly. SSF3's own
+layer adds the melee buttons and hit collisions, health, rounds, powers, projectiles
+spawned at hand/chest height, health and powers; punches (light/heavy) and powers can
+start and play while running, rolling, prone or airborne without cancelling movement.
 
 **Movement inputs in the minigame.** Left/Right run, Jump jumps, Crouch + direction
 rolls while moving (Crouch alone stays a crouch), Prone toggles lying down, and Jet is
@@ -467,10 +473,10 @@ blockstun and pushback, and resets the combo. Each fighter has 100 health per ro
 1500; the core map's ceiling is 800 units up and solid walls bound the stage. The client
 fits the supplied Soldat map image `assets/data/ssf3/background.png` (1926×686; the
 beach huts, large tree, people and wooden deck) **whole inside the arena band** between
-the top HUD and the controls: contain, never cover-cropped, horizontally centred and
-letterboxed if the view is wider than the image. The picture's deck/feet line (about
-505 of its 686 pixels) is the fighters' floor, so the full image (including the deck
-bottom) stays visible. The overlay uses an arcade neon palette (cyan/magenta/yellow over
+the top HUD and the controls: contain, never cover-cropped, horizontally centred,
+bottom-aligned and letterboxed if the view is wider than the image. The fighter floor
+is halfway between the old deck line and the picture bottom, so the full image stays
+visible. The overlay uses an arcade neon palette (cyan/magenta/yellow over
 deep purple) for the HUD, banners, fighter cards, buttons and controls panel; the
 background is always this image, independent of the waiting-room/deathmatch map, and
 does not use the minimap. If the image is missing, a placeholder panel stands in.
@@ -573,9 +579,10 @@ keeps nothing.
 - A player only ever receives frames from other joined players; the sender never hears
   their own voice back.
 
-The wire is **VERSION 26** (v0.42.0): v0.41.0 and older clients are incompatible and
-must update. Wire 26 adds the SSF3 frame `fuel` reading and the Soldat `legs`/`legs_frame`/
-`body`/`body_frame` animation fields (and removes the unused inverse-landing flag).
+The wire is **VERSION 27** (v0.43.0): v0.42.0 and older clients are incompatible and
+must update. Wire 27 widens the player name to 32 bytes (clan tag + account name on
+gathers); wire 26 added the SSF3 frame `fuel` reading and the Soldat
+`legs`/`legs_frame`/`body`/`body_frame` animation fields.
 
 ## Accounts
 
@@ -605,7 +612,8 @@ Profile customization and social management live on the website:
   hobbies are free text, and Soldat Reloaded is LGBTQIA+ friendly. A player's avatar
   is served at `/avatars/{username}` and shown on their profile page.
 - **Factions and clans** — `soldat.c0ns.gripe/social`: a player with a faction can
-  create a clan (name 3–32 characters, tag 2–6 uppercase letters/digits), or join an
+  create a clan (name 3–32 characters, tag 2–6 printable characters including symbols
+  and spaces; the tag is upper-cased), or join an
   existing clan by tag or name. A clan belongs to its owner's faction; only players of
   the same faction may join it. A clan holds at most 12 members. One clan per account;
   the owner can disband, members can leave, and a player in a clan must leave before
@@ -798,10 +806,11 @@ and Caddy, with SQLite in the shared `sr-data` volume.
 
 ### Compatibility
 
-This release is **v0.42.0** and uses wire **VERSION 26** (`core/network/message.odin`).
-Wire 26 adds the SSF3 frame `fuel` and `legs`/`legs_frame`/`body`/`body_frame` Soldat
-animation fields; v0.41.0 and older clients (wire 25 and below) cannot join and must
-update; the launcher fetches the new release. Wire 25's `SSF3_Fighter_State.Prone`, the
+This release is **v0.43.0** and uses wire **VERSION 27** (`core/network/message.odin`).
+Wire 27 widens `network.Name` to 32 bytes so a gather name can carry a clan tag plus
+the account name; v0.42.0 and older clients (wire 26 and below) cannot join and must
+update; the launcher fetches the new release. Wire 26's SSF3 frame `fuel` and Soldat
+animation fields stay, as do wire 25's `SSF3_Fighter_State.Prone`, the
 `extra` byte in `Msg_SSF3_Input` with `SSF3_INPUT_JET` and `SSF3_INPUT_PRONE`, and
 `Msg_SSF3_Frame.jetting` for jet flames stay; the earlier wire fields
 (`PAUSE_MAP_START` in `Pause.by_slot`, the SSF3 aim bits in `Msg_SSF3_Input.dir`, and the
@@ -920,7 +929,7 @@ the website's tutorial for the full default key list.
 | `apps/server/party.odin` | friend and clan parties, invites, candidates, the public queue and the clan 3v3 |
 | `apps/server/voice.odin` | voice relay and channel rules (`voice_team_only`, `voice_allowed`) |
 | `apps/server/ssf3.odin` | SSF3 lobby, challenger queue, solo practice against the Training Dummy (no rating/stats, KO reset, real join ends it), the SSF3 layer on top of core Soldat movement (melee attacks, specials, secondary powers, projectiles, rounds, combo/hitstun), mouse-aim facing override, forfeits and separate MMR writes |
-| `apps/server/ssf3_arena.odin` | the core Soldat arena SSF3 steps its fighters in: flat enclosed core poly-map, core soldier spawn/mirror, `game.soldier_update` movement with jet fuel and real animation state, grounded stabilisation on the flat floor |
+| `apps/server/ssf3_arena.odin` | the core Soldat arena SSF3 steps its fighters in: flat enclosed core poly-map, core soldier spawn/mirror, `game.soldier_update` movement (3x motion, 3x gravity, strong jump), no-fuel jet trigger and real animation state, grounded stabilisation on the flat floor |
 | `apps/server/pause.odin` | `!p`/`!up`, 45-second player-pause auto-unpause, map-start hold, admin pause ownership and pause broadcasts |
 | `apps/server/social.odin` | social chat poll/delivery, `/f`, `/c`, `/faction` and `/w` |
 | `apps/server/gather_db.odin` | direct SQLite helpers and session authentication |
@@ -939,7 +948,7 @@ the website's tutorial for the full default key list.
 | `apps/client/online/party.odin` | client party/queue rules, public queue line and UI state shared by the Gather pages and the in-match bar |
 | `apps/client/online/ssf3.odin` | client SSF3 state (including `practice`), fighter data (including secondary powers), roles, status, fighter-picker rules and button state |
 | `apps/client/match/gather.odin` | in-match mini-game bar (public queue state, waiting-room and deathmatch controls), dark modal map picker with pointer/numbers/1-9-0 hotkeys and decider, honour grid and post-gather stats/MVP overlays |
-| `apps/client/match/ssf3.odin` | SSF3 overlay (arcade-neon UI, whole supplied background image contained in the arena, real Soldat animation frames, jet flames and fuel bar, superpower visuals/sounds, fighter picker, superpower-only guide, PRACTICE/STOP PRACTICE and Training Dummy UI, gather-queue strip and chat over the fight) |
+| `apps/client/match/ssf3.odin` | SSF3 overlay (arcade-neon UI, whole supplied background image contained in the arena, real Soldat animation frames, jet flames, superpower visuals/sounds, fighter picker, superpower-only guide, PRACTICE/STOP PRACTICE and Training Dummy UI, gather-queue strip and chat over the fight) |
 | `apps/client/menu/controls.odin` | Keybinds page, including the dedicated SSF3 section (ten actions: left/right/jump/crouch, jet, prone, light, heavy, block, secondary; mouse/keyboard/wheel bindable) |
 | `apps/client/hud/menus.odin` | Escape, team, weapons (including the rope boots row), kick and map menus, including the dynamic Leave deathmatch / Leave SSF3 row |
 | `apps/client/draw/preview.odin` | gostek preview poses, including SSF3's real Soldat animation frames and its fighting poses |

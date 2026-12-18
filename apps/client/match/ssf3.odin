@@ -24,14 +24,17 @@ import "../ui"
 //   - The full-screen fighting overlay, drawn instead of the HUD and the gather panel
 //     while the server says SSF3 is active. Behind the fight is the supplied Soldat map
 //     image (data/ssf3/background.png: the beach huts, tree, people and wooden deck),
-//     fitted whole (contained, never cropped) in the arena band with its deck/feet line as
-//     the fighters' floor; neon arcade colours and bands keep the HUD and controls
+//     fitted whole (contained, never cropped) in the arena band and bottom-aligned so the
+//     lowest visible deck line is the fighters' floor; neon arcade colours and bands keep
+//     the HUD and controls
 //     readable. It is always this image, whatever map the waiting room is playing, and
-//     does not use the minimap. The stage is server x 0..2000 (heights up to 800).
+//     does not use the minimap. The fighter floor is halfway between the old deck line
+//     and the picture bottom. The stage is server x 0..2000 (heights up to 800).
 //   - The two fighters' gosteks on that stage (from Msg_SSF3_Frame's positions): the server
-//     runs the real Soldat movement (run, jump, crouch/roll, prone, the fuel-limited
-//     jetpack and superman glide, core gravity and collisions) and sends the exact legs and
-//     body animations, fuel and jetting flame; SSF3 adds the melee buttons, hit detection,
+//     runs the real Soldat movement 3x faster with 3x gravity and a strong jump (run, jump,
+//     crouch/roll, prone, no-fuel jet movement trigger, core collisions) and sends the
+//     exact legs and body animations and jetting flame; SSF3 adds the melee buttons, hit
+//     detection (punches/powers combine with movement, rolls and air),
 //     the U secondary power, hit/block flashes, projectiles, power cooldown, health and
 //     round wins, names and fighter names, timer/countdown, combo counter, round and
 //     match results with MMR, the challenger queue, the fighter picker and the JOIN
@@ -71,12 +74,12 @@ SSF3_POWER_W :: f32(98)
 SSF3_POWER_H :: f32(19)
 // The SSF3 stage's backdrop: the supplied Soldat map image (1926x686) with the beach huts,
 // tree, crowd and wooden deck. It is fitted whole (contained, never cropped) into the
-// arena band between the top HUD and the controls, horizontally centred; the fighters'
-// floor is the picture's own deck/feet line (505 of 686 pixels) so they stand on the deck
-// and the entire picture stays visible. Always this image, whatever the waiting room's map.
+// arena band between the top HUD and the controls, horizontally centred and bottom-aligned;
+// the fighters' floor is halfway between the old deck line and the picture bottom, so the
+// entire picture stays visible. Always this image, whatever the waiting room's map.
 SSF3_BG_IMAGE :: "data/ssf3/background.png"
 SSF3_BG_ASPECT :: f32(1926.0 / 686.0)
-SSF3_BG_FEET :: f32(505.0 / 686.0) // the deck/feet line in the image, top to bottom
+SSF3_BG_FEET :: f32((505.0 + 686.0) / (2.0 * 686.0)) // halfway between the old deck line and the image bottom
 SSF3_AIM_DEADZONE :: f32(6)        // cursor units either side of the fighter that leave auto-facing
 
 // The backdrop picture, loaded once on the first SSF3 frame and kept for the session; none
@@ -136,8 +139,6 @@ SSF3_HP_BG :: rl.Color{26, 12, 46, 255}
 SSF3_HP_GOOD :: rl.Color{0, 232, 255, 255}
 SSF3_HP_WARN :: rl.Color{255, 226, 74, 255}
 SSF3_HP_LOW :: rl.Color{255, 64, 176, 255}
-SSF3_FUEL :: rl.Color{114, 255, 134, 255}
-SSF3_FUEL_LOW :: rl.Color{255, 138, 44, 255}
 SSF3_PIP_ON :: rl.Color{255, 226, 74, 255}
 SSF3_PIP_OFF :: rl.Color{62, 38, 96, 255}
 SSF3_POWER_READY :: rl.Color{255, 226, 74, 255}
@@ -403,7 +404,7 @@ ssf3_overlay_layout :: proc(match: ^Match, view_w: f32) -> (l: SSF3_Layout) {
 	l.bg_w = min(view_w, band_h * SSF3_BG_ASPECT)
 	l.bg_h = l.bg_w / SSF3_BG_ASPECT
 	l.bg_x = (view_w - l.bg_w) / 2
-	l.bg_y = SSF3_ARENA_TOP + (band_h - l.bg_h) / 2
+	l.bg_y = SSF3_CONTROLS_Y - l.bg_h // bottom-aligned: lowest floor with the whole image shown
 	l.stage_x0 = l.bg_x + 8
 	l.stage_x1 = l.bg_x + l.bg_w - 8
 	l.ground_y = l.bg_y + l.bg_h * SSF3_BG_FEET
@@ -764,18 +765,6 @@ ssf3_draw_hp_bar :: proc(u: ^ui.Ui, x, y, w, h: f32, health: int, reverse: bool)
 	ui.rrect(u, fx, inner_y, fw, inner_h * 0.35, 2, {255, 255, 255, 36})
 }
 
-// Jetpack fuel: a compact neon bar under the health bar (the real Soldat jet has fuel).
-@(private = "file")
-ssf3_draw_fuel :: proc(u: ^ui.Ui, x, y, w, h: f32, fuel: u8, reverse: bool) {
-	pct := clamp(f32(fuel) / 100.0, 0, 1)
-	ui.rrect(u, x, y, w, h, h / 2, {26, 12, 46, 235})
-	if pct <= 0 do return
-	fw := w * pct
-	fx := x + w - fw if reverse else x
-	col := SSF3_FUEL if pct > 0.25 else SSF3_FUEL_LOW
-	ui.rrect(u, fx, y, fw, h, h / 2, col)
-}
-
 @(private = "file")
 ssf3_draw_button :: proc(u: ^ui.Ui, b: Ssf3_Box, label: string, primary, enabled, hovered: bool) {
 	fill, border, text := SSF3_PANEL, SSF3_PANEL_LINE, SSF3_TEXT
@@ -1039,8 +1028,6 @@ ssf3_draw_top :: proc(u: ^ui.Ui, l: ^SSF3_Layout, state: ^net.Msg_SSF3_State, fr
 	if show_bars {
 		ssf3_draw_hp_bar(u, SSF3_MARGIN, 27, left_x1 - SSF3_MARGIN, 14, int(frame.fighters[0].health), false)
 		ssf3_draw_hp_bar(u, right_x0, 27, view_w - SSF3_MARGIN - right_x0, 14, int(frame.fighters[1].health), true)
-		ssf3_draw_fuel(u, SSF3_MARGIN, 42, (left_x1 - SSF3_MARGIN) * 0.52, 4, frame.fighters[0].fuel, false)
-		ssf3_draw_fuel(u, view_w - SSF3_MARGIN - (view_w - SSF3_MARGIN - right_x0) * 0.52, 42, (view_w - SSF3_MARGIN - right_x0) * 0.52, 4, frame.fighters[1].fuel, true)
 		box_w := f32(88) if state.practice else f32(68)
 		ui.box(u, cx - box_w / 2, 22, box_w, 46, SSF3_PANEL, SSF3_MAGENTA)
 		big, small: string
@@ -1389,8 +1376,9 @@ ssf3_draw_controls :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, state: ^ne
 // The backdrop: the supplied Soldat map image (SSF3_BG_IMAGE), fitted whole (contained,
 // never cropped) into the arena band in its own premultiplied flush behind the fighters.
 // It is horizontally centred and letterboxed if the view is wider than its 1926x686
-// aspect; the picture's deck/feet line (SSF3_BG_FEET of its height) is the fighters'
-// floor. Neon glows, a deep purple sky and the top/controls bands frame it. Without the
+// aspect and bottom-aligned; the fighters' floor is halfway between the old deck line and
+// the picture's bottom edge. Neon
+// glows, a deep purple sky and the top/controls bands frame it. Without the
 // picture, a placeholder panel stands in for it. It does not depend on the waiting room's
 // map or the minimap; it is always this image.
 @(private = "file")

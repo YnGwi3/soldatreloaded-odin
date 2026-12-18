@@ -327,15 +327,16 @@ func normalizeClanName(name string) (string, error) {
 	return n, nil
 }
 
-// normalizeClanTag uppercases the tag and requires 2 to 6 ASCII letters or digits.
+// normalizeClanTag uppercases the tag and requires 2 to 6 printable characters
+// (letters, digits, symbols and spaces are all allowed).
 func normalizeClanTag(tag string) (string, error) {
 	t := strings.ToUpper(strings.TrimSpace(tag))
-	if len(t) < MinClanTagLen || len(t) > MaxClanTagLen {
+	count := utf8.RuneCountInString(t)
+	if count < MinClanTagLen || count > MaxClanTagLen {
 		return "", ErrInvalidClanTag
 	}
-	for i := 0; i < len(t); i++ {
-		c := t[i]
-		if !(c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') {
+	for _, r := range t {
+		if unicode.IsControl(r) {
 			return "", ErrInvalidClanTag
 		}
 	}

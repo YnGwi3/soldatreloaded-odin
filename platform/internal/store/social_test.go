@@ -316,8 +316,7 @@ func TestClanCreationJoinAndLifecycle(t *testing.T) {
 		{"Bad\nName", "RS", ErrInvalidClanName},
 		{"Red Star", "R", ErrInvalidClanTag},
 		{"Red Star", "ABCDEFG", ErrInvalidClanTag},
-		{"Red Star", "R-S", ErrInvalidClanTag},
-		{"Red Star", "R S", ErrInvalidClanTag},
+		{"Red Star", "R\nS", ErrInvalidClanTag},
 	} {
 		if _, err := st.CreateClan(ctx, alice.ID, tc.name, tc.tag, now); !errors.Is(err, tc.want) {
 			t.Fatalf("CreateClan(%q, %q): got %v, want %v", tc.name, tc.tag, err, tc.want)
@@ -884,6 +883,35 @@ func TestSocialSchemaConstraints(t *testing.T) {
 	} {
 		if err := st.DB().QueryRowContext(ctx, check.query, check.args...).Scan(&count); err != nil || count != 0 {
 			t.Fatalf("%s = %d, %v", check.query, count, err)
+		}
+	}
+}
+
+func TestClanSpecialCharacterTags(t *testing.T) {
+	st := openTest(t)
+	ctx := context.Background()
+	now := int64(1_900_000_000)
+	for i, tc := range []struct {
+		username, name, tag string
+	}{
+		{"TagA", "Night Team \\", "nt \\"},
+		{"TagB", "Angle <K>!", "> k <"},
+		{"TagC", "Dash Clan", "r-s"},
+	} {
+		account, err := st.CreateAccount(ctx, tc.username, "hash", now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.SaveProfile(ctx, account.ID, FactionCommunists, "", "", now); err != nil {
+			t.Fatal(err)
+		}
+		clan, err := st.CreateClan(ctx, account.ID, tc.name, tc.tag, now+int64(i))
+		if err != nil {
+			t.Fatalf("CreateClan(%q, %q): %v", tc.name, tc.tag, err)
+		}
+		wantTag := strings.ToUpper(tc.tag)
+		if clan.Tag != wantTag || clan.Name != tc.name {
+			t.Fatalf("special tag/name: got name=%q tag=%q, want name=%q tag=%q", clan.Name, clan.Tag, tc.name, wantTag)
 		}
 	}
 }

@@ -13,7 +13,10 @@ import "../../core/utils"
 
 SSF3_ARENA_WIDTH :: f32(2000)
 SSF3_ARENA_HEIGHT :: f32(800) // the ceiling, in core world units above the floor
-SSF3_ARENA_JET_FUEL :: i32(119) // Soldat's map-default jet charge
+SSF3_ARENA_JET_FUEL :: i32(0) // no fuel: the jet button only triggers the movement moves
+SSF3_MOTION_SCALE :: f32(3)   // SSF3's 3x faster run/roll/air movement
+SSF3_GRAVITY_SCALE :: f32(3)  // and 3x gravity so jumps/falls are snappy
+SSF3_JUMP_SCALE :: f32(2.5)   // more jump force with the big gravity: tall, fast diagonal jumps
 SSF3_FLOOR_Y :: f32(0)
 SSF3_BODY_FEET_OFFSET :: f32(2) // the feet collision points sit 2 units below body.pos
 
@@ -31,8 +34,10 @@ ssf3_arena_ensure :: proc(sv: ^Server) -> bool {
 	if sv.game == nil || sv.game.resources.animations == nil do return false
 	if !arena.ready {
 		arena.polymap = res.map_flat_make(SSF3_ARENA_WIDTH, SSF3_ARENA_HEIGHT, SSF3_FLOOR_Y, SSF3_ARENA_JET_FUEL)
-		gravity := sv.settings.gravity if sv.settings.gravity > 0.05 else game.DEFAULT_GAME_SETTINGS.gravity
+		gravity := (sv.settings.gravity if sv.settings.gravity > 0.05 else game.DEFAULT_GAME_SETTINGS.gravity) * SSF3_GRAVITY_SCALE
 		game.world_init(&arena.world, &arena.polymap, gravity, seed = 0x53534633)
+		arena.world.motion_scale = SSF3_MOTION_SCALE
+		arena.world.jump_scale = SSF3_JUMP_SCALE
 		arena.world.rules = {
 			max_grenades = 0,
 			rope         = false,
@@ -55,8 +60,9 @@ ssf3_core_height :: proc(sol: ^game.Soldier) -> f32 {
 	return max(0, SSF3_FLOOR_Y - (sol.body.pos.y + SSF3_BODY_FEET_OFFSET))
 }
 
-// Put fighter `i` back on its starting side: a fresh core soldier with full jet fuel,
-// alive, unarmed and remote (so its update never fires or plays weapon animations).
+// Put fighter `i` back on its starting side: a fresh core soldier with zero jet fuel
+// (the jet is a movement trigger only), alive, unarmed and remote (so its update never
+// fires or plays weapon animations).
 ssf3_arena_reset_fighter :: proc(sv: ^Server, i: int, x: f32, facing_left: bool) {
 	if !ssf3_arena_ensure(sv) do return
 	arena := &sv.ssf3_arena

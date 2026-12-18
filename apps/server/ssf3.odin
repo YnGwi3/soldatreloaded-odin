@@ -15,11 +15,12 @@ import "../../core/utils"
 //     second joins as challenger and a best-of-three match starts after a 3-second
 //     Countdown; later joiners wait in the challenger queue (max 8). Everyone else watches.
 //   - A round is 60 seconds, 100 health each, on a 0..2000 flat arena. Both fighters move
-//     with the game's real core Soldier simulation (terrain-free core map, same gravity,
-//     run/jump/crouch-roll/prone/jetpack state machines and solid walls; the jet has
-//     fuel), stepped in ssf3_arena.odin. On top of that movement SSF3 has block,
-//     light/heavy attacks, four character specials and a cooldown secondary power; the
-//     first to two round wins takes the match.
+//     with the game's real core Soldier simulation (terrain-free core map, 3x faster
+//     movement and 3x gravity with a strong jump, run/jump/crouch-roll/prone/jet state
+//     machines and solid walls; the jet has no fuel and only triggers movement moves),
+//     stepped in ssf3_arena.odin. On top of that movement SSF3 has block, light/heavy
+//     attacks, four character specials and a cooldown secondary power; punches and powers
+//     combine with moving, rolling and air; the first to two round wins takes the match.
 //     A round on time goes to the higher health, equal health is a drawn round; after
 //     three rounds the tie-break is round wins, then total health left across the rounds.
 //   - The winner stays champion and the loser leaves the system (may rejoin the queue);
@@ -59,7 +60,7 @@ SSF3_STAGE_MAX :: f32(2000.0)
 SSF3_START_X_0 :: f32(500.0)
 SSF3_START_X_1 :: f32(1500.0)
 SSF3_BLOCK_DAMAGE_PERCENT :: i32(20)
-SSF3_PROJECTILE_Y :: f32(45.0)
+SSF3_PROJECTILE_Y :: f32(165.0) // chest/hand height (the stage's y_scale, not the feet)
 SSF3_PROJECTILE_HALF_WIDTH :: f32(40.0)
 SSF3_SECONDARY_COOLDOWN :: 180             // 3 seconds at 60 ticks/s
 
@@ -619,35 +620,35 @@ ssf3_try_start_attack :: proc(sv: ^Server, i: int) -> bool {
 	return true
 }
 
-// Start one attack: locks movement, applies any forward step / upward hop and starts the
-// secondary cooldown.
+// Start one attack: applies any forward step / upward hop and starts the secondary
+// cooldown. It never cancels the core movement: running, rolling, prone, jumping and
+// the air jet all continue while the punch/power plays.
 ssf3_begin_attack :: proc(sv: ^Server, i: int, attack: net.SSF3_Attack) {
 	s := &sv.gather.ssf3
 	f := &s.fighters[i]
 	def := ssf3_attack_def(f.character, attack)
-	ssf3_arena_cancel_action(sv, i)
 	f.attack = attack
 	f.attack_frame = 0
 	f.attack_hit = false
 	f.attack_spawned = false
 	f.state = .Attack
 	f.attack_dir = f32(-1.0) if f.facing_left else f32(1.0)
-	f.vx = 0.0
-	f.jetting = false
 	if attack == .Secondary {
 		f.secondary_cd = SSF3_SECONDARY_COOLDOWN
 	}
 	if sv.ssf3_arena.ready {
 		sol := &sv.ssf3_arena.world.soldiers[game.Soldier_Id(i)]
-		sol.body.velocity.x = 0
 		if def.step != 0.0 {
 			sol.body.pos.x = clamp(sol.body.pos.x + f.attack_dir * def.step, SSF3_STAGE_MIN, SSF3_STAGE_MAX)
 			f.x = sol.body.pos.x
 		}
 		if def.hop_vy > 0.0 {
-			sol.body.velocity.y = -def.hop_vy * 0.25
-			sol.body.on_ground = false
-			f.grounded = false
+			hop := -def.hop_vy * 0.25
+			if sol.body.velocity.y > hop do sol.body.velocity.y = hop
+			if sol.body.on_ground {
+				sol.body.on_ground = false
+				f.grounded = false
+			}
 		}
 	}
 }
@@ -751,7 +752,7 @@ ssf3_in_melee_range :: proc(att: ^SSF3_Fighter_Sim, tgt: ^SSF3_Fighter_Sim, def:
 ssf3_projectile_hits :: proc(p: ^SSF3_Projectile, tgt: ^SSF3_Fighter_Sim) -> bool {
 	if tgt.state == .KO || tgt.health <= 0 do return false
 	if abs(tgt.x - p.x) > SSF3_PROJECTILE_HALF_WIDTH do return false
-	if tgt.y > 100.0 do return false
+	if tgt.y > 220.0 do return false
 	return true
 }
 
@@ -777,7 +778,7 @@ ssf3_reset_round_state :: proc(s: ^SSF3) {
 		f.grounded = true
 		f.crouching = false
 		f.jetting = false
-		f.fuel = 100
+		f.fuel = 0
 		f.legs = 0
 		f.legs_frame = 1
 		f.body_anim = 0
@@ -1674,8 +1675,9 @@ ssf3_step_fighting :: proc(sv: ^Server) {
 	}
 
 	// Per-fighter input, attack starts and the real Soldat movement step. SSF3's own
-	// state (attack, hit, block, KO) suppresses movement input; everything else is the
-	// core soldier update: run, jump, crouch/roll, prone, superman and the fuel-limited jet.
+	// attacks, hits, blocks and KO sit on top of the core soldier: hit/blockstun and KO
+	// briefly lock movement, but punches and powers can start and play while running,
+	// rolling, prone or airborne, and never cancel the core movement.
 	for i in 0 ..< 2 {
 		f := &s.fighters[i]
 		input := f.input
@@ -1687,8 +1689,6 @@ ssf3_step_fighting :: proc(sv: ^Server) {
 		new_light := (input.buttons & net.SSF3_INPUT_LIGHT) != 0 && (f.prev_input.buttons & net.SSF3_INPUT_LIGHT) == 0
 		new_heavy := (input.buttons & net.SSF3_INPUT_HEAVY) != 0 && (f.prev_input.buttons & net.SSF3_INPUT_HEAVY) == 0
 		new_secondary := (input.buttons & net.SSF3_INPUT_SECONDARY) != 0 && (f.prev_input.buttons & net.SSF3_INPUT_SECONDARY) == 0
-		up_held := (input.dir & net.SSF3_INPUT_UP) != 0
-		down_held := (input.dir & net.SSF3_INPUT_DOWN) != 0 && !up_held
 		new_prone := (input.extra & net.SSF3_INPUT_PRONE) != 0 && (f.prev_input.extra & net.SSF3_INPUT_PRONE) == 0
 		if !ssf3_arena_ensure(sv) {
 			f.prev_input = input
@@ -1706,64 +1706,43 @@ ssf3_step_fighting :: proc(sv: ^Server) {
 			handled, locked_state = true, .Hit
 		} else if f.blockstun > 0 {
 			handled, locked_state, f.blocking = true, .Block, true
-		} else if f.attack != .None {
-			f.attack_frame += 1
-			def := ssf3_attack_def(f.character, f.attack)
-			total := def.startup + def.active + def.recovery
-			if f.attack_frame >= total {
-				f.attack = .None
-				f.attack_frame = 0
-				f.attack_hit = false
-				f.attack_spawned = false
-				f.attack_dir = 0.0
-				f.state = .Idle
-				handled, locked_state = true, .Idle
-			} else {
-				if def.advance != 0.0 && f.attack_frame < def.startup + def.active {
+		} else {
+			// Advance the attack in progress, ending it after startup+active+recovery.
+			if f.attack != .None {
+				f.attack_frame += 1
+				def := ssf3_attack_def(f.character, f.attack)
+				total := def.startup + def.active + def.recovery
+				if f.attack_frame >= total {
+					f.attack = .None
+					f.attack_frame = 0
+					f.attack_hit = false
+					f.attack_spawned = false
+					f.attack_dir = 0.0
+				} else if def.advance != 0.0 && f.attack_frame < def.startup + def.active {
 					sol := &sv.ssf3_arena.world.soldiers[game.Soldier_Id(i)]
 					sol.body.pos.x = clamp(sol.body.pos.x + f.attack_dir * def.advance, SSF3_STAGE_MIN, SSF3_STAGE_MAX)
 					sol.body.old_pos.x = sol.body.pos.x
 					f.x = sol.body.pos.x
 				}
-				handled, locked_state = true, .Attack
 			}
-		} else if f.state == .Roll {
-			// A fresh light/heavy press that matches the character's primary special cancels
-			// the roll into that Special; other attacks/block/secondary stay ignored.
-			special_cancel := net.SSF3_Attack.None
-			if new_light && ssf3_special_match(f, .Light) {
-				special_cancel = .Special
-			} else if new_heavy && ssf3_special_match(f, .Heavy) {
-				special_cancel = .Special
-			}
-			if special_cancel != .None {
-				ssf3_begin_attack(sv, i, special_cancel)
-				f.crouching = down_held
-				f.blocking = false
-				handled, locked_state = true, .Attack
+
+			// Blocking still needs a free, grounded, standing/walking/crouching fighter.
+			grounded_free := f.grounded && (f.state == .Idle || f.state == .Walk || f.state == .Crouch)
+			if f.attack == .None && grounded_free && (input.buttons & net.SSF3_INPUT_BLOCK) != 0 {
+				f.blocking = true
+				handled, locked_state = true, .Block
 			} else {
+				// Any new attack may start from any movement state: running, rolling, prone
+				// or airborne. Movement buttons keep going to the core soldier either way.
+				if f.attack == .None && (new_light || new_heavy || new_secondary) {
+					ssf3_try_start_attack(sv, i)
+				}
+				if f.attack != .None {
+					f.blocking = false
+					handled, locked_state = true, .Attack
+				}
 				buttons = ssf3_move_buttons(input, new_prone)
 			}
-		} else if f.state == .Prone {
-			if f.grounded && (new_light || new_heavy || new_secondary) {
-				ssf3_arena_cancel_action(sv, i)
-				if ssf3_try_start_attack(sv, i) {
-					handled, locked_state = true, .Attack
-				}
-			}
-			if !handled do buttons = ssf3_move_buttons(input, new_prone)
-		} else if (input.buttons & net.SSF3_INPUT_BLOCK) != 0 && f.grounded &&
-			(f.state == .Idle || f.state == .Walk || f.state == .Crouch) {
-			f.blocking = true
-			handled, locked_state = true, .Block
-		} else {
-			grounded_free := f.grounded && (f.state == .Idle || f.state == .Walk || f.state == .Crouch)
-			if grounded_free && (new_light || new_heavy || new_secondary) {
-				if ssf3_try_start_attack(sv, i) {
-					handled, locked_state = true, .Attack
-				}
-			}
-			if !handled do buttons = ssf3_move_buttons(input, new_prone)
 		}
 
 		jetting := ssf3_arena_step(sv, i, buttons, f.facing_left)

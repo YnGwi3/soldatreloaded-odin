@@ -626,7 +626,7 @@ l_ban :: proc "c" (L: ^lua.State) -> c.int {
 	}
 	player := &sv.players[slot]
 	hwid := player.hwid // kept here: the player's own goes as it is cut off
-	name := utils.short_string(24, utils.short_string_text(&player.name))
+	name := utils.short_string(net.NAME_LEN, utils.short_string_text(&player.name))
 	ban_whom(sv, net.peer_address(player.peer), utils.short_string_text(&hwid), utils.short_string_text(&name), seconds, reason, "a script")
 	lua.pushboolean(L, true)
 	return 1

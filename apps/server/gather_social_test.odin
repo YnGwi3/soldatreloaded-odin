@@ -915,7 +915,7 @@ gather_social_poll :: proc(t: ^testing.T) {
 	// Online sender: player-coloured, no sender name in the text (the client shows it).
 	if m, found := gtest_find_chat(alice, "menu clan online"); found {
 		if slot, has := m.slot.?; has do testing.expect_value(t, slot, alice.slot)
-		testing.expect_value(t, utils.short_string_text(&m.name), "Alice")
+		testing.expect_value(t, utils.short_string_text(&m.name), "CMD Alice")
 		testing.expect_value(t, utils.short_string_text(&m.text), "[clan] menu clan online")
 	} else {
 		testing.expect(t, false, "Alice heard the online menu clan line")

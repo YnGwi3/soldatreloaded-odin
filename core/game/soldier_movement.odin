@@ -123,13 +123,13 @@ jets_control :: proc(world: ^World, resources: ^Resources, soldier: ^Soldier, in
 		res.animation_switch(animations, body, .Roll_Back)
 		soldier_legs_switch(animations, soldier, .Roll_Back)
 	} else if input.jet && soldier.body.jet_fuel > 0 {
-		jet_force := JET_SPEED if world.gravity > 0.05 else world.gravity * 2.0
+		jet_force := JET_SPEED * world.jump_scale if world.gravity > 0.05 else world.gravity * 2.0
 		if soldier.body.on_ground {
 			soldier.body.forces.y = -2.5 * jet_force
 		} else if soldier.controls.stance != .Prone {
 			soldier.body.forces.y -= jet_force
 		} else {
-			soldier.body.forces.x += f32(direction) * jet_force / 2.0
+			soldier.body.forces.x += f32(direction) * jet_force / 2.0 * world.motion_scale
 		}
 
 		if legs.id != .Get_Up && body.id != .Roll && body.id != .Roll_Back {
@@ -273,15 +273,15 @@ movement_control :: proc(world: ^World, resources: ^Resources, soldier: ^Soldier
 
 	switch {
 	case body.id == .Roll || body.id == .Roll_Back:
-		move_rolling(soldier, input)
+		move_rolling(world, soldier, input)
 	case sideways && input.down:
-		move_crouch_run(animations, soldier, input)
+		move_crouch_run(world, animations, soldier, input)
 	case lying:
-		move_prone(animations, soldier, input)
+		move_prone(world, animations, soldier, input)
 	case sideways && input.up:
-		move_side_jump(animations, soldier, input)
+		move_side_jump(world, animations, soldier, input)
 	case input.up:
-		move_jump(animations, soldier)
+		move_jump(world, animations, soldier)
 	case input.down:
 		if soldier.body.on_ground do soldier_legs_switch(animations, soldier, .Crouch)
 	case sideways:
@@ -293,17 +293,17 @@ movement_control :: proc(world: ^World, resources: ^Resources, soldier: ^Soldier
 
 // A roll pushes the way it faces; a backward roll can be jumped out of.
 @(private = "file")
-move_rolling :: proc(soldier: ^Soldier, input: Control_Input) {
+move_rolling :: proc(world: ^World, soldier: ^Soldier, input: Control_Input) {
 	legs := &soldier.pose.legs
 	body := &soldier.body
 	dir := f32(body.direction)
 
 	if legs.id == .Roll {
-		body.forces.x = dir * ROLL_SPEED if body.on_ground else dir * 2.0 * FLY_SPEED
+		body.forces.x = dir * ROLL_SPEED * world.motion_scale if body.on_ground else dir * 2.0 * FLY_SPEED * world.motion_scale
 	} else if legs.id == .Roll_Back {
-		body.forces.x = -dir * ROLL_SPEED if body.on_ground else -dir * 2.0 * FLY_SPEED
+		body.forces.x = -dir * ROLL_SPEED * world.motion_scale if body.on_ground else -dir * 2.0 * FLY_SPEED * world.motion_scale
 		if legs.frame > 1 && legs.frame < 8 && input.up {
-			body.forces.y -= f32(0.30 * 1.5) // JUMP_DIRECTION_SPEED * 1.5
+			body.forces.y -= f32(0.30 * 1.5) * world.jump_scale // JUMP_DIRECTION_SPEED * 1.5
 			body.forces.x *= 0.5
 			body.velocity.x *= 0.8
 		}
@@ -312,7 +312,7 @@ move_rolling :: proc(soldier: ^Soldier, input: Control_Input) {
 
 // Crouching while running: a roll out of a run or a fall, else the crouch-run.
 @(private = "file")
-move_crouch_run :: proc(animations: ^res.Animations, soldier: ^Soldier, input: Control_Input) {
+move_crouch_run :: proc(world: ^World, animations: ^res.Animations, soldier: ^Soldier, input: Control_Input) {
 	legs, body := &soldier.pose.legs, &soldier.pose.body
 	if !soldier.body.on_ground do return
 
@@ -333,21 +333,21 @@ move_crouch_run :: proc(animations: ^res.Animations, soldier: ^Soldier, input: C
 	}
 
 	if legs.id == .Crouch_Run || legs.id == .Crouch_Run_Back {
-		soldier.body.forces.x = sign * CROUCH_RUN_SPEED
+		soldier.body.forces.x = sign * CROUCH_RUN_SPEED * world.motion_scale
 	} else if legs.id == .Roll || legs.id == .Roll_Back {
-		soldier.body.forces.x = sign * 2.0 * CROUCH_RUN_SPEED
+		soldier.body.forces.x = sign * 2.0 * CROUCH_RUN_SPEED * world.motion_scale
 	}
 }
 
 // Lying down: crawling, or holding still at the end of going prone.
 @(private = "file")
-move_prone :: proc(animations: ^res.Animations, soldier: ^Soldier, input: Control_Input) {
+move_prone :: proc(world: ^World, animations: ^res.Animations, soldier: ^Soldier, input: Control_Input) {
 	legs, body := &soldier.pose.legs, &soldier.pose.body
 	if !soldier.body.on_ground do return
 	if !((legs.id == .Prone && legs.frame > 25) || legs.id == .Prone_Move) do return
 
 	if input.left || input.right {
-		if legs.frame < 4 || legs.frame > 14 do soldier.body.forces.x = -PRONE_SPEED if input.left else PRONE_SPEED
+		if legs.frame < 4 || legs.frame > 14 do soldier.body.forces.x = (-PRONE_SPEED if input.left else PRONE_SPEED) * world.motion_scale
 		soldier_legs_switch(animations, soldier, .Prone_Move)
 		#partial switch body.id {
 		case .Clip_In, .Clip_Out, .Slide_Back, .Reload, .Change, .Throw, .Throw_Weapon:
@@ -362,7 +362,7 @@ move_prone :: proc(animations: ^res.Animations, soldier: ^Soldier, input: Contro
 }
 
 @(private = "file")
-move_side_jump :: proc(animations: ^res.Animations, soldier: ^Soldier, input: Control_Input) {
+move_side_jump :: proc(world: ^World, animations: ^res.Animations, soldier: ^Soldier, input: Control_Input) {
 	legs := &soldier.pose.legs
 	sign: f32 = 1 if input.right else -1
 
@@ -378,19 +378,19 @@ move_side_jump :: proc(animations: ^res.Animations, soldier: ^Soldier, input: Co
 
 	if legs.id == .Jump && legs.frame < 10 do soldier_legs_switch(animations, soldier, .Jump_Side)
 	if legs.id == .Jump_Side && legs.frame > 3 && legs.frame < 11 {
-		soldier.body.forces = {sign * JUMP_DIRECTION_SPEED, f32(-0.30 / 1.2)} // -JUMP_DIRECTION_SPEED / 1.2
+		soldier.body.forces = {sign * JUMP_DIRECTION_SPEED * world.motion_scale, f32(-0.30 / 1.2) * world.jump_scale} // -JUMP_DIRECTION_SPEED / 1.2
 	}
 }
 
 @(private = "file")
-move_jump :: proc(animations: ^res.Animations, soldier: ^Soldier) {
+move_jump :: proc(world: ^World, animations: ^res.Animations, soldier: ^Soldier) {
 	legs := &soldier.pose.legs
 	if soldier.body.on_ground {
 		soldier_legs_switch(animations, soldier, .Jump)
 		if legs.frame == animations[legs.id].frame_count do soldier_legs_switch(animations, soldier, .Stand)
 	}
 	if legs.id == .Jump {
-		if legs.frame > 8 && legs.frame < 15 do soldier.body.forces.y = -JUMP_SPEED
+		if legs.frame > 8 && legs.frame < 15 do soldier.body.forces.y = -JUMP_SPEED * world.jump_scale
 		if legs.frame == animations[.Jump].frame_count do soldier_legs_switch(animations, soldier, .Fall)
 	}
 }
@@ -406,9 +406,9 @@ move_run :: proc(world: ^World, animations: ^res.Animations, soldier: ^Soldier, 
 		things_ask(world, Parachute_Steer{thing = held, way = 1 if input.right else -1})
 	}
 	if soldier.body.on_ground {
-		soldier.body.forces = {sign * RUN_SPEED, -RUN_SPEED_UP}
+		soldier.body.forces = {sign * RUN_SPEED * world.motion_scale, -RUN_SPEED_UP * world.motion_scale}
 	} else {
-		soldier.body.forces.x = sign * FLY_SPEED
+		soldier.body.forces.x = sign * FLY_SPEED * world.motion_scale
 	}
 }
 

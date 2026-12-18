@@ -39,6 +39,8 @@ World :: struct {
 	polymap:      ^res.Poly_Map, // where it all happens; read only, so copies of the world share it
 	tick:         u32,
 	gravity:      f32,
+	motion_scale: f32, // horizontal movement force multiplier (1 for normal play)
+	jump_scale:   f32, // vertical jump/roll force multiplier (1 for normal play)
 	rng:          Rng,
 	rules:        Rules,
 	wave:         i32, // ticks until the dead's next wave; the server's (judge_lives)
@@ -79,7 +81,7 @@ Rules :: struct {
 
 // An empty world on a map.
 world_init :: proc(world: ^World, polymap: ^res.Poly_Map, gravity: f32, seed: u64) {
-	world^ = {polymap = polymap, gravity = gravity, rng = {seed}}
+	world^ = {polymap = polymap, gravity = gravity, motion_scale = 1, jump_scale = 1, rng = {seed}}
 }
 
 // One tick of the world, in the order Soldat's frame runs it. Each kind of entity is

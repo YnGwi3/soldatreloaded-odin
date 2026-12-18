@@ -35,7 +35,7 @@ bits :: proc(t: ^testing.T) {
 	buf: [64]u8
 	b := net.buffer_writer(buf[:])
 	u, s, f, r := u32(0x2A), i32(-7), f32(1.5), u32(5)
-	name := utils.short_string(24, "Major")
+	name := utils.short_string(net.NAME_LEN, "Major")
 	bit := true
 	net.net_bits(&b, &u, 7)
 	net.net_signed(&b, &s, 5)
@@ -50,7 +50,7 @@ bits :: proc(t: ^testing.T) {
 	u2, r2: u32
 	s2: i32
 	f2: f32
-	name2: utils.Short_String(24)
+	name2: net.Name
 	bit2: bool
 	net.net_bits(&b, &u2, 7)
 	net.net_signed(&b, &s2, 5)
@@ -278,7 +278,7 @@ words :: proc(t: ^testing.T) {
 @(test)
 messages :: proc(t: ^testing.T) {
 	buf: [net.MTU]u8
-	hello := net.Msg_Hello{version = net.VERSION, name = utils.short_string(24, "Tester"), primary = .MP5, secondary = .Chainsaw}
+	hello := net.Msg_Hello{version = net.VERSION, name = utils.short_string(net.NAME_LEN, "Tester"), primary = .MP5, secondary = .Chainsaw}
 	hello.look.shirt = {1, 2, 3, 4}
 	hello.look.gostek = .Waifu
 	bytes := net.build(buf[:], .Hello, net.msg_hello, &hello)
@@ -360,8 +360,8 @@ streams :: proc(t: ^testing.T) {
 	defer free(streams)
 	net.server_stream_init(&streams[0], 1)
 	names: [game.MAX_PLAYERS]net.Name
-	names[0] = utils.short_string(24, "Tester")
-	names[1] = utils.short_string(24, "Admiral")
+	names[0] = utils.short_string(net.NAME_LEN, "Tester")
+	names[1] = utils.short_string(net.NAME_LEN, "Admiral")
 
 	client_stream: net.Client_Stream
 	net.client_stream_init(&client_stream)
@@ -527,7 +527,7 @@ words_before_far_soldiers :: proc(t: ^testing.T) {
 	defer free(streams)
 	net.server_stream_init(&streams[0], 1)
 	names: [game.MAX_PLAYERS]net.Name
-	for &name in names do name = utils.short_string(24, "A player with a long name")
+	for &name in names do name = utils.short_string(net.NAME_LEN, "A player with a long name")
 	buf: [net.MTU]u8
 	snapshot := net.server_stream_snapshot(&streams[0], server, 0, &words, &names, buf[:])
 	testing.expect(t, snapshot != nil, "a snapshot fits")
@@ -702,7 +702,7 @@ query_golden :: proc(t: ^testing.T) {
 		max_players = 32,
 		mode        = net.QUERY_MODE_CTF,
 		password    = true,
-		hostname    = utils.short_string(24, "Ye Olde Server"),
+		hostname    = utils.short_string(net.NAME_LEN, "Ye Olde Server"),
 		map_name    = utils.short_string(64, "ctf_Ash"),
 	}
 	out: [net.QUERY_REPLY_MAX]u8
@@ -722,7 +722,7 @@ query_golden :: proc(t: ^testing.T) {
 
 	// a hostname of 24 is cut to the lobby's 23, and the map to its 63
 	long := info
-	long.hostname = utils.short_string(24, "ABCDEFGHIJKLMNOPQRSTUVWX")
+	long.hostname = utils.short_string(net.NAME_LEN, "ABCDEFGHIJKLMNOPQRSTUVWX")
 	long.map_name = utils.short_string(64, "ctf_ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHI")
 	reply = net.query_write_reply(out[:], 77, &long)
 	testing.expect_value(t, int(reply[19]), net.QUERY_HOSTNAME_MAX)
@@ -800,11 +800,11 @@ maybe_tags :: proc(t: ^testing.T) {
 	}
 }
 
-// Wire 26: the .Practice action and Msg_SSF3_State.practice round-trip, including the
+// Wire 27: the .Practice action and Msg_SSF3_State.practice round-trip, including the
 // Training Dummy challenger (slot SSF3_NO_SLOT) and practice=false.
 @(test)
 ssf3_practice_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 26)
+	testing.expect_value(t, net.VERSION, 27)
 	buf: [net.MTU]u8
 
 	action := net.Msg_SSF3_Action{action = .Practice, fighter = .Dhalsim}
@@ -825,8 +825,8 @@ ssf3_practice_wire :: proc(t: ^testing.T) {
 	state.phase = .Fighting
 	state.practice = true
 	state.round = 1
-	state.champion = net.SSF3_Player{slot = 2, fighter = .Ken, name = utils.short_string(24, "Champ")}
-	state.challenger = net.SSF3_Player{slot = net.SSF3_NO_SLOT, fighter = .Ryu, name = utils.short_string(24, "Training Dummy")}
+	state.champion = net.SSF3_Player{slot = 2, fighter = .Ken, name = utils.short_string(net.NAME_LEN, "Champ")}
+	state.challenger = net.SSF3_Player{slot = net.SSF3_NO_SLOT, fighter = .Ryu, name = utils.short_string(net.NAME_LEN, "Training Dummy")}
 	for practice in ([2]bool{true, false}) {
 		state.practice = practice
 		bytes = net.build(buf[:], .SSF3_State, net.msg_ssf3_state, &state)
@@ -844,11 +844,11 @@ ssf3_practice_wire :: proc(t: ^testing.T) {
 	}
 }
 
-// Wire 26: Msg_SSF3_Input.extra (jet/prone bits), SSF3_Fighter_State.Prone and the
+// Wire 27: Msg_SSF3_Input.extra (jet/prone bits), SSF3_Fighter_State.Prone and the
 // per-fighter frame.jetting flag round-trip.
 @(test)
 ssf3_jet_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 26)
+	testing.expect_value(t, net.VERSION, 27)
 	testing.expect_value(t, net.SSF3_INPUT_JET, u8(1 << 0))
 	testing.expect_value(t, net.SSF3_INPUT_PRONE, u8(1 << 1))
 	buf: [net.MTU]u8

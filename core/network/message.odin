@@ -10,10 +10,11 @@ import "../utils"
 // sent over and over, unreliably, a lost one replaced by the next; news goes once, in
 // order. The two streams' messages are stream.odin's.
 
-VERSION :: 26 // of the wire: a client of another can't join
+VERSION :: 27 // of the wire: a client of another can't join
 DEFAULT_PORT :: 23073
 
-Name :: utils.Short_String(24)     // a player's
+NAME_LEN :: 32
+Name :: utils.Short_String(NAME_LEN) // a player's (room for a clan tag + account name)
 Clan_Name :: utils.Short_String(32) // a clan's
 Password :: utils.Short_String(32) // the server's
 Token :: utils.Short_String(64)    // an account session token, from the platform

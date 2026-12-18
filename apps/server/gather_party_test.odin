@@ -447,7 +447,7 @@ gather_clan_party_match :: proc(t: ^testing.T) {
 	testing.expect_value(t, r1.party.kind, net.Gather_Party_Kind.Clan)
 	testing.expect_value(t, r1.party.leader_slot, u8(r1.slot))
 	testing.expect_value(t, r1.party.member_count, u8(1))
-	testing.expect_value(t, utils.short_string_text(&r1.party.members[0].name), "R1")
+	testing.expect_value(t, utils.short_string_text(&r1.party.members[0].name), "RED R1")
 	testing.expect_value(t, r1.party.candidate_count, u8(5))
 	testing.expect(t, gtest_party_candidate_has(r1, r2.slot) && gtest_party_candidate_has(r1, r6.slot), "clanmates are candidates")
 	testing.expect(t, !gtest_party_candidate_has(r1, b1.slot), "another clan isn't a candidate")
@@ -472,7 +472,7 @@ gather_clan_party_match :: proc(t: ^testing.T) {
 	gtest_pump(sv, live[:], 8)
 	testing.expect_value(t, sv.gather.queue_kind, net.Gather_Queue_Kind.Clan)
 	testing.expect_value(t, sv.gather.queue_count, 3)
-	testing.expect_value(t, utils.short_string_text(&r1.state.queue_host), "R1")
+	testing.expect_value(t, utils.short_string_text(&r1.state.queue_host), "RED R1")
 	testing.expect_value(t, utils.short_string_text(&r1.state.queue_clan), "Red")
 	testing.expect(t, r1.state.queued && r2.state.queued && r3.state.queued, "the waiting party is queued")
 	testing.expect_value(t, r1.party.queued, true)
@@ -491,7 +491,7 @@ gather_clan_party_match :: proc(t: ^testing.T) {
 	testing.expect(t, gtest_chat_text_has(r4, "A clan party from Red is already waiting. Challenge another clan."), "the same clan's second party is refused")
 	testing.expect_value(t, sv.gather.queue_kind, net.Gather_Queue_Kind.Clan)
 	testing.expect_value(t, sv.gather.queue_count, 3)
-	testing.expect_value(t, utils.short_string_text(&r1.state.queue_host), "R1")
+	testing.expect_value(t, utils.short_string_text(&r1.state.queue_host), "RED R1")
 	testing.expect_value(t, r4.party.queued, false)
 
 	// Blue's full party is formed while Red waits (forming alongside a wait is fine), then

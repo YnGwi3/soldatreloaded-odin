@@ -285,7 +285,7 @@ func socialErrorMessage(err error) string {
 	case errors.Is(err, store.ErrInvalidClanName):
 		return "Clan name must be 3 to 32 characters."
 	case errors.Is(err, store.ErrInvalidClanTag):
-		return "Clan tag must be 2 to 6 letters or digits (A-Z, 0-9)."
+		return "Clan tag must be 2 to 6 printable characters."
 	case errors.Is(err, store.ErrClanNameTaken):
 		return "That clan name is already taken."
 	case errors.Is(err, store.ErrClanTagTaken):

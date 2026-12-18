@@ -91,7 +91,7 @@ unique_name :: proc(sv: ^Server, slot: game.Soldier_Id, name: net.Name) -> net.N
 		}
 		if !taken do return held
 		suffix := fmt.tprintf("(%d)", j)
-		held = utils.short_string(24, fmt.tprintf("%s%s", base[:min(len(base), 24 - len(suffix))], suffix))
+		held = utils.short_string(net.NAME_LEN, fmt.tprintf("%s%s", base[:min(len(base), net.NAME_LEN - len(suffix))], suffix))
 	}
 }
 
@@ -288,11 +288,11 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 	player := &sv.players[slot]
 	player^ = {peer = peer, joined = true, hwid = hwid, admin = lists.lists_admin(&sv.lists, host), muted = lists.lists_muted(&sv.lists, host, utils.short_string_text(&hwid))}
 	sv.pause_used[slot] = false // a new occupant has its own one pause this round
-	name := m.name if m.name.length != 0 else utils.short_string(24, "Player")
+	name := m.name if m.name.length != 0 else utils.short_string(net.NAME_LEN, "Player")
 	if sv.gather.enabled {
 		player.account_id = account.id
 		player.mmr = account.mmr
-		name = utils.short_string(24, account.username)
+		name = utils.short_string(net.NAME_LEN, gather_display_name(account))
 	}
 	player.name = unique_name(sv, slot, name)
 	net.server_stream_init(&sv.streams[slot], sv.round)
@@ -319,6 +319,13 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 	// After its Welcome and Map (and the gather state), so the client doesn't clear this as
 	// part of starting the map: a player joining a paused round is told it stands.
 	if server_paused(sv) do pause_tell(sv, peer)
+}
+
+// The name a gather shows for an account: its clan tag (when it has one), a space, then
+// the account name. The tag itself may contain spaces and symbols.
+gather_display_name :: proc(account: Gather_Account) -> string {
+	if account.clan_tag != "" do return fmt.tprintf("%s %s", account.clan_tag, account.username)
+	return account.username
 }
 
 // A player's soldier on `team`: alive on its spawn, or a spectator, present on the
@@ -402,8 +409,8 @@ player_add_bot :: proc(sv: ^Server, profile: ^res.Bot_Profile, team: res.Team) -
 	if team != .Alpha && team != .Bravo do team = team_for(sv)
 
 	player := &sv.players[slot]
-	player^ = {bot = true, chose_team = true, team = team, name = profile.name}
-	player.name = unique_name(sv, slot, player.name if player.name.length != 0 else utils.short_string(24, "Bot"))
+	player^ = {bot = true, chose_team = true, team = team, name = utils.short_string(net.NAME_LEN, utils.short_string_text(&profile.name))}
+	player.name = unique_name(sv, slot, player.name if player.name.length != 0 else utils.short_string(net.NAME_LEN, "Bot"))
 	soldier := &sv.game.world.soldiers[slot]
 	soldier.player.look = bots.profile_look(profile)
 	soldier.player.bot = true

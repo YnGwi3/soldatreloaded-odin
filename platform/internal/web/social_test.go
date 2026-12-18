@@ -584,7 +584,7 @@ func TestSocialClanFlow(t *testing.T) {
 	csrf := csrfFor(t, alice, base)
 	resp, _ = postForm(t, alice, base+"/social/clan/create", url.Values{"csrf": {csrf}, "name": {"Red Star"}, "tag": {"X"}})
 	page := followGet(t, alice, base, resp)
-	if !strings.Contains(page, "Clan tag must be 2 to 6 letters or digits (A-Z, 0-9).") {
+	if !strings.Contains(page, "Clan tag must be 2 to 6 printable characters.") {
 		t.Error("bad clan tag message missing")
 	}
 

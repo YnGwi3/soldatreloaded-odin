@@ -553,8 +553,9 @@ DEFAULT_BINDS := [?][2]string {
 
 // The SSF3 mini-game's keys: its own section on the Keybinds page, separate from the
 // Soldat controls above, so WASD and the mouse buttons can move and attack in SSF3 while
-// the game's own keys stay as they are. The same Soldat movement (with its fuel-limited
-// jetpack): WASD/arrows move and jump, the mouse aims, LMB light, RMB jet, MMB secondary,
+// the game's own keys stay as they are. The same Soldat movement (3x faster in SSF3, jet
+// with no fuel as a movement trigger): WASD/arrows move and jump, the mouse aims, LMB
+// light, RMB jet, MMB secondary,
 // M4 heavy, M5 block, X prone, with J/K/U/L and Shift as the keyboard alternates. Prone
 // has one default key (X); everything is rebindable like the game's own keys.
 @(rodata)
