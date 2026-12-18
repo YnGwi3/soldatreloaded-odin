@@ -45,7 +45,9 @@ func runResetTool(t *testing.T, python, script string, args ...string) (string, 
 		}
 		code = exit.ExitCode()
 	}
-	return string(out), code
+	// The tool prints with the platform's line endings; the assertions compare the
+	// canonical text on every OS (Windows output is CRLF).
+	return strings.ReplaceAll(string(out), "\r\n", "\n"), code
 }
 
 func resetRowCount(t *testing.T, db *sql.DB, table string) int64 {
