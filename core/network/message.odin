@@ -10,7 +10,7 @@ import "../utils"
 // sent over and over, unreliably, a lost one replaced by the next; news goes once, in
 // order. The two streams' messages are stream.odin's.
 
-VERSION :: 24 // of the wire: a client of another can't join
+VERSION :: 25 // of the wire: a client of another can't join
 DEFAULT_PORT :: 23073
 
 Name :: utils.Short_String(24)     // a player's
@@ -756,6 +756,7 @@ SSF3_Fighter_State :: enum u8 {
 	KO,
 	Roll,   // a Soldat roll: crouch while moving on the ground
 	Cannon, // an airborne cannonball burst, no jet
+	Prone,  // lying down; with the jet held, the superman glide
 }
 
 SSF3_Attack :: enum u8 {
@@ -857,6 +858,7 @@ SSF3_Fighter_Frame :: struct {
 	combo:       u8,
 	secondary_cd: u16, // ticks until the secondary power is ready; 0 ready
 	inverse:     bool, // the last cannonball landed facing forward (inverse bonus)
+	jetting:     bool, // the jet is firing this tick (flames): air jet, flip, roll, superman
 }
 
 SSF3_Projectile_Frame :: struct {
@@ -893,6 +895,7 @@ msg_ssf3_frame :: proc(b: ^Buffer, m: ^Msg_SSF3_Frame) {
 		net_u8(b, &f.combo)
 		net_u16(b, &f.secondary_cd)
 		net_bool(b, &f.inverse)
+		net_bool(b, &f.jetting)
 	}
 	for &p in m.projectiles {
 		net_bool(b, &p.active)
@@ -915,15 +918,21 @@ SSF3_INPUT_SECONDARY :: u8(1 << 7)
 // set overrides the automatic facing that way; neither or both keep facing the opponent.
 SSF3_INPUT_AIM_LEFT :: u8(1 << 4)
 SSF3_INPUT_AIM_RIGHT :: u8(1 << 5)
+// Extra bits in Msg_SSF3_Input.extra. The jet is a held movement trigger with no fuel in
+// SSF3; prone is a fresh press that toggles lying down.
+SSF3_INPUT_JET :: u8(1 << 0)
+SSF3_INPUT_PRONE :: u8(1 << 1)
 
 Msg_SSF3_Input :: struct {
 	dir:     u8, // left/right/up/down bits, plus the aim-left/aim-right bits
 	buttons: u8, // light/heavy/block bits
+	extra:   u8, // jet/prone bits (SSF3_INPUT_JET, SSF3_INPUT_PRONE)
 }
 
 msg_ssf3_input :: proc(b: ^Buffer, m: ^Msg_SSF3_Input) {
 	net_u8(b, &m.dir)
 	net_u8(b, &m.buttons)
+	net_u8(b, &m.extra)
 }
 
 // ---------------------------------------------------------------------------------

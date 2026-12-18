@@ -110,10 +110,11 @@ client_config_round_trip :: proc(t: ^testing.T) {
 	graphics, _ := json.marshal(config.graphics, allocator = context.temp_allocator)
 	testing.expect(t, again.player == config.player && string(graphics_again) == string(graphics) && again.interface == config.interface, "its settings as they were")
 	testing.expect(t, len(again.binds) == len(config.binds) && again.binds["alt+q"] == "say_team Cover me!" && again.binds["mouse1"] == "+fire", "and its binds")
-	testing.expect(t, len(again.ssf3_binds) == len(config.ssf3_binds) && len(again.ssf3_binds) == 16, "its SSF3 keys kept whole")
-	testing.expect(t, again.ssf3_binds["mouse1"] == "+ssf3_light" && again.ssf3_binds["mouse2"] == "+ssf3_heavy" && again.ssf3_binds["mouse3"] == "+ssf3_secondary" && again.ssf3_binds["mouse4"] == "+ssf3_block", "with the mouse's own defaults: LMB light, RMB heavy, MMB secondary, M4 block")
-	testing.expect(t, again.ssf3_binds["j"] == "+ssf3_light" && again.ssf3_binds["k"] == "+ssf3_heavy" && again.ssf3_binds["u"] == "+ssf3_secondary" && again.ssf3_binds["l"] == "+ssf3_block", "and the keyboard alternates")
-	testing.expect(t, again.binds["mouse1"] == "+fire" && again.binds["mouse3"] == "+emotes", "the SSF3 keys leave the game's own binds alone")
+	testing.expect(t, len(again.ssf3_binds) == len(config.ssf3_binds) && len(again.ssf3_binds) == 19, "its SSF3 keys kept whole")
+	testing.expect(t, again.ssf3_binds["mouse1"] == "+ssf3_light" && again.ssf3_binds["mouse2"] == "+ssf3_jet" && again.ssf3_binds["mouse3"] == "+ssf3_secondary" && again.ssf3_binds["mouse4"] == "+ssf3_heavy" && again.ssf3_binds["mouse5"] == "+ssf3_block", "with the Soldat mouse defaults: LMB light, RMB jet, MMB secondary, M4 heavy, M5 block")
+	testing.expect(t, again.ssf3_binds["j"] == "+ssf3_light" && again.ssf3_binds["k"] == "+ssf3_heavy" && again.ssf3_binds["u"] == "+ssf3_secondary" && again.ssf3_binds["l"] == "+ssf3_block" && again.ssf3_binds["shift"] == "+ssf3_jet" && again.ssf3_binds["x"] == "+ssf3_prone", "and the keyboard alternates: J light, K heavy, U secondary, L block, Shift jet, X prone")
+	testing.expect(t, again.ssf3_binds["a"] == "+ssf3_left" && again.ssf3_binds["d"] == "+ssf3_right" && again.ssf3_binds["w"] == "+ssf3_jump" && again.ssf3_binds["s"] == "+ssf3_crouch", "and WASD moves, jumps and crouches/rolls")
+	testing.expect(t, again.binds["mouse1"] == "+fire" && again.binds["mouse3"] == "+emotes" && again.binds["mouse2"] == "+jet", "the SSF3 keys leave the game's own binds alone")
 }
 
 @(test)
@@ -126,8 +127,28 @@ ssf3_binds_migrate_and_overlay :: proc(t: ^testing.T) {
 	defer res.client_config_destroy(config)
 	testing.expect(t, !config.broken, "a config with a changed SSF3 key reads")
 	testing.expect(t, config.ssf3_binds["mouse1"] == "+ssf3_heavy", "the SSF3 bind the player changed is kept")
-	testing.expect(t, config.ssf3_binds["mouse2"] == "+ssf3_heavy" && config.ssf3_binds["a"] == "+ssf3_left" && config.ssf3_binds["w"] == "+ssf3_jump", "the SSF3 keys not in the file keep their defaults")
+	testing.expect(t, config.ssf3_binds["mouse2"] == "+ssf3_jet" && config.ssf3_binds["a"] == "+ssf3_left" && config.ssf3_binds["w"] == "+ssf3_jump", "the SSF3 keys not in the file keep their defaults (RMB jet, WASD)")
 	testing.expect(t, config.binds["mouse1"] == "+fire" && config.binds["g"] == "say gg", "the game's own binds are untouched by SSF3 changes")
+}
+
+// A v0.40 SSF3 key layout (RMB heavy, M4 block; no jet or prone commands) still loads:
+// the old default keys move to the jet layout and the new commands get their keys, while
+// a key the player bound elsewhere stays.
+@(test)
+ssf3_jet_layout_migrates :: proc(t: ^testing.T) {
+	dir := scratch(t, "ssf3jet")
+	defer os.remove_all(dir)
+	path := utils.temp_path(dir, "client.config.mjson")
+	write(path, "ssf3_binds: {mouse1: \"+ssf3_light\", mouse2: \"+ssf3_heavy\", mouse3: \"+ssf3_secondary\", mouse4: \"+ssf3_block\", j: \"+ssf3_light\", k: \"+ssf3_heavy\", l: \"+ssf3_block\", u: \"+ssf3_secondary\", a: \"+ssf3_left\", f: \"+ssf3_right\"}\n")
+	config := res.client_config_load(path)
+	defer res.client_config_destroy(config)
+	testing.expect(t, !config.broken, "a v0.40 SSF3 key layout reads")
+	testing.expect(t, config.ssf3_binds["mouse2"] == "+ssf3_jet" && config.ssf3_binds["mouse4"] == "+ssf3_heavy", "RMB heavy moved to M4 heavy and RMB became the jet")
+	testing.expect(t, config.ssf3_binds["mouse5"] == "+ssf3_block" && config.ssf3_binds["shift"] == "+ssf3_jet" && config.ssf3_binds["x"] == "+ssf3_prone", "M5 block, Shift jet and X prone are added")
+	testing.expect(t, config.ssf3_binds["mouse1"] == "+ssf3_light" && config.ssf3_binds["mouse3"] == "+ssf3_secondary" && config.ssf3_binds["k"] == "+ssf3_heavy" && config.ssf3_binds["u"] == "+ssf3_secondary", "the unchanged SSF3 keys stay")
+	testing.expect(t, config.ssf3_binds["f"] == "+ssf3_right" && config.ssf3_binds["a"] == "+ssf3_left", "a custom SSF3 key is kept")
+	text := read(path)
+	testing.expect(t, strings.contains(text, "+ssf3_jet") && strings.contains(text, "+ssf3_prone"), "the migrated keys are saved with the new commands")
 }
 
 @(test)
@@ -197,7 +218,7 @@ old_json_config :: proc(t: ^testing.T) {
 	defer res.client_config_destroy(config)
 	testing.expect(t, config.player.name == "Old" && config.player.gostek == .Rat && config.player.shirt == {0x11, 0x22, 0x33, 255}, "the JSON config of before is read")
 	testing.expect(t, config.binds["g"] == "say gg" && config.binds["a"] == "+left", "its binds over the game's")
-	testing.expect(t, config.ssf3_binds["a"] == "+ssf3_left" && config.ssf3_binds["mouse1"] == "+ssf3_light" && config.ssf3_binds["mouse3"] == "+ssf3_secondary", "a config without SSF3 keys keeps their defaults")
+	testing.expect(t, config.ssf3_binds["a"] == "+ssf3_left" && config.ssf3_binds["mouse1"] == "+ssf3_light" && config.ssf3_binds["mouse2"] == "+ssf3_jet" && config.ssf3_binds["mouse4"] == "+ssf3_heavy" && config.ssf3_binds["mouse5"] == "+ssf3_block" && config.ssf3_binds["x"] == "+ssf3_prone", "a config without SSF3 keys keeps the jet-layout defaults")
 	testing.expect(t, config.radio.weapons_first && !config.radio.close_on_weapons, "a setting it hasn't keeps its default")
 	testing.expect(t, os.exists(path) && os.exists(old_path), "the MJSON made from it, and it left as it was")
 

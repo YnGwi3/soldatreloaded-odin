@@ -653,10 +653,10 @@ line_ssf3_action :: proc(n: ^Line, action: network.SSF3_Action_Kind, fighter: ne
 	return network.net_send_message(n.link.peer, .SSF3_Action, network.msg_ssf3_action, &m)
 }
 
-// One tick's fighting input (the held direction and button bits), unreliable. Only while
-// joined, while a match is being fought, and only for the two fighters of that match:
-// spectators, the waiting champion and the queue send nothing.
-line_ssf3_input :: proc(n: ^Line, dir, buttons: u8) -> bool {
+// One tick's fighting input (the held direction, button and extra jet/prone bits),
+// unreliable. Only while joined, while a match is being fought, and only for the two
+// fighters of that match: spectators, the waiting champion and the queue send nothing.
+line_ssf3_input :: proc(n: ^Line, dir, buttons: u8, extra := u8(0)) -> bool {
 	if !line_live(n) || !n.ssf3_known || !n.ssf3.active do return false
 	#partial switch n.ssf3.phase {
 	case .Countdown, .Fighting:
@@ -665,7 +665,7 @@ line_ssf3_input :: proc(n: ^Line, dir, buttons: u8) -> bool {
 	}
 	slot := u8(n.slot)
 	if slot != n.ssf3.champion.slot && slot != n.ssf3.challenger.slot do return false
-	m := network.Msg_SSF3_Input{dir = dir, buttons = buttons}
+	m := network.Msg_SSF3_Input{dir = dir, buttons = buttons, extra = extra}
 	return network.net_send_message(n.link.peer, .SSF3_Input, network.msg_ssf3_input, &m)
 }
 

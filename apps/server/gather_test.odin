@@ -172,8 +172,8 @@ gtest_ssf3_action :: proc(c: ^GTest_Client, action: net.SSF3_Action_Kind, fighte
 	net.net_send_message(c.link.peer, .SSF3_Action, net.msg_ssf3_action, &m)
 }
 
-gtest_ssf3_input :: proc(c: ^GTest_Client, dir: u8 = 0, buttons: u8 = 0) {
-	m := net.Msg_SSF3_Input{dir = dir, buttons = buttons}
+gtest_ssf3_input :: proc(c: ^GTest_Client, dir: u8 = 0, buttons: u8 = 0, extra: u8 = 0) {
+	m := net.Msg_SSF3_Input{dir = dir, buttons = buttons, extra = extra}
 	net.net_send_message(c.link.peer, .SSF3_Input, net.msg_ssf3_input, &m)
 }
 

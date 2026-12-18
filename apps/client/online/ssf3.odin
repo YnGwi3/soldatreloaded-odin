@@ -13,10 +13,14 @@ import "../../../core/utils"
 // Gather page (menu/account.odin), the in-match queue panel and the SSF3 overlay
 // (match/ssf3.odin). No drawing here, so both the menu and the match can use it.
 //
-//   A/D move, W jump (hold for higher), S crouch / roll (hold while moving) / in the air
-//   cannonball (jump, release W, press S in a direction), J light, K heavy, L block,
-//   U secondary power (3 s cooldown). Forward means toward the opponent. Landing a
-//   cannonball facing forward is an inverse cannonball: a small momentum bonus.
+//   SSF3 is Soldat-guide movement driven by the jet button, with no fuel: A/D run, W
+//   jumps (hold for higher, half/aborted/side/back jumps), S crouches and rolls (forward
+//   or back), and the jet (RMB/Shift, held; a movement trigger, not a weapon) gives the
+//   air backflip/cannonball/semi/reverse bursts, continuous thrust and glides, the jet
+//   roll and hard roll, and the prone superman glide (X toggles prone). Forward means
+//   toward the opponent; mouse aim turns the fighter. LMB light, MMB secondary, M4 heavy,
+//   M5 block (J/K/U/L alternates); the secondary power has a 3 s cooldown. Landing a
+//   cannonball facing its movement is the inverse cannonball: a small momentum bonus.
 //   Primary specials (server-detected):
 //     Ryu     Down, Forward + Light  -> Hadouken
 //     Ken     Forward, Down + Heavy  -> Shoryuken
@@ -115,11 +119,13 @@ ssf3_fighter_color :: proc(f: network.SSF3_Fighter) -> utils.Rgba {
 	return ssf3_fighter_info(f).color
 }
 
-// The fighting input bits from what is held: movement, the four attacks and the aim
-// direction. `dir` carries left/right/up/down and the aim bits (AIM_LEFT/AIM_RIGHT, from
-// the mouse cursor's side of the fighter; none leaves the server's auto-facing);
-// `buttons` carries light/heavy/block/secondary.
-ssf3_input_bits :: proc(left, right, up, down, light, heavy, block, secondary: bool, aim_left := false, aim_right := false) -> (dir, buttons: u8) {
+// The fighting input bits from what is held: movement, the four attacks, the jet/prone
+// triggers and the aim direction. `dir` carries left/right/up/down and the aim bits
+// (AIM_LEFT/AIM_RIGHT, from the mouse cursor's side of the fighter; none leaves the
+// server's auto-facing); `buttons` carries light/heavy/block/secondary; `extra` carries
+// the held jet and prone bits (the server treats a fresh press as the trigger, so both
+// are sent while held).
+ssf3_input_bits :: proc(left, right, up, down, light, heavy, block, secondary: bool, jet := false, prone := false, aim_left := false, aim_right := false) -> (dir, buttons, extra: u8) {
 	if left do dir |= network.SSF3_INPUT_LEFT
 	if right do dir |= network.SSF3_INPUT_RIGHT
 	if up do dir |= network.SSF3_INPUT_UP
@@ -130,6 +136,8 @@ ssf3_input_bits :: proc(left, right, up, down, light, heavy, block, secondary: b
 	if heavy do buttons |= network.SSF3_INPUT_HEAVY
 	if block do buttons |= network.SSF3_INPUT_BLOCK
 	if secondary do buttons |= network.SSF3_INPUT_SECONDARY
+	if jet do extra |= network.SSF3_INPUT_JET
+	if prone do extra |= network.SSF3_INPUT_PRONE
 	return
 }
 

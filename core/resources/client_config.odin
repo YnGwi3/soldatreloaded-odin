@@ -553,9 +553,10 @@ DEFAULT_BINDS := [?][2]string {
 
 // The SSF3 mini-game's keys: its own section on the Keybinds page, separate from the
 // Soldat controls above, so WASD and the mouse buttons can move and attack in SSF3 while
-// the game's own keys stay as they are. Two keys per action: Soldat-style movement on
-// WASD and the arrows, and the mouse for the powers (LMB light, RMB heavy, MMB secondary,
-// M4 block), with the old J/K/U/L as the alternates.
+// the game's own keys stay as they are. Soldat-style: WASD/arrows move and jump, the
+// mouse aims, LMB light, RMB the jet (flips, glide, jet roll), MMB secondary, M4 heavy,
+// M5 block, X prone/superman, with J/K/U/L and Shift as the keyboard alternates. Prone
+// has one default key (X); everything is rebindable like the game's own keys.
 @(rodata)
 SSF3_DEFAULT_BINDS := [?][2]string {
 	{"a", "+ssf3_left"},
@@ -568,12 +569,15 @@ SSF3_DEFAULT_BINDS := [?][2]string {
 	{"downarrow", "+ssf3_crouch"},
 	{"mouse1", "+ssf3_light"},
 	{"j", "+ssf3_light"},
-	{"mouse2", "+ssf3_heavy"},
-	{"k", "+ssf3_heavy"},
-	{"mouse4", "+ssf3_block"},
-	{"l", "+ssf3_block"},
+	{"mouse2", "+ssf3_jet"},
+	{"shift", "+ssf3_jet"},
 	{"mouse3", "+ssf3_secondary"},
 	{"u", "+ssf3_secondary"},
+	{"mouse4", "+ssf3_heavy"},
+	{"k", "+ssf3_heavy"},
+	{"mouse5", "+ssf3_block"},
+	{"l", "+ssf3_block"},
+	{"x", "+ssf3_prone"},
 }
 
 
@@ -598,7 +602,9 @@ client_config_load :: proc(path: string, old_path := "") -> ^Client_Config {
 		if unbound do log.infof("%s: vsync is the graphics menu's alone now, its key let go (F4 takes the screenshot)", path)
 		dropped_keys := settings_unbound(config)
 		if dropped_keys do log.infof("%s: the keys that toggled the frame rate or the player names let go: they are the Settings page's", path)
-		if from != path || carried || unbound || dropped_keys do client_config_save(config, path)
+		ssf3_carried := ssf3_binds_carried(from, config)
+		if ssf3_carried do log.infof("%s: the SSF3 keys moved to the jet layout (LMB light, RMB jet, MMB secondary, M4 heavy, M5 block, X prone)", path)
+		if from != path || carried || unbound || dropped_keys || ssf3_carried do client_config_save(config, path)
 		if dropped > 0 {
 			config.problem = fmt.aprintf("%d settings weren't understood and are at their defaults; the file as it was is %s.bak", dropped, from, allocator = arena)
 		}
@@ -631,6 +637,44 @@ mod_carried :: proc(path: string, config: ^Client_Config) -> bool {
 	config.graphics.mods = mods
 	log.infof("%s: the mod %s is the first of graphics.mods now", path, name)
 	return true
+}
+
+// The SSF3 keys of a config from before the jet layout (v0.40 and earlier): it has an
+// ssf3_binds map but neither +ssf3_jet nor +ssf3_prone in its file. The old mouse defaults
+// move to the new layout (M2 heavy becomes M4 heavy, M4 block becomes M5 block, M2 the
+// jet) and the new commands' keys are added where nothing is bound, keeping any custom
+// bind. True when the file had no jet layout and was migrated.
+@(private = "file")
+ssf3_binds_carried :: proc(from: string, config: ^Client_Config) -> bool {
+	raw := utils.read_file(from, context.temp_allocator) or_return
+	text := string(raw)
+	if !strings.contains(text, "ssf3_binds") do return false
+	if strings.contains(text, "+ssf3_jet") || strings.contains(text, "+ssf3_prone") do return false
+	binds := &config.ssf3_binds
+	// The old defaults move to the new places (a custom key elsewhere is left alone).
+	if binds["mouse2"] == "+ssf3_heavy" do binds["mouse2"] = "+ssf3_jet"
+	if binds["mouse4"] == "+ssf3_block" do binds["mouse4"] = "+ssf3_heavy"
+	// Add the new commands and keys where nothing is bound yet; a key the player left
+	// empty is free to take its default back.
+	for entry in ([5][2]string{
+		{"mouse5", "+ssf3_block"},
+		{"shift", "+ssf3_jet"},
+		{"x", "+ssf3_prone"},
+		{"mouse2", "+ssf3_jet"},
+		{"mouse4", "+ssf3_heavy"},
+	}) {
+		key, command := entry[0], entry[1]
+		if ssf3_bind_has(binds, command) do continue
+		if current, ok := binds[key]; ok && current != "" do continue
+		binds[key] = command
+	}
+	return true
+}
+
+@(private = "file")
+ssf3_bind_has :: proc(binds: ^map[string]string, command: string) -> bool {
+	for _, bound in binds do if bound == command do return true
+	return false
 }
 
 // A lobby address of a config read, moved to LOBBY_URL if it is still the old lobby's

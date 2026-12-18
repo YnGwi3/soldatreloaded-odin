@@ -77,6 +77,7 @@ Fighter_Pose :: enum {
 	KO,
 	Roll,   // a Soldat roll: tucked round on the ground
 	Cannon, // an airborne cannonball: the roll tumbling through the air
+	Prone,  // lying prone, or the airborne superman glide
 }
 
 // A fighter in the SSF3 overlay: the same gostek preview as the menu's, in a fighting
@@ -84,7 +85,7 @@ Fighter_Pose :: enum {
 // `frame` the 1-based animation frame (clamped to the animation's own frames). The
 // caller sets the weapon to fists (dress.primary = .Punch) so it stands empty-handed.
 // `spin`, in radians, turns the whole figure about its middle (a cannonball's tumble).
-draw_fighter_preview :: proc(preview: ^Preview, dress: Dress, at: [2]f32, scale: f32, facing_left: bool, pose: Fighter_Pose, frame: i32, spin := f32(0)) {
+draw_fighter_preview :: proc(preview: ^Preview, dress: Dress, at: [2]f32, scale: f32, facing_left: bool, pose: Fighter_Pose, frame: i32, spin := f32(0), airborne := false) {
 	if preview.animations == nil do return
 	legs, body: res.Animation_Id = .Stand, .Stand
 	legs_frame, body_frame: i32 = 1, 1
@@ -115,6 +116,10 @@ draw_fighter_preview :: proc(preview: ^Preview, dress: Dress, at: [2]f32, scale:
 	case .Cannon:
 		// The same tumble in the air; the caller adds the flip's spin and speed trail.
 		legs, legs_frame, body, body_frame, grounded = .Roll, frame, .Roll, frame, false
+	case .Prone:
+		// Soldat's prone pose: flat on the ground, or the superman glide in the air.
+		legs, legs_frame, body, body_frame, stance = .Prone, 26, .Prone, 26, .Prone
+		grounded = !airborne
 	}
 	// one frame past the animation's own end would index a frame it has not got
 	legs_frame = clamp(legs_frame, 1, preview.animations[legs].frame_count)

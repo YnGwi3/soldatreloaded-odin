@@ -800,11 +800,11 @@ maybe_tags :: proc(t: ^testing.T) {
 	}
 }
 
-// Wire 24: the .Practice action and Msg_SSF3_State.practice round-trip, including the
+// Wire 25: the .Practice action and Msg_SSF3_State.practice round-trip, including the
 // Training Dummy challenger (slot SSF3_NO_SLOT) and practice=false.
 @(test)
 ssf3_practice_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 24)
+	testing.expect_value(t, net.VERSION, 25)
 	buf: [net.MTU]u8
 
 	action := net.Msg_SSF3_Action{action = .Practice, fighter = .Dhalsim}
@@ -842,4 +842,66 @@ ssf3_practice_wire :: proc(t: ^testing.T) {
 		testing.expect_value(t, heard.challenger.slot, u8(net.SSF3_NO_SLOT))
 		testing.expect_value(t, utils.short_string_text(&heard.challenger.name), "Training Dummy")
 	}
+}
+
+// Wire 25: Msg_SSF3_Input.extra (jet/prone bits), SSF3_Fighter_State.Prone and the
+// per-fighter frame.jetting flag round-trip.
+@(test)
+ssf3_jet_wire :: proc(t: ^testing.T) {
+	testing.expect_value(t, net.VERSION, 25)
+	testing.expect_value(t, net.SSF3_INPUT_JET, u8(1 << 0))
+	testing.expect_value(t, net.SSF3_INPUT_PRONE, u8(1 << 1))
+	buf: [net.MTU]u8
+
+	input := net.Msg_SSF3_Input{
+		dir     = net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_AIM_LEFT,
+		buttons = net.SSF3_INPUT_LIGHT,
+		extra   = net.SSF3_INPUT_JET | net.SSF3_INPUT_PRONE,
+	}
+	bytes := net.build(buf[:], .SSF3_Input, net.msg_ssf3_input, &input)
+	testing.expect(t, bytes != nil)
+	b := net.buffer_reader(bytes)
+	kind: net.Msg_Kind
+	heard_input: net.Msg_SSF3_Input
+	net.msg_kind(&b, &kind)
+	net.msg_ssf3_input(&b, &heard_input)
+	testing.expect(t, net.buffer_done(&b))
+	testing.expect_value(t, kind, net.Msg_Kind.SSF3_Input)
+	testing.expect(t, heard_input == input, "the extra jet/prone bits came through the wire")
+	testing.expect_value(t, heard_input.extra, net.SSF3_INPUT_JET | net.SSF3_INPUT_PRONE)
+
+	frame: net.Msg_SSF3_Frame
+	frame.phase = .Fighting
+	frame.round = 1
+	frame.timer_ticks = u16(3600)
+	frame.fighters[0].slot = 0
+	frame.fighters[0].character = .Ryu
+	frame.fighters[0].state = .Cannon
+	frame.fighters[0].jetting = true
+	frame.fighters[0].health = 100
+	frame.fighters[0].x = 900.5
+	frame.fighters[0].y = 42.25
+	frame.fighters[1].slot = 1
+	frame.fighters[1].character = .Ken
+	frame.fighters[1].state = .Prone
+	frame.fighters[1].jetting = true
+	frame.fighters[1].health = 100
+	frame.fighters[1].x = 1400.0
+	frame.fighters[1].y = 20.0
+	frame.fighters[1].inverse = false
+	bytes = net.build(buf[:], .SSF3_Frame, net.msg_ssf3_frame, &frame)
+	testing.expect(t, bytes != nil)
+	b = net.buffer_reader(bytes)
+	heard_frame: net.Msg_SSF3_Frame
+	net.msg_kind(&b, &kind)
+	net.msg_ssf3_frame(&b, &heard_frame)
+	testing.expect(t, net.buffer_done(&b))
+	testing.expect_value(t, kind, net.Msg_Kind.SSF3_Frame)
+	testing.expect(t, heard_frame == frame, "the Prone/jetting frame came through the wire")
+	testing.expect_value(t, heard_frame.fighters[0].state, net.SSF3_Fighter_State.Cannon)
+	testing.expect_value(t, heard_frame.fighters[0].jetting, true)
+	testing.expect_value(t, heard_frame.fighters[1].state, net.SSF3_Fighter_State.Prone)
+	testing.expect_value(t, heard_frame.fighters[1].jetting, true)
+	// Prone is appended right after Cannon in the state enum.
+	testing.expect_value(t, u8(net.SSF3_Fighter_State.Prone), u8(net.SSF3_Fighter_State.Cannon) + 1)
 }

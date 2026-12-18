@@ -22,25 +22,30 @@ import "../ui"
 // SSF3, the gather waiting room's 1v1 fighting minigame, on the client:
 //
 //   - The full-screen fighting overlay, drawn instead of the HUD and the gather panel
-//     while the server says SSF3 is active. Behind the fight is the Ash-centre playfield:
-//     one 4:3 picture of the real Ash map's middle (data/ssf3/ash_center.png, rendered by
-//     scripts/render_ssf3_ash.py from ctf_Ash.polywonks), drawn full-screen/cover with a
-//     light tint, warm/cool glows and the HUD/controls bands. It is always Ash centre,
-//     whatever map the waiting room is playing, and does not use the minimap. The stage is
-//     the whole width (server x 0..2000, heights up to 800) with the fighters' ground on
-//     the picture's central ground near the bottom and the controls overlaid on the lower
-//     edge. No jets: Soldat movement with the SSF3 section's own keys.
+//     while the server says SSF3 is active. Behind the fight is the supplied Soldat map
+//     image (data/ssf3/background.png: the beach huts, tree, people and wooden deck),
+//     drawn full-height/cover-cropped, horizontally centred, with the deck's feet line on
+//     the fighters' floor; a light tint, warm/cool glows and the HUD/controls bands keep
+//     it readable. It is always this image, whatever map the waiting room is playing, and
+//     does not use the minimap. The stage is the whole width (server x 0..2000, heights up
+//     to 800) with the controls overlaid on the lower edge. SSF3 movement is 1:1 Soldat
+//     guided by the jet button (no fuel): run, jumps (full/half/aborted/side/back), rolls
+//     and jet rolls, backflips/cannonballs and the inverse landing, prone/superman glide,
+//     all with the SSF3 section's own keys and mouse aim.
 //   - The two fighters' gosteks on that stage (from Msg_SSF3_Frame's positions): Soldat
-//     movement (run, hold-W jump, crouch, roll, air cannonball with an inverse landing),
-//     the U secondary power, hit/block flashes, projectiles, power cooldown, health and
+//     movement (1:1 Soldat-guide, driven by the jet button with no fuel: run, full/half/
+//     aborted/side/back jumps, rolls/jet rolls/hard rolls, air backflips and cannonballs
+//     with the inverse landing, prone and the superman glide; jet flames while the jet
+//     fires), the U secondary power, hit/block flashes, projectiles, power cooldown, health and
 //     round wins, names and fighter names, timer/countdown, combo counter, round and
 //     match results with MMR, the challenger queue, the fighter picker and the JOIN
 //     CHALLENGER QUEUE / LEAVE SSF3 buttons.
 //   - While SSF3 is active the ordinary Soldat gameplay input is gated: keys go to the
 //     fight from the SSF3 section of the Keybinds page (config.ssf3_binds; by default WASD
-//     and arrows move/jump/crouch, LMB light, RMB heavy, MMB secondary, M4 block, with
-//     J/K/U/L as alternates; sent every tick as Msg_SSF3_Input to the server, never
-//     positions), and nothing shoots or votes. The mouse cursor's side of the fighter is
+//     and arrows move/jump/crouch, LMB light, RMB jet, MMB secondary, M4 heavy, M5 block,
+//     X prone, with J/K/U/L and Shift as alternates; sent every tick as Msg_SSF3_Input to
+//     the server, never positions), and nothing shoots or votes. The jet and prone held
+//     bits go in the input's extra bits. The mouse cursor's side of the fighter is
 //     sent as the aim bits, so Soldat-style mouse aim turns the fighter; over the fighter
 //     the server's auto-facing stands. Chat still works over the overlay (T public, Y
 //     team, / command; the prompt has the keys and the fight input goes neutral while
@@ -49,7 +54,7 @@ import "../ui"
 //     Dummy (PRACTICE / STOP PRACTICE; no rating, no round end, a KO resets both). The
 //     picker stays open for the champion during practice; the top shows PRACTICE instead
 //     of the clock and the dummy side reads Training Dummy. A real player joining ends
-//     practice and starts a rated match. The Ash-centre stage stays the same.
+//     practice and starts a rated match. The Soldat deck stage stays the same.
 //   - A gather-queue strip under the top HUD says where the public queue stands (the
 //     mini-game ends when a gather starts at 6); recent chat lines and the prompt draw
 //     over the arena and controls.
@@ -70,40 +75,41 @@ SSF3_CHIP_H :: f32(34)
 SSF3_CHIP_GAP :: f32(4)
 SSF3_POWER_W :: f32(98)
 SSF3_POWER_H :: f32(19)
-// The SSF3 stage's playfield: the centre of the real Ash map, rendered offline from
-// ctf_Ash.polywonks to one 1600x1200 (4:3) picture by scripts/render_ssf3_ash.py. Its
-// ground is at ~79% of the height, matching the fighters' floor (SSF3_GROUND_Y 380 of
-// 480); the whole picture fills the view and the fighters stay on the same stage. Always
-// Ash centre, whatever map the waiting room is playing.
-SSF3_ASH_PLAYFIELD :: "data/ssf3/ash_center.png"
-SSF3_ASH_GROUND :: f32(0.79)           // the map ground's place in the picture, top to bottom
-SSF3_AIM_DEADZONE :: f32(6)            // cursor units either side of the fighter that leave auto-facing
+// The SSF3 stage's backdrop: the supplied Soldat map image (1926x686) with the beach huts,
+// tree, crowd and wooden deck. The characters' feet/deck line is around 505 of the 686
+// pixels (SSF3_BG_FEET). The picture is drawn full-height/cover, horizontally centred,
+// scaled so that line lands on the fighters' floor (SSF3_GROUND_Y 380 of 480): drawn
+// SSF3_BG_HEIGHT units tall, its top sits a little above the view and the bottom of the
+// deck is cropped, with no gaps. Always this image, whatever the waiting room's map.
+SSF3_BG_IMAGE :: "data/ssf3/background.png"
+SSF3_BG_FEET :: f32(505.0 / 686.0) // the deck/feet line in the image, top to bottom
+SSF3_BG_HEIGHT :: f32(520)         // drawn height in view units (feet at ~382.8 -> ground 380)
+SSF3_AIM_DEADZONE :: f32(6)        // cursor units either side of the fighter that leave auto-facing
 
-// The Ash playfield picture, loaded once on the first SSF3 frame and kept for the
-// session; none (id 0) when the picture is missing, and the backdrop falls back to the
-// night gradient.
+// The backdrop picture, loaded once on the first SSF3 frame and kept for the session; none
+// (id 0) when the picture is missing, and the backdrop falls back to the night gradient.
 @(private = "file")
-ssf3_ash_texture: rl.Texture2D
+ssf3_bg_texture: rl.Texture2D
 @(private = "file")
-ssf3_ash_loaded: bool
+ssf3_bg_loaded: bool
 
 @(private = "file")
-ssf3_ash_playfield :: proc() -> rl.Texture2D {
-	if !ssf3_ash_loaded {
-		ssf3_ash_loaded = true
-		image := rl.LoadImage(SSF3_ASH_PLAYFIELD)
+ssf3_background_texture :: proc() -> rl.Texture2D {
+	if !ssf3_bg_loaded {
+		ssf3_bg_loaded = true
+		image := rl.LoadImage(SSF3_BG_IMAGE)
 		if image.data != nil {
 			tex := rl.LoadTextureFromImage(image)
 			rl.UnloadImage(image)
 			if tex.id != 0 {
-				rl.GenTextureMipmaps(&tex) // the picture is drawn at 640..1280 wide from 1600
+				rl.GenTextureMipmaps(&tex) // drawn at 640..1280 wide from 1926
 				rl.SetTextureFilter(tex, .TRILINEAR)
 				rl.SetTextureWrap(tex, .CLAMP)
-				ssf3_ash_texture = tex
+				ssf3_bg_texture = tex
 			}
 		}
 	}
-	return ssf3_ash_texture
+	return ssf3_bg_texture
 }
 
 // The overlay's own lettering, on top of the ui's styles.
@@ -202,9 +208,9 @@ ssf3_aim :: proc(match: ^Match, n: ^online.Line) -> (left, right: bool) {
 
 // The fighting keys held this tick, from the SSF3 section of the Keybinds page
 // (config.ssf3_binds): Soldat movement on WASD and the arrows, the powers on the mouse
-// (LMB light, RMB heavy, MMB secondary, M4 block) and their keyboard alternates, or
-// whatever the player bound. Plus the mouse's aim side of the fighter.
-ssf3_read_keys :: proc(match: ^Match, n: ^online.Line) -> (dir, buttons: u8) {
+// (LMB light, RMB jet, MMB secondary, M4 heavy, M5 block), prone on X and the keyboard
+// alternates, or whatever the player bound. Plus the mouse's aim side of the fighter.
+ssf3_read_keys :: proc(match: ^Match, n: ^online.Line) -> (dir, buttons, extra: u8) {
 	binds := match.config.ssf3_binds
 	aim_left, aim_right := ssf3_aim(match, n)
 	return online.ssf3_input_bits(
@@ -216,6 +222,8 @@ ssf3_read_keys :: proc(match: ^Match, n: ^online.Line) -> (dir, buttons: u8) {
 		input.bound_down(binds, "+ssf3_heavy"),
 		input.bound_down(binds, "+ssf3_block"),
 		input.bound_down(binds, "+ssf3_secondary"),
+		input.bound_down(binds, "+ssf3_jet"),
+		input.bound_down(binds, "+ssf3_prone"),
 		aim_left,
 		aim_right,
 	)
@@ -237,11 +245,11 @@ ssf3_tick :: proc(match: ^Match) {
 	}
 	slot := u8(match.me)
 	if slot != n.ssf3.champion.slot && slot != n.ssf3.challenger.slot do return
-	dir, buttons: u8
+	dir, buttons, extra: u8
 	if !match.in_settings && .Escape not_in match.hud.menus.open && !prompt_up(match) && !match.input.clicked {
-		dir, buttons = ssf3_read_keys(match, n)
+		dir, buttons, extra = ssf3_read_keys(match, n)
 	}
-	online.line_ssf3_input(n, dir, buttons)
+	online.line_ssf3_input(n, dir, buttons, extra)
 }
 
 // The keys read while SSF3 owns the screen: the chat prompt's while a line is typed, the
@@ -604,6 +612,9 @@ ssf3_pose_of :: proc(f: ^net.SSF3_Fighter_Frame, seconds: f32) -> (pose: draw.Fi
 	case .Cannon:
 		// Airborne tumble: a fast roll cycle, the caller adds the flip's spin.
 		return .Cannon, i32(1 + int(seconds * 44) % 20)
+	case .Prone:
+		// Soldat's prone pose: lying/crawling, or the superman glide with the jet firing.
+		return .Prone, i32(26)
 	case .Attack:
 		if f.attack == .Secondary {
 			switch f.character {
@@ -692,6 +703,35 @@ ssf3_draw_button :: proc(u: ^ui.Ui, b: Ssf3_Box, label: string, primary, enabled
 	ssf3_text_mid(u, ui.BOLD, label, b.x + b.w / 2, b.y + (b.h - ui.height_of(u, ui.BOLD)) / 2, ui.TEXT if primary else text)
 }
 
+// One tongue of the jet's exhaust: a flame pointing along `dx, dy` (unit-ish), wide at
+// the nozzle and fading to nothing at the tip, flickering; the caller layers the glow and
+// the second tongue. Sizes are view units.
+@(private = "file")
+ssf3_jet_flame :: proc(u: ^ui.Ui, x, y, dx, dy, length, width: f32, seconds: f32, seed: f32, dir: f32) {
+	flick := 0.80 + 0.20 * abs(math.sin(seconds * 38 + seed))
+	l := length * flick
+	px, py := -dy, dx // across the flame
+	// outer: orange, fading at the tip
+	ui.quad(u,
+		{{x + px * width, y + py * width}, {x - px * width, y - py * width},
+		 {x + dx * l - px * width * 0.28, y + dy * l - py * width * 0.28}, {x + dx * l + px * width * 0.28, y + dy * l + py * width * 0.28}},
+		{{255, 190, 96, 225}, {255, 148, 58, 225}, {255, 92, 34, 0}, {255, 108, 42, 0}})
+	// inner: the hot white-yellow core, shorter
+	li := l * 0.56
+	wi := width * 0.52
+	ui.quad(u,
+		{{x + px * wi, y + py * wi}, {x - px * wi, y - py * wi},
+		 {x + dx * li - px * wi * 0.2, y + dy * li - py * wi * 0.2}, {x + dx * li + px * wi * 0.2, y + dy * li + py * wi * 0.2}},
+		{{255, 248, 220, 245}, {255, 218, 148, 235}, {255, 188, 96, 0}, {255, 166, 68, 0}})
+	// a couple of sparks thrown back along the exhaust
+	for k in 0 ..< 2 {
+		t := f32(k + 1) * 0.5
+		sx_ := x + dx * l * (0.8 + t * 0.7) + px * width * (0.7 - t) * dir
+		sy_ := y + dy * l * (0.8 + t * 0.7) + py * width * (0.7 - t) * dir
+		ui.circle(u, sx_, sy_, 1.8 - t * 0.6, {255, 214, 140, u8(190 - t * 90)})
+	}
+}
+
 // One fighter on the stage: shadow and trails, the gostek in its pose, the hit or block
 // reaction, the U power's effect and the inverse cannonball's gold flash. The server
 // owns positions; the lunge, lift and spin are only the animation.
@@ -720,6 +760,8 @@ ssf3_draw_fighter :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, ff: ^net.SS
 		lunge = 4
 	} else if ff.state == .Cannon {
 		spin = dir * (1.2 + seconds * 20) // the cannonball's air flip
+	} else if ff.state == .Prone {
+		// prone/crawl/superman: the server's x/y, the low prone pose
 	} else if ff.state == .Hit || ff.hitstun > 0 {
 		lunge = -6
 	}
@@ -733,8 +775,10 @@ ssf3_draw_fighter :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, ff: ^net.SS
 
 	hit := ff.state == .Hit || ff.hitstun > 0
 	guard := ff.state == .Block || ff.blocking
+	jetting := ff.jetting
 
-	// Soldat's movement: the roll's low speed lines and dust, the cannonball's air trail.
+	// Soldat's movement: the roll's low speed lines and dust, the cannonball's air trail,
+	// the superman glide's own streaks, and the jet's flames while the jet is firing.
 	if ff.state == .Roll {
 		for i in 0 ..< 3 {
 			yy := sy - 12 - f32(i) * 9
@@ -749,6 +793,45 @@ ssf3_draw_fighter :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, ff: ^net.SS
 			ui.line(u, {xi, yy}, {xi - dir * 16, yy}, 2.6, {196, 224, 255, u8(124 - i * 28)})
 		}
 		ui.glow(u, sx - dir * 12, sy - l.fig_h * 0.5, 38, {150, 200, 255, 74})
+	} else if ff.state == .Prone && jetting {
+		// the superman glide: flat speed lines trailing behind the prone body
+		for i in 0 ..< 3 {
+			yy := sy - 10 - f32(i) * 7
+			xi := sx - dir * (34 + f32(i) * 15)
+			ui.line(u, {xi, yy}, {xi - dir * 20, yy}, 2.4, {214, 232, 255, u8(112 - i * 28)})
+		}
+	}
+	if jetting {
+		// The jet's exhaust under the feet (standing/jumping), or behind the fighter while
+		// rolling, tumbling or gliding. No fuel gauge: the jet is only a held trigger.
+		jx, jy := sx - dir * 2, sy - 4
+		dx, dy, jl, jw: f32 = -dir * 0.24, 0.97, 20, 7
+		switch ff.state {
+		case .Roll:
+			jx, jy = sx - dir * 16, sy - 10
+			dx, dy, jl = -dir * 0.85, 0.55, 24
+		case .Cannon:
+			jx, jy = sx - dir * 10, sy - l.fig_h * 0.46
+			dx, dy, jl = -dir * 0.72, 0.42, 28
+		case .Prone:
+			jx, jy = sx - dir * 26, sy - 12
+			dx, dy, jl = -dir * 0.94, 0.34, 30
+		case .Jump:
+			jx, jy = sx - dir * 3, sy - 6
+			dx, dy, jl = -dir * 0.22, 0.97, 22
+		case .Idle, .Walk, .Crouch, .Attack, .Block, .Hit, .KO:
+			jx, jy = sx - dir * 2, sy - 4
+			dx, dy, jl = -dir * 0.24, 0.97, 18
+		}
+		length := math.sqrt_f32(dx * dx + dy * dy)
+		if length > 0 {
+			dx /= length
+			dy /= length
+		}
+		ui.glow(u, jx, jy, 36, {255, 158, 72, 116})
+		ssf3_jet_flame(u, jx + jy * 5, jy - jx * 5, dx - 0.14 * dir, dy + 0.1, jl * 0.72, jw * 0.6, seconds, 1.9, -1)
+		ssf3_jet_flame(u, jx - jy * 5, jy + jx * 5, dx + 0.14 * dir, dy + 0.1, jl * 0.72, jw * 0.6, seconds, 4.2, 1)
+		ssf3_jet_flame(u, jx, jy, dx, dy, jl, jw, seconds, 0.6, 1)
 	}
 
 	if ff.inverse {
@@ -766,7 +849,8 @@ ssf3_draw_fighter :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, ff: ^net.SS
 	if match.honour_previewed && match.honour_preview.animations != nil {
 		at := [2]f32{u.origin.x + sx * u.scale, u.origin.y + sy * u.scale}
 		rlgl.PushMatrix()
-		draw.draw_fighter_preview(&match.honour_preview, ssf3_dress(match, ff.slot), at, l.fig_scale * u.scale, ff.facing_left, pose, frame, spin)
+		airborne := ff.state == .Prone && (jetting || ff.y > 4)
+		draw.draw_fighter_preview(&match.honour_preview, ssf3_dress(match, ff.slot), at, l.fig_scale * u.scale, ff.facing_left, pose, frame, spin, airborne)
 		rlgl.PopMatrix()
 		rlgl.DisableBackfaceCulling() // the overlay's shapes are wound either way
 	}
@@ -1143,6 +1227,15 @@ ssf3_bind_pair :: proc(config: ^res.Client_Config, command: string) -> string {
 	return fmt.tprintf("%s/%s", ssf3_key_text(keys[0]), ssf3_key_text(keys[1]))
 }
 
+// The primary (first) key bound to `command`, for the compact controls help line; "-"
+// when nothing is bound. The Keybinds page shows both keys.
+@(private = "file")
+ssf3_bind_first :: proc(config: ^res.Client_Config, command: string) -> string {
+	keys := input.binds_of(config.ssf3_binds, res.SSF3_DEFAULT_BINDS[:], command)
+	if keys[0] == "" do return "-"
+	return ssf3_key_text(keys[0])
+}
+
 @(private = "file")
 ssf3_draw_controls :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, state: ^net.Msg_SSF3_State) {
 	view_w := l.w
@@ -1196,62 +1289,52 @@ ssf3_draw_controls :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, state: ^ne
 	// and secondary names are on its card above, with the selected fighter's special and
 	// keys on its line.
 	config := match.config
-	help1 := fmt.tprintf("Move %s, %s · Jump %s · Crouch/roll/cannon %s · Light %s · Heavy %s · Block %s · Secondary %s · mouse aims",
-		ssf3_bind_pair(config, "+ssf3_left"), ssf3_bind_pair(config, "+ssf3_right"), ssf3_bind_pair(config, "+ssf3_jump"),
-		ssf3_bind_pair(config, "+ssf3_crouch"), ssf3_bind_pair(config, "+ssf3_light"), ssf3_bind_pair(config, "+ssf3_heavy"),
-		ssf3_bind_pair(config, "+ssf3_block"), ssf3_bind_pair(config, "+ssf3_secondary"))
-	help2 := "No jets · Mouse aims · Roll: hold crouch while moving · Cannonball: jump, release jump, press crouch in air · Inverse: land facing your foe = momentum bonus"
+	help1 := fmt.tprintf("Move %s/%s · Jump %s · Crouch %s · Jet %s · Prone %s · Light %s · Heavy %s · Block %s · Secondary %s · mouse aims",
+		ssf3_bind_first(config, "+ssf3_left"), ssf3_bind_first(config, "+ssf3_right"), ssf3_bind_first(config, "+ssf3_jump"),
+		ssf3_bind_first(config, "+ssf3_crouch"), ssf3_bind_first(config, "+ssf3_jet"), ssf3_bind_first(config, "+ssf3_prone"),
+		ssf3_bind_first(config, "+ssf3_light"), ssf3_bind_first(config, "+ssf3_heavy"), ssf3_bind_first(config, "+ssf3_block"),
+		ssf3_bind_first(config, "+ssf3_secondary"))
+	help2 := "No fuel · hold W high / tap short · Jet: air backflip or cannonball, roll + jet = jet roll, prone + jet = superman · inverse landing = momentum bonus"
 	help3 := "Chat: T public · Y team · / command · Enter sends · Esc closes the prompt · chat pauses the fight while typing"
-	help4 := "Ash centre stage · practice vs the Training Dummy (no rating) · pick a fighter above · gather at 6 ends SSF3"
+	help4 := "Soldat deck stage · practice vs the Training Dummy (no rating) · pick a fighter above · gather at 6 ends SSF3"
 	for line, i in ([4]string{help1, help2, help3, help4}) {
 		ui.write(u, SSF3_HELP, ssf3_fit(u, SSF3_HELP, line, view_w - 2 * SSF3_MARGIN), {SSF3_MARGIN, 437 + f32(i) * 10}, ui.MUTED if i < 2 else ui.FAINT)
 	}
 }
 
-// The backdrop: the Ash-centre playfield, the real map's middle rendered as one 4:3
-// picture (SSF3_ASH_PLAYFIELD), drawn full-screen/cover in its own premultiplied flush
-// behind the fighters. At 4:3 it fills the view exactly and its ground sits at ~79% of
-// the height, on the fighters' floor line; at wider aspects the picture covers the view
-// and is cropped vertically with the ground kept at that same line (so the map's central
-// ground stays under the fighters' feet). A light dark tint, warm/cool glows and the
-// top/strip and controls bands keep the HUD and controls readable while the map stays
-// recognizable. Without the picture, the night gradient stands in for it. It no longer
-// depends on the waiting room's map or the minimap.
+// The backdrop: the supplied Soldat map image (SSF3_BG_IMAGE), drawn full-height/cover
+// in its own premultiplied flush behind the fighters. It is horizontally centred and
+// scaled so the picture's deck/feet line (SSF3_BG_FEET of its height) lands on the
+// fighters' floor line (SSF3_GROUND_Y): the drawn height is SSF3_BG_HEIGHT view units
+// (520), so the top is a couple of units above the view and the bottom of the deck is
+// cropped, with no gaps at any aspect (a very wide view widens the cover instead,
+// keeping the same ground line). A light dark tint, warm/cool glows and the top/strip and
+// controls bands keep the HUD and controls readable while the map stays recognizable.
+// Without the picture, the night gradient stands in for it. It does not depend on the
+// waiting room's map or the minimap; it is always this image.
 @(private = "file")
 ssf3_draw_backdrop :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout) {
-	_ = match // the playfield is always Ash centre, not the current map
+	_ = match // the backdrop is always the supplied Soldat map image
 	view_w := l.w
 	view_h := f32(ui.VIEW_HEIGHT)
-	tex := ssf3_ash_playfield()
+	tex := ssf3_background_texture()
 	if tex.id != 0 {
 		img_aspect := f32(tex.width) / f32(tex.height)
-		view_aspect := view_w / view_h
-		u0, v0, u1, v1: f32
-		if view_aspect >= img_aspect {
-			// Cover: the picture spans the view's width, taller than the view; crop the top
-			// and bottom so its ground stays on the fighters' floor line.
-			img_h := view_w / img_aspect
-			extra := img_h - view_h
-			top := l.ground_y - SSF3_ASH_GROUND * img_h // view y where the picture's top goes
-			top = clamp(top, -extra, 0)
-			v0 = -top / img_h
-			v1 = v0 + view_h / img_h
-			u0, u1 = 0, 1
-		} else {
-			// Narrower than 4:3: the picture spans the height, cropped evenly at the sides.
-			img_w := view_h * img_aspect
-			extra := img_w - view_w
-			u0 = (extra / 2) / img_w
-			u1 = u0 + view_w / img_w
-			v0, v1 = 0, 1
-		}
-		corners := [4][2]f32{{0, 0}, {view_w, 0}, {view_w, view_h}, {0, view_h}}
+		// Full-height cover: tall enough that the deck line can sit on the floor without
+		// leaving a gap at the top or bottom; wider views widen the cover too.
+		draw_h := max(SSF3_BG_HEIGHT, view_w / img_aspect)
+		draw_w := draw_h * img_aspect
+		x0 := (view_w - draw_w) / 2
+		y0 := l.ground_y - SSF3_BG_FEET * draw_h // the deck/feet line goes on the floor
+		if y0 > 0 do y0 = 0
+		if y0 + draw_h < view_h do y0 = view_h - draw_h
+		corners := [4][2]f32{{x0, y0}, {x0 + draw_w, y0}, {x0 + draw_w, y0 + draw_h}, {x0, y0 + draw_h}}
 		for &c in corners do c *= u.scale
 		image := draw.Atlas_Image{texture = tex, uv = {0, 0}, uv_size = {1, 1}}
 		tint := utils.Rgba{255, 255, 255, 255}
-		rlgl.DrawRenderBatchActive() // whatever the world left, before the playfield's own flush
+		rlgl.DrawRenderBatchActive() // whatever the world left, before the picture's own flush
 		rl.BeginBlendMode(.ALPHA_PREMULTIPLY)
-		draw.draw_quad(image, corners, {{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}}, {tint, tint, tint, tint})
+		draw.draw_quad(image, corners, {{0, 0}, {1, 0}, {1, 1}, {0, 1}}, {tint, tint, tint, tint})
 		rlgl.DrawRenderBatchActive()
 		rl.EndBlendMode()
 	} else {
@@ -1268,7 +1351,7 @@ ssf3_draw_backdrop :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout) {
 	ui.rect(u, 0, 340, view_w, view_h, {6, 8, 14, 118})
 
 	// The arena floor and its edges: the stage is the whole width, x 0..2000, and the
-	// floor line sits on the Ash playfield's central ground.
+	// floor line sits on the deck the supplied map's characters stand on.
 	ui.rect(u, 0, l.ground_y, view_w, l.ground_y + 2, {255, 255, 255, 46})
 	ui.rect(u, l.stage_x0, SSF3_ARENA_TOP, l.stage_x0 + 2, l.ground_y, {255, 255, 255, 24})
 	ui.rect(u, l.stage_x1 - 2, SSF3_ARENA_TOP, l.stage_x1, l.ground_y, {255, 255, 255, 24})
