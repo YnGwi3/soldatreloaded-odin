@@ -21,7 +21,13 @@ line_poll :: proc(sv: ^Server) {
 			leave(sv, e.peer)
 		case .Message:
 			slot, known := slot_of(sv, e.peer)
-			if known do sv.players[slot].messages += 1
+			// The per-tick streams are not flooding: a client's state (60/s), voice
+			// frames (up to 50/s) and SSF3 input (60/s while fighting) are expected
+			// traffic. Counting them pushed an ordinary voice call or SSF3 fight past
+			// the 120/s flood limit and got the player kicked for flooding.
+			if known && e.msg != .Client_State && e.msg != .Voice && e.msg != .SSF3_Input {
+				sv.players[slot].messages += 1
+			}
 			switch {
 			case e.msg == .Hello:        hello(sv, e.peer, &e)
 			case !known:                 deny(sv, e.peer, "no Hello first") // the rest is for players

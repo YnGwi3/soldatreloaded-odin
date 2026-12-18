@@ -50,9 +50,17 @@ voice_receive :: proc(sv: ^Server, slot: game.Soldier_Id, e: ^net.Event) {
 	kind: net.Msg_Kind
 	m: net.Msg_Voice
 	net.msg_kind(&b, &kind)
-	if kind != .Voice do return
+	// Valid voice frames are a per-tick stream and are not flooding; malformed voice
+	// frames still count, so a sprained or hostile sender is seen by the flood check.
+	if kind != .Voice {
+		sv.players[slot].messages += 1
+		return
+	}
 	net.msg_voice(&b, &m)
-	if !net.buffer_done(&b) do return
+	if !net.buffer_done(&b) {
+		sv.players[slot].messages += 1
+		return
+	}
 	m.slot = u8(slot) // whatever it claimed, it is who it is
 	buf: [net.MTU]u8
 	bytes := net.build(buf[:], .Voice, net.msg_voice, &m)
