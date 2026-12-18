@@ -2,44 +2,62 @@ package draw
 
 import "core:fmt"
 
-import res "../../../core/resources"
-import "../../../core/utils"
+import rl "vendor:raylib"
 
-// The SSF3 minigame's pixel effects: the mod's own Soldat spark images (sparks-gfx:
-// lilfire, plomyk, jetfire, spawnspark, lilblood, stuff and the explosion frames) packed
-// into a small atlas of their own. They replace the old flat neon circles/rectangles, so
-// hits, flames and the Hadouken/Electric/Yoga effects look like Soldat's own sparks
-// instead of generated blocks.
-Ssf3_Sprite :: enum {
-	Fire,   // lilfire.png: a small fireball / ember
-	Flame,  // plomyk.png: a larger flame
-	Spark,  // spawnspark.png: a spawn/electric spark (black-keyed)
-	Blood,  // lilblood.png: a hit splat
-	Stuff,  // stuff.png: debris/energy bits
-	Jet,    // jetfire.png: a jet/wash flame
+// The SSF3 special/power VFX: compact transparent sprite sheets made from the CC0
+// Brackeys VFX bundle the user supplied (scripts/ssf3_sparks.py). Each sheet is a grid
+// of equal cells; the game draws one cell at a time at a small, old-effect-sized scale.
+// The sheets are loaded directly as textures beside the SSF3 background, not part of
+// the mod's world atlas.
+Ssf3_Fx :: enum {
+	Fire,           // fire_point.png: orange fireball/impact
+	Fire_Blue,      // fire_blue.png: blue-palette fireball (Hadouken)
+	Wavy_Blue,      // wavy_blue.png: blue flame wisp (Hadouken projectile/guard)
+	Electric_Ring,  // electric_ring.png: blue electric ring
+	Electric_Green, // electric_green.png: Blanka-green electric ring
+	Big_Hit,        // big_hit.png: white/yellow impact star
+	Blood_Impact,   // blood_impact.png: red hit splat
+}
+
+Ssf3_Sheet :: struct {
+	texture: rl.Texture2D,
+	cols:    int,
+	rows:    int,
+	frames:  int,
+	cell:    f32, // source cell size in pixels
 }
 
 Ssf3_Art :: struct {
-	book:       Sprite_Book,
-	sprites:    [Ssf3_Sprite]Sprite,
-	explosions: [EXPLOSION_FRAMES]Sprite,
-	loaded:     bool,
+	sheets: [Ssf3_Fx]Ssf3_Sheet,
+	loaded: bool,
 }
 
-ssf3_art_load :: proc(art: ^Ssf3_Art, mod: res.Mod) {
+@(private = "file", rodata)
+SSF3_FX_FILES := [Ssf3_Fx]struct {
+	file:   string,
+	cols:   int,
+	rows:   int,
+	frames: int,
+	cell:   f32,
+} {
+	.Fire           = {"fire_point.png", 6, 5, 30, 64},
+	.Fire_Blue      = {"fire_blue.png", 6, 5, 30, 64},
+	.Wavy_Blue      = {"wavy_blue.png", 6, 5, 30, 64},
+	.Electric_Ring  = {"electric_ring.png", 6, 5, 30, 96},
+	.Electric_Green = {"electric_green.png", 6, 5, 30, 96},
+	.Big_Hit        = {"big_hit.png", 6, 5, 12, 96},
+	.Blood_Impact   = {"blood_impact.png", 6, 5, 30, 48},
+}
+
+ssf3_art_load :: proc(art: ^Ssf3_Art) {
 	if art.loaded do return
-	sprite_book_open(&art.book, mod, 512)
-	listings := source_listings()
-	src := Source{mod = art.book.mod, atlas = &art.book.atlas, listings = listings}
-	art.sprites[.Fire] = sprite_load(src, "sparks-gfx/lilfire.png", res.COLOR_KEY)
-	art.sprites[.Flame] = sprite_load(src, "sparks-gfx/plomyk.png", res.COLOR_KEY)
-	art.sprites[.Spark] = sprite_load(src, "sparks-gfx/spawnspark.png", res.BLACK_KEY)
-	art.sprites[.Blood] = sprite_load(src, "sparks-gfx/lilblood.png", res.COLOR_KEY)
-	art.sprites[.Stuff] = sprite_load(src, "sparks-gfx/stuff.png", res.COLOR_KEY)
-	art.sprites[.Jet] = sprite_load(src, "sparks-gfx/jetfire.png", res.COLOR_KEY)
-	for i in 0 ..< EXPLOSION_FRAMES {
-		name := fmt.tprintf("explode%d.png", i + 1)
-		art.explosions[i] = sprite_load(src, fmt.tprintf("sparks-gfx/explosion/%s", name), res.COLOR_KEY)
+	for info, fx in SSF3_FX_FILES {
+		tex := rl.LoadTexture(fmt.ctprintf("data/ssf3/sparks/%s", info.file))
+		if tex.id != 0 {
+			rl.SetTextureFilter(tex, .BILINEAR)
+			rl.SetTextureWrap(tex, .CLAMP)
+		}
+		art.sheets[fx] = {texture = tex, cols = info.cols, rows = info.rows, frames = info.frames, cell = info.cell}
 	}
 	art.loaded = true
 }
@@ -49,25 +67,23 @@ ssf3_art_destroy :: proc(art: ^Ssf3_Art) {
 		art^ = {}
 		return
 	}
-	sprite_book_close(&art.book)
+	for &sheet in art.sheets {
+		if sheet.texture.id != 0 do rl.UnloadTexture(sheet.texture)
+	}
 	art^ = {}
 }
 
-// Draw one sprite at window-pixel `at`, scaled so its longest side is `size` pixels,
-// turned by `angle` radians and tinted `color`. The current raylib matrix is used (the
-// SSF3 overlay draws in the view's translated pixel space); callers wrap with
-// ALPHA_PREMULTIPLY, as the gostek preview does.
-ssf3_draw_sprite_px :: proc(art: ^Ssf3_Art, sprite: Sprite, at: [2]f32, size: f32, angle: f32, color: utils.Rgba) {
-	if !art.loaded || sprite.image.texture.id == 0 || size <= 0 || sprite.size.x <= 0 || sprite.size.y <= 0 do return
-	scale := [2]f32{size / sprite.size.x, size / sprite.size.y}
-	draw_turned(sprite.image, sprite.size, at, {0.5, 0.5}, scale, angle, color)
-}
-
-ssf3_draw_kind_px :: proc(art: ^Ssf3_Art, kind: Ssf3_Sprite, at: [2]f32, size: f32, angle: f32, color: utils.Rgba) {
-	ssf3_draw_sprite_px(art, art.sprites[kind], at, size, angle, color)
-}
-
-ssf3_draw_explosion_px :: proc(art: ^Ssf3_Art, frame: int, at: [2]f32, size: f32, angle: f32, color: utils.Rgba) {
-	i := clamp(frame, 0, EXPLOSION_FRAMES - 1)
-	ssf3_draw_sprite_px(art, art.explosions[i], at, size, angle, color)
+// Draw frame `frame` of `fx` centred at window-pixel `at`, at `size` pixels square,
+// turned by `angle` radians and tinted `tint`. The current matrix is the overlay's
+// translated view space (match_draw already pushed the view's origin).
+ssf3_draw_fx_px :: proc(art: ^Ssf3_Art, fx: Ssf3_Fx, frame: int, at: [2]f32, size: f32, angle: f32, tint: rl.Color) {
+	if !art.loaded || size <= 0 do return
+	sheet := &art.sheets[fx]
+	if sheet.texture.id == 0 || sheet.frames <= 0 do return
+	f := ((frame % sheet.frames) + sheet.frames) % sheet.frames
+	col := f % sheet.cols
+	row := f / sheet.cols
+	src := rl.Rectangle{f32(col) * sheet.cell, f32(row) * sheet.cell, sheet.cell, sheet.cell}
+	dst := rl.Rectangle{at.x, at.y, size, size}
+	rl.DrawTexturePro(sheet.texture, src, dst, {size / 2, size / 2}, angle * 180 / 3.141592653589793, tint)
 }

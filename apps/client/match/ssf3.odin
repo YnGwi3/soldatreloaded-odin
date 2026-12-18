@@ -833,34 +833,31 @@ ssf3_pose_of :: proc(f: ^net.SSF3_Fighter_Frame, seconds: f32) -> (pose: draw.Fi
 	return .Stand, i32(1)
 }
 
-// The SSF3 attack animation: the body/leg POA pose and its frames, plus whether the legs
-// animation is replaced (the kick uses its own leg animation so the foot actually kicks
-// instead of a punch body playing). The frame follows the attack timer across its
-// startup/active/recovery so the pose reaches its hit pose on the active ticks.
+// The attack body pose and frames. Light/Heavy and the power bodies keep Soldat's
+// original, well-tested animations (Punch for jabs/projectiles, Melee for heavies/
+// uppercuts/flames, Roll for the Rolling Attack); only the foot kick replaces the legs
+// animation with the dedicated SSF3_Kick leg pose, leaving the body at the core pose.
 ssf3_attack_pose :: proc(ff: ^net.SSF3_Fighter_Frame) -> (body: res.Animation_Id, total: int, legs: res.Animation_Id, override_legs: bool) {
-	body = .SSF3_Guard
-	total = 20
+	body = .Punch
+	total = 18
 	legs = .Stand
 	#partial switch ff.attack {
 	case .Light:
-		body, total = .SSF3_Jab, 15
+		body, total = .Punch, 18
 	case .Heavy:
-		body, total = .SSF3_Hook, 26
+		body, total = .Melee, 21
 	case .Kick:
-		body, total, legs, override_legs = .SSF3_Guard, 22, .SSF3_Kick, true
+		body, total, legs, override_legs = .Stand, 22, .SSF3_Kick, true
 	case .Special:
 		switch ff.primary_power {
-		case .Hadouken:         body, total = .SSF3_Cast, 28
-		case .Shoryuken:        body, total = .SSF3_Upper, 29
-		case .Electric_Thunder: body, total = .SSF3_Electric, 29
-		case .Yoga_Fire:        body, total = .SSF3_Flame, 31
+		case .Shoryuken, .Electric_Thunder: body, total = .Melee, 21
+		case .Hadouken, .Yoga_Fire:         body, total = .Punch, 18
 		}
 	case .Secondary:
 		switch ff.secondary_power {
-		case .Shoryuken:      body, total = .SSF3_Upper, 31
-		case .Hadouken:       body, total = .SSF3_Cast, 25
-		case .Rolling_Attack: body, total = .Roll, 24
-		case .Yoga_Flame:     body, total = .SSF3_Flame, 32
+		case .Shoryuken, .Yoga_Flame: body, total = .Melee, 21
+		case .Hadouken:               body, total = .Punch, 18
+		case .Rolling_Attack:         body, total = .Roll, 24
 		}
 	case .None:
 	}
@@ -887,50 +884,22 @@ ssf3_projectile_color :: proc(kind: u8) -> rl.Color {
 	return {236, 239, 244, 255}
 }
 
-// A Soldat spark sprite at UI `x,y` (units), drawn in the overlay's pixel space. The
-// sprites are loaded with the fighting screen; a mod without them falls back to a small
-// flat ember so an effect never disappears entirely.
+// Draw one frame of a Brackeys VFX sheet (data/ssf3/sparks/*.png) centred at UI x,y.
+// Sizes are the old SSF3 effect footprints: fireballs ~22 units, power bursts ~18-24,
+// the electric ring ~54. A missing sheet falls back to a small flat ember.
 @(private = "file")
-ssf3_sprite :: proc(match: ^Match, u: ^ui.Ui, kind: draw.Ssf3_Sprite, x, y, size: f32, angle: f32, color: rl.Color) {
-	if !match.ssf3_art_loaded || len(match.ssf3_art.book.atlas.pages) == 0 {
-		// A mod without the Soldat spark images still shows a small coloured ember rather
-		// than losing the effect entirely.
-		ui.rrect(u, x - size * 0.32, y - size * 0.32, size * 0.64, size * 0.64, size * 0.2, color)
+ssf3_fx :: proc(match: ^Match, u: ^ui.Ui, fx: draw.Ssf3_Fx, frame: int, x, y, size: f32, angle: f32, tint: rl.Color) {
+	if !match.ssf3_art_loaded || match.ssf3_art.sheets[fx].texture.id == 0 {
+		ui.rrect(u, x - size * 0.28, y - size * 0.28, size * 0.56, size * 0.56, size * 0.18, tint)
 		return
 	}
-	// match_draw already translated by the view's origin; use the view-local pixel space.
-	at := [2]f32{x * u.scale, y * u.scale}
-	rl.BeginBlendMode(.ALPHA_PREMULTIPLY)
-	draw.ssf3_draw_kind_px(&match.ssf3_art, kind, at, size * u.scale, angle, {color.r, color.g, color.b, color.a})
-	rl.EndBlendMode()
+	draw.ssf3_draw_fx_px(&match.ssf3_art, fx, frame, {x * u.scale, y * u.scale}, size * u.scale, angle, tint)
 }
 
+// An animation frame from the clock, looping over a sheet's frames.
 @(private = "file")
-ssf3_explosion :: proc(match: ^Match, u: ^ui.Ui, frame: int, x, y, size: f32, angle: f32, color: rl.Color) {
-	if !match.ssf3_art_loaded || len(match.ssf3_art.book.atlas.pages) == 0 do return
-	at := [2]f32{x * u.scale, y * u.scale}
-	rl.BeginBlendMode(.ALPHA_PREMULTIPLY)
-	draw.ssf3_draw_explosion_px(&match.ssf3_art, frame, at, size * u.scale, angle, {color.r, color.g, color.b, color.a})
-	rl.EndBlendMode()
-}
-
-// A few drifting embers/sparks around a point: Soldat's own fire/spark sprites.
-// A stable per-effect angle in radians; seeded by position/tick so the pixel flames
-// flicker without a global RNG.
-@(private = "file")
-frand_angle :: proc(x, seconds: f32, i: int) -> f32 {
-	return math.sin(x * 0.37 + seconds * 9.0 + f32(i) * 1.7) * 2.2
-}
-
-@(private = "file")
-ssf3_embers :: proc(match: ^Match, u: ^ui.Ui, x, y, radius, size: f32, seconds: f32, color: rl.Color, count := 5, kind := draw.Ssf3_Sprite.Fire) {
-	for k in 0 ..< count {
-		a := seconds * 7 + f32(k) * (2 * math.PI / f32(count))
-		r := radius * (0.55 + 0.45 * abs(math.sin(seconds * 13 + f32(k) * 1.7)))
-		px := x + math.cos(a) * r
-		py := y + math.sin(a * 1.3) * r * 0.75
-		ssf3_sprite(match, u, kind, px, py, size * (0.55 + 0.35 * abs(math.sin(seconds * 19 + f32(k)))), a + seconds * 5, color)
-	}
+ssf3_fx_frame :: proc(seconds: f32, frames: int, speed: f32 = 30, offset := 0) -> int {
+	return (offset + int(seconds * speed)) % max(frames, 1)
 }
 
 // The U power's cooldown chip under a fighter's health bar: POWER, READY or the seconds
@@ -1169,11 +1138,15 @@ ssf3_draw_fighter :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, ff: ^net.SS
 			bf := i32(max(ff.body_frame, 1))
 			if ff.state == .Attack {
 				attack_body, attack_total, kick_legs, kick_legs_override := ssf3_attack_pose(ff)
-				body_id = attack_body
-				if attack_body == .Roll {
-					bf = i32(1 + int(seconds * 44) % 20)
-				} else {
-					bf = ssf3_attack_frame(match.honour_preview.animations, attack_body, int(ff.timer), attack_total)
+				// The kick keeps the gostek's core body (arms/aim) and swaps only the legs;
+				// light/heavy/powers keep the old body animations.
+				if ff.attack != .Kick {
+					body_id = attack_body
+					if attack_body == .Roll {
+						bf = i32(1 + int(seconds * 44) % 20)
+					} else {
+						bf = ssf3_attack_frame(match.honour_preview.animations, attack_body, int(ff.timer), attack_total)
+					}
 				}
 				if kick_legs_override {
 					legs_id, lf = kick_legs, ssf3_attack_frame(match.honour_preview.animations, kick_legs, int(ff.timer), attack_total)
@@ -1200,96 +1173,70 @@ ssf3_draw_fighter :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, ff: ^net.SS
 	}
 
 	if hit {
-		// Soldat's little blood/spark sprites burst on the body while hitstun lasts.
-		flash := f32(0.55 + 0.45 * abs(math.sin(rl.GetTime() * 26)))
+		// A compact red/white impact on the body while hitstun lasts.
+		flash := f32(0.6 + 0.4 * abs(math.sin(f32(rl.GetTime()) * 26)))
 		cy := sy - l.fig_h * 0.55
-		for k in 0 ..< 3 {
-			a := f32(rl.GetTime()) * 10 + f32(k) * 2.1
-			ssf3_sprite(match, u, .Blood, sx + math.cos(a) * (10 + f32(k) * 5), cy + math.sin(a) * 12, 26 + f32(k) * 5, a, {255, 255, 255, u8(210 * flash)})
-		}
-		ssf3_sprite(match, u, .Spark, sx - dir * 8, cy - 6, 30, -dir * 0.5, {255, 226, 188, u8(230 * flash)})
+		ssf3_fx(match, u, .Blood_Impact, ssf3_fx_frame(seconds, 30, 36), sx + dir * 3, cy, 30, 0, {255, 255, 255, u8(215 * flash)})
+		ssf3_fx(match, u, .Big_Hit, ssf3_fx_frame(seconds, 12, 24), sx, cy, 24, 0, {255, 244, 220, u8(220 * flash)})
 	} else if guard {
+		// The old blue guard bars are now a small blue flame wisp in front of the body.
 		fx := sx + dir * 22
-		for k in 0 ..< 3 {
-			yy := sy - l.fig_h * 0.78 + f32(k) * l.fig_h * 0.2
-			ssf3_sprite(match, u, .Spark, fx, yy, 24 + f32(k) * 3, seconds * 2 + f32(k), {150, 210, 255, 210})
-		}
+		ssf3_fx(match, u, .Wavy_Blue, ssf3_fx_frame(seconds, 30, 30), fx, sy - l.fig_h * 0.55, 24, 0, {220, 240, 255, 235})
 	}
 
-	// The U power, per loadout: Shoryuken's rising flame, Hadouken's charge (its orb is
-	// a projectile in the frame), Rolling Attack's electric spin, Yoga Flame's short cone.
-	// All of it is the mod's Soldat spark sprites (lilfire, plomyk, spawnspark), not flat
-	// neon boxes.
+	// The U power, per loadout, at the old effect sizes: Shoryuken's rising flame,
+	// Hadouken's charge (its orb is the projectile), Rolling Attack's green electric
+	// spin, Yoga Flame's short flame cone. Brackeys VFX sheets; nothing larger than the
+	// old ~10-58 unit effects.
 	if secondary {
 		switch ssf3_secondary_style(ff) {
 		case .Ryu:
 			fx := sx + dir * 20
-			cy := sy - l.fig_h * 0.68
-			ui.glow(u, fx, cy, 44, {255, 160, 60, 105})
-			for k in 0 ..< 4 {
-				yy := sy - l.fig_h * 0.25 - f32(k) * l.fig_h * 0.22
-				ssf3_sprite(match, u, .Flame, fx + dir * f32(k) * 2, yy, 40 - f32(k) * 4, seconds * 8 + f32(k), {255, 196 + u8(k * 12), 110, 235})
+			cy := sy - l.fig_h * 0.64
+			ui.glow(u, fx, cy, 30, {255, 160, 60, 100})
+			for k in 0 ..< 3 {
+				yy := sy - l.fig_h * 0.30 - f32(k) * l.fig_h * 0.17
+				ssf3_fx(match, u, .Fire, ssf3_fx_frame(seconds + f32(k) * 0.03, 30, 30), fx + dir * f32(k) * 2, yy, 20 - f32(k) * 2, 0, {255, 224, 170, 235})
 			}
-			ssf3_embers(match, u, fx, cy, 26, 22, seconds, {255, 220, 150, 220}, 4)
 		case .Ken:
 			charge := clamp(1 - f32(ff.timer) / 10, 0, 1)
 			if charge > 0 {
-				fx := sx + dir * 26
+				fx := sx + dir * 24
 				cy := sy - l.fig_h * 0.5
-				ui.glow(u, fx, cy, 24 + 12 * charge, {255, 130, 80, u8(120 * charge)})
-				ssf3_sprite(match, u, .Fire, fx, cy, 22 + 18 * charge, seconds * 7, {255, 170, 100, u8(235 * charge)})
-				ssf3_sprite(match, u, .Flame, fx, cy, 18 + 12 * charge, -seconds * 5, {255, 232, 190, u8(230 * charge)})
+				ui.glow(u, fx, cy, 18 + 8 * charge, {255, 130, 80, u8(110 * charge)})
+				ssf3_fx(match, u, .Fire, ssf3_fx_frame(seconds, 30, 30), fx, cy, 10 + 8 * charge, 0, {255, 220, 180, u8(235 * charge)})
 			}
 		case .Blanka:
 			cy := sy - l.fig_h * 0.48
-			ui.glow(u, sx, cy, 50, {112, 224, 128, 100})
-			for k in 0 ..< 7 {
-				a := seconds * 14 + f32(k) * (2 * math.PI / 7)
-				bx := sx + math.cos(a) * (27 + 5 * math.sin(seconds * 30 + f32(k)))
-				by := cy + math.sin(a) * (23 + 5 * math.cos(seconds * 24 + f32(k)))
-				ssf3_sprite(match, u, .Spark, bx, by, 26 + 6 * abs(math.sin(seconds * 21 + f32(k))), a, {180, 255, 190, 235})
-			}
-			ssf3_embers(match, u, sx, cy, 30, 18, seconds, {224, 255, 224, 220}, 4, .Spark)
+			ui.glow(u, sx, cy, 40, {112, 224, 128, 95})
+			ssf3_fx(match, u, .Electric_Green, ssf3_fx_frame(seconds, 30, 36), sx, cy, 50, 0, {230, 255, 235, 235})
 		case .Dhalsim:
 			cy := sy - l.fig_h * 0.55
-			x0 := sx + dir * 14
-			ln := f32(72)
-			pulse := f32(0.85 + 0.15 * abs(math.sin(seconds * 26)))
-			for k in 0 ..< 5 {
-				t := f32(k) / 4
+			x0 := sx + dir * 12
+			ln := f32(42)
+			ui.glow(u, x0 + dir * ln * 0.45, cy, 26, {255, 140, 50, 95})
+			for k in 0 ..< 3 {
+				t := f32(k) / 2
 				px := x0 + dir * ln * t
-				py := cy - 4 + math.sin(seconds * 24 + f32(k)) * 5
-				size := (34 + 26 * t) * pulse
-				ssf3_sprite(match, u, .Flame, px, py, size, (seconds * 9 + f32(k) * 1.2) * -dir, {255, u8(140 + 30 * t), 50, u8(220 - 25 * k)})
-				ssf3_sprite(match, u, .Fire, px, py, size * 0.62, seconds * 12 + f32(k), {255, 236, 160, u8(225 - 25 * k)})
+				py := cy + math.sin(seconds * 22 + f32(k)) * 2
+				ssf3_fx(match, u, .Fire, ssf3_fx_frame(seconds + f32(k) * 0.03, 30, 30), px, py, 18 + 6 * t, 0, {255, 226, 170, 235})
 			}
-			ui.glow(u, x0 + dir * ln * 0.4, cy, 36, {255, 140, 50, 95})
-			ssf3_embers(match, u, x0 + dir * ln * 0.5, cy, 32, 18, seconds, {255, 190, 90, 220}, 4)
 		}
 	} else if ff.state == .Attack && ff.attack == .Special {
-		// Melee primary powers have no projectile; they get the same Soldat spark effect
-		// as their chosen power: Shoryuken's rising flame and Electric Thunder's sparks.
+		// Melee primary powers: Shoryuken's rising flame and Electric Thunder's ring.
 		#partial switch ssf3_primary_style(ff) {
 		case .Ken:
-			fx := sx + dir * 18
-			cy := sy - l.fig_h * 0.66
-			pulse := f32(0.8 + 0.2 * abs(math.sin(seconds * 28)))
-			ui.glow(u, fx, cy, 40, {255, 150, 70, 110})
-			for k in 0 ..< 4 {
-				yy := sy - l.fig_h * 0.28 - f32(k) * l.fig_h * 0.2
-				ssf3_sprite(match, u, .Flame, fx + dir * f32(k) * 2, yy, (38 - f32(k) * 4) * pulse, seconds * 8 + f32(k), {255, 200, 120, 235})
+			fx := sx + dir * 16
+			cy := sy - l.fig_h * 0.64
+			ui.glow(u, fx, cy, 30, {255, 150, 70, 105})
+			for k in 0 ..< 3 {
+				yy := sy - l.fig_h * 0.30 - f32(k) * l.fig_h * 0.17
+				ssf3_fx(match, u, .Fire, ssf3_fx_frame(seconds + f32(k) * 0.03, 30, 30), fx + dir * f32(k) * 2, yy, 20 - f32(k) * 2, 0, {255, 224, 170, 235})
 			}
-			ssf3_embers(match, u, fx, cy, 26, 20, seconds, {255, 226, 170, 220}, 4)
 		case .Blanka:
 			cy := sy - l.fig_h * 0.48
-			ui.glow(u, sx, cy, 48, {112, 224, 128, 100})
-			for k in 0 ..< 7 {
-				a := seconds * 14 + f32(k) * (2 * math.PI / 7)
-				bx := sx + math.cos(a) * (25 + 5 * math.sin(seconds * 30 + f32(k)))
-				by := cy + math.sin(a) * (22 + 5 * math.cos(seconds * 24 + f32(k)))
-				ssf3_sprite(match, u, .Spark, bx, by, 24 + 6 * abs(math.sin(seconds * 21 + f32(k))), a, {180, 255, 190, 235})
-			}
-			ssf3_embers(match, u, sx, cy, 28, 18, seconds, {224, 255, 224, 220}, 4, .Spark)
+			ui.glow(u, sx, cy, 42, {112, 224, 128, 95})
+			ssf3_fx(match, u, .Electric_Green, ssf3_fx_frame(seconds, 30, 36), sx, cy, 54, 0, {230, 255, 235, 235})
 		}
 	}
 
@@ -1426,7 +1373,7 @@ ssf3_draw_stage :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, state: ^net.M
 		match.honour_previewed = true
 	}
 	if !match.ssf3_art_loaded {
-		draw.ssf3_art_load(&match.ssf3_art, match.mod)
+		draw.ssf3_art_load(&match.ssf3_art)
 		match.ssf3_art_loaded = true
 	}
 
@@ -1468,24 +1415,22 @@ ssf3_draw_stage :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, state: ^net.M
 		owner := clamp(int(p.owner), 0, 1)
 		dir := f32(-1) if frame.fighters[owner].facing_left else f32(1)
 		col := ssf3_projectile_color(p.kind)
-		ui.glow(u, sx, sy, 30, {col.r, col.g, col.b, 94})
-		// Soldat's own spark sprites: a short trail of the same fire/jet/spark image with
-		// the projectile's colour, then the brighter leading sprite. The blue Hadouken
-		// uses the white jet flame (tinted blue) so its pixels stay blue; the other powers
-		// use the original fire/flame/spark art. No flat circles or blocks.
-		kind := draw.Ssf3_Sprite.Fire
-		if p.kind == 0 do kind = .Jet
-		else if p.kind == 2 do kind = .Spark
-		else if p.kind == 1 || p.kind == 3 do kind = .Flame
-		for i in 0 ..< 4 {
-			back := f32(i + 1) * 13.0
-			trail_col := rl.Color{col.r, col.g, col.b, u8(126 - i * 26)}
-			ssf3_sprite(match, u, kind, sx - dir * back, sy + f32(i - 1) * 1.4, 26 - f32(i) * 4.0, frand_angle(p.x, seconds, i), trail_col)
+		frame_i := ssf3_fx_frame(seconds + p.x * 0.015, 30, 30)
+		ui.glow(u, sx, sy, 20, {col.r, col.g, col.b, 90})
+		// Small Brackeys VFX fire sprites at the old projectile size (~16-24 units): a
+		// short two-sprite trail then the leading fireball. The primary Hadouken is blue,
+		// the secondary Hadouken and Yoga Fire orange; no oversized 40+ unit sprites.
+		fx := draw.Ssf3_Fx.Fire
+		trail := draw.Ssf3_Fx.Fire
+		if p.kind == 0 {
+			fx, trail = .Wavy_Blue, .Fire_Blue
+		} else if p.kind == 2 {
+			fx, trail = .Electric_Green, .Electric_Green
 		}
-		ssf3_sprite(match, u, kind, sx, sy, 40, frand_angle(p.x, seconds, 0) * 0.25, col)
-		ssf3_sprite(match, u, .Fire, sx + dir * 5, sy - 2, 18, -frand_angle(p.x, seconds, 1), {255, 255, 245, 220})
+		ssf3_fx(match, u, trail, frame_i + 7, sx - dir * 12, sy + 1, 11, 0, {255, 255, 255, 175})
+		ssf3_fx(match, u, trail, frame_i + 3, sx - dir * 6, sy, 14, 0, {255, 255, 255, 215})
+		ssf3_fx(match, u, fx, frame_i, sx, sy, 24 if p.kind == 0 else 22, 0, {255, 255, 255, 245})
 	}
-
 	// The combo counter, over the fighter landing the hits.
 	combo := max(int(frame.fighters[0].combo), int(frame.fighters[1].combo))
 	if state.phase == .Fighting && combo >= 2 {

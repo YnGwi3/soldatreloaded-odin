@@ -54,24 +54,25 @@ ssf3_online_custom_powers_and_poa_poses :: proc(t: ^testing.T) {
 	_, _, legs, kick_override := match.ssf3_attack_pose(&frame)
 	testing.expect_value(t, legs, res.Animation_Id.SSF3_Kick)
 	testing.expect(t, kick_override, "the kick overrides the legs animation with the leg kick")
+	// Light/heavy and the power bodies keep Soldat's old animations; only the kick differs.
 	frame.attack = .Light
 	body, _, _, _ := match.ssf3_attack_pose(&frame)
-	testing.expect_value(t, body, res.Animation_Id.SSF3_Jab)
+	testing.expect_value(t, body, res.Animation_Id.Punch)
 	frame.attack = .Heavy
 	body, _, _, _ = match.ssf3_attack_pose(&frame)
-	testing.expect_value(t, body, res.Animation_Id.SSF3_Hook)
+	testing.expect_value(t, body, res.Animation_Id.Melee)
 	frame.attack = .Special
 	frame.primary_power = .Shoryuken
 	body, _, _, _ = match.ssf3_attack_pose(&frame)
-	testing.expect_value(t, body, res.Animation_Id.SSF3_Upper)
+	testing.expect_value(t, body, res.Animation_Id.Melee)
 	frame.primary_power = .Electric_Thunder
 	body, _, _, _ = match.ssf3_attack_pose(&frame)
-	testing.expect_value(t, body, res.Animation_Id.SSF3_Electric)
+	testing.expect_value(t, body, res.Animation_Id.Melee)
 	frame.primary_power = .Yoga_Fire
 	body, _, _, _ = match.ssf3_attack_pose(&frame)
-	testing.expect_value(t, body, res.Animation_Id.SSF3_Flame)
+	testing.expect_value(t, body, res.Animation_Id.Punch)
 	frame.attack = .Secondary
 	frame.secondary_power = .Hadouken
 	body, _, _, _ = match.ssf3_attack_pose(&frame)
-	testing.expect_value(t, body, res.Animation_Id.SSF3_Cast)
+	testing.expect_value(t, body, res.Animation_Id.Punch)
 }
