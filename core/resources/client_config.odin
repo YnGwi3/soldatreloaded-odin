@@ -576,6 +576,8 @@ SSF3_DEFAULT_BINDS := [?][2]string {
 	{"u", "+ssf3_secondary"},
 	{"mouse4", "+ssf3_heavy"},
 	{"k", "+ssf3_heavy"},
+	{"f", "+ssf3_kick"},
+	{"c", "+ssf3_kick"},
 	{"mouse5", "+ssf3_block"},
 	{"l", "+ssf3_block"},
 	{"x", "+ssf3_prone"},
@@ -605,7 +607,9 @@ client_config_load :: proc(path: string, old_path := "") -> ^Client_Config {
 		if dropped_keys do log.infof("%s: the keys that toggled the frame rate or the player names let go: they are the Settings page's", path)
 		ssf3_carried := ssf3_binds_carried(from, config)
 		if ssf3_carried do log.infof("%s: the SSF3 keys moved to the jet layout (LMB light, RMB jet, MMB secondary, M4 heavy, M5 block, X prone)", path)
-		if from != path || carried || unbound || dropped_keys || ssf3_carried do client_config_save(config, path)
+		kick_added := ssf3_kick_binds_added(from, config)
+		if kick_added do log.infof("%s: the SSF3 kick is F/C by default", path)
+		if from != path || carried || unbound || dropped_keys || ssf3_carried || kick_added do client_config_save(config, path)
 		if dropped > 0 {
 			config.problem = fmt.aprintf("%d settings weren't understood and are at their defaults; the file as it was is %s.bak", dropped, from, allocator = arena)
 		}
@@ -676,6 +680,24 @@ ssf3_binds_carried :: proc(from: string, config: ^Client_Config) -> bool {
 ssf3_bind_has :: proc(binds: ^map[string]string, command: string) -> bool {
 	for _, bound in binds do if bound == command do return true
 	return false
+}
+
+// Configs made before the foot kick have an ssf3_binds map without +ssf3_kick. Add its
+// default keys where they are free, keeping any bind the player made.
+@(private = "file")
+ssf3_kick_binds_added :: proc(from: string, config: ^Client_Config) -> bool {
+	raw := utils.read_file(from, context.temp_allocator) or_return
+	text := string(raw)
+	if !strings.contains(text, "ssf3_binds") || strings.contains(text, "+ssf3_kick") do return false
+	binds := &config.ssf3_binds
+	added := false
+	for entry in ([2][2]string{{"f", "+ssf3_kick"}, {"c", "+ssf3_kick"}}) {
+		key, command := entry[0], entry[1]
+		if current, ok := binds[key]; ok && current != "" do continue
+		binds[key] = command
+		added = true
+	}
+	return added
 }
 
 // A lobby address of a config read, moved to LOBBY_URL if it is still the old lobby's

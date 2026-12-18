@@ -4,6 +4,7 @@ import sim "../../../core/game"
 import net "../../../core/network"
 import res "../../../core/resources"
 import "../../../core/utils"
+import "../online"
 
 // Offline SSF3 training: a local, practice-only copy of the gather server's SSF3
 // simulation, using the same final tuning values (2x motion, 6x gravity, 4x side-jump
@@ -26,8 +27,12 @@ SSF3_OFF_START_X_1 :: f32(1500.0)
 SSF3_OFF_BLOCK_DAMAGE_PERCENT :: i32(20)
 SSF3_OFF_PROJECTILE_Y :: f32(165.0)
 SSF3_OFF_PROJECTILE_HALF_WIDTH :: f32(40.0)
+SSF3_OFF_PROJECTILE_HALF_HEIGHT :: f32(26.0)
 SSF3_OFF_HAND_HEIGHT :: f32(165.0)
 SSF3_OFF_HAND_FORWARD :: f32(40.0)
+SSF3_OFF_HURT_PAD :: f32(3.0)
+SSF3_OFF_CORE_X_SCALE :: f32(9.0)
+SSF3_OFF_CORE_Y_SCALE :: f32(11.7)
 SSF3_OFF_JET_BOOST_SPEED :: f32(18.214) // horizontal burst on the normal jet/backflip move
 SSF3_OFF_SECONDARY_COOLDOWN :: 180
 
@@ -84,6 +89,7 @@ Ssf3_Off_Fighter :: struct {
 	body_anim:      u8,
 	body_frame:     u8,
 	attack_dir:     f32,
+	hurt_x0, hurt_x1, hurt_y0, hurt_y1: f32,
 	secondary_cd:   int,
 	combo:          u8,
 	input:          net.Msg_SSF3_Input,
@@ -119,6 +125,8 @@ Ssf3_Offline :: struct {
 	frame:             net.Msg_SSF3_Frame,
 	frame_known:       bool,
 	selected:          net.SSF3_Fighter,
+	primary_power:    net.SSF3_Primary_Power,
+	secondary_power:  net.SSF3_Secondary_Power,
 	input:             net.Msg_SSF3_Input,
 }
 
@@ -166,45 +174,71 @@ Ssf3_Off_Attack_Def :: struct {
 	step:           f32, // forward x step applied when the attack starts
 	hop_vy:         f32, // upward velocity applied when the attack starts (airborne uppercut)
 	advance:        f32, // forward x movement per tick during startup+active (rolling attack)
+	hit_height:     f32,
+	hit_half_height: f32,
 }
 
 // The frame data of one attack for one character. Tuned so a light hit's recovery leaves
 // enough time to press heavy and chain before the light's hitstun ends.
-ssf3_off_attack_def :: proc(character: net.SSF3_Fighter, attack: net.SSF3_Attack) -> Ssf3_Off_Attack_Def {
+ssf3_off_kick_damage :: proc(c: net.SSF3_Fighter) -> i32 {
+	switch c {
+	case .Ryu, .Dhalsim: return 8
+	case .Ken, .Blanka: return 7
+	}
+	return 7
+}
+
+ssf3_off_attack_def :: proc(
+	character: net.SSF3_Fighter,
+	primary: net.SSF3_Primary_Power,
+	secondary: net.SSF3_Secondary_Power,
+	attack: net.SSF3_Attack,
+) -> Ssf3_Off_Attack_Def {
 	switch attack {
 	case .Light:
 		return {
 			startup = 4, active = 4, recovery = 7,
 			damage = ssf3_off_light_damage(character), range = ssf3_off_reach(character),
 			hitstun = 22, blockstun = 10, pushback = 10.0,
+			hit_height = 175.0, hit_half_height = 30.0,
 		}
 	case .Heavy:
 		return {
 			startup = 7, active = 5, recovery = 14,
 			damage = ssf3_off_heavy_damage(character), range = ssf3_off_reach(character),
 			hitstun = 26, blockstun = 14, pushback = 16.0,
+			hit_height = 175.0, hit_half_height = 32.0,
+		}
+	case .Kick:
+		return {
+			startup = 6, active = 4, recovery = 12,
+			damage = ssf3_off_kick_damage(character), range = 82.0,
+			hitstun = 24, blockstun = 12, pushback = 14.0,
+			hit_height = 42.0, hit_half_height = 30.0,
 		}
 	case .Special:
-		switch character {
-		case .Ryu: // Hadouken
-			return {startup = 8, active = 2, recovery = 18, damage = 11, hitstun = 20, blockstun = 12, pushback = 14.0, projectile = true, projectile_speed = 9.0}
-		case .Ken: // Shoryuken
-			return {startup = 5, active = 6, recovery = 18, damage = 14, range = 85.0, hitstun = 28, blockstun = 16, pushback = 18.0}
-		case .Blanka: // Electric Thunder
-			return {startup = 5, active = 8, recovery = 16, damage = 10, range = 85.0, hitstun = 22, blockstun = 14, pushback = 12.0}
-		case .Dhalsim: // Yoga Fire
-			return {startup = 9, active = 2, recovery = 20, damage = 12, hitstun = 22, blockstun = 12, pushback = 14.0, projectile = true, projectile_speed = 8.0}
+		info := online.ssf3_primary_power_info(primary)
+		switch primary {
+		case .Hadouken:
+			return {startup = 8, active = 2, recovery = 18, damage = info.damage, hitstun = 20, blockstun = 12, pushback = 14.0, projectile = true, projectile_speed = 9.0}
+		case .Shoryuken:
+			return {startup = 5, active = 6, recovery = 18, damage = info.damage, range = 85.0, hitstun = 28, blockstun = 16, pushback = 18.0, hit_height = 165.0, hit_half_height = 85.0}
+		case .Electric_Thunder:
+			return {startup = 5, active = 8, recovery = 16, damage = info.damage, range = 85.0, hitstun = 22, blockstun = 14, pushback = 12.0, hit_height = 95.0, hit_half_height = 90.0}
+		case .Yoga_Fire:
+			return {startup = 9, active = 2, recovery = 20, damage = info.damage, hitstun = 22, blockstun = 12, pushback = 14.0, projectile = true, projectile_speed = 8.0}
 		}
 	case .Secondary:
-		switch character {
-		case .Ryu: // Shoryuken: close rising uppercut, high damage and strong hitstun.
-			return {startup = 4, active = 7, recovery = 20, damage = 15, range = 75.0, hitstun = 32, blockstun = 18, pushback = 20.0, hop_vy = 7.0}
-		case .Ken: // Hadouken: fast projectile.
-			return {startup = 7, active = 2, recovery = 16, damage = 12, hitstun = 22, blockstun = 12, pushback = 14.0, projectile = true, projectile_speed = 10.0}
-		case .Blanka: // Rolling Attack: quick forward-moving hit/ball.
-			return {startup = 4, active = 6, recovery = 14, damage = 13, range = 85.0, hitstun = 26, blockstun = 14, pushback = 16.0, advance = 4.0}
-		case .Dhalsim: // Yoga Flame: short-range flame burst with long reach.
-			return {startup = 6, active = 6, recovery = 20, damage = 13, range = 150.0, hitstun = 26, blockstun = 14, pushback = 16.0}
+		info := online.ssf3_secondary_power_info(secondary)
+		switch secondary {
+		case .Shoryuken:
+			return {startup = 4, active = 7, recovery = 20, damage = info.damage, range = 75.0, hitstun = 32, blockstun = 18, pushback = 20.0, hop_vy = 7.0, hit_height = 150.0, hit_half_height = 90.0}
+		case .Hadouken:
+			return {startup = 7, active = 2, recovery = 16, damage = info.damage, hitstun = 22, blockstun = 12, pushback = 14.0, projectile = true, projectile_speed = 10.0}
+		case .Rolling_Attack:
+			return {startup = 4, active = 6, recovery = 14, damage = info.damage, range = 85.0, hitstun = 26, blockstun = 14, pushback = 16.0, advance = 4.0, hit_height = 45.0, hit_half_height = 35.0}
+		case .Yoga_Flame:
+			return {startup = 6, active = 6, recovery = 20, damage = info.damage, range = 150.0, hitstun = 26, blockstun = 14, pushback = 16.0, hit_height = 115.0, hit_half_height = 70.0}
 		}
 	case .None:
 	}
@@ -318,6 +352,7 @@ ssf3_off_try_start_attack :: proc(o: ^Ssf3_Offline, i: int) -> bool {
 	new_light := (input.buttons & net.SSF3_INPUT_LIGHT) != 0 && (f.prev_input.buttons & net.SSF3_INPUT_LIGHT) == 0
 	new_heavy := (input.buttons & net.SSF3_INPUT_HEAVY) != 0 && (f.prev_input.buttons & net.SSF3_INPUT_HEAVY) == 0
 	new_secondary := (input.buttons & net.SSF3_INPUT_SECONDARY) != 0 && (f.prev_input.buttons & net.SSF3_INPUT_SECONDARY) == 0
+	new_kick := (input.extra & net.SSF3_INPUT_KICK) != 0 && (f.prev_input.extra & net.SSF3_INPUT_KICK) == 0
 	attack := net.SSF3_Attack.None
 	if new_light && ssf3_off_special_match(f, .Light) {
 		attack = .Special
@@ -325,6 +360,8 @@ ssf3_off_try_start_attack :: proc(o: ^Ssf3_Offline, i: int) -> bool {
 		attack = .Special
 	} else if new_secondary && f.secondary_cd == 0 {
 		attack = .Secondary
+	} else if new_kick {
+		attack = .Kick
 	} else if new_heavy {
 		attack = .Heavy
 	} else if new_light {
@@ -344,7 +381,7 @@ ssf3_off_try_start_attack :: proc(o: ^Ssf3_Offline, i: int) -> bool {
 ssf3_off_begin_attack :: proc(o: ^Ssf3_Offline, i: int, attack: net.SSF3_Attack) {
 	s := o
 	f := &s.fighters[i]
-	def := ssf3_off_attack_def(f.character, attack)
+	def := ssf3_off_attack_def(f.character, o.primary_power, o.secondary_power, attack)
 	f.attack = attack
 	f.attack_frame = 0
 	f.attack_hit = false
@@ -406,6 +443,15 @@ ssf3_off_spawn_projectile :: proc(s: ^Ssf3_Offline, owner_idx: int, def: Ssf3_Of
 		p.x, p.y = ssf3_off_hand_pos(f, dir)
 		p.vx = dir * def.projectile_speed
 		p.kind = u8(f.character)
+		if f.attack == .Special {
+			switch s.primary_power {
+			case .Hadouken: p.kind = 0
+			case .Yoga_Fire: p.kind = 3
+			case .Shoryuken, .Electric_Thunder:
+			}
+		} else if f.attack == .Secondary && s.secondary_power == .Hadouken {
+			p.kind = 1
+		}
 		p.damage = def.damage
 		p.hitstun = def.hitstun
 		p.blockstun = def.blockstun
@@ -479,6 +525,13 @@ ssf3_off_apply_hit :: proc(o: ^Ssf3_Offline, attacker, target: int, damage: i32,
 
 ssf3_off_in_melee_range :: proc(att: ^Ssf3_Off_Fighter, tgt: ^Ssf3_Off_Fighter, def: Ssf3_Off_Attack_Def) -> bool {
 	if tgt.state == .KO || tgt.health <= 0 do return false
+	y0, y1 := tgt.hurt_y0, tgt.hurt_y1
+	if y1 <= y0 {
+		top := f32(180.0)
+		if tgt.crouching || tgt.state == .Crouch do top = 108.0
+		else if tgt.state == .Roll || tgt.state == .Prone do top = 68.0
+		y0, y1 = tgt.y, tgt.y + top
+	}
 	dx := tgt.x - att.x
 	if att.facing_left {
 		if dx > 20.0 do return false
@@ -486,14 +539,23 @@ ssf3_off_in_melee_range :: proc(att: ^Ssf3_Off_Fighter, tgt: ^Ssf3_Off_Fighter, 
 		if dx < -20.0 do return false
 	}
 	if abs(dx) > def.range do return false
-	if abs(tgt.y - att.y) > 120.0 do return false
+	center := att.y + def.hit_height
+	if att.crouching && def.hit_height > 100.0 do center -= 45.0
+	if y1 < center - def.hit_half_height || y0 > center + def.hit_half_height do return false
 	return true
 }
 
 ssf3_off_projectile_hits :: proc(p: ^Ssf3_Off_Projectile, tgt: ^Ssf3_Off_Fighter) -> bool {
 	if tgt.state == .KO || tgt.health <= 0 do return false
+	y0, y1 := tgt.hurt_y0, tgt.hurt_y1
+	if y1 <= y0 {
+		top := f32(180.0)
+		if tgt.crouching || tgt.state == .Crouch do top = 108.0
+		else if tgt.state == .Roll || tgt.state == .Prone do top = 68.0
+		y0, y1 = tgt.y, tgt.y + top
+	}
 	if abs(tgt.x - p.x) > SSF3_OFF_PROJECTILE_HALF_WIDTH do return false
-	if tgt.y > 220.0 do return false
+	if p.y + SSF3_OFF_PROJECTILE_HALF_HEIGHT < y0 || p.y - SSF3_OFF_PROJECTILE_HALF_HEIGHT > y1 do return false
 	return true
 }
 
@@ -677,6 +739,35 @@ ssf3_off_arena_mirror :: proc(o: ^Ssf3_Offline, i: int, jetting: bool) {
 	f.legs_frame = u8(clamp(sol.pose.legs.frame, 1, 255))
 	f.body_anim = u8(sol.pose.body.id)
 	f.body_frame = u8(clamp(sol.pose.body.frame, 1, 255))
+	ssf3_off_update_hurtbox(o, i)
+}
+
+// The core gostek's pose box for this tick (stage coordinates); see the server's
+// ssf3_arena_update_hurtbox. Jumps raise it and crouching/rolling/prone lower it.
+ssf3_off_update_hurtbox :: proc(o: ^Ssf3_Offline, i: int) {
+	arena := &o.arena
+	f := &o.fighters[i]
+	sol := &arena.world.soldiers[sim.Soldier_Id(i)]
+	if !sol.active {
+		f.hurt_x0, f.hurt_x1 = f.x - 14.0, f.x + 14.0
+		f.hurt_y0, f.hurt_y1 = f.y, f.y + 180.0
+		return
+	}
+	joints := sim.soldier_pose(arena.resources.animations, sol, sol.body.pos)
+	points := [12]int{0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 16, 17}
+	min_x, max_x := f32(1e9), f32(-1e9)
+	min_y, max_y := f32(1e9), f32(-1e9)
+	for k in points {
+		p := joints[k]
+		if p.x < min_x do min_x = p.x
+		if p.x > max_x do max_x = p.x
+		if p.y < min_y do min_y = p.y
+		if p.y > max_y do max_y = p.y
+	}
+	f.hurt_x0 = f.x + (min_x - sol.body.pos.x) * SSF3_OFF_CORE_X_SCALE - SSF3_OFF_HURT_PAD
+	f.hurt_x1 = f.x + (max_x - sol.body.pos.x) * SSF3_OFF_CORE_X_SCALE + SSF3_OFF_HURT_PAD
+	f.hurt_y0 = f.y
+	f.hurt_y1 = f.y + (max_y - min_y) * SSF3_OFF_CORE_Y_SCALE + SSF3_OFF_HURT_PAD
 }
 
 // Movement state from the core legs animation, used until an SSF3 overlay state (attack,
@@ -767,6 +858,7 @@ ssf3_offline_step :: proc(o: ^Ssf3_Offline) {
 		new_light := (input.buttons & net.SSF3_INPUT_LIGHT) != 0 && (f.prev_input.buttons & net.SSF3_INPUT_LIGHT) == 0
 		new_heavy := (input.buttons & net.SSF3_INPUT_HEAVY) != 0 && (f.prev_input.buttons & net.SSF3_INPUT_HEAVY) == 0
 		new_secondary := (input.buttons & net.SSF3_INPUT_SECONDARY) != 0 && (f.prev_input.buttons & net.SSF3_INPUT_SECONDARY) == 0
+		new_kick := (input.extra & net.SSF3_INPUT_KICK) != 0 && (f.prev_input.extra & net.SSF3_INPUT_KICK) == 0
 		new_prone := (input.extra & net.SSF3_INPUT_PRONE) != 0 && (f.prev_input.extra & net.SSF3_INPUT_PRONE) == 0
 		dir_x: f32 = 0.0
 		if (input.dir & net.SSF3_INPUT_LEFT) != 0 && (input.dir & net.SSF3_INPUT_RIGHT) == 0 {
@@ -798,7 +890,7 @@ ssf3_offline_step :: proc(o: ^Ssf3_Offline) {
 			// Advance the attack in progress, ending it after startup+active+recovery.
 			if f.attack != .None {
 				f.attack_frame += 1
-				def := ssf3_off_attack_def(f.character, f.attack)
+				def := ssf3_off_attack_def(f.character, o.primary_power, o.secondary_power, f.attack)
 				total := def.startup + def.active + def.recovery
 				if f.attack_frame >= total {
 					f.attack = .None
@@ -822,7 +914,7 @@ ssf3_offline_step :: proc(o: ^Ssf3_Offline) {
 			} else {
 				// Any new attack may start from any movement state: running, rolling, prone
 				// or airborne. Movement buttons keep going to the core soldier either way.
-				if f.attack == .None && (new_light || new_heavy || new_secondary) {
+				if f.attack == .None && (new_light || new_heavy || new_secondary || new_kick) {
 					ssf3_off_try_start_attack(o, i)
 				}
 				if f.attack != .None {
@@ -856,7 +948,7 @@ ssf3_offline_step :: proc(o: ^Ssf3_Offline) {
 	for i in 0 ..< 2 {
 		f := &s.fighters[i]
 		if f.attack == .None || f.attack_frame == 0 do continue
-		def := ssf3_off_attack_def(f.character, f.attack)
+		def := ssf3_off_attack_def(f.character, o.primary_power, o.secondary_power, f.attack)
 		if f.attack_frame < def.startup || f.attack_frame >= def.startup + def.active do continue
 		if def.projectile {
 			if !f.attack_spawned {
@@ -1038,6 +1130,8 @@ ssf3_offline_frame_of :: proc(o: ^Ssf3_Offline) -> net.Msg_SSF3_Frame {
 		e.legs_frame = f.legs_frame
 		e.body = f.body_anim
 		e.body_frame = f.body_frame
+		e.primary_power = o.primary_power
+		e.secondary_power = o.secondary_power
 	}
 	for i in 0 ..< SSF3_OFF_PROJECTILES_MAX {
 		p := &o.projectiles[i]
@@ -1059,6 +1153,8 @@ ssf3_offline_start :: proc(o: ^Ssf3_Offline, resources: ^sim.Resources, player_n
 	if int(chosen) >= SSF3_OFF_FIGHTER_COUNT do chosen = .Ryu
 	o.active = true
 	o.practice = true
+	o.primary_power = online.ssf3_offline_primary_pick()
+	o.secondary_power = online.ssf3_offline_secondary_pick()
 	o.phase = .Fighting
 	o.round = 1
 	o.timer = u16(SSF3_OFF_ROUND_SECONDS * sim.TICK_RATE)

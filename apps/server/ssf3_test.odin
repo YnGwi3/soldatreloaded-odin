@@ -221,6 +221,54 @@ ssf3_sim_movement_block_attack_combo :: proc(t: ^testing.T) {
 	testing.expect_value(t, s.fighters[1].combo, u8(0))
 }
 
+// Vertical hurtboxes: a crouching gostek ducks a standing punch and a high Hadouken; a
+// low kick still connects with a croucher, but a jumping gostek clears the low kick.
+@(test)
+ssf3_sim_vertical_hurtboxes_and_kick :: proc(t: ^testing.T) {
+	sv := ssf3_test_server()
+	defer ssf3_test_release(sv)
+	ssf3_test_match(sv, .Ryu, .Ken)
+	s := &sv.gather.ssf3
+
+	// Crouch under a light punch.
+	ssf3_test_ready_pair(s)
+	for _ in 0 ..< 8 do ssf3_test_step(sv, 0, 0, net.SSF3_INPUT_DOWN, 0)
+	testing.expect_value(t, s.fighters[1].state, net.SSF3_Fighter_State.Crouch)
+	ssf3_test_step(sv, 0, net.SSF3_INPUT_LIGHT, net.SSF3_INPUT_DOWN, 0)
+	for _ in 0 ..< 16 do ssf3_test_step(sv, 0, 0, net.SSF3_INPUT_DOWN, 0)
+	testing.expect_value(t, s.fighters[1].health, i32(100))
+
+	// A crouching target still gets hit by the low foot kick.
+	ssf3_test_ready_pair(s)
+	for _ in 0 ..< 8 do ssf3_test_step(sv, 0, 0, net.SSF3_INPUT_DOWN, 0)
+	ssf3_test_step(sv, 0, 0, net.SSF3_INPUT_DOWN, 0, extra0 = net.SSF3_INPUT_KICK)
+	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Kick)
+	for _ in 0 ..< 16 do ssf3_test_step(sv, 0, 0, net.SSF3_INPUT_DOWN, 0)
+	testing.expect_value(t, s.fighters[1].health, i32(100) - ssf3_kick_damage(.Ryu))
+
+	// A jump clears the low kick.
+	ssf3_test_ready_pair(s)
+	for _ in 0 ..< 28 {
+		ssf3_test_step(sv, 0, 0, net.SSF3_INPUT_UP, 0)
+		if s.fighters[1].y > 90 do break
+	}
+	testing.expect(t, s.fighters[1].y > 90, "the target is high enough to clear the kick")
+	ssf3_test_step(sv, 0, 0, 0, 0, extra0 = net.SSF3_INPUT_KICK)
+	for _ in 0 ..< 16 do ssf3_test_step(sv, 0, 0, 0, 0)
+	testing.expect_value(t, s.fighters[1].health, i32(100))
+
+	// Crouching also ducks under a standing Hadouken at chest height.
+	ssf3_test_match(sv, .Ryu, .Ken)
+	ssf3_test_ready_pair(s)
+	s.fighters[1].x = 1500.0
+	for _ in 0 ..< 8 do ssf3_test_step(sv, 0, 0, net.SSF3_INPUT_DOWN, 0)
+	ssf3_test_step(sv, net.SSF3_INPUT_DOWN, 0, net.SSF3_INPUT_DOWN, 0)
+	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, net.SSF3_INPUT_LIGHT, net.SSF3_INPUT_DOWN, 0)
+	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Special)
+	for _ in 0 ..< 150 do ssf3_test_step(sv, 0, 0, net.SSF3_INPUT_DOWN, 0)
+	testing.expect_value(t, s.fighters[1].health, i32(100))
+}
+
 // Each character's special triggers from its facing-relative direction sequence plus the
 // right attack button: Hadouken, Shoryuken, Electric Thunder and Yoga Fire.
 @(test)
@@ -714,7 +762,7 @@ ssf3_sim_roll :: proc(t: ^testing.T) {
 	for _ in 0 ..< 5 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN, 0, 0, 0)
 	testing.expect(t, s.fighters[0].x > roll_x + 5.0, "the roll keeps moving during the attack")
 
-	// A roll is not invulnerable: the opponent's light hits and cancels it.
+	// A roll is not invulnerable: the opponent's low foot kick hits and cancels it.
 	ssf3_test_ready_pair(s)
 	s.fighters[0].x = 450.0
 	s.fighters[1].x = 510.0
@@ -723,9 +771,9 @@ ssf3_sim_roll :: proc(t: ^testing.T) {
 	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Roll)
 	for _ in 0 ..< 30 {
 		if s.fighters[0].health < 100 do break
-		ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN, 0, 0, net.SSF3_INPUT_LIGHT)
+		ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN, 0, 0, 0, 0, net.SSF3_INPUT_KICK)
 	}
-	testing.expect(t, s.fighters[0].health < 100, "the light hits the rolling fighter")
+	testing.expect(t, s.fighters[0].health < 100, "the low kick hits the rolling fighter")
 	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Hit)
 }
 

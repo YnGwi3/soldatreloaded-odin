@@ -207,6 +207,37 @@ ssf3_arena_mirror :: proc(sv: ^Server, i: int, jetting: bool) {
 	f.legs_frame = u8(clamp(sol.pose.legs.frame, 1, 255))
 	f.body_anim = u8(sol.pose.body.id)
 	f.body_frame = u8(clamp(sol.pose.body.frame, 1, 255))
+	ssf3_arena_update_hurtbox(sv, i)
+}
+
+// The gostek's hurtbox for this tick, in stage coordinates: the extents of its skeleton
+// (feet, legs, hips, torso and head points) plus a little sprite padding. The core
+// soldier is stepped first, so jumping raises the box and crouching/rolling/prone lowers
+// or flattens it; SSF3 strikes collide with this, not with the old feet-anchored point.
+ssf3_arena_update_hurtbox :: proc(sv: ^Server, i: int) {
+	arena := &sv.ssf3_arena
+	f := &sv.gather.ssf3.fighters[i]
+	sol := &arena.world.soldiers[game.Soldier_Id(i)]
+	if !sol.active {
+		f.hurt_x0, f.hurt_x1 = f.x - 14.0, f.x + 14.0
+		f.hurt_y0, f.hurt_y1 = f.y, f.y + 180.0
+		return
+	}
+	joints := game.soldier_pose(arena.resources.animations, sol, sol.body.pos)
+	points := [12]int{0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 16, 17}
+	min_x, max_x := f32(1e9), f32(-1e9)
+	min_y, max_y := f32(1e9), f32(-1e9)
+	for k in points {
+		p := joints[k]
+		if p.x < min_x do min_x = p.x
+		if p.x > max_x do max_x = p.x
+		if p.y < min_y do min_y = p.y
+		if p.y > max_y do max_y = p.y
+	}
+	f.hurt_x0 = f.x + (min_x - sol.body.pos.x) * SSF3_CORE_X_SCALE - SSF3_HURT_PAD
+	f.hurt_x1 = f.x + (max_x - sol.body.pos.x) * SSF3_CORE_X_SCALE + SSF3_HURT_PAD
+	f.hurt_y0 = f.y
+	f.hurt_y1 = f.y + (max_y - min_y) * SSF3_CORE_Y_SCALE + SSF3_HURT_PAD
 }
 
 // Movement state from the core legs animation, used until an SSF3 overlay state (attack,

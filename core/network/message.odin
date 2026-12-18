@@ -10,7 +10,7 @@ import "../utils"
 // sent over and over, unreliably, a lost one replaced by the next; news goes once, in
 // order. The two streams' messages are stream.odin's.
 
-VERSION :: 27 // of the wire: a client of another can't join
+VERSION :: 28 // of the wire: a client of another can't join
 DEFAULT_PORT :: 23073
 
 NAME_LEN :: 32
@@ -365,7 +365,7 @@ msg_text :: proc(b: ^Buffer, m: ^Msg_Text) {
 // ---------------------------------------------------------------------------------
 // Gathers: one 3v3 match at a time on a server started with -gather.
 
-GATHER_POOL_MAX :: 10
+GATHER_POOL_MAX :: 15
 GATHER_ROSTER_MAX :: 6
 GATHER_HONOUR_NONE :: 0xFF
 GATHER_MVP_NONE :: 0xFF
@@ -413,7 +413,8 @@ Gather_Action :: enum u8 {
 	Party_Leave,
 }
 
-// The ten maps a gather can be played on, sent once on joining.
+// The fifteen maps this gather can be played on, sent on joining and when each gather
+// draws its pool.
 Msg_Gather_Pool :: struct {
 	count: u8,
 	maps:  [GATHER_POOL_MAX]Map_Name,
@@ -764,8 +765,25 @@ SSF3_Attack :: enum u8 {
 	None,
 	Light,
 	Heavy,
+	Kick,
 	Special,
 	Secondary, // the fighter's second power, on a cooldown
+}
+
+// The offline training loadout's selectable powers. Online fighters still use their
+// fixed pair; the training menu mixes these independently.
+SSF3_Primary_Power :: enum u8 {
+	Hadouken,
+	Shoryuken,
+	Electric_Thunder,
+	Yoga_Fire,
+}
+
+SSF3_Secondary_Power :: enum u8 {
+	Shoryuken,
+	Hadouken,
+	Rolling_Attack,
+	Yoga_Flame,
 }
 
 SSF3_Action_Kind :: enum u8 {
@@ -864,6 +882,8 @@ SSF3_Fighter_Frame :: struct {
 	legs_frame:  u8,   // its 1-based frame
 	body:        u8,   // Soldat body animation id
 	body_frame:  u8,   // its 1-based frame
+	primary_power:   SSF3_Primary_Power,
+	secondary_power: SSF3_Secondary_Power,
 }
 
 SSF3_Projectile_Frame :: struct {
@@ -905,6 +925,8 @@ msg_ssf3_frame :: proc(b: ^Buffer, m: ^Msg_SSF3_Frame) {
 		net_u8(b, &f.legs_frame)
 		net_u8(b, &f.body)
 		net_u8(b, &f.body_frame)
+		net_enum(b, &f.primary_power)
+		net_enum(b, &f.secondary_power)
 	}
 	for &p in m.projectiles {
 		net_bool(b, &p.active)
@@ -931,11 +953,12 @@ SSF3_INPUT_AIM_RIGHT :: u8(1 << 5)
 // is a fresh press that toggles lying down.
 SSF3_INPUT_JET :: u8(1 << 0)
 SSF3_INPUT_PRONE :: u8(1 << 1)
+SSF3_INPUT_KICK :: u8(1 << 2)
 
 Msg_SSF3_Input :: struct {
 	dir:     u8, // left/right/up/down bits, plus the aim-left/aim-right bits
 	buttons: u8, // light/heavy/block bits
-	extra:   u8, // jet/prone bits (SSF3_INPUT_JET, SSF3_INPUT_PRONE)
+	extra:   u8, // jet/prone/kick bits (SSF3_INPUT_JET, SSF3_INPUT_PRONE, SSF3_INPUT_KICK)
 }
 
 msg_ssf3_input :: proc(b: ^Buffer, m: ^Msg_SSF3_Input) {

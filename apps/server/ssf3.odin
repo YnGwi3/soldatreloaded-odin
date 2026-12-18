@@ -64,8 +64,12 @@ SSF3_START_X_1 :: f32(1500.0)
 SSF3_BLOCK_DAMAGE_PERCENT :: i32(20)
 SSF3_PROJECTILE_Y :: f32(165.0) // chest/hand height (the stage's y_scale, not the feet)
 SSF3_PROJECTILE_HALF_WIDTH :: f32(40.0)
+SSF3_PROJECTILE_HALF_HEIGHT :: f32(26.0)
 SSF3_HAND_HEIGHT :: f32(165.0) // standing hand height above the feet, in stage units
 SSF3_HAND_FORWARD :: f32(40.0) // standing hand reach ahead of the feet
+SSF3_HURT_PAD :: f32(3.0) // gostek hurtbox padding around its skeleton
+SSF3_CORE_X_SCALE :: f32(9.0) // core gostek horizontal units -> SSF3 stage units
+SSF3_CORE_Y_SCALE :: f32(11.7) // core gostek vertical units -> SSF3 stage units
 SSF3_JET_BOOST_SPEED :: f32(18.214) // horizontal burst on the normal Soldat jet/backflip move
 SSF3_SECONDARY_COOLDOWN :: 180             // 3 seconds at 60 ticks/s
 
@@ -118,6 +122,10 @@ SSF3_Fighter_Sim :: struct {
 	body_anim:      u8, // core Soldat body animation id and frame
 	body_frame:     u8,
 	attack_dir:     f32, // facing direction when the attack started (+1 right, -1 left)
+	// The core gostek's current hurtbox in stage coordinates, refreshed from its pose each
+	// tick. Attacks test this box rather than the fighter's feet point, so jumping and
+	// crouching actually move the body out of a strike.
+	hurt_x0, hurt_x1, hurt_y0, hurt_y1: f32,
 	secondary_cd:   int, // ticks until the secondary power is ready; 0 ready
 	combo:          u8, // current combo count of the exchange (on both frames)
 	input:          net.Msg_SSF3_Input,
@@ -332,6 +340,8 @@ ssf3_frame_of :: proc(sv: ^Server) -> net.Msg_SSF3_Frame {
 		e.legs_frame = f.legs_frame
 		e.body = f.body_anim
 		e.body_frame = f.body_frame
+		e.primary_power = ssf3_primary_power_of(f.character)
+		e.secondary_power = ssf3_secondary_power_of(f.character)
 	}
 	for i in 0 ..< SSF3_PROJECTILES_MAX {
 		p := &s.projectiles[i]
@@ -401,6 +411,14 @@ ssf3_heavy_damage :: proc(c: net.SSF3_Fighter) -> i32 {
 	return 10
 }
 
+ssf3_kick_damage :: proc(c: net.SSF3_Fighter) -> i32 {
+	switch c {
+	case .Ryu, .Dhalsim: return 8
+	case .Ken, .Blanka: return 7
+	}
+	return 7
+}
+
 SSF3_Attack_Def :: struct {
 	startup:        int,
 	active:         int,
@@ -415,6 +433,8 @@ SSF3_Attack_Def :: struct {
 	step:           f32, // forward x step applied when the attack starts
 	hop_vy:         f32, // upward velocity applied when the attack starts (airborne uppercut)
 	advance:        f32, // forward x movement per tick during startup+active (rolling attack)
+	hit_height:     f32, // vertical centre of a melee strike above the attacker's feet
+	hit_half_height: f32, // vertical half-height of its melee hurtbox window
 }
 
 // The frame data of one attack for one character. Tuned so a light hit's recovery leaves
@@ -426,34 +446,43 @@ ssf3_attack_def :: proc(character: net.SSF3_Fighter, attack: net.SSF3_Attack) ->
 			startup = 4, active = 4, recovery = 7,
 			damage = ssf3_light_damage(character), range = ssf3_reach(character),
 			hitstun = 22, blockstun = 10, pushback = 10.0,
+			hit_height = 175.0, hit_half_height = 30.0,
 		}
 	case .Heavy:
 		return {
 			startup = 7, active = 5, recovery = 14,
 			damage = ssf3_heavy_damage(character), range = ssf3_reach(character),
 			hitstun = 26, blockstun = 14, pushback = 16.0,
+			hit_height = 175.0, hit_half_height = 32.0,
+		}
+	case .Kick:
+		return {
+			startup = 6, active = 4, recovery = 12,
+			damage = ssf3_kick_damage(character), range = 82.0,
+			hitstun = 24, blockstun = 12, pushback = 14.0,
+			hit_height = 42.0, hit_half_height = 30.0,
 		}
 	case .Special:
 		switch character {
 		case .Ryu: // Hadouken
 			return {startup = 8, active = 2, recovery = 18, damage = 11, hitstun = 20, blockstun = 12, pushback = 14.0, projectile = true, projectile_speed = 9.0}
 		case .Ken: // Shoryuken
-			return {startup = 5, active = 6, recovery = 18, damage = 14, range = 85.0, hitstun = 28, blockstun = 16, pushback = 18.0}
+			return {startup = 5, active = 6, recovery = 18, damage = 14, range = 85.0, hitstun = 28, blockstun = 16, pushback = 18.0, hit_height = 165.0, hit_half_height = 85.0}
 		case .Blanka: // Electric Thunder
-			return {startup = 5, active = 8, recovery = 16, damage = 10, range = 85.0, hitstun = 22, blockstun = 14, pushback = 12.0}
+			return {startup = 5, active = 8, recovery = 16, damage = 10, range = 85.0, hitstun = 22, blockstun = 14, pushback = 12.0, hit_height = 95.0, hit_half_height = 90.0}
 		case .Dhalsim: // Yoga Fire
 			return {startup = 9, active = 2, recovery = 20, damage = 12, hitstun = 22, blockstun = 12, pushback = 14.0, projectile = true, projectile_speed = 8.0}
 		}
 	case .Secondary:
 		switch character {
 		case .Ryu: // Shoryuken: close rising uppercut, high damage and strong hitstun.
-			return {startup = 4, active = 7, recovery = 20, damage = 15, range = 75.0, hitstun = 32, blockstun = 18, pushback = 20.0, hop_vy = 7.0}
+			return {startup = 4, active = 7, recovery = 20, damage = 15, range = 75.0, hitstun = 32, blockstun = 18, pushback = 20.0, hop_vy = 7.0, hit_height = 150.0, hit_half_height = 90.0}
 		case .Ken: // Hadouken: fast projectile.
 			return {startup = 7, active = 2, recovery = 16, damage = 12, hitstun = 22, blockstun = 12, pushback = 14.0, projectile = true, projectile_speed = 10.0}
 		case .Blanka: // Rolling Attack: quick forward-moving hit/ball.
-			return {startup = 4, active = 6, recovery = 14, damage = 13, range = 85.0, hitstun = 26, blockstun = 14, pushback = 16.0, advance = 4.0}
+			return {startup = 4, active = 6, recovery = 14, damage = 13, range = 85.0, hitstun = 26, blockstun = 14, pushback = 16.0, advance = 4.0, hit_height = 45.0, hit_half_height = 35.0}
 		case .Dhalsim: // Yoga Flame: short-range flame burst with long reach.
-			return {startup = 6, active = 6, recovery = 20, damage = 13, range = 150.0, hitstun = 26, blockstun = 14, pushback = 16.0}
+			return {startup = 6, active = 6, recovery = 20, damage = 13, range = 150.0, hitstun = 26, blockstun = 14, pushback = 16.0, hit_height = 115.0, hit_half_height = 70.0}
 		}
 	case .None:
 	}
@@ -567,6 +596,7 @@ ssf3_try_start_attack :: proc(sv: ^Server, i: int) -> bool {
 	new_light := (input.buttons & net.SSF3_INPUT_LIGHT) != 0 && (f.prev_input.buttons & net.SSF3_INPUT_LIGHT) == 0
 	new_heavy := (input.buttons & net.SSF3_INPUT_HEAVY) != 0 && (f.prev_input.buttons & net.SSF3_INPUT_HEAVY) == 0
 	new_secondary := (input.buttons & net.SSF3_INPUT_SECONDARY) != 0 && (f.prev_input.buttons & net.SSF3_INPUT_SECONDARY) == 0
+	new_kick := (input.extra & net.SSF3_INPUT_KICK) != 0 && (f.prev_input.extra & net.SSF3_INPUT_KICK) == 0
 	attack := net.SSF3_Attack.None
 	if new_light && ssf3_special_match(f, .Light) {
 		attack = .Special
@@ -574,6 +604,8 @@ ssf3_try_start_attack :: proc(sv: ^Server, i: int) -> bool {
 		attack = .Special
 	} else if new_secondary && f.secondary_cd == 0 {
 		attack = .Secondary
+	} else if new_kick {
+		attack = .Kick
 	} else if new_heavy {
 		attack = .Heavy
 	} else if new_light {
@@ -728,6 +760,13 @@ ssf3_apply_hit :: proc(sv: ^Server, attacker, target: int, damage: i32, hitstun,
 
 ssf3_in_melee_range :: proc(att: ^SSF3_Fighter_Sim, tgt: ^SSF3_Fighter_Sim, def: SSF3_Attack_Def) -> bool {
 	if tgt.state == .KO || tgt.health <= 0 do return false
+	y0, y1 := tgt.hurt_y0, tgt.hurt_y1
+	if y1 <= y0 {
+		top := f32(180.0)
+		if tgt.crouching || tgt.state == .Crouch do top = 108.0
+		else if tgt.state == .Roll || tgt.state == .Prone do top = 68.0
+		y0, y1 = tgt.y, tgt.y + top
+	}
 	dx := tgt.x - att.x
 	if att.facing_left {
 		if dx > 20.0 do return false
@@ -735,14 +774,25 @@ ssf3_in_melee_range :: proc(att: ^SSF3_Fighter_Sim, tgt: ^SSF3_Fighter_Sim, def:
 		if dx < -20.0 do return false
 	}
 	if abs(dx) > def.range do return false
-	if abs(tgt.y - att.y) > 120.0 do return false
+	center := att.y + def.hit_height
+	// A crouching attacker's high punches and uppercuts come out lower too; low kicks and
+	// rolling attacks are already near the floor.
+	if att.crouching && def.hit_height > 100.0 do center -= 45.0
+	if y1 < center - def.hit_half_height || y0 > center + def.hit_half_height do return false
 	return true
 }
 
 ssf3_projectile_hits :: proc(p: ^SSF3_Projectile, tgt: ^SSF3_Fighter_Sim) -> bool {
 	if tgt.state == .KO || tgt.health <= 0 do return false
+	y0, y1 := tgt.hurt_y0, tgt.hurt_y1
+	if y1 <= y0 {
+		top := f32(180.0)
+		if tgt.crouching || tgt.state == .Crouch do top = 108.0
+		else if tgt.state == .Roll || tgt.state == .Prone do top = 68.0
+		y0, y1 = tgt.y, tgt.y + top
+	}
 	if abs(tgt.x - p.x) > SSF3_PROJECTILE_HALF_WIDTH do return false
-	if tgt.y > 220.0 do return false
+	if p.y + SSF3_PROJECTILE_HALF_HEIGHT < y0 || p.y - SSF3_PROJECTILE_HALF_HEIGHT > y1 do return false
 	return true
 }
 
@@ -1002,6 +1052,26 @@ ssf3_fighter_name :: proc(f: net.SSF3_Fighter) -> string {
 	case .Dhalsim: return "Dhalsim"
 	}
 	return "Ryu"
+}
+
+ssf3_primary_power_of :: proc(f: net.SSF3_Fighter) -> net.SSF3_Primary_Power {
+	switch f {
+	case .Ryu:     return .Hadouken
+	case .Ken:     return .Shoryuken
+	case .Blanka:  return .Electric_Thunder
+	case .Dhalsim: return .Yoga_Fire
+	}
+	return .Hadouken
+}
+
+ssf3_secondary_power_of :: proc(f: net.SSF3_Fighter) -> net.SSF3_Secondary_Power {
+	switch f {
+	case .Ryu:     return .Shoryuken
+	case .Ken:     return .Hadouken
+	case .Blanka:  return .Rolling_Attack
+	case .Dhalsim: return .Yoga_Flame
+	}
+	return .Shoryuken
 }
 
 ssf3_db_read_rating :: proc(db: ^Gather_DB, account_id: i64) -> (row: SSF3_Rating_Row, ok: bool) {
@@ -1679,6 +1749,7 @@ ssf3_step_fighting :: proc(sv: ^Server) {
 		new_light := (input.buttons & net.SSF3_INPUT_LIGHT) != 0 && (f.prev_input.buttons & net.SSF3_INPUT_LIGHT) == 0
 		new_heavy := (input.buttons & net.SSF3_INPUT_HEAVY) != 0 && (f.prev_input.buttons & net.SSF3_INPUT_HEAVY) == 0
 		new_secondary := (input.buttons & net.SSF3_INPUT_SECONDARY) != 0 && (f.prev_input.buttons & net.SSF3_INPUT_SECONDARY) == 0
+		new_kick := (input.extra & net.SSF3_INPUT_KICK) != 0 && (f.prev_input.extra & net.SSF3_INPUT_KICK) == 0
 		new_prone := (input.extra & net.SSF3_INPUT_PRONE) != 0 && (f.prev_input.extra & net.SSF3_INPUT_PRONE) == 0
 		dir_x: f32 = 0.0
 		if (input.dir & net.SSF3_INPUT_LEFT) != 0 && (input.dir & net.SSF3_INPUT_RIGHT) == 0 {
@@ -1734,7 +1805,7 @@ ssf3_step_fighting :: proc(sv: ^Server) {
 			} else {
 				// Any new attack may start from any movement state: running, rolling, prone
 				// or airborne. Movement buttons keep going to the core soldier either way.
-				if f.attack == .None && (new_light || new_heavy || new_secondary) {
+				if f.attack == .None && (new_light || new_heavy || new_secondary || new_kick) {
 					ssf3_try_start_attack(sv, i)
 				}
 				if f.attack != .None {

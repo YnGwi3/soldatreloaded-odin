@@ -169,6 +169,16 @@ teammates do. Normal game sound still uses the system default output, and voice 
 only. Gathers use the **WM-v4** weapon mod (`docs/wm-v4.weapons.ini`; the active numbers
 are `res.GATHER_WEAPONS` and `assets/weapons.ini`).
 
+In v0.46.0 (wire **VERSION 28**, so v0.45.0 and older clients must update), SSF3 attacks
+collide with the gostek's pose box: jumping and crouching dodge strikes, projectiles are
+tested at their hand height and a new low foot **kick** (F/C by default) hits crouchers
+and rolls but is cleared by jumping. Offline SSF3 training replaces the fighter picker
+with a custom-character builder: mix a primary special and secondary power, see each
+power's melee/throw damage ratio and the combined damage. Each gather draws a 15-map
+pool: the nine fixed maps (Guardian, Rotten, IceBeam, Wretch, newLava, Mint, Pod, Spark,
+Campeche) plus six random maps from every other installed CTF map; votes use
+1-9/0/Q/W/E/R/T or the mouse.
+
 In v0.45.0 (wire **VERSION 27**, unchanged since v0.44.0/v0.43.0 so those clients remain
 compatible), the 3v3 gather ladder uses **TrueSkill** (per-account mean and uncertainty,
 displayed on the existing 1000 MMR scale). The waiting-room deathmatch gets a separate
@@ -329,7 +339,7 @@ shown whole and bottom-aligned to the floor. The v0.39.0 ladder reset was
 `scripts/reset-gather-stats.sh`: dry-run by default; `--apply` takes a timestamped
 backup, clears gather/deathmatch/SSF3 history and ratings, resets MMR/rated games, and
 keeps accounts, sessions, profiles, clans, friends and chat. v0.39.1, v0.40.0, v0.41.0,
-v0.42.0, v0.43.0, v0.44.0 and v0.45.0 need no new reset unless real data has accumulated.
+v0.42.0, v0.43.0, v0.44.0, v0.45.0 and v0.46.0 need no new reset unless real data has accumulated.
 
 Profile settings are at `https://soldat.c0ns.gripe/settings/profile`; clans, friends and
 your faction are managed at `https://soldat.c0ns.gripe/social`, with clan and faction

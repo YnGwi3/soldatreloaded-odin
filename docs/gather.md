@@ -11,8 +11,14 @@ formats, the post-gather **honour** and **stats** screens, voice chat, and how t
 implements them, the social layer (factions, clans, friends and chat), the parties and
 queues.
 
-This is **v0.45.0** and uses wire **VERSION 27** (unchanged since v0.43.0, so v0.43.0
-clients and servers can still connect; v0.42.0 and older cannot). v0.45.0 moves the 3v3
+This is **v0.46.0** and uses wire **VERSION 28** (v0.45.0 and older clients cannot
+connect). v0.46.0 makes SSF3 hitboxes follow the gostek's real pose so jumping and
+crouching dodge strikes, adds the foot **kick**, and turns offline training into a
+custom-character builder that mixes a primary special and secondary power with shown
+damage and melee/throw ratios. Each gather now draws a 15-map pool: the nine fixed maps
+plus six random from all installed CTF maps, voted with 1-9/0/QWERT or the mouse.
+
+v0.45.0 moved the 3v3
 gather ladder to **TrueSkill** (stored per-account mean and uncertainty, displayed on the
 existing 1000 MMR scale), gives the waiting-room deathmatch a separate free-for-all
 TrueSkill MMR with each round's top killer winning the map and rounds won recorded, saves
@@ -191,23 +197,28 @@ countdown** once it has loaded. The round is held paused with `GET READY` and
 seconds. After 10 seconds the countdown clears and the map plays; an admin `/unpause`
 can end the hold early.
 
-1. **Map 1 — Alpha's turn.** All ten maps are candidates. Only Alpha's three players can
-   vote. They have 60 seconds and can change their vote while the timer runs.
-2. **Map 2 — Bravo's turn.** Bravo votes on the nine maps that are not map 1, again for
-   60 seconds.
+Each gather draws a 15-map vote pool: the nine fixed maps (Guardian, Rotten, IceBeam,
+Wretch, newLava, Mint, Pod, Spark and Campeche) plus six randomly chosen from the rest
+of the installed CTF maps. The full installed map list lives under `assets/data/maps`.
+
+1. **Map 1 — Alpha's turn.** All fifteen maps in this gather's pool are candidates. Only
+   Alpha's three players can vote. They have 60 seconds and can change their vote while
+   the timer runs.
+2. **Map 2 — Bravo's turn.** Bravo votes on the fourteen maps that are not map 1, again
+   for 60 seconds.
 3. **The decider.** If one team has won both opening maps, the gather ends. Otherwise —
-   at 1–1, 1–0, 0–1 or 0–0 — the server chooses **map 3 at random from the eight maps
+   at 1–1, 1–0, 0–1 or 0–0 — the server chooses **map 3 at random from the thirteen maps
    that neither team picked**. There is no vote for the decider; a six-second transition
    runs before it loads, and its map-start countdown then runs as for any map.
 
 The map picker (and the decider screen) is a modal, dark settings-like overlay: the map
 is dimmed behind a strong dark panel, and the in-game pointer is shown so clicks are
-visible. Every candidate map has a number badge on its left (1..10 in pool order; the
-list is compacted for map 2, so its nine maps are numbered 1..9). The team whose turn it
-is votes by clicking a map or pressing **1–9** (and **0** for the tenth map; keypad
-digits too); the vote goes to the displayed map and can be changed until the timer runs
-out. The hint reads "Click a map or press 1-9/0 (0 = 10) to vote; change it until time
-ends." The other team follows the count. The old top-centre
+visible. Every candidate map has a key badge on its left (1..9, 0, Q, W, E, R, T in
+pool order; the list is compacted for later maps, keeping badges and keys equal). The
+team whose turn it is votes by clicking a map or pressing **1–9**, **0** or
+**Q/W/E/R/T** (keypad digits count too); the vote goes to the displayed map and can be
+changed until the timer runs out. The hint reads "Click a map or press 1-9, 0, Q/W/E/R/T
+(15 maps) to vote; change it until time ends." The other team follows the count. The old top-centre
 `GATHER #… · MAP #… · ALPHA x - y BRAVO` score box is gone; the series score is on the
 scoreboard (`F1`) and the gather screens.
 
@@ -334,7 +345,7 @@ moves gather MMR. Deathmatch kills and deaths do **not** affect gather MMR. The 
 `/leaderboard` page shows the Deathmatch ranking, `/api/deathmatch` exposes the same
 list, and `/api/me` and player profiles include a `deathmatch` career block with its
 MMR, rounds, wins, win rate and headshot rate. The DM map pool lives under
-`assets/data/maps` and is separate from the ten-map gather pool.
+`assets/data/maps` and is separate from the 15-map gather pool.
 
 ### SSF3: waiting-room 1v1 fighting
 
@@ -358,11 +369,17 @@ the frames it receives, including the server's real Soldat legs/body animations 
 jetting flame.
 
 SSF3 can also be trained **offline** from the main menu: the **SSF3** entry under
-**TRAINING** (below Customize) opens a fighter-picker page and **PLAY** starts a local
+**TRAINING** (below Customize) opens a custom-character page and **PLAY** starts a local
 practice against the idle Training Dummy on this machine alone — no server, account,
-gather queue, clan queue or rating. It runs the same flat core-Soldat arena, punches,
-specials, powers and jet/backflip boost locally; **BACK TO MENU** or Escape returns to
-the menu.
+gather queue, clan queue or rating. Instead of picking one of the four fighters, choose
+a **primary special** (Hadouken, Shoryuken, Electric Thunder or Yoga Fire) and a
+**secondary power** (Shoryuken, Hadouken, Rolling Attack or Yoga Flame); the menu shows
+each base damage, the melee/throw ratio (melee x1.0, throw x0.8), each final damage and
+the combined damage if both connect. The chosen powers are used by the local simulation
+and the shared overlay, with the gostek's animations and projectile visuals following the
+chosen powers; the character's appearance remains a standard gostek. It runs the same
+flat core-Soldat arena, punches, foot kick, specials, powers and jet/backflip boost
+locally; **BACK TO MENU** or Escape returns to the menu.
 
 SSF3 is also a waiting-room mini-game, secondary to the public gather queue: the queue
 keeps filling while a fight runs, and a visible strip on the overlay shows the gather queue
@@ -422,13 +439,14 @@ extra buttons) and the wheel can be bound. Defaults:
 | Prone (toggle; jet while prone glides) | `X` |
 | Light (primary / special) | Left mouse button (LMB) / `J` |
 | Heavy | Mouse 4 / `K` |
+| Kick (feet) | `F` / `C` |
 | Block | Mouse 5 / `L` |
 | Secondary power | Middle mouse button (MMB) / `U` |
 
 The Keybinds note reads "SSF3: the same Soldat movement, faster; the jet is the Soldat
-backflip/air trigger (no fuel, no flying); any key, mouse button or wheel can be bound." The overlay's controls panel shows only the
-four-fighter picker and the selected fighter's two superpower inputs (the movement is
-Soldat's own, so it is not explained). The jet has no fuel and no bar: it is only the
+backflip/air trigger (no fuel, no flying); any key, mouse button or wheel can be bound." The overlay's controls panel shows the
+fighter picker online (or the custom loadout offline), the two superpower inputs and the
+kick bind (the movement is Soldat's own, so it is not explained). The jet has no fuel and no bar: it is only the
 movement trigger. A config from v0.40 or earlier migrates its old
 mouse defaults on first load (M2 heavy becomes M4 heavy, M4 block becomes M5 block, M2
 becomes the jet) and keeps custom binds.
@@ -455,10 +473,17 @@ animation/physics and gets an 18.214 horizontal speed burst. The client receives
 exact legs/body animation ids and frames and jetting flag and draws them directly. SSF3's
 own layer adds the melee buttons and hit collisions, health, rounds, powers and
 projectiles spawned from the fighter's hand position (standing at chest height, higher
-while airborne, lower while crouched, rolling or prone). Punches (light/heavy) and
-powers can start and play while running, rolling, prone or airborne without cancelling
-movement; the attack uses the core legs/stance and its punch/power body so the gostek
-stays at its real position (rolling/prone keep their pose with a hand flash).
+while airborne, lower while crouched, rolling or prone). Punches (light/heavy), the foot
+kick and powers can start and play while running, rolling, prone or airborne without
+cancelling movement; the attack uses the core legs/stance and its punch/power body so
+the gostek stays at its real position (rolling/prone keep their pose with a hand flash).
+Hitboxes follow the **actual gostek pose**: each fighter's hurtbox is the scaled extents
+of its core skeleton for that tick, so jumping raises it and crouching, rolling or prone
+lowers/flattens it. Melee attacks have their own vertical bands (light/heavy mid/high,
+kick low, uppercuts/flames high, rolls low), and projectiles are tested against the
+body box at their hand height; a crouching gostek can duck a standing Hadouken and a
+jumping gostek can clear the low kick instead of being hit because an attack is above
+their feet point.
 
 **Movement inputs in the minigame.** Left/Right run, Jump jumps, Crouch + direction
 rolls while moving (Crouch alone stays a crouch), Prone toggles lying down, and Jet is
@@ -466,9 +491,10 @@ the held jetpack button. These are the ordinary Soldat controls: the overlay's g
 does not explain them and shows only the fighter picker and how to do the two
 superpowers.
 
-**SSF3 layer on top of movement.** Light/Heavy attacks, the four character primary
-specials and the secondary power work as before, as do block (grounded only), hitstun,
-blockstun, combos, tech/knockback push, health, rounds, practice and ratings. Punches and
+**SSF3 layer on top of movement.** Light/Heavy attacks, the foot kick, the four
+character primary specials and the secondary power work as before, as do block
+(grounded only), hitstun, blockstun, combos, tech/knockback push, health, rounds,
+practice and ratings. Punches and
 powers can start and play while running, rolling, prone or airborne and never cancel the
 core movement; the attack uses the core legs/stance plus its punch/power body (rolling
 and prone keep their whole pose with a hand flash), and projectiles leave from the hand
@@ -503,9 +529,12 @@ cooldown resets to ready at the start of each round.
 | Blanka | Rolling Attack | quick forward-moving hit |
 | Dhalsim | Yoga Flame | short-range flame burst |
 
-A light hit chains into a heavy if the heavy is pressed as the light recovers, while the
-opponent is still in hitstun; consecutive hits during hitstun raise the combo counter,
-which resets when the hitstun ends. Blocking cuts damage to 20% (at least 1), with
+The **kick** is a separate low foot hit on its own bind (`F`/`C` by default; it uses the
+same attacking-state rules as light/heavy): 6-tick startup, 4 active, 12 recovery, 82
+reach, 7-8 damage depending on the character, and a low vertical band. It hits crouchers
+and rolling opponents, while a jump clears it. A light hit chains into a heavy if the
+heavy is pressed as the light recovers, while the opponent is still in hitstun;
+consecutive hits during hitstun raise the combo counter, which resets when hitstun ends. Blocking cuts damage to 20% (at least 1), with
 blockstun and pushback, and resets the combo. Each fighter has 100 health per round.
 
 **Arena and background.** World x runs from 0 to 2000 with fighters starting at 500 and
@@ -618,8 +647,10 @@ keeps nothing.
 - A player only ever receives frames from other joined players; the sender never hears
   their own voice back.
 
-The wire is **VERSION 27** (v0.44.0; unchanged since v0.43.0): v0.42.0 and older
-clients are incompatible and must update. Wire 27 widens the player name to 32 bytes (clan tag + account name on
+The wire is **VERSION 28** (v0.46.0): v0.45.0 and older clients are incompatible and
+must update. Wire 28 adds the 15-map gather pool, the SSF3 Kick attack/input bit, and the
+primary/secondary power ids on SSF3 frames; wire 27's relation is kept in the history
+below. Wire 27 widened the player name to 32 bytes (clan tag + account name on
 gathers); wire 26 added the SSF3 frame `fuel` reading and the Soldat
 `legs`/`legs_frame`/`body`/`body_frame` animation fields.
 
@@ -866,11 +897,11 @@ and Caddy, with SQLite in the shared `sr-data` volume.
 
 ### Compatibility
 
-This release is **v0.45.0** and uses wire **VERSION 27** (`core/network/message.odin`),
-the same wire as v0.44.0/v0.43.0 (so v0.44.0 and v0.43.0 clients remain compatible);
-v0.42.0 and older clients (wire 26 and below) cannot join and must update; the launcher
-fetches the new release. Wire 27 widened `network.Name` to 32 bytes so a gather name can carry a clan tag
-plus the account name. Wire 26's SSF3 frame `fuel` and Soldat
+This release is **v0.46.0** and uses wire **VERSION 28** (`core/network/message.odin`);
+v0.45.0 and older clients (wire 27 and below) cannot join and must update; the launcher
+fetches the new release. Wire 28 changes the gather pool to 15 maps and adds the SSF3
+Kick attack/input bit and per-frame primary/secondary power ids; wire 27's 32-byte
+`network.Name` remains so a gather name can carry a clan tag plus the account name. Wire 26's SSF3 frame `fuel` and Soldat
 animation fields stay, as do wire 25's `SSF3_Fighter_State.Prone`, the
 `extra` byte in `Msg_SSF3_Input` with `SSF3_INPUT_JET` and `SSF3_INPUT_PRONE`, and
 `Msg_SSF3_Frame.jetting` for jet flames stay; the earlier wire fields

@@ -162,19 +162,24 @@ SSF3_Sfx_Heard :: struct {
 	state:  net.SSF3_Fighter_State,
 }
 
-// The sound for a character's super move: Special is the directional primary, Secondary
-// is the U power.
+// The sound for a frame's super move: Special is the selected primary and Secondary the
+// selected U power (the frame carries both, including the offline custom loadout).
 @(private = "file")
-ssf3_power_sound :: proc(character: net.SSF3_Fighter, attack: net.SSF3_Attack) -> string {
-	switch character {
-	case .Ryu:
-		return "ssf3_shoryuken.wav" if attack == .Secondary else "ssf3_hadouken.wav"
-	case .Ken:
-		return "ssf3_hadouken.wav" if attack == .Secondary else "ssf3_shoryuken.wav"
-	case .Blanka:
-		return "ssf3_rolling.wav" if attack == .Secondary else "ssf3_electric.wav"
-	case .Dhalsim:
-		return "ssf3_yoga_flame.wav" if attack == .Secondary else "ssf3_yoga_fire.wav"
+ssf3_power_sound :: proc(ff: ^net.SSF3_Fighter_Frame) -> string {
+	if ff.attack == .Special {
+		switch ff.primary_power {
+		case .Hadouken:         return "ssf3_hadouken.wav"
+		case .Shoryuken:        return "ssf3_shoryuken.wav"
+		case .Electric_Thunder: return "ssf3_electric.wav"
+		case .Yoga_Fire:        return "ssf3_yoga_fire.wav"
+		}
+	} else {
+		switch ff.secondary_power {
+		case .Shoryuken:      return "ssf3_shoryuken.wav"
+		case .Hadouken:       return "ssf3_hadouken.wav"
+		case .Rolling_Attack: return "ssf3_rolling.wav"
+		case .Yoga_Flame:     return "ssf3_yoga_flame.wav"
+		}
 	}
 	return "ssf3_hit.wav"
 }
@@ -194,7 +199,7 @@ ssf3_play_sounds :: proc(match: ^Match, state: ^net.Msg_SSF3_State, frame: ^net.
 			continue
 		}
 		if ff.attack != heard.attack && (ff.attack == .Special || ff.attack == .Secondary) {
-			sound.sound_flat(match.sounds, ssf3_power_sound(ff.character, ff.attack))
+			sound.sound_flat(match.sounds, ssf3_power_sound(ff))
 		}
 		if int(ff.health) < heard.health {
 			blocked := ff.state == .Block || ff.blocking
@@ -326,6 +331,7 @@ ssf3_read_keys :: proc(match: ^Match) -> (dir, buttons, extra: u8) {
 		input.bound_down(binds, "+ssf3_secondary"),
 		input.bound_down(binds, "+ssf3_jet"),
 		input.bound_down(binds, "+ssf3_prone"),
+		input.bound_down(binds, "+ssf3_kick"),
 		aim_left,
 		aim_right,
 	)
@@ -481,7 +487,7 @@ ssf3_overlay_layout :: proc(match: ^Match, view_w: f32) -> (l: SSF3_Layout) {
 	if offline {
 		l.role = .Champion
 		l.selected = match.ssf3_offline.selected
-		l.picker_enabled = true
+		l.picker_enabled = false
 		l.join_enabled = false
 		l.leave_enabled = true
 	}
@@ -563,10 +569,14 @@ ssf3_view_frame :: proc(n: ^online.Line) -> (frame: net.Msg_SSF3_Frame, timer: u
 	frame.round = state.round
 	frame.fighters[0] = {
 		slot = state.champion.slot, character = state.champion.fighter, x = 500, y = 0,
+		primary_power = online.ssf3_character_primary_power(state.champion.fighter),
+		secondary_power = online.ssf3_character_secondary_power(state.champion.fighter),
 		facing_left = false, health = 100, state = .Idle,
 	}
 	frame.fighters[1] = {
 		slot = state.challenger.slot, character = state.challenger.fighter, x = 1500, y = 0,
+		primary_power = online.ssf3_character_primary_power(state.challenger.fighter),
+		secondary_power = online.ssf3_character_secondary_power(state.challenger.fighter),
 		facing_left = true, health = 100, state = .Idle,
 	}
 	return
@@ -635,12 +645,14 @@ ssf3_panel_input :: proc(match: ^Match) {
 	if !rl.IsMouseButtonPressed(.LEFT) || match.input.clicked do return
 	point := match.input.cursor
 	l := ssf3_overlay_layout(match, match.camera.view.x)
-	for i in 0 ..< net.SSF3_FIGHTER_COUNT {
-		b := l.chips[i]
-		if ssf3_inside(point, b.x, b.y, b.w, b.h) {
-			match.input.clicked = true
-			if l.picker_enabled do ssf3_pick_fighter(match, net.SSF3_Fighter(i))
-			return
+	if !l.offline {
+		for i in 0 ..< net.SSF3_FIGHTER_COUNT {
+			b := l.chips[i]
+			if ssf3_inside(point, b.x, b.y, b.w, b.h) {
+				match.input.clicked = true
+				if l.picker_enabled do ssf3_pick_fighter(match, net.SSF3_Fighter(i))
+				return
+			}
 		}
 	}
 	if l.join_enabled && ssf3_inside(point, l.join.x, l.join.y, l.join.w, l.join.h) {
@@ -744,7 +756,7 @@ ssf3_pose_of :: proc(f: ^net.SSF3_Fighter_Frame, seconds: f32) -> (pose: draw.Fi
 		return .Prone, i32(26)
 	case .Attack:
 		if f.attack == .Secondary {
-			switch f.character {
+			switch ssf3_secondary_style(f) {
 			case .Ryu, .Dhalsim:
 				return .Attack_Heavy, i32(1 + clamp(int(f.timer), 0, 20))
 			case .Ken:
@@ -754,7 +766,7 @@ ssf3_pose_of :: proc(f: ^net.SSF3_Fighter_Frame, seconds: f32) -> (pose: draw.Fi
 				return .Roll, i32(1 + int(seconds * 44) % 20)
 			}
 		}
-		heavy := f.attack == .Heavy || (f.attack == .Special && (f.character == .Ken || f.character == .Blanka))
+		heavy := f.attack == .Heavy || f.attack == .Kick || (f.attack == .Special && (ssf3_primary_style(f) == .Ken || ssf3_primary_style(f) == .Blanka))
 		if heavy do return .Attack_Heavy, i32(1 + clamp(int(f.timer), 0, 20))
 		return .Attack_Light, i32(1 + clamp(int(f.timer), 0, 17))
 	case .Block:
@@ -777,7 +789,7 @@ ssf3_pose_of :: proc(f: ^net.SSF3_Fighter_Frame, seconds: f32) -> (pose: draw.Fi
 @(private = "file")
 ssf3_attack_body :: proc(ff: ^net.SSF3_Fighter_Frame, seconds: f32) -> (body_id: res.Animation_Id, body_frame: i32) {
 	if ff.attack == .Secondary {
-		#partial switch ff.character {
+		#partial switch ssf3_secondary_style(ff) {
 		case .Ryu, .Dhalsim:
 			return .Melee, i32(1 + clamp(int(ff.timer), 0, 20))
 		case .Ken:
@@ -786,7 +798,9 @@ ssf3_attack_body :: proc(ff: ^net.SSF3_Fighter_Frame, seconds: f32) -> (body_id:
 			return .Roll, i32(1 + int(seconds * 44) % 20)
 		}
 	}
-	heavy := ff.attack == .Heavy || (ff.attack == .Special && (ff.character == .Ken || ff.character == .Blanka))
+	if ff.attack == .Kick do return .Melee, i32(1 + clamp(int(ff.timer), 0, 20))
+	style := ssf3_primary_style(ff)
+	heavy := ff.attack == .Heavy || (ff.attack == .Special && (style == .Ken || style == .Blanka))
 	if heavy do return .Melee, i32(1 + clamp(int(ff.timer), 0, 20))
 	return .Punch, i32(1 + clamp(int(ff.timer), 0, 17))
 }
@@ -883,6 +897,16 @@ ssf3_jet_flame :: proc(u: ^ui.Ui, x, y, dx, dy, length, width: f32, seconds: f32
 // reaction and the U power's effect. The server
 // owns positions; the lunge, lift and spin are only the animation.
 @(private = "file")
+ssf3_primary_style :: proc(ff: ^net.SSF3_Fighter_Frame) -> net.SSF3_Fighter {
+	return online.ssf3_primary_power_character(ff.primary_power)
+}
+
+@(private = "file")
+ssf3_secondary_style :: proc(ff: ^net.SSF3_Fighter_Frame) -> net.SSF3_Fighter {
+	return online.ssf3_secondary_power_character(ff.secondary_power)
+}
+
+@(private = "file")
 ssf3_draw_fighter :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, ff: ^net.SSF3_Fighter_Frame, seconds: f32) {
 	dir := f32(-1) if ff.facing_left else f32(1)
 	lunge, lift, spin := f32(0), f32(0), f32(0)
@@ -891,9 +915,10 @@ ssf3_draw_fighter :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, ff: ^net.SS
 		switch ff.attack {
 		case .Light:   lunge = 7
 		case .Heavy:   lunge = 14
+		case .Kick:    lunge = 10
 		case .Special: lunge = 12
 		case .Secondary:
-			switch ff.character {
+			switch ssf3_secondary_style(ff) {
 			case .Ryu:
 				lunge = 4
 				lift = -min(f32(ff.timer), 8) * 2.4 // the uppercut's small rise, as animation
@@ -1059,7 +1084,7 @@ ssf3_draw_fighter :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, ff: ^net.SS
 	// The U power, per fighter: Shoryuken's rising flame, Hadouken's charge (its orb is
 	// a projectile in the frame), Rolling Attack's electric spin, Yoga Flame's short cone.
 	if secondary {
-		switch ff.character {
+		switch ssf3_secondary_style(ff) {
 		case .Ryu:
 			fx := sx + dir * 20
 			ui.glow(u, fx, sy - l.fig_h * 0.62, 42, {255, 160, 60, 112})
@@ -1104,7 +1129,7 @@ ssf3_draw_fighter :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, ff: ^net.SS
 	} else if ff.state == .Attack && ff.attack == .Special {
 		// Melee specials have no projectile, so give them the same visible effect as their
 		// character's style: Ken's rising Shoryuken and Blanka's Electric Thunder.
-		#partial switch ff.character {
+		#partial switch ssf3_primary_style(ff) {
 		case .Ken:
 			fx := sx + dir * 18
 			cy := sy - l.fig_h * 0.66
@@ -1226,6 +1251,10 @@ ssf3_draw_top :: proc(u: ^ui.Ui, l: ^SSF3_Layout, state: ^net.Msg_SSF3_State, fr
 		}
 		tag := fmt.tprintf(" · %s", info.name)
 		tag_col := rl.Color(info.color)
+		if l.offline {
+			tag = " · CUSTOM"
+			tag_col = SSF3_CYAN
+		}
 		tag_w := ui.width_of(u, SSF3_NAME, tag)
 		name_fit := ssf3_fit(u, SSF3_NAME, name, avail - tag_w)
 		nw := ui.width_of(u, SSF3_NAME, name_fit)
@@ -1450,31 +1479,41 @@ ssf3_draw_controls :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, state: ^ne
 	ui.rect(u, 0, SSF3_CONTROLS_Y, view_w, ui.VIEW_HEIGHT, {10, 5, 28, 242})
 	ui.rect(u, 0, SSF3_CONTROLS_Y, view_w, SSF3_CONTROLS_Y + 2, SSF3_MAGENTA)
 
-	// The four fighters: name, primary special and secondary power. Locked during a fight.
-	for fighter in net.SSF3_Fighter {
-		i := int(fighter)
-		b := l.chips[i]
-		chosen := l.selected == fighter
-		enabled := l.picker_enabled
-		hot := interactive && enabled && ssf3_inside(point, b.x, b.y, b.w, b.h)
-		fill, border := SSF3_PANEL, SSF3_PANEL_LINE
-		if chosen {
-			fill, border = SSF3_PANEL_HOT, SSF3_YELLOW
-		} else if hot {
-			fill, border = SSF3_PANEL_HOT, SSF3_CYAN
+	// Online: the four fighters. Offline: the custom loadout built on the training page.
+	if l.offline {
+		primary := online.ssf3_primary_power_info(match.ssf3_offline.primary_power)
+		secondary := online.ssf3_secondary_power_info(match.ssf3_offline.secondary_power)
+		custom_line := fmt.tprintf("CUSTOM FIGHTER  ·  P: %s (%d)  ·  U: %s (%d)",
+			primary.name, primary.damage, secondary.name, secondary.damage)
+		ui.write(u, SSF3_CHIP_NAME, ssf3_fit(u, SSF3_CHIP_NAME, custom_line, l.leave.x - SSF3_MARGIN - 8), {SSF3_MARGIN, 386}, SSF3_TEXT)
+		ui.write(u, SSF3_CHIP_LINE, "Change powers on the SSF3 training page in the main menu.", {SSF3_MARGIN, 404}, SSF3_MUTED)
+	} else {
+		// The four fighters: name, primary special and secondary power. Locked during a fight.
+		for fighter in net.SSF3_Fighter {
+			i := int(fighter)
+			b := l.chips[i]
+			chosen := l.selected == fighter
+			enabled := l.picker_enabled
+			hot := interactive && enabled && ssf3_inside(point, b.x, b.y, b.w, b.h)
+			fill, border := SSF3_PANEL, SSF3_PANEL_LINE
+			if chosen {
+				fill, border = SSF3_PANEL_HOT, SSF3_YELLOW
+			} else if hot {
+				fill, border = SSF3_PANEL_HOT, SSF3_CYAN
+			}
+			if !enabled && !chosen do fill, border = {20, 12, 38, 190}, {90, 70, 140, 100}
+			ui.box(u, b.x, b.y, b.w, b.h, fill, border)
+			info := online.ssf3_fighter_info(fighter)
+			col := rl.Color(info.color)
+			if !enabled && !chosen do col = {col.r, col.g, col.b, 120}
+			ui.rrect(u, b.x + 5, b.y + 6, 3, b.h - 12, 1.5, col)
+			tx, tw := b.x + 11, b.w - 15
+			ui.write(u, SSF3_CHIP_NAME, ssf3_fit(u, SSF3_CHIP_NAME, info.name, tw), {tx, b.y + 2}, SSF3_TEXT if enabled || chosen else SSF3_FAINT)
+			ui.write(u, SSF3_CHIP_LINE, ssf3_fit(u, SSF3_CHIP_LINE, fmt.tprintf("P: %s", info.special), tw), {tx, b.y + 14}, col)
+			sec := SSF3_POWER_READY
+			if !enabled && !chosen do sec = {sec.r, sec.g, sec.b, 120}
+			ui.write(u, SSF3_CHIP_LINE, ssf3_fit(u, SSF3_CHIP_LINE, fmt.tprintf("U: %s", info.secondary), tw), {tx, b.y + 23}, sec)
 		}
-		if !enabled && !chosen do fill, border = {20, 12, 38, 190}, {90, 70, 140, 100}
-		ui.box(u, b.x, b.y, b.w, b.h, fill, border)
-		info := online.ssf3_fighter_info(fighter)
-		col := rl.Color(info.color)
-		if !enabled && !chosen do col = {col.r, col.g, col.b, 120}
-		ui.rrect(u, b.x + 5, b.y + 6, 3, b.h - 12, 1.5, col)
-		tx, tw := b.x + 11, b.w - 15
-		ui.write(u, SSF3_CHIP_NAME, ssf3_fit(u, SSF3_CHIP_NAME, info.name, tw), {tx, b.y + 2}, SSF3_TEXT if enabled || chosen else SSF3_FAINT)
-		ui.write(u, SSF3_CHIP_LINE, ssf3_fit(u, SSF3_CHIP_LINE, fmt.tprintf("P: %s", info.special), tw), {tx, b.y + 14}, col)
-		sec := SSF3_POWER_READY
-		if !enabled && !chosen do sec = {sec.r, sec.g, sec.b, 120}
-		ui.write(u, SSF3_CHIP_LINE, ssf3_fit(u, SSF3_CHIP_LINE, fmt.tprintf("U: %s", info.secondary), tw), {tx, b.y + 23}, sec)
 	}
 
 	join_hot := !l.offline && interactive && l.join_enabled && ssf3_inside(point, l.join.x, l.join.y, l.join.w, l.join.h)
@@ -1483,18 +1522,28 @@ ssf3_draw_controls :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, state: ^ne
 	leave_caption := "BACK TO MENU" if l.offline else "LEAVE SSF3"
 	ssf3_draw_button(u, l.leave, leave_caption, l.leave_enabled && (l.offline || !l.join_enabled), l.leave_enabled, leave_hot)
 
-	// The selected fighter's superpowers: exactly how to do the primary special and the
-	// secondary power, with the keys bound right now. Nothing about movement.
+	// The selected powers: exactly how to do the primary special and the secondary power,
+	// with the keys bound right now. Nothing about movement.
 	config := match.config
-	sel := online.ssf3_fighter_info(l.selected)
-	special_cmd := "+ssf3_heavy" if strings.contains(sel.hint, "Heavy") else "+ssf3_light"
+	primary_hint, primary_label, secondary_label: string
+	if l.offline {
+		primary := online.ssf3_primary_power_info(match.ssf3_offline.primary_power)
+		secondary := online.ssf3_secondary_power_info(match.ssf3_offline.secondary_power)
+		primary_hint, primary_label, secondary_label = primary.hint, primary.name, secondary.name
+	} else {
+		sel := online.ssf3_fighter_info(l.selected)
+		primary_hint, primary_label, secondary_label = sel.hint, sel.special, sel.secondary
+	}
+	special_cmd := "+ssf3_heavy" if strings.contains(primary_hint, "Heavy") else "+ssf3_light"
 	special_keys := ssf3_bind_pair(config, special_cmd)
 	power_keys := ssf3_bind_pair(config, "+ssf3_secondary")
-	line1 := fmt.tprintf("SPECIAL  %s: %s  [%s]", sel.name, sel.special, sel.hint)
+	kick_keys := ssf3_bind_pair(config, "+ssf3_kick")
+	line1 := fmt.tprintf("SPECIAL  %s  [%s]", primary_label, primary_hint)
 	line1 = fmt.tprintf("%s · %s", line1, special_keys)
-	line2 := fmt.tprintf("POWER  %s: %s  [Secondary: %s]  ·  3s cooldown", sel.name, sel.secondary, power_keys)
+	line2 := fmt.tprintf("POWER  %s  [Secondary: %s]  ·  3s cooldown", secondary_label, power_keys)
 	ui.write(u, SSF3_HELP, ssf3_fit(u, SSF3_HELP, line1, view_w - 2 * SSF3_MARGIN), {SSF3_MARGIN, 426}, SSF3_CYAN_HOT)
 	ui.write(u, SSF3_HELP, ssf3_fit(u, SSF3_HELP, line2, view_w - 2 * SSF3_MARGIN), {SSF3_MARGIN, 440}, SSF3_YELLOW)
+	ui.write(u, SSF3_HELP, ssf3_fit(u, SSF3_HELP, fmt.tprintf("KICK  feet  [%s]", kick_keys), view_w - 2 * SSF3_MARGIN), {SSF3_MARGIN, 454}, SSF3_MUTED)
 }
 
 // The backdrop: the supplied Soldat map image (SSF3_BG_IMAGE), fitted whole (contained,

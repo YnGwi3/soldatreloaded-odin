@@ -10,28 +10,65 @@ import (
 	"soldatreloaded/platform/internal/store"
 )
 
-// MapInfo is one of the ten maps the gather map pool allows.
+// MapInfo is one map in the gather map pool.
 type MapInfo struct {
 	File  string
 	Name  string
 	Blurb string
 }
 
-// mapPool is the same list the gather server holds (apps/server/gather.odin). The names
-// are the .pms stems under assets/data/maps/.
+// mapPool is every installed CTF map. Each gather exposes fifteen of them: the nine fixed
+// maps plus six randomly drawn from the rest. The names are the .pms stems under
+// assets/data/maps/.
 func mapPool() []MapInfo {
-	return []MapInfo{
+	fixed := []MapInfo{
 		{"ctf_Guardian", "Guardian", "The classic gather map: fast, tight routes and a bridge that decides mid."},
 		{"ctf_Rotten", "Rotten", "Vertical, aggressive and built around flag throws and quick regroups."},
-		{"ctf_newLava", "newLava", "A lava-flow layout where map control and safe escapes matter."},
-		{"ctf_Blade", "Blade", "Close-quarters lanes with brutal duels around the flag."},
-		{"ctf_Spark", "Spark", "Fast rotations and a midfield that rewards early pressure."},
-		{"ctf_Flash", "Flash", "A compact classic where every route can become a fight."},
-		{"ctf_Hormone", "Hormone", "Tight corridors, ambush angles and lots of flag traffic."},
 		{"ctf_IceBeam", "IceBeam", "Open sightlines and a skeleton of routes that rewards coordination."},
+		{"ctf_Wretch", "Wretch", "A warren of tight paths with punishing flag routes."},
+		{"ctf_newLava", "newLava", "A lava-flow layout where map control and safe escapes matter."},
 		{"ctf_Mint", "Mint", "A small, slippery map where a single pick can turn a cap."},
-		{"ctf_Tv", "TV", "The wildcard: unfamiliar routes and plenty of room for creative movement."},
+		{"ctf_Pod", "Pod", "A compact arena of close flag fights."},
+		{"ctf_Spark", "Spark", "Fast rotations and a midfield that rewards early pressure."},
+		{"ctf_Campeche", "Campeche", "Tight corridors and a contested middle."},
 	}
+	all := []string{
+		"ctf_Aftermath", "ctf_Amnesia", "ctf_Arabic", "ctf_Ash", "ctf_B2b", "ctf_Blade",
+		"ctf_Bolanos", "ctf_Campeche", "ctf_Catadon", "ctf_Cobra", "ctf_Crucifix",
+		"ctf_Death", "ctf_Division", "ctf_Dropdown", "ctf_Equinox", "ctf_Fl", "ctf_Flash",
+		"ctf_Guardian", "ctf_Hormone", "ctf_IceBeam", "ctf_Kampf", "ctf_Lanubya",
+		"ctf_Laos", "ctf_Maya", "ctf_Mayapan", "ctf_MFM", "ctf_Mint", "ctf_newLaos",
+		"ctf_newLava", "ctf_newLavaNB", "ctf_Nuubia", "ctf_oldLava", "ctf_Omen",
+		"ctf_Paradigm", "ctf_Pod", "ctf_Raspberry", "ctf_Razer", "ctf_Rift", "ctf_Rotten",
+		"ctf_Ruins", "ctf_Run", "ctf_Scorpion", "ctf_Snakebite", "ctf_Spark", "ctf_Steel",
+		"ctf_Triumph", "ctf_Tv", "ctf_Tyrus", "ctf_Viet", "ctf_Voland", "ctf_Wretch",
+		"ctf_WretchNB", "ctf_X",
+	}
+	out := make([]MapInfo, 0, len(all))
+	for _, file := range all {
+		known := false
+		for _, entry := range fixed {
+			if entry.File == file {
+				out = append(out, entry)
+				known = true
+				break
+			}
+		}
+		if known {
+			continue
+		}
+		name := strings.TrimPrefix(file, "ctf_")
+		switch file {
+		case "ctf_Tv":
+			name = "TV"
+		case "ctf_B2b":
+			name = "B2b"
+		case "ctf_MFM":
+			name = "MFM"
+		}
+		out = append(out, MapInfo{File: file, Name: name, Blurb: "In the rotating gather pool."})
+	}
+	return out
 }
 
 func mapDisplayName(file string) string {

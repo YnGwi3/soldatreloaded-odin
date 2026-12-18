@@ -435,15 +435,15 @@ gather_vote_rect :: proc(view_w: f32) -> (x, y, w, h: f32) {
 
 gather_vote_button_rect :: proc(view_w: f32, index: int) -> (x, y, w, h: f32) {
 	px, py, pw, _ := gather_vote_rect(view_w)
-	colw := (pw - 36) / 2
-	x = px + 12 + f32(index %% 2) * (colw + 12)
-	y = py + 86 + f32(index / 2) * 34
+	colw := (pw - 48) / 3
+	x = px + 12 + f32(index %% 3) * (colw + 12)
+	y = py + 86 + f32(index / 3) * 34
 	w, h = colw, 26
 	return
 }
 
 // The maps still in this vote, in the order they are shown and numbered (1..N, up to
-// 10). The buttons and the number keys both go through this list, so a filtered
+// 15). The buttons and the hotkeys both go through this list, so a filtered
 // candidate set keeps its displayed numbers and hotkeys in step.
 gather_vote_visible :: proc(state: ^net.Msg_Gather_State) -> (pool: [net.GATHER_POOL_MAX]int, count: int) {
 	for i in 0 ..< net.GATHER_POOL_MAX {
@@ -455,10 +455,23 @@ gather_vote_visible :: proc(state: ^net.Msg_Gather_State) -> (pool: [net.GATHER_
 	return
 }
 
-// The number key pressed this frame, as the map number it stands for: 1..9, and 0 for
-// the tenth map. Keypad digits count too.
+// The key pressed this frame, as the map number it stands for: 1..9, 0 for the tenth,
+// then Q/W/E/R/T for maps 11..15. Keypad digits count too.
 gather_vote_number_of_digit :: proc(digit: int) -> int {
 	return 10 if digit == 0 else digit
+}
+
+gather_vote_key_label :: proc(index: int) -> string {
+	switch index {
+	case 0 ..= 8: return fmt.tprintf("%d", index + 1)
+	case 9: return "0"
+	case 10: return "Q"
+	case 11: return "W"
+	case 12: return "E"
+	case 13: return "R"
+	case 14: return "T"
+	}
+	return ""
 }
 
 @(private = "file")
@@ -469,6 +482,10 @@ gather_vote_number_key :: proc() -> (number: int, pressed: bool) {
 		if rl.IsKeyPressed(top) || rl.IsKeyPressed(pad) {
 			return gather_vote_number_of_digit(digit), true
 		}
+	}
+	letters := [5]rl.KeyboardKey{.Q, .W, .E, .R, .T}
+	for key, i in letters {
+		if rl.IsKeyPressed(key) do return 11 + i, true
 	}
 	return 0, false
 }
@@ -539,7 +556,7 @@ gather_panel_input :: proc(match: ^Match) {
 	if .Team in match.hud.menus.open do hud.menus_show(&match.hud.menus, .Team, false)
 	if gather_waiting_for_play(match) && .Weapons in match.hud.menus.open do hud.menus_show(&match.hud.menus, .Weapons, false)
 	if match.settings || hud.menus_any_open(&match.hud.menus) do return
-	// Number keys 1..9 and 0 (the tenth map) vote for the displayed map, same as a click.
+	// 1..9, 0 and Q/W/E/R/T vote for the displayed map, same as a click.
 	if match.line.gather.phase == .Vote && !prompt_up(match) && !match.radio.open {
 		if gather_vote_key(match, &match.line.gather) do return
 	}
@@ -723,14 +740,14 @@ gather_draw_vote :: proc(match: ^Match, u: ^ui.Ui, view_w: f32) {
 	gather_text_right(u, ui.BOLD, timer, x + w - 14, y + 10, ui.WARN if state.vote_seconds <= 10 else ui.TEXT)
 	eligible := state.my_team == state.vote_team
 	if eligible {
-		hint := "Click a map or press 1-9/0 (0 = 10) to vote; change it until time ends."
+		hint := "Click a map or press 1-9, 0, Q/W/E/R/T (15 maps) to vote; change it until time ends."
 		ui.write(u, ui.BODY, gather_fit(u, ui.BODY, hint, w - 28), {x + 14, y + 35}, ui.MUTED)
 	} else {
 		line := fmt.tprintf("%s is choosing its map. You can follow the count.", team)
 		ui.write(u, ui.BODY, gather_fit(u, ui.BODY, line, w - 28), {x + 14, y + 35}, ui.MUTED)
 	}
-	// The maps still in the vote, numbered 1..N as displayed (0 on the keyboard is the
-	// tenth map). A filtered candidate set is compacted, keeping numbers and keys equal.
+	// The maps still in the vote, numbered/hotkeyed as displayed. A filtered candidate
+	// set is compacted, keeping badges and keys equal.
 	pool, count := gather_vote_visible(&state)
 	for n in 0 ..< count {
 		i := pool[n]
@@ -749,7 +766,7 @@ gather_draw_vote :: proc(match: ^Match, u: ^ui.Ui, view_w: f32) {
 		badge_fill := ui.ACCENT if chosen else ui.CONTROL_HOT
 		badge_text: rl.Color = {255, 255, 255, 255} if chosen else ui.TEXT if eligible else ui.MUTED
 		ui.rrect(u, bx_badge, by_badge, badge, badge, 3, badge_fill)
-		number := fmt.tprintf("%d", n + 1)
+		number := gather_vote_key_label(n)
 		gather_text_mid(u, ui.TINY, number, bx_badge + badge / 2, by_badge + (badge - ui.height_of(u, ui.TINY)) / 2, badge_text)
 		name := ""
 		if i < int(match.line.gather_pool.count) {

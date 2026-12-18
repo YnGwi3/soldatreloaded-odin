@@ -37,21 +37,31 @@ GATHER_DM_POOL_MAX :: 6
 GATHER_ASSIST_TICKS :: 5 * game.TICK_RATE // a teammate's damage counts for an assist this long
 GATHER_HEAD_PART :: 12 // Hit.part for the head (skeleton labels are stored 1-based)
 
-// The pool, by the .pms stems under data/maps; the same list the website shows
-// (platform/internal/web/view.go) and gathers use.
+// Every installed CTF map, by the .pms stem under data/maps. Each gather draws a
+// 15-map pool: the nine fixed maps below plus six random maps from the rest (9 + 6 = 15).
 @(rodata)
-GATHER_MAP_POOL := [net.GATHER_POOL_MAX]string {
-	"ctf_Guardian",
-	"ctf_Rotten",
-	"ctf_newLava",
-	"ctf_Blade",
-	"ctf_Spark",
-	"ctf_Flash",
-	"ctf_Hormone",
-	"ctf_IceBeam",
-	"ctf_Mint",
-	"ctf_Tv",
+GATHER_FIXED_MAPS := [9]string {
+	"ctf_Guardian", "ctf_Rotten", "ctf_IceBeam", "ctf_Wretch", "ctf_newLava",
+	"ctf_Mint", "ctf_Pod", "ctf_Spark", "ctf_Campeche",
 }
+
+@(rodata)
+GATHER_ALL_MAPS := [53]string {
+	"ctf_Aftermath", "ctf_Amnesia", "ctf_Arabic", "ctf_Ash", "ctf_B2b", "ctf_Blade",
+	"ctf_Bolanos", "ctf_Campeche", "ctf_Catadon", "ctf_Cobra", "ctf_Crucifix",
+	"ctf_Death", "ctf_Division", "ctf_Dropdown", "ctf_Equinox", "ctf_Fl", "ctf_Flash",
+	"ctf_Guardian", "ctf_Hormone", "ctf_IceBeam", "ctf_Kampf", "ctf_Lanubya",
+	"ctf_Laos", "ctf_Maya", "ctf_Mayapan", "ctf_MFM", "ctf_Mint", "ctf_newLaos",
+	"ctf_newLava", "ctf_newLavaNB", "ctf_Nuubia", "ctf_oldLava", "ctf_Omen",
+	"ctf_Paradigm", "ctf_Pod", "ctf_Raspberry", "ctf_Razer", "ctf_Rift", "ctf_Rotten",
+	"ctf_Ruins", "ctf_Run", "ctf_Scorpion", "ctf_Snakebite", "ctf_Spark", "ctf_Steel",
+	"ctf_Triumph", "ctf_Tv", "ctf_Tyrus", "ctf_Viet", "ctf_Voland", "ctf_Wretch",
+	"ctf_WretchNB", "ctf_X",
+}
+
+GATHER_ALL_MAPS_MAX :: 64
+GATHER_FIXED_MAP_COUNT :: 9
+GATHER_RANDOM_MAP_COUNT :: 6 // 9 fixed + 6 random = the 15 selectable maps
 
 // The deathmatch waiting room's pool, random each map: the classic small DM maps plus
 // ctf_Ash (so the SSF3 real-map backdrop can be Ash too).
@@ -115,6 +125,8 @@ Gather :: struct {
 	party_of:       [MAX_PLAYERS]Maybe(game.Soldier_Id),
 	invites:        [MAX_PLAYERS]Gather_Party_Invite_State,
 	ssf3:           SSF3, // the waiting room's 1v1 fighting minigame (ssf3.odin)
+	all_maps:       [GATHER_ALL_MAPS_MAX]net.Map_Name,
+	all_map_count:  int,
 	maps:           [net.GATHER_POOL_MAX]net.Map_Name,
 	map_count:      int,
 	dm_maps:        [GATHER_DM_POOL_MAX]net.Map_Name,
@@ -208,7 +220,7 @@ gather_init :: proc(sv: ^Server) -> bool {
 	} else {
 		log.error("gather: the social chat cursor couldn't be read")
 	}
-	for name in GATHER_MAP_POOL {
+	for name in GATHER_ALL_MAPS {
 		file, found := map_file_name(sv, name)
 		if !found {
 			log.errorf("gather: the map pool's %s isn't in %s/maps", name, sv.options.data_dir)
@@ -216,8 +228,16 @@ gather_init :: proc(sv: ^Server) -> bool {
 			g.enabled = false
 			return false
 		}
-		utils.short_string_set(&g.maps[g.map_count], file)
-		g.map_count += 1
+		if g.all_map_count < GATHER_ALL_MAPS_MAX {
+			utils.short_string_set(&g.all_maps[g.all_map_count], file)
+			g.all_map_count += 1
+		}
+	}
+	if !gather_choose_map_pool(g) {
+		log.error("gather: the 15-map vote pool couldn't be made")
+		gather_db_close(&g.db)
+		g.enabled = false
+		return false
 	}
 	for name in GATHER_DM_MAP_POOL {
 		file, found := map_file_name(sv, name)
@@ -235,8 +255,52 @@ gather_init :: proc(sv: ^Server) -> bool {
 		g.enabled = false
 		return false
 	}
-	log.infof("gather: hosting one 3v3 at a time, account database %s, %d gather maps, %d deathmatch maps", g.db.path, g.map_count, g.dm_map_count)
+	log.infof("gather: hosting one 3v3 at a time, account database %s, %d maps (%d selectable per gather), %d deathmatch maps", g.db.path, g.all_map_count, g.map_count, g.dm_map_count)
 	return true
+}
+
+// The nine fixed maps are always in a gather's vote pool; six more are drawn from all
+// other installed maps. The selected pool is stored in g.maps and sent to clients.
+@(private = "file")
+gather_choose_map_pool :: proc(g: ^Gather) -> bool {
+	g.maps = {}
+	g.map_count = 0
+	fixed: [GATHER_FIXED_MAP_COUNT]net.Map_Name
+	fixed_n := 0
+	for name in GATHER_FIXED_MAPS {
+		for i in 0 ..< g.all_map_count {
+			if utils.short_string_text(&g.all_maps[i]) == name {
+				fixed[fixed_n] = g.all_maps[i]
+				fixed_n += 1
+				break
+			}
+		}
+	}
+	if fixed_n != GATHER_FIXED_MAP_COUNT do return false
+	for name in fixed {
+		g.maps[g.map_count] = name
+		g.map_count += 1
+	}
+	choices: [GATHER_ALL_MAPS_MAX]int
+	choice_count := 0
+	for i in 0 ..< g.all_map_count {
+		name := utils.short_string_text(&g.all_maps[i])
+		is_fixed := false
+		for f in GATHER_FIXED_MAPS do if name == f do is_fixed = true
+		if !is_fixed {
+			choices[choice_count] = i
+			choice_count += 1
+		}
+	}
+	picks := min(GATHER_RANDOM_MAP_COUNT, choice_count)
+	for _ in 0 ..< picks {
+		at := game.rng_below(&g.rng, choice_count)
+		g.maps[g.map_count] = g.all_maps[choices[at]]
+		g.map_count += 1
+		for j in at ..< choice_count - 1 do choices[j] = choices[j + 1]
+		choice_count -= 1
+	}
+	return g.map_count == net.GATHER_POOL_MAX
 }
 
 gather_destroy :: proc(sv: ^Server) {
@@ -482,6 +546,10 @@ gather_launch_match :: proc(sv: ^Server, roster: [net.GATHER_ROSTER_MAX]game.Sol
 	gather_parties_reset(g)
 	g.recent_damage = {}
 	g.damage_seq = 0
+	if !gather_choose_map_pool(g) do log.error("gather: the 15-map vote pool couldn't be refreshed")
+	for &player in sv.players {
+		if player.joined do gather_tell_pool(sv, player.peer)
+	}
 	// Alpha opens the voting.
 	g.phase = .Vote
 	g.vote_team = .Alpha

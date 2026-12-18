@@ -98,7 +98,7 @@ Line :: struct {
 	map_replied: bool, // one has come since it was last taken
 	weapons:     Maybe(res.Weapon_Table), // the server's numbers, for every world made for its maps
 	gather:      network.Msg_Gather_State, // the gather server's queue, teams, vote and series state
-	gather_pool: network.Msg_Gather_Pool, // its ten maps, on joining it
+	gather_pool: network.Msg_Gather_Pool, // this gather's fifteen maps, sent when it forms
 	gather_known: bool, // a Gather_State has come: this is the gather server
 	gather_pool_known: bool,
 	gather_summary: network.Msg_Gather_Summary, // the series' player totals, for the stats screen

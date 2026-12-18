@@ -62,6 +62,7 @@ SSF3_CONTROLS := [?]Control {
 	{"Prone (toggle; jet while prone glides)", "+ssf3_prone"},
 	{"Light (primary / special)", "+ssf3_light"},
 	{"Heavy", "+ssf3_heavy"},
+	{"Kick (feet)", "+ssf3_kick"},
 	{"Block", "+ssf3_block"},
 	{"Secondary power", "+ssf3_secondary"},
 }

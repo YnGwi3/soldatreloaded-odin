@@ -59,6 +59,101 @@ SSF3_FIGHTERS :: [network.SSF3_Fighter]SSF3_Fighter_Info {
 	.Dhalsim = {"Dhalsim", "Yoga Fire", "Back, Down + Heavy", "Yoga Flame", {240, 200, 84, 255}},
 }
 
+SSF3_Power_Kind :: enum {
+	Melee,
+	Throw,
+}
+
+SSF3_Power_Info :: struct {
+	name:        string,
+	hint:        string,
+	kind:        SSF3_Power_Kind,
+	base_damage: i32,
+	damage:      i32,
+}
+
+// Training powers are custom-mixed. A throw/projectile gets the ranged ratio; melee gets
+// the full ratio. The menu shows the resulting damage for each choice.
+SSF3_MELEE_DAMAGE_RATIO :: f32(1.0)
+SSF3_THROW_DAMAGE_RATIO :: f32(0.8)
+
+ssf3_power_damage :: proc(base: i32, kind: SSF3_Power_Kind) -> i32 {
+	ratio := SSF3_MELEE_DAMAGE_RATIO if kind == .Melee else SSF3_THROW_DAMAGE_RATIO
+	return i32(f32(base) * ratio + 0.5)
+}
+
+ssf3_primary_power_info :: proc(power: network.SSF3_Primary_Power) -> SSF3_Power_Info {
+	info: SSF3_Power_Info
+	switch power {
+	case .Hadouken:
+		info = {"Hadouken", "Down, Forward + Light", .Throw, 11, 0}
+	case .Shoryuken:
+		info = {"Shoryuken", "Forward, Down + Heavy", .Melee, 14, 0}
+	case .Electric_Thunder:
+		info = {"Electric Thunder", "Down, Down + Light", .Melee, 10, 0}
+	case .Yoga_Fire:
+		info = {"Yoga Fire", "Back, Down + Heavy", .Throw, 12, 0}
+	}
+	info.damage = ssf3_power_damage(info.base_damage, info.kind)
+	return info
+}
+
+ssf3_secondary_power_info :: proc(power: network.SSF3_Secondary_Power) -> SSF3_Power_Info {
+	info: SSF3_Power_Info
+	switch power {
+	case .Shoryuken:
+		info = {"Shoryuken", "Secondary", .Melee, 15, 0}
+	case .Hadouken:
+		info = {"Hadouken", "Secondary", .Throw, 12, 0}
+	case .Rolling_Attack:
+		info = {"Rolling Attack", "Secondary", .Melee, 13, 0}
+	case .Yoga_Flame:
+		info = {"Yoga Flame", "Secondary", .Melee, 13, 0}
+	}
+	info.damage = ssf3_power_damage(info.base_damage, info.kind)
+	return info
+}
+
+ssf3_primary_power_character :: proc(power: network.SSF3_Primary_Power) -> network.SSF3_Fighter {
+	switch power {
+	case .Hadouken:         return .Ryu
+	case .Shoryuken:        return .Ken
+	case .Electric_Thunder: return .Blanka
+	case .Yoga_Fire:        return .Dhalsim
+	}
+	return .Ryu
+}
+
+ssf3_secondary_power_character :: proc(power: network.SSF3_Secondary_Power) -> network.SSF3_Fighter {
+	switch power {
+	case .Shoryuken:     return .Ryu
+	case .Hadouken:      return .Ken
+	case .Rolling_Attack: return .Blanka
+	case .Yoga_Flame:    return .Dhalsim
+	}
+	return .Ryu
+}
+
+ssf3_character_primary_power :: proc(f: network.SSF3_Fighter) -> network.SSF3_Primary_Power {
+	switch f {
+	case .Ryu:     return .Hadouken
+	case .Ken:     return .Shoryuken
+	case .Blanka:  return .Electric_Thunder
+	case .Dhalsim: return .Yoga_Fire
+	}
+	return .Hadouken
+}
+
+ssf3_character_secondary_power :: proc(f: network.SSF3_Fighter) -> network.SSF3_Secondary_Power {
+	switch f {
+	case .Ryu:     return .Shoryuken
+	case .Ken:     return .Hadouken
+	case .Blanka:  return .Rolling_Attack
+	case .Dhalsim: return .Yoga_Flame
+	}
+	return .Shoryuken
+}
+
 // The server's tunables, for the one frame before the first frame arrives (the frame
 // itself carries the timer every tick). Only the fallback display reads these.
 SSF3_COUNTDOWN_TICKS :: 3 * sim.TICK_RATE
@@ -72,6 +167,11 @@ SSF3_SECONDARY_COOLDOWN_TICKS :: 3 * sim.TICK_RATE // the server's 3 s power coo
 @(private = "file")
 fighter_pick := network.SSF3_Fighter.Ryu
 
+@(private = "file")
+offline_primary_power := network.SSF3_Primary_Power.Hadouken
+@(private = "file")
+offline_secondary_power := network.SSF3_Secondary_Power.Shoryuken
+
 ssf3_fighter_pick :: proc() -> network.SSF3_Fighter {
 	return fighter_pick
 }
@@ -79,6 +179,22 @@ ssf3_fighter_pick :: proc() -> network.SSF3_Fighter {
 ssf3_fighter_set :: proc(f: network.SSF3_Fighter) {
 	if int(f) < 0 || int(f) >= network.SSF3_FIGHTER_COUNT do return
 	fighter_pick = f
+}
+
+ssf3_offline_primary_pick :: proc() -> network.SSF3_Primary_Power {
+	return offline_primary_power
+}
+
+ssf3_offline_primary_set :: proc(power: network.SSF3_Primary_Power) {
+	offline_primary_power = power
+}
+
+ssf3_offline_secondary_pick :: proc() -> network.SSF3_Secondary_Power {
+	return offline_secondary_power
+}
+
+ssf3_offline_secondary_set :: proc(power: network.SSF3_Secondary_Power) {
+	offline_secondary_power = power
 }
 
 ssf3_fighter_info :: proc(f: network.SSF3_Fighter) -> SSF3_Fighter_Info {
@@ -129,7 +245,7 @@ ssf3_fighter_color :: proc(f: network.SSF3_Fighter) -> utils.Rgba {
 // server's auto-facing); `buttons` carries light/heavy/block/secondary; `extra` carries
 // the held jet and prone bits (the server treats a fresh press as the trigger, so both
 // are sent while held).
-ssf3_input_bits :: proc(left, right, up, down, light, heavy, block, secondary: bool, jet := false, prone := false, aim_left := false, aim_right := false) -> (dir, buttons, extra: u8) {
+ssf3_input_bits :: proc(left, right, up, down, light, heavy, block, secondary: bool, jet := false, prone := false, kick := false, aim_left := false, aim_right := false) -> (dir, buttons, extra: u8) {
 	if left do dir |= network.SSF3_INPUT_LEFT
 	if right do dir |= network.SSF3_INPUT_RIGHT
 	if up do dir |= network.SSF3_INPUT_UP
@@ -142,6 +258,7 @@ ssf3_input_bits :: proc(left, right, up, down, light, heavy, block, secondary: b
 	if secondary do buttons |= network.SSF3_INPUT_SECONDARY
 	if jet do extra |= network.SSF3_INPUT_JET
 	if prone do extra |= network.SSF3_INPUT_PRONE
+	if kick do extra |= network.SSF3_INPUT_KICK
 	return
 }
 

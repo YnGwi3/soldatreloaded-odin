@@ -328,7 +328,7 @@ gather_flow :: proc(t: ^testing.T) {
 	}
 	for c in clients {
 		testing.expectf(t, c.welcomed, "%s was welcomed", c.name)
-		testing.expectf(t, c.has_pool && c.pool.count == net.GATHER_POOL_MAX, "%s got the ten-map pool", c.name)
+		testing.expectf(t, c.has_pool && c.pool.count == net.GATHER_POOL_MAX, "%s got the fifteen-map pool", c.name)
 		testing.expectf(t, c.has_state && c.state.phase == .Idle, "%s got the idle state", c.name)
 	}
 
@@ -351,19 +351,19 @@ gather_flow :: proc(t: ^testing.T) {
 	testing.expect_value(t, diff, i32(20)) // the optimal split of 1000..1100
 	testing.expect_value(t, len(alpha_slots), 3)
 	testing.expect_value(t, sv.gather.vote_team, net.Gather_Side.Alpha)
-	testing.expect_value(t, sv.gather.vote_candidates, u16(0x3ff))
+	testing.expect_value(t, sv.gather.vote_candidates, u16((1 << net.GATHER_POOL_MAX) - 1))
 
-	// Only the voting team may vote; Alpha's three all choose pool index 2.
+	// Only the voting team may vote; Alpha's three all choose newLava (fixed pool index 4).
 	bravo_client := gtest_find_client(live, bravo_slots[0])
-	gtest_action(bravo_client, .Vote, 7) // ignored: not Bravo's turn
+	gtest_action(bravo_client, .Vote, u8(net.GATHER_POOL_MAX)) // ignored: not Bravo's turn
 	gtest_pump(sv, live, 6)
 	testing.expect_value(t, sv.gather.votes[bravo_slots[0]], u8(0))
 	for s in alpha_slots {
 		c := gtest_find_client(live, s)
-		gtest_action(c, .Vote, 2)
+		gtest_action(c, .Vote, 4)
 	}
 	gtest_pump(sv, live, 12)
-	for s in alpha_slots do testing.expect_value(t, sv.gather.votes[s], u8(3))
+	for s in alpha_slots do testing.expect_value(t, sv.gather.votes[s], u8(5))
 	sv.gather.vote_deadline = sv.ticks // the one-minute timer, run out
 	gtest_pump(sv, live, 8)
 	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Playing)
@@ -404,10 +404,10 @@ gather_flow :: proc(t: ^testing.T) {
 	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Vote)
 	testing.expect_value(t, sv.gather.vote_team, net.Gather_Side.Bravo)
 	testing.expect_value(t, sv.gather.map_results[0], net.Gather_Side.Alpha)
-	testing.expect_value(t, sv.gather.vote_candidates & (u16(1) << 2), u16(0)) // newLava is out
+	testing.expect_value(t, sv.gather.vote_candidates & (u16(1) << 4), u16(0)) // newLava is out
 	testing.expect_value(t, sv.gather.vote_candidates & (u16(1) << 3), u16(1 << 3))
 
-	// Bravo picks pool index 3 (Blade). Alpha's votes are ignored this time.
+	// Bravo picks pool index 3 (the fixed Wretch). Alpha's votes are ignored this time.
 	for s in alpha_slots do gtest_action(gtest_find_client(live, s), .Vote, 1)
 	gtest_pump(sv, live, 6)
 	testing.expect_value(t, sv.gather.votes[alpha0], u8(0))
@@ -418,7 +418,7 @@ gather_flow :: proc(t: ^testing.T) {
 	gtest_pump(sv, live, 8)
 	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Playing)
 	gtest_skip_map_start(sv, live)
-	testing.expect_value(t, utils.short_string_text(&sv.gather.map_names[1]), "ctf_Blade")
+	testing.expect_value(t, utils.short_string_text(&sv.gather.map_names[1]), "ctf_Wretch")
 	testing.expect_value(t, sv.gather.map_number, 2)
 
 	// One more tick of events on map 2, for the other side, so the stats screen's totals
@@ -439,7 +439,7 @@ gather_flow :: proc(t: ^testing.T) {
 	testing.expect_value(t, sv.gather.alpha_wins, 1)
 	testing.expect_value(t, sv.gather.bravo_wins, 1)
 	decider := utils.short_string_text(&sv.gather.map_names[2])
-	testing.expect(t, decider != "ctf_newLava" && decider != "ctf_Blade" && decider != "", "the decider is unpicked")
+	testing.expect(t, decider != "ctf_newLava" && decider != "ctf_Wretch" && decider != "", "the decider is unpicked")
 	testing.expect_value(t, sv.gather.map_decider[2], true)
 	sv.gather.deadline = sv.ticks
 	gtest_pump(sv, live, 8)

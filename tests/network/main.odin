@@ -800,11 +800,11 @@ maybe_tags :: proc(t: ^testing.T) {
 	}
 }
 
-// Wire 27: the .Practice action and Msg_SSF3_State.practice round-trip, including the
+// Wire 28: the .Practice action and Msg_SSF3_State.practice round-trip, including the
 // Training Dummy challenger (slot SSF3_NO_SLOT) and practice=false.
 @(test)
 ssf3_practice_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 27)
+	testing.expect_value(t, net.VERSION, 28)
 	buf: [net.MTU]u8
 
 	action := net.Msg_SSF3_Action{action = .Practice, fighter = .Dhalsim}
@@ -844,11 +844,11 @@ ssf3_practice_wire :: proc(t: ^testing.T) {
 	}
 }
 
-// Wire 27: Msg_SSF3_Input.extra (jet/prone bits), SSF3_Fighter_State.Prone and the
+// Wire 28: Msg_SSF3_Input.extra (jet/prone/kick bits), SSF3_Fighter_State.Prone and the
 // per-fighter frame.jetting flag round-trip.
 @(test)
 ssf3_jet_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 27)
+	testing.expect_value(t, net.VERSION, 28)
 	testing.expect_value(t, net.SSF3_INPUT_JET, u8(1 << 0))
 	testing.expect_value(t, net.SSF3_INPUT_PRONE, u8(1 << 1))
 	buf: [net.MTU]u8
