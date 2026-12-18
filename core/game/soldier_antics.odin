@@ -281,7 +281,7 @@ soldier_antics :: proc(world: ^World, resources: ^Resources, id: Soldier_Id, aut
 		if armed do soldier_fire(world, resources, id, out)
 		weapon := soldier.arsenal.primary.weapon
 		amount: f32 = 3423.0 if weapon == .Punch else 150.0
-		emit(out, Hit{shooter = id, target = id, weapon = weapon, amount = amount, pos = soldier.body.pos, uncapped = true})
+		emit(out, Hit{shooter = id, target = id, weapon = weapon, amount = amount, pos = soldier.body.pos})
 	}
 	if !mercy do antics.mercy_shot = false
 

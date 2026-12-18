@@ -74,7 +74,6 @@ Rules :: struct {
 	max_grenades:     i32,
 	medikit_cooldown: i32,  // ticks
 	rope:             bool, // the rope gear is allowed (sv_rope); off, a rope soldier's boots are jets
-	max_hit_damage:   f32,  // per-hit damage cap in this round; 0 for none
 	guns_off:         res.Weapon_Set, // the guns no soldier is given
 }
 

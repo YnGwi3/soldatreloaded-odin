@@ -8,7 +8,7 @@ import "../../core/game"
 import net "../../core/network"
 import res "../../core/resources"
 
-// v0.39.0 server batch: gather damage cap, rope, 45-second player pause limit, and the
+// v0.39.0 server batch: gather effective-damage stats, rope, 45-second player pause limit, and the
 // 10-second map-start countdown. SSF3 mouse-aim facing has its own test in ssf3_test.odin.
 
 GATHER_V039_PORT_HOLD :: 40054
@@ -41,43 +41,34 @@ v039_judge_hit :: proc(g: ^game.Game, shooter, target: game.Soldier_Id, weapon: 
 	game.judge(&g.world, &g.resources, g.authority, &g.output)
 }
 
-// Gather tuning sets rope and the 50-damage cap; `Rules` carries both, and capped damage
-// makes health, Damage rulings and the gather stats agree. Ordinary weapons below the cap
-// are unchanged, a public/default game stays uncapped, and kill commands stay lethal.
+// Gather tuning sets rope; weapon damage is untouched (M79/LAW can still one-shot a
+// 150 HP soldier), and gather stats count effective damage: never more than the health
+// the victim had left. That keeps overkill out of damage_dealt/taken without changing
+// gameplay; public servers have no stat cap because they have no gather stats.
 @(test)
-gather_v039_damage_cap_and_rope :: proc(t: ^testing.T) {
+gather_v039_stats_damage_and_rope :: proc(t: ^testing.T) {
 	gather_test_enter_assets()
 
-	// Tuning: rope allowed, 50 max per hit on gather servers.
+	// Tuning: rope allowed; no gameplay damage cap.
 	settings := game.DEFAULT_GAME_SETTINGS
 	gather_tune_settings(&settings)
 	settings.weapons = res.GATHER_WEAPONS
 	testing.expect_value(t, settings.rope, true)
-	testing.expect_value(t, settings.max_hit_damage, f32(50.0))
 
 	g := new(game.Game)
 	defer free(g)
 	testing.expect(t, game.game_init(g, settings, authority = true))
 	defer game.game_destroy(g)
 	testing.expect(t, game.game_start_round(g, "ctf_Ash", seed = 7))
-	// The round's rules carry the gather rope and damage cap.
 	testing.expect_value(t, g.world.rules.rope, true)
-	testing.expect_value(t, g.world.rules.max_hit_damage, f32(50.0))
-	testing.expect_value(t, g.settings.max_hit_damage, f32(50.0))
 
 	v039_spawn(g, 0, .Alpha)
 	v039_spawn(g, 1, .Bravo)
-	// A 100 HP gather player (the game's default is 150; the cap is independent of it).
-	g.world.soldiers[1].vitals.health = 100.0
-	g.world.soldiers[1].vitals.dead = false
 
-	// hit_damage: M79/LAW direct and a blast hit cap at 50; a normal hit below stays 20;
-	// kill asks stay lethal; friendly fire still does nothing.
+	// Weapon damage is uncapped: an M79 hit of 200 would take 200 off the health.
 	testing.expect(t, game.hit_damage(&g.world, game.Hit{shooter = 0, target = 1, weapon = .AK74, amount = 20}) == 20)
-	testing.expect(t, game.hit_damage(&g.world, game.Hit{shooter = 0, target = 1, weapon = .M79, amount = 200}) == 50)
-	testing.expect(t, game.hit_damage(&g.world, game.Hit{shooter = 0, target = 1, weapon = .LAW, amount = 200}) == 50)
-	testing.expect(t, game.hit_damage(&g.world, game.Hit{shooter = 0, target = 1, weapon = .M79, amount = 200, part = 0}) == 50)
-	testing.expect(t, game.hit_damage(&g.world, game.Hit{shooter = 0, target = 1, weapon = .Punch, amount = game.KILL_WOUND, uncapped = true}) == game.KILL_WOUND)
+	testing.expect(t, game.hit_damage(&g.world, game.Hit{shooter = 0, target = 1, weapon = .M79, amount = 200}) == 200)
+	testing.expect(t, game.hit_damage(&g.world, game.Hit{shooter = 0, target = 1, weapon = .LAW, amount = 300}) == 300)
 	g.world.soldiers[0].team = .Bravo
 	testing.expect(t, game.hit_damage(&g.world, game.Hit{shooter = 0, target = 1, weapon = .M79, amount = 200}) == 0)
 	g.world.soldiers[0].team = .Alpha
@@ -96,58 +87,48 @@ gather_v039_damage_cap_and_rope :: proc(t: ^testing.T) {
 	sv.players[0].team = .Alpha
 	sv.players[1].team = .Bravo
 
-	// Normal weapon below the cap: AK74 20 leaves 80 and records 20 dealt/taken.
+	// Normal hit: 20 off 150 leaves 130; the stat counts all 20.
 	v039_judge_hit(g, 0, 1, .AK74, 20)
-	testing.expect_value(t, g.world.soldiers[1].vitals.health, f32(80.0))
+	testing.expect_value(t, g.world.soldiers[1].vitals.health, f32(130.0))
 
-	// M79 direct: a 200 hit takes 50, not the whole 100 HP; target survives at 50.
-	g.world.soldiers[1].vitals.health = 100.0
+	// M79 raw 200 on the remaining 130: gameplay takes the full 200 (death at -70), but
+	// the stat counts only the 130 health actually left, not the overkill.
 	v039_judge_hit(g, 0, 1, .M79, 200, part = 1)
-	testing.expect_value(t, g.world.soldiers[1].vitals.health, f32(50.0))
-	testing.expect(t, !g.world.soldiers[1].vitals.dead, "one M79 direct hit is not a one-shot")
+	testing.expect(t, g.world.soldiers[1].vitals.dead, "an M79 hit kills through the remaining 130 HP")
+	testing.expect_value(t, g.world.soldiers[1].vitals.health, f32(-70.0))
 
-	// LAW direct: likewise 50.
-	g.world.soldiers[1].vitals.health = 100.0
-	v039_judge_hit(g, 0, 1, .LAW, 200, part = 1)
-	testing.expect_value(t, g.world.soldiers[1].vitals.health, f32(50.0))
-	testing.expect(t, !g.world.soldiers[1].vitals.dead, "one LAW direct hit is not a one-shot")
+	// Fresh 150 HP target: LAW raw 300 one-shots it (gameplay unchanged) and the stat
+	// counts 150, not 300.
+	v039_spawn(g, 1, .Bravo)
+	v039_judge_hit(g, 0, 1, .LAW, 300, part = 1)
+	testing.expect(t, g.world.soldiers[1].vitals.dead, "a LAW hit still one-shots a full-health gather soldier")
+	testing.expect_value(t, g.world.soldiers[1].vitals.health, f32(-150.0))
 
-	// Explosion hit (the engine emits weapon .M79 for rocket blasts): likewise 50.
-	g.world.soldiers[1].vitals.health = 100.0
-	v039_judge_hit(g, 0, 1, .M79, 200, part = 0)
-	testing.expect_value(t, g.world.soldiers[1].vitals.health, f32(50.0))
-	testing.expect(t, !g.world.soldiers[1].vitals.dead, "one explosion hit is not a one-shot")
+	// Fresh 150 HP target: M79 raw 200 one-shots it too; the stat counts 150.
+	v039_spawn(g, 1, .Bravo)
+	v039_judge_hit(g, 0, 1, .M79, 200, part = 1)
+	testing.expect(t, g.world.soldiers[1].vitals.dead, "an M79 hit still one-shots a full-health gather soldier")
 
-	// The Damage rulings and gather stats recorded the capped numbers: 20 + 50 + 50 + 50.
+	// Stats: 20 + 130 + 150 + 150 effective damage, never the raw 20+200+300+200.
 	gather_observe_tick(sv)
-	testing.expect_value(t, sv.gather.stats[0].damage_dealt, f64(170.0))
-	testing.expect_value(t, sv.gather.stats[1].damage_taken, f64(170.0))
+	testing.expect_value(t, sv.gather.stats[0].damage_dealt, f64(450.0))
+	testing.expect_value(t, sv.gather.stats[1].damage_taken, f64(450.0))
 	testing.expect_value(t, sv.gather.stats[0].shots_hit, i64(4))
-	testing.expect_value(t, sv.gather.stats[1].deaths, i64(0))
-	testing.expect_value(t, g.world.soldiers[1].vitals.health, f32(50.0))
+	testing.expect_value(t, sv.gather.stats[1].deaths, i64(3))
 
-	// Kill commands stay lethal under the cap (uncapped kill asks).
-	g.world.soldiers[1].vitals.health = 100.0
-	game.world_ask_kill(&g.world, 1, false)
-	game.judge(&g.world, &g.resources, g.authority, &g.output)
-	testing.expect(t, g.world.soldiers[1].vitals.dead, "/kill still kills a full-health player in a gather")
-
-	// A normal (non-gather) game is unchanged: max_hit_damage 0, so an M79 hit is 200.
+	// A normal (non-gather) game behaves exactly as before: the raw hit takes full health.
 	public_settings := game.DEFAULT_GAME_SETTINGS
 	public_settings.weapons = res.GATHER_WEAPONS
-	testing.expect_value(t, public_settings.max_hit_damage, f32(0.0))
 	pg := new(game.Game)
 	defer free(pg)
 	testing.expect(t, game.game_init(pg, public_settings, authority = true))
 	defer game.game_destroy(pg)
 	testing.expect(t, game.game_start_round(pg, "ctf_Ash", seed = 7))
-	testing.expect_value(t, pg.world.rules.max_hit_damage, f32(0.0))
 	v039_spawn(pg, 0, .Alpha)
 	v039_spawn(pg, 1, .Bravo)
-	pg.world.soldiers[1].vitals.health = 100.0
 	testing.expect(t, game.hit_damage(&pg.world, game.Hit{shooter = 0, target = 1, weapon = .M79, amount = 200}) == 200)
 	v039_judge_hit(pg, 0, 1, .M79, 200, part = 1)
-	testing.expect(t, pg.world.soldiers[1].vitals.dead, "a public/non-gather M79 hit still one-shots 100 HP")
+	testing.expect(t, pg.world.soldiers[1].vitals.dead, "a public/non-gather M79 hit still one-shots 150 HP")
 }
 
 // ── 45-second player pause limit ──────────────────────────────────────────────────
@@ -288,9 +269,8 @@ gather_v039_map_start_hold :: proc(t: ^testing.T) {
 	sv := gtest_start_gather(t, &config, GATHER_V039_PORT_HOLD, db_path)
 	defer free(sv)
 	defer server_destroy(sv)
-	// Gather tuning reaches the server: rope on, damage capped at 50.
+	// Gather tuning reaches the server: rope on; weapon damage is untouched.
 	testing.expect_value(t, sv.game.settings.rope, true)
-	testing.expect_value(t, sv.game.settings.max_hit_damage, f32(50.0))
 
 	clients: [6]^GTest_Client
 	for i in 0 ..< 6 {

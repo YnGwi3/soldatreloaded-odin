@@ -11,10 +11,13 @@ formats, the post-gather **honour** and **stats** screens, voice chat, and how t
 implements them, the social layer (factions, clans, friends and chat), the parties and
 queues.
 
-This is the **v0.39.0** release and wire **VERSION 23** (unchanged from v0.38.0):
-v0.38.0 clients can still connect, but v0.39.0 is needed for the new map-start countdown
-UI, map picker and numbers, SSF3 mouse/keybind controls and zoomed map centre; v0.37.x
-clients are incompatible and must update.
+This is the **v0.39.1** release and wire **VERSION 23** (unchanged from v0.38.0 and
+v0.39.0): v0.38.0 and v0.39.0 clients can still connect, but v0.39.x is needed for the
+new map-start countdown UI, map picker and numbers, SSF3 mouse/keybind controls and
+zoomed map centre; v0.37.x clients are incompatible and must update. v0.39.1 is a
+server-side hotfix: weapon damage and gameplay are back to their pre-v0.39 behaviour
+(the M79 and LAW one-shot a 150-health soldier again), and only the gather and
+deathmatch damage stats now count effective damage with no overkill.
 
 The in-game version of this guide, with the map notes and competitive advice, is the
 website's **How to play** page (`platform/internal/web/templates/tutorial.html`).
@@ -29,21 +32,26 @@ website's **How to play** page (`platform/internal/web/templates/tutorial.html`)
 | Map length | 10 minutes |
 | Map start | 10-second `MAP STARTS IN N` countdown before each map |
 | Capture limit | 10 |
-| Health | 150 per soldier (gathers; hits are capped at 50) |
+| Health | 150 per soldier |
 | Respawns | 3 to 5 seconds after a death |
 | Weapons | all guns, WM-v4 numbers, one grenade at spawn; rope boots available (Boots: Jet / Rope) |
-| Damage cap | 50 per hit on gather players (M79/LAW cannot one-shot); normal servers uncapped |
+| Damage stats | effective damage: each hit counts at most the victim's health before it (no overkill) |
 | Series | best of three; 2–0 ends it after two maps |
 | Draws | a map ends drawn when both teams have the same captures; a 1–1–1 or 0–0–0 series is a match draw |
 
-### Damage cap and rope
+### Damage stats and rope
 
-Every hit on a player in a gather is capped at **50 damage per hit**. Soldiers have
-**150 health**, so three capped hits kill; the cap applies to direct and splash damage
-(so the M79 and LAW can no longer one-shot a full-health player) and is the damage
-recorded in `damage_dealt` / `damage_taken` and used for assists. Normal public and
-deathmatch servers are uncapped. Only kill commands (`/kill`, `/brutal`), suicide,
-mercy and lethal map self-hits bypass the cap.
+**Damage stats** in gathers and the waiting-room deathmatch count **effective damage**:
+each hit is recorded as `min(raw hit, the victim's health before the hit)`, so overkill
+never inflates `damage_dealt` / `damage_taken`. A raw M79 hit of 200 on a victim with
+130 health left counts 130; the same hit on a full 150-health soldier counts 150; a LAW
+hit of 300 counts 150; a normal 20-damage hit counts 20. The post-gather damage totals,
+damage ratio and MVP/assists use these effective numbers; damaging hits and kills are
+still counted as before.
+
+Weapon damage and gameplay health are unchanged: the M79 and LAW still one-shot a
+150-health soldier, and normal public servers are unchanged. (v0.39.0 briefly changed
+weapon damage; v0.39.1 restores normal gameplay and keeps only the stats fix.)
 
 The gather weapon selection also allows the **rope** boots: the weapons menu's boots
 row toggles **Boots: Jet** / **Boots: Rope** (the rope replaces the jet boots for a
@@ -515,10 +523,10 @@ keeps nothing.
 - A player only ever receives frames from other joined players; the sender never hears
   their own voice back.
 
-The wire is **VERSION 23**, unchanged in v0.39.0: v0.38.0 clients can still connect, but
-v0.39.0 is needed for the new map-start countdown UI, map picker and numbers, SSF3
-mouse/keybind controls and zoomed map centre; v0.37.x clients are incompatible and must
-update.
+The wire is **VERSION 23**, unchanged in v0.39.0 and v0.39.1: v0.38.0 and v0.39.0
+clients can still connect, but v0.39.x is needed for the new map-start countdown UI, map
+picker and numbers, SSF3 mouse/keybind controls and zoomed map centre; v0.37.x clients
+are incompatible and must update.
 
 ## Accounts
 
@@ -609,7 +617,7 @@ to `player_map_stats`:
 | Column | What it is |
 |---|---|
 | `kills`, `deaths` | kills (suicides don't count as kills) and deaths |
-| `damage_dealt`, `damage_taken` | rounded damage exchanged with another player; self-damage is ignored |
+| `damage_dealt`, `damage_taken` | effective damage exchanged with another player: each hit counts at most the victim's health before it (no overkill), rounded; self-damage is ignored |
 | `captures` | flags captured |
 | `flag_grabs`, `flag_returns`, `flag_drops`, `flag_throws` | flag plays |
 | `headshots` | kills whose killing blow hit the head |
@@ -634,7 +642,8 @@ The waiting-room deathmatch records its own round and player rows:
 `deathmatch_rounds` (map, start, end, duration, reason: `time`, `gather` or `server`) and
 `deathmatch_stats` (kills, deaths, damage dealt/taken, headshots, shots fired/hit per
 account and round). The DM ranking and profile block sum those rows; no gather queries or
-MMR touch them. An idle deathmatch round cancelled by SSF3 writes neither table.
+MMR touch them. DM damage dealt/taken is effective damage too (no overkill). An idle
+deathmatch round cancelled by SSF3 writes neither table.
 
 SSF3 records its own rating: `ssf3_ratings` holds one row per account that has played
 (SSF3 MMR, games, wins, losses, update time) and `ssf3_matches` holds one row per
@@ -740,28 +749,31 @@ and Caddy, with SQLite in the shared `sr-data` volume.
 
 ### Compatibility
 
-This release is **v0.39.0** and uses wire **VERSION 23** (`core/network/message.odin`),
-unchanged from v0.38.0. The only wire additions reuse existing fields: `PAUSE_MAP_START`
-(254) in `Pause.by_slot` for the gather map-start countdown, and the SSF3 aim bits in
-the spare high bits of `Msg_SSF3_Input.dir`. A v0.38.0 client can still connect, but
-v0.39.0 is needed for the new map-start countdown UI, map picker and numbers, SSF3
-mouse/keybind controls and zoomed map centre. A v0.37.x client (wire 22) cannot join and
-must update; the launcher fetches the new release.
+This release is **v0.39.1** and uses wire **VERSION 23** (`core/network/message.odin`),
+unchanged from v0.38.0 and v0.39.0. The only wire additions in v0.39 reuse existing
+fields: `PAUSE_MAP_START` (254) in `Pause.by_slot` for the gather map-start countdown,
+and the SSF3 aim bits in the spare high bits of `Msg_SSF3_Input.dir`. A v0.38.0 or
+v0.39.0 client can still connect, but v0.39.x is needed for the new map-start countdown
+UI, map picker and numbers, SSF3 mouse/keybind controls and zoomed map centre. A
+v0.37.x client (wire 22) cannot join and must update; the launcher fetches the new
+release. v0.39.1 itself is a server-side hotfix with no wire change.
 
 ### Resetting gather stats
 
 `scripts/reset-gather-stats.sh` resets the shared database's competitive history for a
-new season (the v0.39.0 release runs it after the test gather). It is dry-run by
-default; `--apply` makes a timestamped backup beside the database, resets in one
-transaction and verifies the result. Stop the gather server first so no result is
-written while it runs. It clears the gather history and ratings — `matches`,
+new season (the v0.39.0 batch's release ran it after the test gather; v0.39.1 changes
+only the damage-stat calculation and stores no new numbers, so it needs no new reset
+unless real data has accumulated). It is dry-run by default; `--apply` makes a
+timestamped backup beside the database, resets in one transaction and verifies the
+result. Stop the gather server first so no result is written while it runs. It clears
+the gather history and ratings — `matches`,
 `match_players`, `match_maps`, `player_map_stats`, `gather_honours`,
 `deathmatch_rounds`, `deathmatch_stats`, `ssf3_ratings` and `ssf3_matches` — and resets
 every account's gather fields (MMR back to 1000, rated games to 0; wins/draws/losses and
 career totals derive from the cleared history and return to zero). Accounts,
 sessions, profiles, avatars, clans, friends and social chat are kept unchanged, and
 existing logins keep working. It refuses to run until the current schema exists (start
-the v0.39.0 platform once first); see `scripts/reset-gather-stats.sh --help`.
+the current platform once first); see `scripts/reset-gather-stats.sh --help`.
 
 ## Player commands and controls
 
@@ -842,7 +854,7 @@ the website's tutorial for the full default key list.
 
 | File | Role |
 |---|---|
-| `core/network/message.odin` | wire messages and `VERSION` 23 (unchanged in v0.39.0): `Gather_Pool`, `Gather_State`, `Gather_Action`, `Gather_Party`, `Gather_Summary`, `Pause` (with `PAUSE_MAP_START`), `Voice`, `SSF3_Action`, `SSF3_State`, `SSF3_Frame`, `SSF3_Input` (with the aim bits), and the account token in `Hello` |
+| `core/network/message.odin` | wire messages and `VERSION` 23 (unchanged in v0.39.0 and v0.39.1): `Gather_Pool`, `Gather_State`, `Gather_Action`, `Gather_Party`, `Gather_Summary`, `Pause` (with `PAUSE_MAP_START`), `Voice`, `SSF3_Action`, `SSF3_State`, `SSF3_Frame`, `SSF3_Input` (with the aim bits), and the account token in `Hello` |
 | `core/resources/client_config.odin` | client config, including `Voice_Settings` defaults, the `+voice` key bind and SSF3 keybinds (`ssf3_binds` / `SSF3_DEFAULT_BINDS`) |
 | `platform/internal/store/schema.sql` | shared database schema, kept identical to `apps/server/gather_schema.odin` |
 | `platform/internal/store/social.go` | profile, avatar, clan and friend data and queries |
@@ -855,7 +867,7 @@ the website's tutorial for the full default key list.
 | `platform/internal/web/clans.go` | `/clans`, `/clans/{tag}` and `/factions` pages |
 | `platform/internal/web/ssf3_test.go` | SSF3 API, `/ssf3` page and profile tests |
 | `platform/internal/web/templates/ssf3.html` | the `/ssf3` leaderboard page |
-| `apps/server/gather.odin` | gather queue and party orchestration, team balancing, votes, map picker inputs, 10-second map-start hold, 50-damage cap and rope tuning, Bo3/decider, assists, MVP, honour, stats, MMR, database writes, idle deathmatch (including Ash) |
+| `apps/server/gather.odin` | gather queue and party orchestration, team balancing, votes, map picker inputs, 10-second map-start hold, effective-damage stats (no overkill) and rope tuning, Bo3/decider, assists, MVP, honour, stats, MMR, database writes, idle deathmatch (including Ash) |
 | `apps/server/party.odin` | friend and clan parties, invites, candidates, the public queue and the clan 3v3 |
 | `apps/server/voice.odin` | voice relay and channel rules (`voice_team_only`, `voice_allowed`) |
 | `apps/server/ssf3.odin` | SSF3 lobby, challenger queue, Soldat movement (roll/cannonball/inverse), mouse-aim facing override, secondary powers, 2x stage simulation, forfeits and separate MMR writes |
@@ -864,8 +876,8 @@ the website's tutorial for the full default key list.
 | `apps/server/gather_db.odin` | direct SQLite helpers and session authentication |
 | `apps/server/gather_schema.odin` | Odin copy of the schema (including `ssf3_ratings` and `ssf3_matches`) |
 | `apps/server/gather_test.odin` | real-socket gather integration tests, including the map-start hold |
-| `apps/server/gather_social_test.odin` | assists/MVP, damage cap, pause and 45-second auto-unpause, and social chat tests |
-| `apps/server/gather_v039_test.odin` | v0.39 tests: 50-damage cap and rope, 45-second player pause limit, 10-second map-start hold |
+| `apps/server/gather_social_test.odin` | assists/MVP, pause and 45-second auto-unpause, and social chat tests |
+| `apps/server/gather_v039_test.odin` | v0.39.1 tests: effective-damage stats and rope, 45-second player pause limit, 10-second map-start hold |
 | `apps/server/gather_party_test.odin` | friend party, public queue, clan 3v3 and party leave-rule tests |
 | `apps/server/voice_test.odin` | real-socket voice relay and channel tests |
 | `apps/server/ssf3_test.odin` | SSF3 movement (roll/cannonball/inverse), mouse aim, secondary powers, 2x stage, lobby, forfeit, deathmatch priority and MMR tests |

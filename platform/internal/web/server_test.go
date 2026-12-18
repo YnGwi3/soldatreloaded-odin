@@ -711,7 +711,7 @@ func TestRoadmapPageContentAndNav(t *testing.T) {
 		"Friend parties in the public gather", "public gather", "at most two friend parties",
 		"JOIN FRIEND QUEUE", "JOIN CLAN QUEUE", "JOIN PUBLIC GATHER",
 		"JOIN PUBLIC GATHER sits first/top", "in the in-game Gather tab (Esc → Settings → Gather)", "waiting-room mini-games",
-		"capped at 50 damage", "M79/LAW no longer one-shot", "normal servers unchanged",
+		"effective damage", "no overkill", "M79/LAW still one-shot a 150-health soldier", "weapon damage is unchanged",
 		"numbered maps", "1–9/0 hotkeys", "10-second map-start countdown", "MAP STARTS IN N",
 		"top-centre gather score box",
 		"Profile customization", "picture", "hobbies", "gender", "LGBTQIA+ friendly",
@@ -734,7 +734,7 @@ func TestRoadmapPageContentAndNav(t *testing.T) {
 		"In-game Social page", "Clan and faction stats", "/clans", "/factions",
 		"In-game voice chat", "lobby", "waiting room", "deathmatch", "team games", "only your teammates",
 		"Push-to-talk", "+voice", "<code>n</code> by default",
-		"Live in v0.37.0", "Live in v0.38.0", "v0.39.0", "Wire 23: v0.37.x clients must update",
+		"Live in v0.37.0", "Live in v0.38.0", "v0.39.0", "v0.39.1", "Wire 23: v0.37.x clients must update",
 		"Honour system", "post-gather honour and dishonour", "separate honour score", "Shipped",
 		"Post-gather stats screen", "team and player stats",
 		"MVP selection", "formula", "Live in v0.35.0",
@@ -761,7 +761,7 @@ func TestRoadmapPageContentAndNav(t *testing.T) {
 		"Factions, clans and friends", "Clan gather 3v3", "Friend parties in the public gather",
 		"JOIN FRIEND QUEUE", "JOIN CLAN QUEUE", "JOIN PUBLIC GATHER",
 		"JOIN PUBLIC GATHER sits first/top", "in the in-game Gather tab (Esc → Settings → Gather)", "waiting-room mini-games",
-		"capped at 50 damage", "M79/LAW no longer one-shot", "normal servers unchanged",
+		"effective damage", "no overkill", "M79/LAW still one-shot a 150-health soldier", "weapon damage is unchanged",
 		"numbered maps", "1–9/0 hotkeys", "10-second map-start countdown", "MAP STARTS IN N",
 		"top-centre gather score box",
 		"Profile customization", "Player pause commands", "In-game Social page", "Clan and faction stats",
@@ -777,7 +777,7 @@ func TestRoadmapPageContentAndNav(t *testing.T) {
 		"JOIN DEATHMATCH", "JOIN SSF3", "GATHER MENU", "queue strip", "Leave SSF3 is a forfeit during a fight",
 		"Escape menu can leave either mini-game",
 		"Rope and shuriken in gathers", "Boots: Rope", "shuriken remains allowed in gathers",
-		"Live in v0.37.0", "Live in v0.38.0", "v0.39.0", "Wire 23: v0.37.x clients must update",
+		"Live in v0.37.0", "Live in v0.38.0", "v0.39.0", "v0.39.1", "Wire 23: v0.37.x clients must update",
 	} {
 		if !strings.Contains(shipped, want) {
 			t.Errorf("shipped group missing %q", want)
@@ -812,6 +812,8 @@ func TestRoadmapPageContentAndNav(t *testing.T) {
 	for _, stale := range []string{
 		"v0.36.0 clients must update", "FIND GATHER", "FIND PUBLIC GATHER",
 		"PLAY WITH FRIENDS", "QUEUE PANEL", "HIDE QUEUE", "First to add", "enabled in gathers",
+		"capped at 50 damage", "50-damage cap", "no longer one-shot", "three capped hits",
+		"uncapped", "150 HP cap",
 	} {
 		if strings.Contains(text, stale) {
 			t.Errorf("roadmap still contains stale text %q", stale)
@@ -840,7 +842,7 @@ func TestTutorialSSF3Content(t *testing.T) {
 		t.Fatal("tutorial page has unfinished template output")
 	}
 	for _, want := range []string{
-		"This release is v0.39.0 and uses wire version 23",
+		"This release is v0.39.1 and uses wire version 23",
 		"SSF3 fighting in the waiting room",
 		"first/top action",
 		"sits first/top on both",
@@ -870,10 +872,19 @@ func TestTutorialSSF3Content(t *testing.T) {
 		"2 or more players",
 		"no player cap",
 		"chat over the overlay",
-		"50 damage",
+		"effective damage",
+		"no overkill",
+		"counts 130",
+		"counts 150",
+		"counts 20",
+		"150-health",
+		"M79/LAW one-shot again",
+		"restores normal M79/LAW one-shot gameplay",
+		"v0.39.1 is a server-side hotfix",
 		"M79",
 		"LAW",
 		"one-shot",
+		"How are damage stats counted?",
 		"Boots: Rope",
 		"boots row",
 		"shuriken secondary is available",
@@ -898,7 +909,6 @@ func TestTutorialSSF3Content(t *testing.T) {
 		"WASD/arrows",
 		"six small maps",
 		"Ash",
-		"Why didn't my M79 or LAW one-shot?",
 		"Soldat movement",
 		"momentum-based",
 		"roll",
@@ -917,7 +927,7 @@ func TestTutorialSSF3Content(t *testing.T) {
 		"tinted dark with warm and cool glows",
 		"with no new assets",
 		"v0.38.0 added Soldat movement",
-		"v0.39.0 adds the 50-damage gather cap",
+		"v0.39.0 added the numbered map picker",
 		"Nothing new is queued for the next release",
 	} {
 		if !strings.Contains(text, want) {
@@ -943,6 +953,13 @@ func TestTutorialSSF3Content(t *testing.T) {
 		"second power on <kbd>U</kbd>",
 		"Down, Forward + Light (J)",
 		"v0.38.0 adds Soldat movement",
+		"50 damage",
+		"capped at 50",
+		"three capped hits",
+		"uncapped",
+		"150 HP cap",
+		"Why didn't my M79 or LAW one-shot?",
+		"v0.39.0 adds the 50-damage gather cap",
 	} {
 		if strings.Contains(text, stale) {
 			t.Errorf("tutorial still contains stale text %q", stale)

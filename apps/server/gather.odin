@@ -35,7 +35,6 @@ GATHER_MAP_START_SECONDS :: 10 // ready-up hold before a gather map starts playi
 GATHER_HONOUR_SECONDS :: 45
 GATHER_STATS_SECONDS :: 30
 GATHER_ELO_K :: 32.0
-GATHER_MAX_HIT_DAMAGE :: f32(50.0) // M79/LAW and other large hits cap here on gather servers
 GATHER_DM_POOL_MAX :: 6
 GATHER_ASSIST_TICKS :: 5 * game.TICK_RATE // a teammate's damage counts for an assist this long
 
@@ -181,7 +180,6 @@ gather_tune_settings :: proc(settings: ^game.Game_Settings) {
 	settings.max_grenades = 2 // the game's own 2 gives the 1 a soldier carries at spawn
 	settings.medikit_cooldown = 2
 	settings.rope = true // gather rounds allow the rope/boots row in the weapon menu
-	settings.max_hit_damage = GATHER_MAX_HIT_DAMAGE
 	settings.guns_off = {}
 }
 
@@ -1256,6 +1254,15 @@ gather_abort :: proc(sv: ^Server, why: string) {
 // opposing-team damage is remembered per attacker and victim; self-damage, friendly fire
 // and bots are ignored, and the victim's damage record is cleared on death so it can't
 // assist a later kill. One assist per kill.
+//
+// Damage in the stats is effective damage: a raw hit can be far larger than the health
+// the victim had left (M79 and LAW one-shot overkill), so a hit counts for at most the
+// victim's health before it. Gameplay health and weapon damage are not changed.
+gather_stat_damage :: proc(amount, health_before: f32) -> f32 {
+	if amount <= 0 || health_before <= 0 do return 0
+	return min(amount, health_before)
+}
+
 gather_observe_tick :: proc(sv: ^Server) {
 	g := &sv.gather
 	if !g.enabled do return
@@ -1278,9 +1285,10 @@ gather_observe_tick :: proc(sv: ^Server) {
 		#partial switch r in ruling {
 		case game.Damage:
 			if !gather_slot_in_match(sv, r.attacker) || !gather_slot_in_match(sv, r.target) do continue
-			if r.amount <= 0 || r.health_before <= 0 || r.attacker == r.target do continue
-			g.stats[r.attacker].damage_dealt += f64(r.amount)
-			g.stats[r.target].damage_taken += f64(r.amount)
+			counted := gather_stat_damage(r.amount, r.health_before)
+			if counted <= 0 || r.attacker == r.target do continue
+			g.stats[r.attacker].damage_dealt += f64(counted)
+			g.stats[r.target].damage_taken += f64(counted)
 			g.stats[r.attacker].shots_hit += 1
 			gather_assist_damage(sv, r.attacker, r.target)
 		case game.Kill:
@@ -1374,9 +1382,10 @@ gather_dm_observe_tick :: proc(sv: ^Server) {
 			attacker := gather_dm_participant(sv, r.attacker)
 			target := gather_dm_participant(sv, r.target)
 			if attacker == nil || target == nil do continue
-			if r.amount <= 0 || r.health_before <= 0 || r.attacker == r.target do continue
-			attacker.damage_dealt += f64(r.amount)
-			target.damage_taken += f64(r.amount)
+			counted := gather_stat_damage(r.amount, r.health_before)
+			if counted <= 0 || r.attacker == r.target do continue
+			attacker.damage_dealt += f64(counted)
+			target.damage_taken += f64(counted)
 			attacker.shots_hit += 1
 		case game.Kill:
 			target := gather_dm_participant(sv, r.target)

@@ -24,9 +24,11 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   stats in SQLite. While the queue is open, signed-in players can also opt into the
   waiting-room deathmatch: random five-minute maps (Rok, Jungle, Arena, Arena2, Arena3,
   Ash), no kill limit, teamless, and saved to a separate deathmatch ranking. Each gather
-  map starts with a 10-second `MAP STARTS IN N` countdown, every hit on a player in a
-  gather is capped at 50 damage (so M79/LAW no longer one-shot; normal servers are
-  uncapped), and the rope boots are available in the gather weapon selection. After a gather
+  map starts with a 10-second `MAP STARTS IN N` countdown; weapon damage is unchanged
+  (M79/LAW still one-shot a 150-health soldier), and gather and waiting-room deathmatch
+  damage stats count effective damage (each hit counts at most the victim's health before
+  it, so overkill is not recorded). The rope boots are available in the gather weapon
+  selection. After a gather
   the six players give honour and dishonour on a gostek grid, then see a team and player
   stats screen with assists and an MVP; a separate Honour score appears on the
   leaderboard. Players can pause once per map with `!p` and only the pauser can `!up`; a
@@ -125,16 +127,19 @@ teammates do. Normal game sound still uses the system default output, and voice 
 only. Gathers use the **WM-v4** weapon mod (`docs/wm-v4.weapons.ini`; the active numbers
 are `res.GATHER_WEAPONS` and `assets/weapons.ini`).
 
-In v0.39.0, every hit on a player in a gather is capped at 50 damage (soldiers have 150
-health, so three capped hits kill; M79/LAW no longer one-shot; normal servers unchanged), each gather map starts with a 10-second
-`MAP STARTS IN N` countdown, the map picker is a dark modal with numbered maps and
-`1`–`9`/`0` hotkeys, a player's `!p` auto-unpauses after 45 seconds, rope is available
-in the gather weapon selection, the old top-centre gather score box is gone, and SSF3
-has its own keybinds, mouse aim and zoomed centre of the real Soldat map (Ash joins the
-deathmatch pool). The release also resets the gather ladder after the test gather:
-gather MMR returns to 1000 and rated games to 0, and all gather/deathmatch/SSF3 history
-and ratings are cleared while accounts, sessions, profiles, clans, friends and chat are
-kept.
+In v0.39.0, each gather map starts with a 10-second `MAP STARTS IN N` countdown, the map
+picker is a dark modal with numbered maps and `1`–`9`/`0` hotkeys, a player's `!p`
+auto-unpauses after 45 seconds, rope is available in the gather weapon selection, the old
+top-centre gather score box is gone, and SSF3 has its own keybinds, mouse aim and zoomed
+centre of the real Soldat map (Ash joins the deathmatch pool). v0.39.1 is a server-side
+hotfix: weapon damage and gameplay are back to pre-v0.39 behaviour (the M79 and LAW
+one-shot a 150-health soldier again), and gather and waiting-room deathmatch damage
+stats now count effective damage — each hit counts at most the victim's health before it
+— so overkill is not recorded. The v0.39.0 release also reset the gather ladder after
+the test gather: gather MMR returns to 1000 and rated games to 0, and all
+gather/deathmatch/SSF3 history and ratings are cleared while accounts, sessions,
+profiles, clans, friends and chat are kept; v0.39.1 stores no new numbers and needs no
+new reset unless real data has accumulated.
 
 ## Running it
 
@@ -207,10 +212,11 @@ fills, play the waiting-room mini-games — **SSF3**, or the deathmatch for 2 or
 players — from the in-match mini-game bar; **GATHER MENU** or Esc → Settings → Gather
 opens the in-game Gather tab. The public queue strip, chat, invite bar and Escape-menu
 leave keep the queue visible; your queue place is kept and at six the gather starts.
-SSF3 closes the deathmatch until it empties. The v0.39.0 ladder reset is
+SSF3 closes the deathmatch until it empties. The v0.39.0 ladder reset was
 `scripts/reset-gather-stats.sh`: dry-run by default; `--apply` takes a timestamped
 backup, clears gather/deathmatch/SSF3 history and ratings, resets MMR/rated games, and
-keeps accounts, sessions, profiles, clans, friends and chat.
+keeps accounts, sessions, profiles, clans, friends and chat. v0.39.1 needs no new reset
+unless real data has accumulated.
 
 Profile settings are at `https://soldat.c0ns.gripe/settings/profile`; clans, friends and
 your faction are managed at `https://soldat.c0ns.gripe/social`, with clan and faction
