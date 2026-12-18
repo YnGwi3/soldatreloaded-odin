@@ -1,6 +1,7 @@
 package client_test
 
 import sa "core:container/small_array"
+import "core:fmt"
 import "core:testing"
 
 import "../../apps/client/hud"
@@ -114,4 +115,31 @@ kill_counted_in_ruling :: proc(t: ^testing.T) {
 		}
 		testing.expect(t, found, "a Kill ruled")
 	}
+}
+
+// The SSF3 overlay's chat log is player chat only and expires: connection/status lines
+// go to the normal console but never into the fight's timed chat, and a chat line gone
+// after five seconds (300 ticks) leaves no stuck message. At most six chat lines show.
+@(test)
+ssf3_chat_is_player_chat_only_and_expires :: proc(t: ^testing.T) {
+	g := new(game.Game)
+	defer free(g)
+	testing.expect(t, game.game_init(g, game.DEFAULT_GAME_SETTINGS, authority = false))
+	defer game.game_destroy(g)
+	feed: hud.Feed
+	feed.console_length = 6
+	names: [game.MAX_PLAYERS]string
+	hud.console_add(&feed, hud.GAME_COLOR, "*SERVER*: Practice started.")
+	hud.console_chat(&feed, hud.CHAT_COLOR, "[Alice] hello")
+	hud.console_add(&feed, hud.CLIENT_COLOR, "Connection accepted")
+	testing.expect_value(t, sa.len(feed.ssf3_chat), 1)
+	chat_line := sa.get(feed.ssf3_chat, 0)
+	testing.expect_value(t, utils.short_string_text(&chat_line.text), "[Alice] hello")
+	for _ in 0 ..< hud.SSF3_CHAT_TICKS - 1 do hud.feed_tick(&feed, g, &names, 0)
+	testing.expect_value(t, sa.len(feed.ssf3_chat), 1)
+	hud.feed_tick(&feed, g, &names, 0)
+	testing.expect_value(t, sa.len(feed.ssf3_chat), 0)
+
+	for i in 0 ..< 8 do hud.console_chat(&feed, hud.CHAT_COLOR, fmt.tprintf("[Alice] line %d", i))
+	testing.expect_value(t, sa.len(feed.ssf3_chat), hud.SSF3_CHAT_LINES)
 }

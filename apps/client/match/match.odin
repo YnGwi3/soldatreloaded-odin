@@ -39,6 +39,7 @@ import "vendor:raylib/rlgl"
 
 import ai "../../../core/bots"
 import sim "../../../core/game"
+import net "../../../core/network"
 import res "../../../core/resources"
 import "../../../core/utils"
 import "../demo"
@@ -93,6 +94,7 @@ Match :: struct {
 	honour_preview: draw.Preview, // the Honour screen's gosteks, loaded as it is first shown
 	honour_previewed: bool,
 	ssf3_sfx: [2]SSF3_Sfx_Heard, // what the fighting screen heard last, for power/hit sounds
+	ssf3_offline: Ssf3_Offline, // local offline training against the Training Dummy
 	gather_honour_mode: Gather_Honour_Mode, // which pick the Honour screen is making
 	auto_queue: bool, // JOIN PUBLIC GATHER's public-queue join, carried over from the menu while the line comes up
 	team_asked: Maybe(res.Team), // offline, chosen in the team menu, for the next tick to place me on
@@ -181,6 +183,18 @@ match_start :: proc(match: ^Match, maps: []string, config: ^res.Client_Config, m
 	return true
 }
 
+// Offline SSF3 training: an ordinary local match is made so the HUD, input and preview
+// resources exist, then the SSF3 practice simulation takes the screen instead of the
+// captured-flag world. No server, account or gather queue is involved.
+match_start_ssf3 :: proc(match: ^Match, map_name: string, config: ^res.Client_Config, mod: res.Mod, sounds: ^sound.Sound, fighter: net.SSF3_Fighter) -> bool {
+	if !match_start(match, []string{map_name}, config, mod, sounds) do return false
+	if !ssf3_offline_start(&match.ssf3_offline, &match.game.resources, config.player.name, fighter) {
+		match_end(match)
+		return false
+	}
+	return true
+}
+
 // A match on a server, or a demo's (`player`, which the match then owns), joined on the
 // Map `n` has to be taken: the world made for it. False if its map can't be loaded.
 match_join :: proc(match: ^Match, n: ^online.Line, config: ^res.Client_Config, mod: res.Mod, sounds: ^sound.Sound, player: ^demo.Player = nil) -> bool {
@@ -250,6 +264,7 @@ match_end :: proc(match: ^Match) {
 	for name in match.maps do delete(name)
 	delete(match.maps)
 	delete(match.record.name)
+	if match.ssf3_offline.active do ssf3_offline_destroy(&match.ssf3_offline)
 	match^ = {}
 }
 
@@ -283,6 +298,7 @@ match_update :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.S
 		keys(match, config, sounds)
 	}
 	if match.mode == .Online && !held do gather_panel_input(match)
+	if match.mode == .Offline && !held && ssf3_offline_active(match) do ssf3_panel_input(match)
 	if match.request != nil do return match.request
 
 	if match.mode == .Demo && match.playback.seeking do demo_seek_run(match, sounds)
@@ -447,6 +463,10 @@ keys :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.Sound) {
 tick :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.Sound) {
 	match.camera.prev = match.camera.pos
 	input.input_tick_begin(&match.input)
+	if match.mode == .Offline && match.ssf3_offline.active {
+		ssf3_offline_tick(match)
+		return
+	}
 	mine: sim.Command
 	switch match.mode {
 	case .Offline:

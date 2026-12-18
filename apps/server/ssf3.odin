@@ -6,6 +6,7 @@ import "core:time"
 
 import "../../core/game"
 import net "../../core/network"
+import res "../../core/resources"
 import "../../core/utils"
 
 // SSF3: the waiting room's 1v1 fighting minigame.
@@ -15,12 +16,13 @@ import "../../core/utils"
 //     second joins as challenger and a best-of-three match starts after a 3-second
 //     Countdown; later joiners wait in the challenger queue (max 8). Everyone else watches.
 //   - A round is 60 seconds, 100 health each, on a 0..2000 flat arena. Both fighters move
-//     with the game's real core Soldier simulation (terrain-free core map, 3x faster
-//     movement and 3x gravity with a strong jump, run/jump/crouch-roll/prone/jet state
-//     machines and solid walls; the jet has no fuel and only triggers movement moves),
-//     stepped in ssf3_arena.odin. On top of that movement SSF3 has block, light/heavy
-//     attacks, four character specials and a cooldown secondary power; punches and powers
-//     combine with moving, rolling and air; the first to two round wins takes the match.
+//     with the game's real core Soldier simulation (terrain-free core map, 2x horizontal
+//     motion, 6x gravity, 4x stronger side-jump lift; run/jump/crouch-roll/prone/jet state
+//     machines and solid walls; the no-fuel Soldat jet/backflip gets a horizontal speed
+//     burst), stepped in ssf3_arena.odin. On top
+//     of that movement SSF3 has block, light/heavy attacks, four character specials and a
+//     cooldown secondary power; punches and powers combine with moving, rolling and air;
+//     projectiles leave from the hands; the first to two round wins takes the match.
 //     A round on time goes to the higher health, equal health is a drawn round; after
 //     three rounds the tie-break is round wins, then total health left across the rounds.
 //   - The winner stays champion and the loser leaves the system (may rejoin the queue);
@@ -62,6 +64,9 @@ SSF3_START_X_1 :: f32(1500.0)
 SSF3_BLOCK_DAMAGE_PERCENT :: i32(20)
 SSF3_PROJECTILE_Y :: f32(165.0) // chest/hand height (the stage's y_scale, not the feet)
 SSF3_PROJECTILE_HALF_WIDTH :: f32(40.0)
+SSF3_HAND_HEIGHT :: f32(165.0) // standing hand height above the feet, in stage units
+SSF3_HAND_FORWARD :: f32(40.0) // standing hand reach ahead of the feet
+SSF3_JET_BOOST_SPEED :: f32(18.214) // horizontal burst on the normal Soldat jet/backflip move
 SSF3_SECONDARY_COOLDOWN :: 180             // 3 seconds at 60 ticks/s
 
 SSF3_QUEUE_MAX :: net.SSF3_QUEUE_MAX
@@ -433,9 +438,9 @@ ssf3_attack_def :: proc(character: net.SSF3_Fighter, attack: net.SSF3_Attack) ->
 		case .Ryu: // Hadouken
 			return {startup = 8, active = 2, recovery = 18, damage = 11, hitstun = 20, blockstun = 12, pushback = 14.0, projectile = true, projectile_speed = 9.0}
 		case .Ken: // Shoryuken
-			return {startup = 5, active = 6, recovery = 18, damage = 14, range = 70.0, hitstun = 28, blockstun = 16, pushback = 18.0}
+			return {startup = 5, active = 6, recovery = 18, damage = 14, range = 85.0, hitstun = 28, blockstun = 16, pushback = 18.0}
 		case .Blanka: // Electric Thunder
-			return {startup = 5, active = 8, recovery = 16, damage = 10, range = 68.0, hitstun = 22, blockstun = 14, pushback = 12.0}
+			return {startup = 5, active = 8, recovery = 16, damage = 10, range = 85.0, hitstun = 22, blockstun = 14, pushback = 12.0}
 		case .Dhalsim: // Yoga Fire
 			return {startup = 9, active = 2, recovery = 20, damage = 12, hitstun = 22, blockstun = 12, pushback = 14.0, projectile = true, projectile_speed = 8.0}
 		}
@@ -507,62 +512,24 @@ ssf3_dir_is_back :: proc(sym: u8) -> bool {
 }
 
 // Whether this attack press, with the fighter's last-25-tick direction history, is the
-// character's special:
+// character's special. The two directions may be held together or come in either order
+// (and a held Down counts for Blanka's double-Down), so real-play input never loses it:
 //   Ryu     Down, Forward + Light  → Hadouken
 //   Ken     Forward, Down + Heavy  → Shoryuken
 //   Blanka  Down, Down + Light     → Electric Thunder
 //   Dhalsim Back, Down + Heavy     → Yoga Fire
 ssf3_special_match :: proc(f: ^SSF3_Fighter_Sim, button: net.SSF3_Attack) -> bool {
+	has_down, has_forward, has_back := false, false, false
+	for i in 0 ..< f.hist_len {
+		if ssf3_dir_is_down(f.hist[i]) do has_down = true
+		if ssf3_dir_is_forward(f.hist[i]) do has_forward = true
+		if ssf3_dir_is_back(f.hist[i]) do has_back = true
+	}
 	switch f.character {
-	case .Ryu:
-		if button != .Light do return false
-		first := -1
-		for i in 0 ..< f.hist_len {
-			if ssf3_dir_is_down(f.hist[i]) {
-				first = i
-				break
-			}
-		}
-		if first < 0 do return false
-		for j in first + 1 ..< f.hist_len {
-			if ssf3_dir_is_forward(f.hist[j]) do return true
-		}
-		return false
-	case .Ken:
-		if button != .Heavy do return false
-		first := -1
-		for i in 0 ..< f.hist_len {
-			if ssf3_dir_is_forward(f.hist[i]) {
-				first = i
-				break
-			}
-		}
-		if first < 0 do return false
-		for j in first + 1 ..< f.hist_len {
-			if ssf3_dir_is_down(f.hist[j]) do return true
-		}
-		return false
-	case .Blanka:
-		if button != .Light do return false
-		downs := 0
-		for i in 0 ..< f.hist_len {
-			if ssf3_dir_is_down(f.hist[i]) do downs += 1
-		}
-		return downs >= 2
-	case .Dhalsim:
-		if button != .Heavy do return false
-		first := -1
-		for i in 0 ..< f.hist_len {
-			if ssf3_dir_is_back(f.hist[i]) {
-				first = i
-				break
-			}
-		}
-		if first < 0 do return false
-		for j in first + 1 ..< f.hist_len {
-			if ssf3_dir_is_down(f.hist[j]) do return true
-		}
-		return false
+	case .Ryu:     return button == .Light && has_down && has_forward
+	case .Ken:     return button == .Heavy && has_forward && has_down
+	case .Blanka:  return button == .Light && has_down
+	case .Dhalsim: return button == .Heavy && has_back && has_down
 	}
 	return false
 }
@@ -653,6 +620,30 @@ ssf3_begin_attack :: proc(sv: ^Server, i: int, attack: net.SSF3_Attack) {
 	}
 }
 
+// The fighter's hand in stage units, so projectiles leave from the current gostek pose:
+// standing/running/jumping use its hand height above the feet, crouched/prone/rolling
+// hands are lower and closer, and the airborne height (y) is added on top.
+ssf3_hand_pos :: proc(f: ^SSF3_Fighter_Sim, dir: f32) -> (x, y: f32) {
+	height, forward := SSF3_HAND_HEIGHT, SSF3_HAND_FORWARD
+	legs := res.Animation_Id(f.legs)
+	#partial switch legs {
+	case .Crouch, .Crouch_Run, .Crouch_Run_Back:
+		height *= 0.62
+		forward *= 0.85
+	case .Prone, .Prone_Move, .Get_Up:
+		height *= 0.32
+		forward *= 1.2
+	case .Roll, .Roll_Back:
+		height *= 0.50
+		forward *= 0.55
+	}
+	if f.state == .Prone {
+		height *= 0.55
+		forward *= 1.1
+	}
+	return f.x + dir * forward, f.y + height
+}
+
 ssf3_spawn_projectile :: proc(s: ^SSF3, owner_idx: int, def: SSF3_Attack_Def) {
 	f := &s.fighters[owner_idx]
 	for i in 0 ..< SSF3_PROJECTILES_MAX {
@@ -661,8 +652,7 @@ ssf3_spawn_projectile :: proc(s: ^SSF3, owner_idx: int, def: SSF3_Attack_Def) {
 		dir := f32(-1.0) if f.facing_left else f32(1.0)
 		p.active = true
 		p.owner = u8(owner_idx)
-		p.x = f.x + dir * 40.0
-		p.y = SSF3_PROJECTILE_Y
+		p.x, p.y = ssf3_hand_pos(f, dir)
 		p.vx = dir * def.projectile_speed
 		p.kind = u8(f.character)
 		p.damage = def.damage
@@ -1690,11 +1680,21 @@ ssf3_step_fighting :: proc(sv: ^Server) {
 		new_heavy := (input.buttons & net.SSF3_INPUT_HEAVY) != 0 && (f.prev_input.buttons & net.SSF3_INPUT_HEAVY) == 0
 		new_secondary := (input.buttons & net.SSF3_INPUT_SECONDARY) != 0 && (f.prev_input.buttons & net.SSF3_INPUT_SECONDARY) == 0
 		new_prone := (input.extra & net.SSF3_INPUT_PRONE) != 0 && (f.prev_input.extra & net.SSF3_INPUT_PRONE) == 0
+		dir_x: f32 = 0.0
+		if (input.dir & net.SSF3_INPUT_LEFT) != 0 && (input.dir & net.SSF3_INPUT_RIGHT) == 0 {
+			dir_x = -1.0
+		} else if (input.dir & net.SSF3_INPUT_RIGHT) != 0 && (input.dir & net.SSF3_INPUT_LEFT) == 0 {
+			dir_x = 1.0
+		}
+		facing_dir: f32 = -1.0 if f.facing_left else 1.0
+
 		if !ssf3_arena_ensure(sv) {
 			f.prev_input = input
 			continue
 		}
 		ssf3_arena_sync_to_core(sv, i)
+		core_sol := &sv.ssf3_arena.world.soldiers[game.Soldier_Id(i)]
+		was_backflip := f.legs == u8(res.Animation_Id.Roll_Back) || f.body_anim == u8(res.Animation_Id.Roll_Back)
 
 		buttons := game.Buttons{}
 		handled := false
@@ -1744,8 +1744,15 @@ ssf3_step_fighting :: proc(sv: ^Server) {
 				buttons = ssf3_move_buttons(input, new_prone)
 			}
 		}
-
-		jetting := ssf3_arena_step(sv, i, buttons, f.facing_left)
+		core_jetting := ssf3_arena_step(sv, i, buttons, f.facing_left)
+		// The normal Soldat jet/backflip keeps its core animation and physics; its one
+		// extra is a horizontal speed burst when the Roll_Back flip begins.
+		now_backflip := core_sol.pose.legs.id == .Roll_Back || core_sol.pose.body.id == .Roll_Back
+		if now_backflip && !was_backflip && f.state != .KO && f.hitstun == 0 && f.blockstun == 0 {
+			boost_dir := dir_x if dir_x != 0.0 else -facing_dir
+			core_sol.body.velocity.x = boost_dir * SSF3_JET_BOOST_SPEED
+		}
+		jetting := core_jetting
 		ssf3_arena_mirror(sv, i, jetting)
 		if handled {
 			f.state = locked_state

@@ -756,7 +756,7 @@ SSF3_Fighter_State :: enum u8 {
 	Hit,
 	KO,
 	Roll,   // a Soldat roll: crouch while moving on the ground
-	Cannon, // legacy, unused: the core Soldat movement has no cannonball
+	Cannon, // legacy, unused: the normal Soldat movement has no cannonball state
 	Prone,  // lying down; with the jet held, the superman glide
 }
 

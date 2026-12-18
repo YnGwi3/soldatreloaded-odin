@@ -65,6 +65,7 @@ Page :: enum {
 	Settings,
 	Taunts,
 	Mods,
+	Ssf3, // offline training against the Training Dummy
 }
 
 Menu :: struct {
@@ -106,6 +107,7 @@ Request :: union {
 	Connect,
 	Disconnect,
 	Play_Demo,
+	Play_Ssf3,
 	Refresh,
 	Use_Mod,
 	Quit,
@@ -130,6 +132,9 @@ Disconnect :: struct {}
 Play_Demo :: struct {
 	name: string,
 }
+
+// Offline SSF3 training, with the currently picked fighter.
+Play_Ssf3 :: struct {}
 
 // The lobby asked for its servers again.
 Refresh :: struct {}
@@ -188,6 +193,7 @@ page_from_args :: proc(args: []string) -> Page {
 		case strings.equal_fold(name, "servers"), strings.equal_fold(name, "online"): return .Servers
 		case strings.equal_fold(name, "offline"): return .Offline
 		case strings.equal_fold(name, "player"), strings.equal_fold(name, "gostek"): return .Player
+		case strings.equal_fold(name, "ssf3"): return .Ssf3
 		}
 	}
 	return .Gather
@@ -269,6 +275,7 @@ menu_draw :: proc(menu: ^Menu, u: ^ui.Ui) {
 	case .Settings: k.w = min(w, 520); page_settings(menu)
 	case .Taunts:   page_taunts(menu)
 	case .Mods:     k.w = min(w, 520); page_mods(menu)
+	case .Ssf3:     page_ssf3(menu)
 	}
 	k.x, k.w = x, w
 	notes := &IN_GAME_NOTES if menu.in_game else &PAGE_NOTES
@@ -303,7 +310,7 @@ BODY_TOP :: PANEL_TOP + HEADER_H + 10
 BODY_BOTTOM :: PANEL_BOTTOM - FOOTER_H - 8
 ACTION_CY :: PANEL_BOTTOM - FOOTER_H / 2
 BIG_H :: 30 // the footer's button
-RAIL_ITEM_H :: 22 // ten pages in three groups fit above Quit at 480
+RAIL_ITEM_H :: 18 // eleven pages in four groups fit above Quit at 480
 RAIL_PAD :: 10
 
 @(rodata)
@@ -318,6 +325,7 @@ PAGE_NAMES := [Page]string {
 	.Settings = "Settings",
 	.Taunts   = "Taunts",
 	.Mods     = "Mods",
+	.Ssf3     = "SSF3",
 }
 
 @(rodata)
@@ -332,6 +340,7 @@ PAGE_LINES := [Page]string {
 	.Settings = "What is drawn, the sound and voice chat, the mouse and the interface.",
 	.Taunts   = "What a key says: a message to everyone or the team, or your own words as a radio call.",
 	.Mods     = "How the game looks and sounds: mods over its own, stacked, the top one first.",
+	.Ssf3     = "Train offline against the Training Dummy, without the gather queue.",
 }
 
 // What the footer says on the pages with nothing of their own to say there.
@@ -356,6 +365,7 @@ RAIL_GROUPS := [?]Rail_Group{
 	{"PLAY", .Gather, .Demos},
 	{"SOCIAL", .Social, .Social},
 	{"CUSTOMIZE", .Player, .Mods},
+	{"TRAINING", .Ssf3, .Ssf3},
 }
 
 // And over a game, which saves the config as it is gone back to.

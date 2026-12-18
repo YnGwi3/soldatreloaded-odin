@@ -14,9 +14,10 @@ import "../../core/utils"
 SSF3_ARENA_WIDTH :: f32(2000)
 SSF3_ARENA_HEIGHT :: f32(800) // the ceiling, in core world units above the floor
 SSF3_ARENA_JET_FUEL :: i32(0) // no fuel: the jet button only triggers the movement moves
-SSF3_MOTION_SCALE :: f32(3)   // SSF3's 3x faster run/roll/air movement
-SSF3_GRAVITY_SCALE :: f32(3)  // and 3x gravity so jumps/falls are snappy
-SSF3_JUMP_SCALE :: f32(2.5)   // more jump force with the big gravity: tall, fast diagonal jumps
+SSF3_MOTION_SCALE :: f32(2.0) // horizontal movement forces (2x Soldat)
+SSF3_GRAVITY_SCALE :: f32(6)  // heavier gravity for quicker falls
+SSF3_JUMP_SCALE :: f32(2.88675) // jump force tuned with the gravity for diagonal jumps
+SSF3_SIDE_JUMP_SCALE :: f32(4) // side jumps get 4x vertical force to jump further sideways
 SSF3_FLOOR_Y :: f32(0)
 SSF3_BODY_FEET_OFFSET :: f32(2) // the feet collision points sit 2 units below body.pos
 
@@ -38,6 +39,7 @@ ssf3_arena_ensure :: proc(sv: ^Server) -> bool {
 		game.world_init(&arena.world, &arena.polymap, gravity, seed = 0x53534633)
 		arena.world.motion_scale = SSF3_MOTION_SCALE
 		arena.world.jump_scale = SSF3_JUMP_SCALE
+		arena.world.side_jump_scale = SSF3_SIDE_JUMP_SCALE
 		arena.world.rules = {
 			max_grenades = 0,
 			rope         = false,

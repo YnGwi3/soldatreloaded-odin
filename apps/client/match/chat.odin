@@ -259,10 +259,10 @@ chat_heard :: proc(match: ^Match, slot: sim.Soldier_Id, team, taunt: bool, text:
 	prefix := "(RADIO) " if radio else "(TEAM) " if team else ""
 	feed := &match.hud.feed
 	if len(text) < MORE_CHAT_TEXT {
-		hud.console_add(feed, color, fmt.tprintf("%s[%s] %s", prefix, who, text))
+		hud.console_chat(feed, color, fmt.tprintf("%s[%s] %s", prefix, who, text))
 	} else {
-		hud.console_add(feed, color, fmt.tprintf("%s[%s] ", prefix, who))
-		hud.console_add(feed, color, fmt.tprintf(" %s", text))
+		hud.console_chat(feed, color, fmt.tprintf("%s[%s] ", prefix, who))
+		hud.console_chat(feed, color, fmt.tprintf(" %s", text))
 	}
 	said := hud.unmarked(text) // over the head a taunt's variables aren't coloured
 	spaces := strings.count(said, " ")

@@ -221,6 +221,13 @@ update :: proc(client: ^Client, dt: f32) {
 			online.line_disconnect(&client.line)
 		case menu.Play_Demo:
 			demo_play(client, request.name)
+		case menu.Play_Ssf3:
+			playing := new(match.Match)
+			if match.match_start_ssf3(playing, client.last_map, client.config, client.mod, &client.sound, online.ssf3_fighter_pick()) {
+				screen_switch(client, playing)
+			} else {
+				free(playing)
+			}
 		case menu.Refresh:
 			online.browser_refresh(&client.browser, client.config.network.lobby)
 		case menu.Use_Mod:
@@ -342,7 +349,7 @@ mod_use :: proc(client: ^Client, mods: []string) {
 // The match over, whatever played it: its line closed, and the main menu back, on the
 // map Offline Play last played.
 leave :: proc(client: ^Client) {
-	if playing, is_match := client.screen.(^match.Match); is_match && playing.mode == .Offline {
+	if playing, is_match := client.screen.(^match.Match); is_match && playing.mode == .Offline && !playing.ssf3_offline.active {
 		delete(client.last_map)
 		client.last_map = strings.clone(playing.map_name)
 	}

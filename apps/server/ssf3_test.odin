@@ -305,6 +305,64 @@ ssf3_sim_specials :: proc(t: ^testing.T) {
 	testing.expect(t, hit, "Yoga Fire reaches across the stage")
 	testing.expect_value(t, s.fighters[1].health, i32(88)) // 100 - 12
 	testing.expect(t, ssf3_reach(.Dhalsim) > ssf3_reach(.Ryu), "Dhalsim has longer normal reach")
+
+	// The special inputs are forgiving in real play: Ken works with the directions in
+	// the other order and from the right-hand fighter (facing left), and Blanka's two
+	// Down inputs count when both are pressed with Light on the same tick.
+	ssf3_test_match(sv, .Ken, .Ryu)
+	ssf3_test_ready_pair(s)
+	s.fighters[1].x = 1500.0
+	ssf3_test_step(sv, net.SSF3_INPUT_DOWN, 0, 0, 0)
+	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
+	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, net.SSF3_INPUT_HEAVY, 0, 0)
+	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Special)
+
+	ssf3_test_match(sv, .Ryu, .Ken)
+	ssf3_test_ready_pair(s)
+	ssf3_test_step(sv, 0, 0, net.SSF3_INPUT_LEFT, 0) // P2's Forward is left
+	ssf3_test_step(sv, 0, 0, net.SSF3_INPUT_LEFT | net.SSF3_INPUT_DOWN, net.SSF3_INPUT_HEAVY)
+	testing.expect_value(t, s.fighters[1].attack, net.SSF3_Attack.Special)
+
+	ssf3_test_match(sv, .Blanka, .Ryu)
+	ssf3_test_ready_pair(s)
+	s.fighters[1].x = 1500.0
+	ssf3_test_step(sv, net.SSF3_INPUT_DOWN, net.SSF3_INPUT_LIGHT, 0, 0)
+	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Special)
+
+	// Projectiles leave from the gostek's hand height: standing at the chest, and higher
+	// while airborne (the same hand height above the fighter's current y).
+	ssf3_test_match(sv, .Ryu, .Ken)
+	ssf3_test_ready_pair(s)
+	s.fighters[1].x = 1500.0
+	ssf3_test_step(sv, net.SSF3_INPUT_DOWN, 0, 0, 0)
+	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, net.SSF3_INPUT_LIGHT, 0, 0)
+	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Special)
+	y_stand := f32(0)
+	for _ in 0 ..< 30 {
+		ssf3_test_step(sv, 0, 0, 0, 0)
+		for i in 0 ..< SSF3_PROJECTILES_MAX {
+			if s.projectiles[i].active do y_stand = s.projectiles[i].y
+		}
+		if y_stand != 0 do break
+	}
+	testing.expect(t, y_stand > 140.0 && y_stand < 190.0, "standing projectile leaves at hand height")
+
+	ssf3_test_match(sv, .Ryu, .Ken)
+	ssf3_test_ready_pair(s)
+	s.fighters[1].x = 1500.0
+	for _ in 0 ..< 15 do ssf3_test_step(sv, net.SSF3_INPUT_UP, 0, 0, 0)
+	testing.expect(t, !s.fighters[0].grounded, "airborne before the air special")
+	ssf3_test_step(sv, net.SSF3_INPUT_DOWN | net.SSF3_INPUT_RIGHT, net.SSF3_INPUT_LIGHT, 0, 0)
+	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Special)
+	y_air := f32(0)
+	for _ in 0 ..< 30 {
+		ssf3_test_step(sv, 0, 0, 0, 0)
+		for i in 0 ..< SSF3_PROJECTILES_MAX {
+			if s.projectiles[i].active do y_air = s.projectiles[i].y
+		}
+		if y_air != 0 do break
+	}
+	testing.expect(t, y_air > y_stand + 30.0, "an airborne projectile leaves from the airborne hand")
 }
 
 // Rounds, match end and the tie-breaks: best of three, the 3/2/4-second pauses, the
@@ -745,18 +803,20 @@ ssf3_sim_attack_movement_combo :: proc(t: ^testing.T) {
 	testing.expect(t, s.fighters[0].x > roll_x + 5.0, "the roll keeps travelling during the power")
 }
 
-// The jet has no fuel: holding it cannot fly, thrust or flame, and the jet button
-// remains the Soldat trigger for the backflip (and the other jet-triggered moves).
+// Final SSF3 tuning: 2x horizontal motion, 6x gravity, 4x side-jump lift. The jet has no
+// fuel, so it cannot fly; the normal Soldat jet/backflip move (jet against a side jump)
+// keeps its core animation and gets its horizontal speed burst.
 @(test)
 ssf3_sim_cannonball :: proc(t: ^testing.T) {
 	sv := ssf3_test_server()
 	defer ssf3_test_release(sv)
 	s := &sv.gather.ssf3
+
+	// Ground jet: no fuel, no flight, no flames.
 	ssf3_test_match(sv, .Ryu, .Ken)
 	ssf3_test_ready_pair(s)
 	s.fighters[1].x = 1500.0
 	f := &s.fighters[0]
-
 	testing.expect_value(t, f.fuel, u8(0))
 	lit := false
 	for _ in 0 ..< 60 {
@@ -770,16 +830,44 @@ ssf3_sim_cannonball :: proc(t: ^testing.T) {
 	testing.expect_value(t, frame.fighters[0].fuel, u8(0))
 	testing.expect(t, frame.fighters[0].legs <= u8(res.Animation_Id.Yeah), "the frame carries a real Soldat legs animation")
 
-	// Backflip still triggers from the jet button without fuel.
+	// Normal running top speed with the final 2x horizontal motion forces.
 	ssf3_test_match(sv, .Ryu, .Ken)
 	ssf3_test_ready_pair(s)
 	s.fighters[1].x = 1500.0
+	f = &s.fighters[0]
+	peak_run := f32(0)
+	for _ in 0 ..< 80 {
+		ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
+		peak_run = max(peak_run, f.vx)
+	}
+	testing.expect(t, peak_run > 5.0 && peak_run < 6.0, "normal running follows the tuned 2x motion")
+
+	// No invented air cannonball: a fresh jet press without Up just does nothing.
+	ssf3_test_match(sv, .Ryu, .Ken)
+	ssf3_test_ready_pair(s)
+	s.fighters[1].x = 1500.0
+	f = &s.fighters[0]
+	for _ in 0 ..< 15 do ssf3_test_step(sv, net.SSF3_INPUT_UP, 0, 0, 0)
+	testing.expect(t, !f.grounded && f.y > 0.0, "airborne before the jet press")
+	x_before := f.x
+	for _ in 0 ..< 5 do ssf3_test_step(sv, 0, 0, 0, 0, net.SSF3_INPUT_JET)
+	testing.expect(t, f.state != .Cannon && !f.jetting, "no custom cannonball state or flame")
+	testing.expect(t, abs(f.vx) < 0.5 && f.x < x_before + 3.0, "no custom horizontal burst")
+
+	// The normal Soldat side-jump + jet backflip gets the tuned speed burst.
+	ssf3_test_match(sv, .Ryu, .Ken)
+	ssf3_test_ready_pair(s)
+	s.fighters[1].x = 1500.0
+	f = &s.fighters[0]
 	for _ in 0 ..< 30 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_UP, 0, 0, 0)
-	testing.expect(t, !s.fighters[0].grounded, "airborne before the backflip")
+	testing.expect(t, !f.grounded, "airborne in the side jump")
+	testing.expect_value(t, f.legs, u8(res.Animation_Id.Jump_Side))
 	ssf3_test_step(sv, net.SSF3_INPUT_LEFT | net.SSF3_INPUT_UP, 0, 0, 0, net.SSF3_INPUT_JET)
-	testing.expect(t, s.fighters[0].legs == u8(res.Animation_Id.Roll_Back) || s.fighters[0].body_anim == u8(res.Animation_Id.Roll_Back),
-		"the jet button triggers Soldat's Roll_Back backflip with no fuel")
-	testing.expect(t, s.fighters[0].jetting, "the backflip animation still flames")
+	testing.expect(t, f.legs == u8(res.Animation_Id.Roll_Back) || f.body_anim == u8(res.Animation_Id.Roll_Back),
+		"the jet press plays Soldat's Roll_Back backflip")
+	testing.expect(t, f.jetting, "the backflip flames")
+	testing.expect(t, f.vx < -peak_run * 2.7, "the normal backflip gets its speed boost")
+	testing.expect(t, f.state != .Cannon, "the backflip is the normal core move, not a custom state")
 }
 
 // Regression: Ryu's Down,Forward+Light and Blanka's Down,Down+Light must still come out
@@ -796,7 +884,7 @@ ssf3_sim_special_cancels_roll :: proc(t: ^testing.T) {
 	ssf3_test_match(sv, .Ryu, .Ken)
 	ssf3_test_ready_pair(s)
 	s.fighters[1].x = 600.0
-	for _ in 0 ..< 10 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
+	for _ in 0 ..< 20 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
 	testing.expect(t, s.fighters[0].vx > 1.0, "Ryu is running")
 	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN, 0, 0, 0) // S while moving -> roll
 	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Roll)
@@ -812,8 +900,8 @@ ssf3_sim_special_cancels_roll :: proc(t: ^testing.T) {
 	// Blanka: run right, S + Right into a roll, then Down, Down + Light cancels it.
 	ssf3_test_match(sv, .Blanka, .Ryu)
 	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 540.0
-	for _ in 0 ..< 8 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
+	s.fighters[1].x = 500.0
+	for _ in 0 ..< 14 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
 	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN, 0, 0, 0)
 	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Roll)
 	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN, 0, 0, 0)
@@ -2069,8 +2157,8 @@ ssf3_practice_wire_and_db :: proc(t: ^testing.T) {
 	testing.expect_value(t, ratings, i64(0))
 }
 
-// Real Soldat jump/roll moves: side jumps in both directions, the crouch-run roll, and
-// holding the jet while jumping thrusts upward on fuel.
+// Real Soldat jump/roll moves: side jumps in both directions (with the 4x side-jump
+// vertical force), the crouch-run roll, and the jet with Up held adding no thrust.
 @(test)
 ssf3_sim_jet_jumps_rolls :: proc(t: ^testing.T) {
 	sv := ssf3_test_server()
@@ -2109,18 +2197,18 @@ ssf3_sim_jet_jumps_rolls :: proc(t: ^testing.T) {
 	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Roll)
 	testing.expect_value(t, s.fighters[0].legs, u8(res.Animation_Id.Roll))
 
-	// With no fuel, holding jet in the air gives no thrust and no flame.
+	// A fresh jet press in the air with Up still held is not a cannonball (no flight).
 	ssf3_test_match(sv, .Ryu, .Ken)
 	ssf3_test_ready_pair(s)
 	s.fighters[1].x = 1500.0
 	for _ in 0 ..< 15 do ssf3_test_step(sv, net.SSF3_INPUT_UP, 0, 0, 0)
 	testing.expect(t, !s.fighters[0].grounded, "airborne before the jet press")
 	for _ in 0 ..< 20 do ssf3_test_step(sv, net.SSF3_INPUT_UP, 0, 0, 0, net.SSF3_INPUT_JET)
-	testing.expect(t, !s.fighters[0].jetting && s.fighters[0].fuel == 0, "the empty jet gives no thrust or flame")
+	testing.expect(t, !s.fighters[0].jetting && s.fighters[0].fuel == 0, "the jet has no fuel to thrust or flame")
 }
 
-// Real Soldat air jet moves: the backflip (jet against a side jump) plays Soldat's
-// Roll_Back animation, and ordinary air jet thrust burns fuel and then cuts out.
+// Air jet moves: the backflip (jet against a side jump) plays Soldat's Roll_Back
+// animation and gets its speed burst; a fresh jet press without Up adds nothing.
 @(test)
 ssf3_sim_jet_air :: proc(t: ^testing.T) {
 	sv := ssf3_test_server()
@@ -2145,24 +2233,25 @@ ssf3_sim_jet_air :: proc(t: ^testing.T) {
 		"holding the backflip keeps the animation")
 	testing.expect(t, s.fighters[0].fuel <= fuel0, "the backflip does not burn extra jet fuel")
 
-	// With no fuel the air jet cannot thrust or flame; gravity brings the soldier down.
+	// A fresh jet press without Up in the air adds no movement of its own and no flame.
 	ssf3_test_match(sv, .Ryu, .Ken)
 	ssf3_test_ready_pair(s)
 	s.fighters[1].x = 1500.0
 	for _ in 0 ..< 15 do ssf3_test_step(sv, net.SSF3_INPUT_UP, 0, 0, 0)
 	for _ in 0 ..< 20 do ssf3_test_step(sv, 0, 0, 0, 0, net.SSF3_INPUT_JET)
-	testing.expect(t, !s.fighters[0].jetting && s.fighters[0].fuel == 0, "the air jet has no fuel to burn")
-	testing.expect(t, !ssf3_frame_of(sv).fighters[0].jetting, "the frame carries no air jet flame")
+	testing.expect(t, s.fighters[0].fuel == 0, "the jet uses no fuel")
+	testing.expect(t, !s.fighters[0].jetting && !ssf3_frame_of(sv).fighters[0].jetting, "no jet thrust or flame")
+	testing.expect(t, abs(s.fighters[0].vx) < 0.5, "no custom air burst")
 	for _ in 0 ..< 300 {
 		ssf3_test_step(sv, 0, 0, 0, 0)
-		if s.fighters[0].grounded && s.fighters[0].state == .Idle && s.fighters[0].y <= 0.01 do break
+		if s.fighters[0].grounded do break
 	}
 	testing.expect(t, s.fighters[0].grounded, "the soldier lands")
 }
 
-// Real Soldat prone and jetpack: X lies down, A/D crawls slowly, a fresh X gets up, an
-// attack cancels prone, prone + jet glides with the real fuel tank, and practice's dummy
-// stays idle.
+// Real Soldat prone and no-fuel jet: X lies down, A/D crawls slowly, a fresh X gets up,
+// an attack from prone combines with it, prone + jet has no fuel to glide, and practice's
+// dummy stays idle.
 @(test)
 ssf3_sim_jet_prone_no_fuel :: proc(t: ^testing.T) {
 	sv := ssf3_test_server()

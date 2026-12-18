@@ -378,7 +378,10 @@ move_side_jump :: proc(world: ^World, animations: ^res.Animations, soldier: ^Sol
 
 	if legs.id == .Jump && legs.frame < 10 do soldier_legs_switch(animations, soldier, .Jump_Side)
 	if legs.id == .Jump_Side && legs.frame > 3 && legs.frame < 11 {
-		soldier.body.forces = {sign * JUMP_DIRECTION_SPEED * world.motion_scale, f32(-0.30 / 1.2) * world.jump_scale} // -JUMP_DIRECTION_SPEED / 1.2
+		soldier.body.forces = {
+			sign * JUMP_DIRECTION_SPEED * world.motion_scale,
+			f32(-0.30 / 1.2) * world.jump_scale * world.side_jump_scale, // -JUMP_DIRECTION_SPEED / 1.2
+		}
 	}
 }
 

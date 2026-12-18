@@ -124,6 +124,23 @@ draw_console_over :: proc(u: ^ui.Ui, feed: ^Feed, x, y, max_width: f32, rows: in
 	}
 }
 
+// SSF3's chat over the fight: player chat only, at most `rows` lines, fading out over
+// its last second and removed by the feed clock (no connection/server lines here).
+draw_ssf3_chat_over :: proc(u: ^ui.Ui, feed: ^Feed, x, y, max_width: f32, rows: int) {
+	all := sa.slice(&feed.ssf3_chat)
+	lines := all[len(all) - min(len(all), rows):]
+	row := console_row(u)
+	for &line, i in lines {
+		alpha := 255
+		if line.ticks < 60 do alpha = int(f32(clamp(line.ticks, 0, 60)) / 60 * 255)
+		text := utils.short_string_text(&line.text)
+		font := SMALLEST_FONT if text_width(u, unmarked(text), SMALL_FONT) > max_width else SMALL_FONT
+		w := text_width(u, unmarked(text), font)
+		ui.rrect(u, x - 4, y + f32(i) * row - 2, w + 8, row + 3, 3, {6, 8, 14, u8(178 * alpha / 255)})
+		write_marked(u, text, {x, y + f32(i) * row}, font, with_alpha(line.color, alpha), with_alpha(feed.var_color, alpha))
+	}
+}
+
 // `text` at `pos` in `color`, but what a taunt filled in (between VAR_OPEN and VAR_CLOSE)
 // in `marked`, the marks themselves left out.
 @(private = "file")
