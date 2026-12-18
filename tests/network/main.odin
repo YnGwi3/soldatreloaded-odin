@@ -800,11 +800,11 @@ maybe_tags :: proc(t: ^testing.T) {
 	}
 }
 
-// Wire 25: the .Practice action and Msg_SSF3_State.practice round-trip, including the
+// Wire 26: the .Practice action and Msg_SSF3_State.practice round-trip, including the
 // Training Dummy challenger (slot SSF3_NO_SLOT) and practice=false.
 @(test)
 ssf3_practice_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 25)
+	testing.expect_value(t, net.VERSION, 26)
 	buf: [net.MTU]u8
 
 	action := net.Msg_SSF3_Action{action = .Practice, fighter = .Dhalsim}
@@ -844,11 +844,11 @@ ssf3_practice_wire :: proc(t: ^testing.T) {
 	}
 }
 
-// Wire 25: Msg_SSF3_Input.extra (jet/prone bits), SSF3_Fighter_State.Prone and the
+// Wire 26: Msg_SSF3_Input.extra (jet/prone bits), SSF3_Fighter_State.Prone and the
 // per-fighter frame.jetting flag round-trip.
 @(test)
 ssf3_jet_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 25)
+	testing.expect_value(t, net.VERSION, 26)
 	testing.expect_value(t, net.SSF3_INPUT_JET, u8(1 << 0))
 	testing.expect_value(t, net.SSF3_INPUT_PRONE, u8(1 << 1))
 	buf: [net.MTU]u8
@@ -881,6 +881,11 @@ ssf3_jet_wire :: proc(t: ^testing.T) {
 	frame.fighters[0].health = 100
 	frame.fighters[0].x = 900.5
 	frame.fighters[0].y = 42.25
+	frame.fighters[0].fuel = 77
+	frame.fighters[0].legs = 5
+	frame.fighters[0].legs_frame = 12
+	frame.fighters[0].body = 21
+	frame.fighters[0].body_frame = 4
 	frame.fighters[1].slot = 1
 	frame.fighters[1].character = .Ken
 	frame.fighters[1].state = .Prone
@@ -888,7 +893,11 @@ ssf3_jet_wire :: proc(t: ^testing.T) {
 	frame.fighters[1].health = 100
 	frame.fighters[1].x = 1400.0
 	frame.fighters[1].y = 20.0
-	frame.fighters[1].inverse = false
+	frame.fighters[1].fuel = 33
+	frame.fighters[1].legs = 33
+	frame.fighters[1].legs_frame = 26
+	frame.fighters[1].body = 33
+	frame.fighters[1].body_frame = 26
 	bytes = net.build(buf[:], .SSF3_Frame, net.msg_ssf3_frame, &frame)
 	testing.expect(t, bytes != nil)
 	b = net.buffer_reader(bytes)
@@ -902,6 +911,9 @@ ssf3_jet_wire :: proc(t: ^testing.T) {
 	testing.expect_value(t, heard_frame.fighters[0].jetting, true)
 	testing.expect_value(t, heard_frame.fighters[1].state, net.SSF3_Fighter_State.Prone)
 	testing.expect_value(t, heard_frame.fighters[1].jetting, true)
+	testing.expect_value(t, heard_frame.fighters[0].fuel, u8(77))
+	testing.expect_value(t, heard_frame.fighters[0].legs, u8(5))
+	testing.expect_value(t, heard_frame.fighters[1].body_frame, u8(26))
 	// Prone is appended right after Cannon in the state enum.
 	testing.expect_value(t, u8(net.SSF3_Fighter_State.Prone), u8(net.SSF3_Fighter_State.Cannon) + 1)
 }

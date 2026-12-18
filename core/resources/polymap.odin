@@ -317,6 +317,38 @@ map_load :: proc(data_dir, name: string, allocator := context.allocator) -> (m: 
 	return m, true
 }
 
+// A flat, enclosed arena: the floor along y = floor_y, solid ground below it, a ceiling
+// `height` above the floor and solid walls at x = 0 and x = width. The SSF3 minigame runs
+// the ordinary Soldat movement against this instead of a bespoke physics model.
+map_flat_make :: proc(width, height, floor_y: f32, jet_fuel: i32, allocator := context.allocator) -> Poly_Map {
+	context.allocator = allocator
+	m := Poly_Map{
+		allocator   = allocator,
+		name        = strings.clone("SSF3 Arena", allocator),
+		texture     = strings.clone("", allocator),
+		jet_fuel    = jet_fuel,
+		sector_size = 256,
+		sector_reach = MAX_SECTORS,
+	}
+
+	polys := make([dynamic]Polygon, 0, 16, allocator)
+	add_quad :: proc(polys: ^[dynamic]Polygon, a, b, c, d: utils.Vec2, allocator: mem.Allocator) {
+		append(polys, Polygon{vertices = {a, b, c}, type = .Normal})
+		append(polys, Polygon{vertices = {a, c, d}, type = .Normal})
+	}
+	// Solid below the floor.
+	add_quad(&polys, {-400, floor_y}, {width + 400, floor_y}, {width + 400, floor_y + 2000}, {-400, floor_y + 2000}, allocator)
+	// Solid above the ceiling.
+	add_quad(&polys, {-400, floor_y - height - 2000}, {width + 400, floor_y - height - 2000}, {width + 400, floor_y - height}, {-400, floor_y - height}, allocator)
+	// The two side walls.
+	add_quad(&polys, {-400, floor_y - height}, {0, floor_y - height}, {0, floor_y}, {-400, floor_y}, allocator)
+	add_quad(&polys, {width, floor_y - height}, {width + 400, floor_y - height}, {width + 400, floor_y}, {width, floor_y}, allocator)
+	m.polygons = polys[:]
+	m.sectors = make([][]u16, (2 * int(m.sector_reach) + 1) * (2 * int(m.sector_reach) + 1), allocator)
+	map_normalize_geometry(&m)
+	return m
+}
+
 map_destroy :: proc(m: ^Poly_Map) {
 	context.allocator = m.allocator
 	delete(m.name)

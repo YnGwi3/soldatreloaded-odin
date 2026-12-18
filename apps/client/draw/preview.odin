@@ -139,6 +139,32 @@ draw_fighter_preview :: proc(preview: ^Preview, dress: Dress, at: [2]f32, scale:
 	draw_preview_soldier(preview, &soldier, &figure, dress, at, scale, spin)
 }
 
+// The same fighter, with the exact Soldat legs/body animations and frames the server's
+// core soldier is playing (SSF3 movement runs on the ordinary game state machines).
+draw_fighter_soldat :: proc(preview: ^Preview, dress: Dress, at: [2]f32, scale: f32, facing_left: bool, legs_id: res.Animation_Id, legs_frame: i32, body_id: res.Animation_Id, body_frame: i32, spin := f32(0), airborne := false) {
+	if preview.animations == nil do return
+	lf := clamp(legs_frame, 1, preview.animations[legs_id].frame_count)
+	bf := clamp(body_frame, 1, preview.animations[body_id].frame_count)
+	stance: sim.Stance = .Stand
+	#partial switch legs_id {
+	case .Crouch, .Crouch_Run, .Crouch_Run_Back: stance = .Crouch
+	case .Prone, .Prone_Move, .Get_Up: stance = .Prone
+	}
+	soldier := sim.Soldier {
+		active = true,
+		team = .None,
+		body = {direction = -1 if facing_left else 1, on_ground = !airborne},
+		controls = {aim = {-60, -12} if facing_left else {60, -12}, stance = stance},
+		pose = {legs = {id = legs_id, frame = lf}, body = {id = body_id, frame = bf}},
+		arsenal = {primary = {weapon = dress.primary}, secondary = {weapon = dress.secondary}, grenades = 1},
+		antics = {helmet = 1},
+		vitals = {health = sim.DEFAULT_HEALTH, cease_fire = -1},
+		player = {look = dress.look},
+	}
+	figure := preview_figure(preview, &soldier)
+	draw_preview_soldier(preview, &soldier, &figure, dress, at, scale, spin)
+}
+
 // The figure of a preview soldier: its pose's joints, and the chain's and the
 // dreadlocks' points at rest, as the swing would settle them on a soldier standing
 // still: each end hanging straight down from its anchor by its constraint's length.

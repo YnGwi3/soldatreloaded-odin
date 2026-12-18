@@ -40,9 +40,10 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   `/f`, `/c`, `/faction`, `/w` in game and a shared Social page. It also relays native
   voice chat and hosts
   the waiting-room mini-games that run while the public gather queue fills: SSF3, a 1v1
-  fighting minigame with Soldat's jet-driven movement (no fuel: the jet button triggers
-  jumps, flips, cannonballs, rolls and the superman glide), mouse aim, dedicated
-  keybinds, secondary powers and its own MMR (including solo practice against an idle
+  fighting minigame built on the game's real Soldat movement (same gravity, running,
+  jumping, roll, prone and fuel-limited jetpack), with melee buttons, hit detection and
+  super powers layered on top, mouse aim, dedicated keybinds and its own MMR (including
+  solo practice against an idle
   Training Dummy, unrated and
   writing no rows), and the
   deathmatch (2 or more players, free-for-all, no player cap).
@@ -74,17 +75,18 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   place to pick a fighter), gather-queue strip and chat (`T`/`Y`/`/`); its fighters are
   Ryu, Ken, Blanka and Dhalsim on a 2x bigger arena over the supplied Soldat map
   background (`assets/data/ssf3/background.png`, 1926×686: beach huts, tree, people and
-  wooden deck), drawn full-height, cover-cropped and horizontally centred with the
-  deck/feet line on the fighter floor; always this image, independent of the
-  waiting-room map. Its movement follows Soldat's guide with **no jet fuel** — the jet
-  button is a movement trigger for run/jumps, rolls/jet rolls/hard rolls/glide rolls/inverse
-  rolls, backflips (mini/late/reverse), cannonballs (inverse/semi/reverse/backjump/chained) and the
-  prone superman glide; the flat stage means terrain tricks (kickjump on slopes, incline
-  roll, polycatch, ice slides, wall climbing) are not literal here. Defaults: WASD/arrows
-  move, LMB light/`J`, RMB jet/`Shift`, MMB secondary/`U`, Mouse4 heavy/`K`, Mouse5
-  block/`L`, X prone; all rebindable in **Settings → Keybinds → SSF3** (v0.40 configs
-  migrate the old mouse defaults). The mouse aims your fighter, and WASD motions +
-  Light/Heavy trigger the primary specials; the secondary power has a 3-second cooldown.
+  wooden deck), shown **whole** (contained, never cropped) in arcade neon colours with
+  its deck/feet line as the fighter floor; always this image, independent of the
+  waiting-room map. Movement is the real Soldat simulation (core `game.soldier_update`
+  on a flat arena: same gravity, running, jumps, crouch/roll, prone, wall collisions and
+  the fuel-limited jetpack with flips and the prone glide), with the SSF3 melee buttons
+  and collisions on top. The overlay guide shows only the fighter picker and how to do
+  the selected fighter's superpowers; movement is not explained because it is Soldat's
+  own. Superpowers have dedicated arcade sounds. Defaults: WASD/arrows move, LMB
+  light/`J`, RMB jet/`Shift`, MMB secondary/`U`, Mouse4 heavy/`K`, Mouse5 block/`L`, X
+  prone; all rebindable in **Settings → Keybinds → SSF3** (v0.40 configs migrate the old
+  mouse defaults). The mouse aims your fighter, and WASD motions + Light/Heavy trigger
+  the primary specials; the secondary power has a 3-second cooldown.
   The waiting champion
   can press **PRACTICE** to fight an idle **Training Dummy** (**STOP PRACTICE** returns;
   the timer reads **PRACTICE**; no round timer or match end, KO resets and practice
@@ -121,16 +123,15 @@ is allowed. The waiting room also has **SSF3**: a 1v1 Street Fighter 3 style fig
 minigame with Ryu, Ken, Blanka and Dhalsim, best-of-three 60-second rounds, combos,
 primary specials and a secondary power, with mouse aim and its own **SSF3** section in
 Settings → Keybinds (WASD/arrows move, LMB light/`J`, RMB jet/`Shift`, MMB secondary/`U`,
-Mouse4 heavy/`K`, Mouse5 block/`L`, X prone). Its movement follows Soldat's guide with
-**no jet fuel** — the jet button triggers jumps, rolls/jet rolls/hard rolls/glide
-rolls/inverse rolls, backflips (mini/late/reverse), cannonballs
-(inverse/semi/reverse/backjump/chained) and the
-prone superman glide; the flat stage means terrain tricks (kickjump on slopes, incline
-roll, polycatch, ice slides, wall climbing) are not literal. It plays on a 2x bigger
-arena over the supplied Soldat map background (`assets/data/ssf3/background.png`,
-1926×686: beach huts, tree, people and wooden deck), drawn full-height, cover-cropped
-and horizontally centred with the deck/feet line on the fighter floor; always this
-image, independent of the waiting-room map. The waiting champion can
+Mouse4 heavy/`K`, Mouse5 block/`L`, X prone). Its movement is the real Soldat movement
+on a flat arena: the same gravity, running, jumps, crouch/roll, prone, solid walls and
+fuel-limited jetpack (`game.World` / `game.soldier_update`) with the SSF3 melee buttons,
+hits and superpowers layered on top. It plays on a 2x bigger arena over the supplied
+Soldat map background (`assets/data/ssf3/background.png`, 1926×686: beach huts, tree,
+people and wooden deck), fitted **whole** (contained, never cropped) with the deck/feet
+line as the fighter floor, in an arcade-neon UI whose guide shows only the fighter
+picker and each fighter's superpower inputs; the superpowers have dedicated sounds. It
+is always this image, independent of the waiting-room map. The waiting champion can
 also run solo **PRACTICE** against an idle **Training Dummy** (unrated, no stats, no
 round timer; the picker stays open for the champion, **STOP PRACTICE** returns, a KO
 resets and continues, and a real join ends practice and starts a rated match). The winner
@@ -150,6 +151,18 @@ the lobby, waiting room and deathmatch, while in team games and active gathers o
 teammates do. Normal game sound still uses the system default output, and voice is live
 only. Gathers use the **WM-v4** weapon mod (`docs/wm-v4.weapons.ini`; the active numbers
 are `res.GATHER_WEAPONS` and `assets/weapons.ini`).
+
+In v0.42.0, SSF3 is rebuilt on the **real core Soldat movement**: both fighters are
+core soldiers stepped on a flat enclosed core map, so gravity, running, jumping,
+crouch/roll, prone, wall collisions and the fuel-limited jetpack, backflips and prone
+glide are the game's own simulation; SSF3 adds its melee buttons, hit detection,
+health, rounds and powers on top. The client draws the server's real Soldat legs/body
+animations, jet flames and a fuel bar. The backdrop is fitted whole (contained, never
+cropped) and the overlay is restyled in arcade neon colours; the movement guide is gone
+(only the fighter picker and the selected fighter's superpower inputs remain), and the
+superpowers and hits/KOs have dedicated sounds (`assets/mods/classic/sfx/ssf3_*.wav`).
+The wire moves to **VERSION 26** (frame fuel and Soldat animation ids/frames): v0.41.0
+and older clients cannot join and must update.
 
 In v0.41.0, SSF3 movement is reworked to Soldat's guide-style **jet movement with no jet
 fuel**: the jet button is a movement trigger for full/half/aborted/side/back jumps,
@@ -187,8 +200,8 @@ stats now count effective damage — each hit counts at most the victim's health
 — so overkill is not recorded. The v0.39.0 release also reset the gather ladder after
 the test gather: gather MMR returns to 1000 and rated games to 0, and all
 gather/deathmatch/SSF3 history and ratings are cleared while accounts, sessions,
-profiles, clans, friends and chat are kept; v0.39.1, v0.40.0 and v0.41.0 need no new
-reset unless real data has accumulated.
+profiles, clans, friends and chat are kept; v0.39.1, v0.40.0, v0.41.0 and v0.42.0 need
+no new reset unless real data has accumulated.
 
 ## Running it
 
@@ -262,12 +275,12 @@ players — from the in-match mini-game bar; **GATHER MENU** or Esc → Settings
 opens the in-game Gather tab. The public queue strip, chat, invite bar and Escape-menu
 leave keep the queue visible; your queue place is kept and at six the gather starts.
 SSF3 closes the deathmatch until it empties; its **PRACTICE** mode fights an idle
-Training Dummy, its movement is Soldat's jet movement with no fuel, and its stage uses
-the supplied Soldat map background. The v0.39.0 ladder reset was
+Training Dummy, its movement is the real Soldat movement with the fuel-limited jetpack,
+and its stage uses the supplied Soldat map background, shown whole. The v0.39.0 ladder reset was
 `scripts/reset-gather-stats.sh`: dry-run by default; `--apply` takes a timestamped
 backup, clears gather/deathmatch/SSF3 history and ratings, resets MMR/rated games, and
-keeps accounts, sessions, profiles, clans, friends and chat. v0.39.1, v0.40.0 and
-v0.41.0 need no new reset unless real data has accumulated.
+keeps accounts, sessions, profiles, clans, friends and chat. v0.39.1, v0.40.0, v0.41.0
+and v0.42.0 need no new reset unless real data has accumulated.
 
 Profile settings are at `https://soldat.c0ns.gripe/settings/profile`; clans, friends and
 your faction are managed at `https://soldat.c0ns.gripe/social`, with clan and faction

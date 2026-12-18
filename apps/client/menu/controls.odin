@@ -58,8 +58,8 @@ SSF3_CONTROLS := [?]Control {
 	{"Right", "+ssf3_right"},
 	{"Jump", "+ssf3_jump"},
 	{"Crouch / roll", "+ssf3_crouch"},
-	{"Jet (flip / glide / jet roll)", "+ssf3_jet"},
-	{"Prone (superman glide)", "+ssf3_prone"},
+	{"Jetpack (hold to fly / flip)", "+ssf3_jet"},
+	{"Prone (toggle; jet while prone glides)", "+ssf3_prone"},
 	{"Light (primary / special)", "+ssf3_light"},
 	{"Heavy", "+ssf3_heavy"},
 	{"Block", "+ssf3_block"},
@@ -107,6 +107,6 @@ page_controls :: proc(menu: ^Menu) {
 	}
 	note := ui.row(k, 22, false)
 	if note.shown {
-		ui.text_fit(k, ui.TINY, "SSF3: Soldat movement, no jet fuel; any key, mouse button or wheel can be bound.", note.x + 10, note.y + 11, note.w - 20, ui.MUTED)
+		ui.text_fit(k, ui.TINY, "SSF3: the same Soldat movement and jetpack (with fuel); any key, mouse button or wheel can be bound.", note.x + 10, note.y + 11, note.w - 20, ui.MUTED)
 	}
 }

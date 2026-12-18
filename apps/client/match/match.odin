@@ -92,6 +92,7 @@ Match :: struct {
 	loadout:    sim.Loadout, // the weapons menu's picks: no primary (the fists) till one is this round; the secondary last picked, the config's till one is
 	honour_preview: draw.Preview, // the Honour screen's gosteks, loaded as it is first shown
 	honour_previewed: bool,
+	ssf3_sfx: [2]SSF3_Sfx_Heard, // what the fighting screen heard last, for power/hit sounds
 	gather_honour_mode: Gather_Honour_Mode, // which pick the Honour screen is making
 	auto_queue: bool, // JOIN PUBLIC GATHER's public-queue join, carried over from the menu while the line comes up
 	team_asked: Maybe(res.Team), // offline, chosen in the team menu, for the next tick to place me on

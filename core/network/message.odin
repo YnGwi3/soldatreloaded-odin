@@ -10,7 +10,7 @@ import "../utils"
 // sent over and over, unreliably, a lost one replaced by the next; news goes once, in
 // order. The two streams' messages are stream.odin's.
 
-VERSION :: 25 // of the wire: a client of another can't join
+VERSION :: 26 // of the wire: a client of another can't join
 DEFAULT_PORT :: 23073
 
 Name :: utils.Short_String(24)     // a player's
@@ -755,7 +755,7 @@ SSF3_Fighter_State :: enum u8 {
 	Hit,
 	KO,
 	Roll,   // a Soldat roll: crouch while moving on the ground
-	Cannon, // an airborne cannonball burst, no jet
+	Cannon, // legacy, unused: the core Soldat movement has no cannonball
 	Prone,  // lying down; with the jet held, the superman glide
 }
 
@@ -857,8 +857,12 @@ SSF3_Fighter_Frame :: struct {
 	blocking:    bool,
 	combo:       u8,
 	secondary_cd: u16, // ticks until the secondary power is ready; 0 ready
-	inverse:     bool, // the last cannonball landed facing forward (inverse bonus)
-	jetting:     bool, // the jet is firing this tick (flames): air jet, flip, roll, superman
+	jetting:     bool, // the jet is firing this tick (flames)
+	fuel:        u8,   // jet fuel left, 0..100
+	legs:        u8,   // Soldat legs animation id (resources.Animation_Id)
+	legs_frame:  u8,   // its 1-based frame
+	body:        u8,   // Soldat body animation id
+	body_frame:  u8,   // its 1-based frame
 }
 
 SSF3_Projectile_Frame :: struct {
@@ -894,8 +898,12 @@ msg_ssf3_frame :: proc(b: ^Buffer, m: ^Msg_SSF3_Frame) {
 		net_bool(b, &f.blocking)
 		net_u8(b, &f.combo)
 		net_u16(b, &f.secondary_cd)
-		net_bool(b, &f.inverse)
 		net_bool(b, &f.jetting)
+		net_u8(b, &f.fuel)
+		net_u8(b, &f.legs)
+		net_u8(b, &f.legs_frame)
+		net_u8(b, &f.body)
+		net_u8(b, &f.body_frame)
 	}
 	for &p in m.projectiles {
 		net_bool(b, &p.active)
@@ -918,8 +926,8 @@ SSF3_INPUT_SECONDARY :: u8(1 << 7)
 // set overrides the automatic facing that way; neither or both keep facing the opponent.
 SSF3_INPUT_AIM_LEFT :: u8(1 << 4)
 SSF3_INPUT_AIM_RIGHT :: u8(1 << 5)
-// Extra bits in Msg_SSF3_Input.extra. The jet is a held movement trigger with no fuel in
-// SSF3; prone is a fresh press that toggles lying down.
+// Extra bits in Msg_SSF3_Input.extra. The jet is held to fly on the real fuel tank; prone
+// is a fresh press that toggles lying down.
 SSF3_INPUT_JET :: u8(1 << 0)
 SSF3_INPUT_PRONE :: u8(1 << 1)
 

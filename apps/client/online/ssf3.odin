@@ -13,14 +13,14 @@ import "../../../core/utils"
 // Gather page (menu/account.odin), the in-match queue panel and the SSF3 overlay
 // (match/ssf3.odin). No drawing here, so both the menu and the match can use it.
 //
-//   SSF3 is Soldat-guide movement driven by the jet button, with no fuel: A/D run, W
-//   jumps (hold for higher, half/aborted/side/back jumps), S crouches and rolls (forward
-//   or back), and the jet (RMB/Shift, held; a movement trigger, not a weapon) gives the
-//   air backflip/cannonball/semi/reverse bursts, continuous thrust and glides, the jet
-//   roll and hard roll, and the prone superman glide (X toggles prone). Forward means
-//   toward the opponent; mouse aim turns the fighter. LMB light, MMB secondary, M4 heavy,
-//   M5 block (J/K/U/L alternates); the secondary power has a 3 s cooldown. Landing a
-//   cannonball facing its movement is the inverse cannonball: a small momentum bonus.
+//   SSF3 runs on the real Soldat movement: the server steps each fighter with the core
+//   soldier state machines on a flat arena, so running, jumping, crouch-rolling, prone,
+//   the fuel-limited jetpack (thrust, side jumps, backflips, prone glide), gravity and
+//   wall collisions are the same as the rest of the game. SSF3 adds the melee buttons and
+//   their hit detection, health, rounds and the super powers on top. Forward means toward
+//   the opponent; mouse aim turns the fighter. LMB light, MMB secondary, M4 heavy, M5
+//   block (J/K/U/L alternates); the secondary power has a 3 s cooldown. The overlay's
+//   guide shows only the fighter picker and each fighter's superpower inputs.
 //   Primary specials (server-detected):
 //     Ryu     Down, Forward + Light  -> Hadouken
 //     Ken     Forward, Down + Heavy  -> Shoryuken
