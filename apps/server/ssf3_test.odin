@@ -1615,15 +1615,27 @@ ssf3_lobby_queue_match_mmr :: proc(t: ^testing.T) {
 		testing.expect_value(t, c.ssf3_frame.fighters[0].secondary_cd, u16(0))
 	}
 	// Wire frame fields round-trip with non-zero values (Countdown frames read the sim
-	// state directly; cooldown does not count down until Fighting).
+	// state directly; cooldown does not count down until Fighting). Wait for the frame to
+	// reach every client instead of assuming a fixed network delay (Windows runners can be
+	// slower than three pumped ticks).
 	sv.gather.ssf3.fighters[0].secondary_cd = 42
-	gtest_pump(sv, live[:], 3)
+	for _ in 0 ..< 60 {
+		gtest_pump(sv, live[:], 1)
+		seen := true
+		for c in live do seen &&= c.ssf3_frame.fighters[0].secondary_cd == 42
+		if seen do break
+	}
 	for c in live {
 		testing.expect_value(t, c.ssf3_frame.fighters[0].secondary_cd, u16(42))
 		testing.expect_value(t, c.ssf3_frame.fighters[1].secondary_cd, u16(0))
 	}
 	sv.gather.ssf3.fighters[0].secondary_cd = 0
-	gtest_pump(sv, live[:], 3)
+	for _ in 0 ..< 60 {
+		gtest_pump(sv, live[:], 1)
+		seen := true
+		for c in live do seen &&= c.ssf3_frame.fighters[0].secondary_cd == 0
+		if seen do break
+	}
 
 	// A player who connects while the match is already counting down is told the current
 	// state on hello and then receives the frames too.
