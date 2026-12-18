@@ -353,8 +353,9 @@ match_draw :: proc(match: ^Match, u: ^ui.Ui, config: ^res.Client_Config) {
 	rlgl.Translatef(area.x, area.y, 0)
 	overlay := ssf3_overlay_active(match)
 	if overlay {
-		// SSF3 owns the waiting room: its fighting screen replaces the HUD and gather
-		// panel; the Escape menu (leave, settings) still draws over it.
+		// SSF3 owns this player's screen: its fighting screen replaces the HUD and gather
+		// panel; the Escape menu (leave, settings) still draws over it. A player staying
+		// on the deathmatch keeps the normal HUD while SSF3 runs for others.
 		ssf3_draw(match, u, config, &data)
 		hud.hud_draw_overlay_menus(u, &match.hud, &data)
 	} else {

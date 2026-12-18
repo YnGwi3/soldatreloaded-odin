@@ -11,12 +11,14 @@ formats, the post-gather **honour** and **stats** screens, voice chat, and how t
 implements them, the social layer (factions, clans, friends and chat), the parties and
 queues.
 
-This is **v0.46.0** and uses wire **VERSION 28** (v0.45.0 and older clients cannot
-connect). v0.46.0 makes SSF3 hitboxes follow the gostek's real pose so jumping and
-crouching dodge strikes, adds the foot **kick**, and turns offline training into a
-custom-character builder that mixes a primary special and secondary power with shown
-damage and melee/throw ratios. Each gather now draws a 15-map pool: the nine fixed maps
-plus six random from all installed CTF maps, voted with 1-9/0/QWERT or the mouse.
+This is **v0.47.0** and uses wire **VERSION 29** (v0.46.0 and older clients cannot
+connect). v0.47.0 lets the waiting-room **deathmatch and SSF3 run concurrently**: they
+have independent maps/arenas, clocks and pause states, players choose one at a time
+(joining SSF3 leaves only their own deathmatch place; joining the deathmatch while in
+SSF3 is refused), and each client shows the screen matching that player. The deathmatch
+can finish and rotate its map while an SSF3 fight is in progress. This builds on
+v0.46.0's gostek-pose SSF3 hitboxes, foot **kick**, custom offline training powers and
+15-map gather pool.
 
 v0.45.0 moved the 3v3
 gather ladder to **TrueSkill** (stored per-account mean and uncertainty, displayed on the
@@ -115,9 +117,14 @@ are gone: only one waiting queue exists at a time, and parties are how players g
 Waiting-room **mini-games** — the deathmatch (2 or more players, free-for-all) and
 **SSF3** (1v1 fighting) — are secondary to the queue: they run while the public gather
 queue fills, the queue keeps filling while they run, and when the sixth player arrives
-the gather starts and the mini-game ends. Playing a mini-game never takes away a queue
-place. They are joined from the in-match mini-game bar or the in-game **Gather** tab,
-not from the out-of-game Gather page; SSF3 fighters are picked inside the SSF3 overlay.
+the gather starts and both mini-games end. They can run **at the same time**: the
+deathmatch keeps its own map, clock and pause state while SSF3 has its own fighters and
+arena. Each player plays one at a time — joining SSF3 leaves that player's deathmatch
+place (and the deathmatch keeps running for everyone else), while joining the
+deathmatch while in SSF3 is refused with a message; leaving either does not stop the
+other. Playing a mini-game never takes away a queue place. They are joined from the
+in-match mini-game bar or the in-game **Gather** tab, not from the out-of-game Gather
+page; SSF3 fighters are picked inside the SSF3 overlay.
 
 The server splits the six into teams of three by choosing the split whose two MMR sums
 are closest, **keeping every friend party whole on one team**. The highest-MMR player on
@@ -280,12 +287,15 @@ show career assists alongside kills and deaths; they do not themselves move MMR.
 
 ### Waiting-room deathmatch
 
-While the gather is idle (the queue is open) and SSF3 is not running, any signed-in
-player connected to the gather server can opt into the waiting-room **deathmatch**
-from the in-match mini-game bar or the in-game Gather tab under **Esc → Settings →
-Gather**. Opting in does **not** leave the gather queue. SSF3 has priority over the
-deathmatch: joining SSF3 cancels the deathmatch waiting room, and deathmatch joins are
-refused while SSF3 is active (see SSF3 below).
+While the gather is idle (the queue is open), any signed-in player connected to the
+gather server who is not in SSF3 can opt into the waiting-room **deathmatch** from the
+in-match mini-game bar or the in-game Gather tab under **Esc → Settings → Gather**.
+Opting in does **not** leave the gather queue. The deathmatch runs alongside SSF3: SSF3
+activity never cancels it, and deathmatch players keep playing while others fight. A
+player entering SSF3 leaves their own deathmatch place; the deathmatch pauses only if
+the room drops below two players and resumes when two are in again. Joining the
+deathmatch while you are in SSF3 is refused with "Leave SSF3 before joining the
+deathmatch."
 
 | | |
 |---|---|
@@ -310,9 +320,8 @@ saved, and the next random deathmatch map starts after the scoreboard countdown.
 gather's sixth player queues while a deathmatch is running, the deathmatch map is saved
 with reason `gather`, the free-for-all ends, and the six go to the gather's team map
 vote. After the gather the waiting room resets to a paused deathmatch map and players
-opt in again. If a player joins SSF3 instead, the idle deathmatch round is cancelled
-without saving a `deathmatch_rounds` row or any `deathmatch_stats`, and the deathmatch
-waiting room restarts when SSF3 empties.
+opt in again. Entering SSF3 is not a reason to cancel the deathmatch: the round keeps
+its map, clock and pause state and can finish and rotate while SSF3 runs.
 
 The in-match waiting room and the mini-games share a compact **mini-game bar** at the
 top of the screen (while the gather is idle): it always shows the public gather queue
@@ -333,7 +342,8 @@ panel is gone; the Gather tab handles parties, invitations and clan queues in ga
 
 The in-match mini-game bar (waiting room and active deathmatch) and the in-game Gather
 tab have the JOIN/LEAVE DEATHMATCH toggle; from chat, `/dm` (or `/deathmatch`) toggles
-it too, including while spectating; the toggle is refused while SSF3 is active.
+it too, including while spectating; the toggle is refused while you are in SSF3 (leave
+SSF3 first).
 
 Each deathmatch round is a map: at the end (the five-minute clock, or one ending for a
 gather or server stop) the player with the most kills wins it; equal top kills share the
@@ -385,8 +395,8 @@ SSF3 is also a waiting-room mini-game, secondary to the public gather queue: the
 keeps filling while a fight runs, and a visible strip on the overlay shows the gather queue
 progress (`MINI-GAME · PUBLIC GATHER QUEUE 3/6 · 3 left · you're in · gather at 6 ends
 SSF3`, or the `0/6 · 6 left`, `gather under way` or `closed while a clan party waits`
-forms). When the sixth player joins, the gather starts and SSF3 ends. Players,
-challengers and spectators can chat over the overlay; the overlay shows player chat only
+forms). When the sixth player joins, the gather starts and SSF3 ends (the deathmatch
+ends too). Players, challengers and spectators can chat over the overlay; the overlay shows player chat only
 on dark plates, timed to fade after five seconds (connection/server/status lines are
 never mixed into the fight). `T` for public chat, `Y` for
 team chat and `/` for commands, with recent lines and the prompt drawn over the fight;
@@ -566,16 +576,28 @@ above). In solo practice, leaving (or disconnecting) simply leaves SSF3 — ther
 forfeit to the dummy and no rating; **STOP PRACTICE** is the way back to waiting. A
 spectator or queued player leaving simply leaves the system.
 
-**Deathmatch priority and gathers.** SSF3 takes priority over the deathmatch waiting
-room. When SSF3 first becomes active it cancels the deathmatch waiting room, stops the
-idle deathmatch round and clears every deathmatch participant and pause **without
-writing `deathmatch_rounds` or `deathmatch_stats` rows for that abandoned round**.
-Joining SSF3 also drops that player's own deathmatch state. `Join_Deathmatch` is refused
-with a message while SSF3 is active. When SSF3 becomes empty it goes inactive and the
-idle deathmatch waiting room restarts (a paused map players opt in to again). A gather
-that starts cancels SSF3; an unfinished fight and any pending countdown get no rating.
-SSF3 actions are refused while a gather is under way, and joining SSF3 requires a
-signed-in account.
+**Running alongside the deathmatch.** SSF3 and the waiting-room deathmatch are
+independent mini-games and can run at the same time. The first SSF3 join no longer
+cancels the deathmatch: its round keeps its map, clock, participants and pause state,
+and `gather_dm_tick` continues saving and rotating deathmatch maps while SSF3 is active.
+Joining SSF3 drops only that player's own deathmatch place (leaving the deathmatch to
+continue for the others; it pauses if fewer than two remain). `Join_Deathmatch` is
+allowed while SSF3 is running for anyone not in SSF3; a player currently in SSF3 is
+refused with a message. When SSF3 becomes empty it goes inactive without restarting or
+otherwise changing the deathmatch. A gather that starts cancels SSF3 and ends the
+deathmatch; an unfinished fight and any pending countdown get no rating. SSF3 actions
+are refused while a gather is under way, and joining SSF3 requires a signed-in account.
+
+**What each player sees.** The server sends SSF3 state and frames to everyone, and each
+client chooses its screen from its own membership. An SSF3 champion, challenger or
+queued player sees the SSF3 overlay even while a deathmatch plays. A player in the
+deathmatch (or a player watching it while it is playing) keeps the normal deathmatch
+HUD, minimap and mini-game bar; that bar still offers **JOIN SSF3**, which leaves the
+deathmatch and joins SSF3. A player in neither mini-game sees SSF3 while the
+deathmatch is idle; once the deathmatch is playing they see it with the bar, and can
+join either game. While the deathmatch waits for players (paused), a player who joined
+it sees the waiting room; a player who did not sees SSF3. Escape → Gather and the
+mini-game bar can move between the two.
 
 **SSF3 rating.** SSF3 has its own Elo rating, completely separate from gather MMR. Every
 decisive match (including a forfeit) reads both players' rows in `ssf3_ratings` (default
@@ -623,7 +645,7 @@ while joined to a server.
 **Push-to-talk key.** `+voice` is bindable on the Controls page under **TALK** and
 defaults to **`n`**. It is read as a key, so pause, an open menu and the chat prompt do
 not block it, and it does not take a key from chat. It also keeps working while SSF3 owns
-the screen. Voice is not sent offline, in demos, or before the server's `Welcome`.
+this player's screen. Voice is not sent offline, in demos, or before the server's `Welcome`.
 
 ### Channels and the server relay
 
@@ -636,7 +658,7 @@ keeps nothing.
 
 - **Lobby, waiting room and deathmatch / SSF3:** every joined player except the sender
   hears you, spectators included. On the gather server this is the idle phase (the
-  waiting room, the deathmatch and SSF3). On a public server it is anything that is not a
+  waiting room, and the deathmatch and SSF3, whether one or both are running). On a public server it is anything that is not a
   CTF round in progress: the pre-round/waiting lobby, the end of a round and deathmatch
   mode.
 - **Team games and active gathers:** only your teammates hear you, and you only hear your
@@ -647,12 +669,14 @@ keeps nothing.
 - A player only ever receives frames from other joined players; the sender never hears
   their own voice back.
 
-The wire is **VERSION 28** (v0.46.0): v0.45.0 and older clients are incompatible and
-must update. Wire 28 adds the 15-map gather pool, the SSF3 Kick attack/input bit, and the
-primary/secondary power ids on SSF3 frames; wire 27's relation is kept in the history
-below. Wire 27 widened the player name to 32 bytes (clan tag + account name on
-gathers); wire 26 added the SSF3 frame `fuel` reading and the Soldat
-`legs`/`legs_frame`/`body`/`body_frame` animation fields.
+The wire is **VERSION 29** (v0.47.0): v0.46.0 and older clients are incompatible and
+must update. Wire 29 changes no message layout; it is bumped because the concurrent
+mini-game behavior requires the updated client routing (v0.46.0 clients would draw the
+SSF3 overlay over a running deathmatch). Wire 28 added the 15-map gather pool, the SSF3
+Kick attack/input bit, and the primary/secondary power ids on SSF3 frames; wire 27
+widened the player name to 32 bytes (clan tag + account name on gathers); wire 26 added
+the SSF3 frame `fuel` reading and the Soldat `legs`/`legs_frame`/`body`/`body_frame`
+animation fields.
 
 ## Accounts
 
@@ -773,8 +797,9 @@ The waiting-room deathmatch records its own round and player rows:
 fired/hit per account and round), plus the separate free-for-all TrueSkill rows in
 `deathmatch_ratings`. The DM ranking and profile block sum the saved rounds and show
 their MMR; no gather query or gather/SSF3 MMR touches them. DM damage dealt/taken is
-effective damage too (no overkill). An idle deathmatch round cancelled by SSF3 writes
-neither table.
+effective damage too (no overkill). A deathmatch round is saved when its clock runs
+out, when a gather starts, or when the server stops; joining SSF3 never cancels it (the
+round simply pauses if the room drops below two players).
 
 SSF3 records its own rating: `ssf3_ratings` holds one row per account that has played
 (SSF3 MMR, games, wins, losses, update time) and `ssf3_matches` holds one row per
@@ -897,11 +922,12 @@ and Caddy, with SQLite in the shared `sr-data` volume.
 
 ### Compatibility
 
-This release is **v0.46.0** and uses wire **VERSION 28** (`core/network/message.odin`);
-v0.45.0 and older clients (wire 27 and below) cannot join and must update; the launcher
-fetches the new release. Wire 28 changes the gather pool to 15 maps and adds the SSF3
-Kick attack/input bit and per-frame primary/secondary power ids; wire 27's 32-byte
-`network.Name` remains so a gather name can carry a clan tag plus the account name. Wire 26's SSF3 frame `fuel` and Soldat
+This release is **v0.47.0** and uses wire **VERSION 29** (`core/network/message.odin`);
+v0.46.0 and older clients (wire 28 and below) cannot join and must update; the launcher
+fetches the new release. Wire 29 has no new message fields; it requires the updated
+client that routes the deathmatch and SSF3 screens per player when both run at once.
+Wire 28's 15-map gather pool, SSF3 Kick/power fields and wire 27's 32-byte
+`network.Name` remain. Wire 26's SSF3 frame `fuel` and Soldat
 animation fields stay, as do wire 25's `SSF3_Fighter_State.Prone`, the
 `extra` byte in `Msg_SSF3_Input` with `SSF3_INPUT_JET` and `SSF3_INPUT_PRONE`, and
 `Msg_SSF3_Frame.jetting` for jet flames stay; the earlier wire fields
@@ -1034,7 +1060,7 @@ the website's tutorial for the full default key list.
 | `apps/server/voice_test.odin` | real-socket voice relay and channel tests |
 | `apps/client/match/ssf3_offline.odin` | offline SSF3 training: local practice-only SSF3 simulation (flat core arena, movement, punches, specials, powers, jet/backflip boost, idle Training Dummy, KO reset) used by the menu's SSF3 page |
 | `apps/client/menu/ssf3.odin` | main-menu SSF3 page: pick a fighter and start offline training (under TRAINING, below Customize) |
-| `apps/server/ssf3_test.odin` | SSF3 real core-Soldat movement (running, jumps, side-jump lift, roll, prone, no-fuel jet/backflip/walls), mouse aim, melee/specials, hand-spawned projectiles, secondary powers, practice, lobby, forfeit, deathmatch priority, MMR and wire tests |
+| `apps/server/ssf3_test.odin` | SSF3 real core-Soldat movement (running, jumps, side-jump lift, roll, prone, no-fuel jet/backflip/walls), mouse aim, melee/specials, hand-spawned projectiles, secondary powers, practice, lobby, forfeit, concurrent deathmatch, MMR and wire tests |
 | `apps/client/menu/menu.odin` | menu pages and rail, with the Gather tab available in game under Esc → Settings → Gather |
 | `apps/client/menu/account.odin` | account, Gather page and in-game Gather tab: JOIN PUBLIC GATHER first/top, JOIN FRIEND/CLAN QUEUE, invite subviews, mini-game toggles and RETURN TO GAME |
 | `apps/client/menu/social.odin` | social API data and the menu Social page state |

@@ -780,7 +780,7 @@ gather_begin_map :: proc(sv: ^Server, pool_index, map_number: int, pick_team: ne
 }
 
 // Forget the map-start hold (the round itself is paused/unpaused by the caller). Called
-// on map end, reset/abort, a new round, SSF3 taking the waiting room, and an admin unpause.
+// on map end, reset/abort, a new round, a gather interrupt, and an admin unpause.
 gather_map_start_clear :: proc(sv: ^Server) {
 	sv.gather.map_start_hold = false
 	sv.gather.map_start_deadline = 0
@@ -872,52 +872,6 @@ gather_dm_add_player :: proc(g: ^Gather, player: ^Player) {
 	g.dm_player_count += 1
 }
 
-// Drop one player's own deathmatch state: they joined SSF3, which owns the waiting room.
-// (The whole deathmatch waiting room is cancelled when SSF3 first becomes active.)
-gather_dm_drop_player :: proc(sv: ^Server, slot: game.Soldier_Id) {
-	g := &sv.gather
-	player := &sv.players[slot]
-	if !player.dm_joined do return
-	player.dm_joined = false
-	player.team = .Spectator
-	player.chose_team = false
-	player_place(sv, slot, .Spectator)
-	for i in 0 ..< g.dm_player_count {
-		if g.dm_players[i].account_id != player.account_id do continue
-		for j in i ..< g.dm_player_count - 1 do g.dm_players[j] = g.dm_players[j + 1]
-		g.dm_player_count -= 1
-		g.dm_players[g.dm_player_count] = {}
-		break
-	}
-	if g.dm_player_count == 0 do g.dm_recorded = true
-	g.dirty = true
-}
-
-// SSF3 takes the waiting room: stop the idle deathmatch round without writing its stats,
-// clear every participant and pause, and write no deathmatch round for it. The idle
-// deathmatch waiting room restarts from gather_start_idle_round when SSF3 ends.
-gather_dm_cancel :: proc(sv: ^Server) {
-	g := &sv.gather
-	if g.active || g.phase != .Idle do return
-	gather_map_start_clear(sv)
-	round := &sv.game.round
-	if _, ended := round.phase.(game.Ended); !ended do game.round_stop(round)
-	sv.pause_owner = nil
-	sv.pause_dm = false
-	for &player, i in sv.players {
-		if !player.joined || !player.dm_joined do continue
-		player.dm_joined = false
-		player.team = .Spectator
-		player.chose_team = false
-		player_place(sv, game.Soldier_Id(i), .Spectator)
-	}
-	g.dm_players = {}
-	g.dm_player_count = 0
-	g.dm_started_at = 0
-	g.dm_recorded = true // this abandoned round writes no deathmatch stats
-	g.dirty = true
-}
-
 gather_dm_join :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	g := &sv.gather
 	player := &sv.players[slot]
@@ -925,8 +879,8 @@ gather_dm_join :: proc(sv: ^Server, slot: game.Soldier_Id) {
 		tell(sv, slot, "Deathmatch opens while the gather is idle.")
 		return
 	}
-	if g.ssf3.active {
-		tell(sv, slot, "SSF3 is running; deathmatch opens when it finishes.")
+	if ssf3_is_participant(&g.ssf3, u8(slot)) {
+		tell(sv, slot, "Leave SSF3 before joining the deathmatch.")
 		return
 	}
 	if player.dm_joined || player.gather_in_match do return
@@ -986,12 +940,12 @@ gather_dm_interrupt :: proc(sv: ^Server, reason: string) {
 }
 
 // One tick while the gather is idle: keep the DM clock in step with the number of
-// players, record a map that reached five minutes, and roll the next random map.
+// players, record a map that reached five minutes, and roll the next random map. It runs
+// alongside SSF3: the two mini-games are independent.
 @(private = "file")
 gather_dm_tick :: proc(sv: ^Server) {
 	g := &sv.gather
 	if g.active || g.phase != .Idle do return
-	if g.ssf3.active do return // SSF3 owns the idle waiting room while it runs
 	round := &sv.game.round
 	count := gather_dm_count(sv)
 	if _, playing := round.phase.(game.Playing); playing {
@@ -1487,12 +1441,9 @@ gather_tick :: proc(sv: ^Server) {
 	if !g.enabled do return
 	social_poll(sv) // new social_messages rows, delivered as Chat
 	ssf3_tick(sv) // the waiting room's 1v1 fighting minigame
-	// SSF3 ended with nobody left: bring the idle deathmatch waiting room back.
-	if !g.active && g.phase == .Idle && !g.ssf3.active && g.ssf3.restart_dm_pending {
-		g.ssf3.restart_dm_pending = false
-		if !gather_start_idle_round(sv) do log.error("gather: the idle map couldn't be loaded after SSF3")
-	}
-	if !g.active && !g.ssf3.active do gather_dm_tick(sv)
+	// Both waiting-room mini-games tick independently: the deathmatch keeps its own map,
+	// clock and pause state whether or not SSF3 is also running.
+	if !g.active do gather_dm_tick(sv)
 	if g.active {
 		switch g.phase {
 		case .Idle:

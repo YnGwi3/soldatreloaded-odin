@@ -10,7 +10,7 @@ import res "../../core/resources"
 import "../../core/utils"
 
 // SSF3 tests: direct simulation of the fighting mechanics and real-socket tests of the
-// lobby, queue, DM priority, forfeits, ratings and the state/frame wire.
+// lobby, queue, concurrent deathmatch, forfeits, ratings and the state/frame wire.
 //
 //   odin test apps/server -define:ODIN_TEST_THREADS=1
 
@@ -18,6 +18,7 @@ SSF3_TEST_PORT_1 :: 40052
 SSF3_TEST_PORT_2 :: 40053
 SSF3_TEST_PORT_3 :: 40056
 SSF3_TEST_PORT_4 :: 40057
+SSF3_TEST_PORT_5 :: 40058 // concurrent deathmatch + SSF3 round rotation
 
 // ── Direct simulation helpers (no sockets, no DB) ─────────────────────────────────
 
@@ -592,7 +593,6 @@ ssf3_sim_forfeit_and_empty :: proc(t: ^testing.T) {
 	testing.expect(t, !s.active, "the last fighter leaving empties SSF3")
 	testing.expect_value(t, s.phase, net.SSF3_Phase.Inactive)
 	testing.expect_value(t, s.champion.slot, u8(SSF3_NO_SLOT))
-	testing.expect_value(t, s.restart_dm_pending, true) // gather_tick restarts the idle deathmatch
 
 	// Challenger disconnects during the Countdown: the champion wins by forfeit.
 	s^ = {}
@@ -1238,7 +1238,6 @@ ssf3_sim_practice :: proc(t: ^testing.T) {
 	testing.expect_value(t, s.loser_name.length, u8(0))
 	testing.expect_value(t, s.champion_rounds, u8(0))
 	testing.expect_value(t, s.challenger_rounds, u8(0))
-	testing.expect_value(t, s.restart_dm_pending, true)
 
 	// Champion disconnecting during practice promotes the queued challenger instead:
 	// still no forfeit, dummy win or practice left behind.
@@ -1258,7 +1257,6 @@ ssf3_sim_practice :: proc(t: ^testing.T) {
 	testing.expect_value(t, s.winner_slot, u8(SSF3_NO_SLOT))
 	testing.expect_value(t, s.champion_rounds, u8(0))
 	testing.expect_value(t, s.challenger_rounds, u8(0))
-	testing.expect_value(t, s.restart_dm_pending, false)
 	testing.expect_value(t, ssf3_state_of(sv).practice, false)
 
 	// Active with no champion (defensive): the sender becomes champion and starts practice.
@@ -1525,6 +1523,12 @@ ssf3_sim_secondary_locked_states :: proc(t: ^testing.T) {
 
 // ── Real-socket helpers ───────────────────────────────────────────────────────────
 
+ssf3_test_dm_count :: proc(sv: ^Server) -> int {
+	n := 0
+	for &player in sv.players do if player.joined && player.dm_joined do n += 1
+	return n
+}
+
 ssf3_clients_ready :: proc(sv: ^Server, live: []^GTest_Client) -> bool {
 	for _ in 0 ..< 300 {
 		ready := true
@@ -1552,8 +1556,8 @@ ssf3_skip_to :: proc(sv: ^Server, live: []^GTest_Client, phase: net.SSF3_Phase) 
 
 // ── Lobby, wiring, winner-stays and ratings over real sockets ─────────────────────
 
-// Join/queue/champion/winner-stays/next challenger with the full wire: DM priority and
-// cancelled deathmatch statistics, Join_Deathmatch refused, state and frame messages to
+// Join/queue/champion/winner-stays/next challenger with the full wire: concurrent
+// deathmatch (joins allowed, only the joiner's place left), state and frame messages to
 // players and spectators, input accepted only from the two fighters, fighter selection
 // rules, Match_End result and MMR rows, loser rejoin, champion select and queue promotion.
 @(test)
@@ -1599,8 +1603,8 @@ ssf3_lobby_queue_match_mmr :: proc(t: ^testing.T) {
 		testing.expectf(t, c.has_ssf3_state && !c.ssf3_state.active && c.ssf3_state.phase == .Inactive, "%s starts with SSF3 inactive", c.name)
 	}
 
-	// Two players in the idle deathmatch; the first SSF3 join cancels the waiting room
-	// without writing deathmatch statistics and clears all DM/pause state.
+	// Two players in the idle deathmatch; P1's SSF3 join leaves only P1's deathmatch
+	// place, so SSF3 starts while the deathmatch round stays alive for P2.
 	gtest_action(p1, .Join_Deathmatch, 0)
 	gtest_action(p2, .Join_Deathmatch, 0)
 	for _ in 0 ..< 60 {
@@ -1619,32 +1623,41 @@ ssf3_lobby_queue_match_mmr :: proc(t: ^testing.T) {
 	testing.expect_value(t, sv.gather.ssf3.champion.slot, u8(p1.slot))
 	testing.expect_value(t, sv.gather.ssf3.champion.fighter, net.SSF3_Fighter.Ryu)
 	testing.expect_value(t, sv.gather.ssf3.challenger.slot, u8(SSF3_NO_SLOT))
-	testing.expect(t, !sv.players[p1.slot].dm_joined && !sv.players[p2.slot].dm_joined, "deathmatch participants were cleared")
-	testing.expect_value(t, sv.gather.dm_player_count, 0)
-	testing.expect_value(t, sv.gather.dm_recorded, true)
-	testing.expect(t, sv.pause_owner == nil && !sv.pause_dm, "pause flags were cleared")
+	testing.expect(t, !sv.players[p1.slot].dm_joined && sv.players[p2.slot].dm_joined, "only the SSF3 joiner left the deathmatch")
+	gtest_action(p1, .Join_Deathmatch, 0)
+	gtest_pump(sv, live[:], 8)
+	testing.expect(t, !sv.players[p1.slot].dm_joined && gtest_chat_text_has(p1, "Leave SSF3 before joining the deathmatch"), "an SSF3 player is refused a deathmatch join")
+	testing.expect_value(t, ssf3_test_dm_count(sv), 1)
+	testing.expect_value(t, sv.gather.dm_recorded, false)
 	_, dm_ended := sv.game.round.phase.(game.Ended)
-	testing.expect(t, dm_ended, "the idle deathmatch round was stopped")
+	testing.expect(t, !dm_ended, "the idle deathmatch round was not stopped")
+	testing.expect(t, server_paused(sv), "the deathmatch pauses with one player left")
 	dm_rounds, _, dm_rounds_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM deathmatch_rounds", nil)
 	testing.expect(t, dm_rounds_ok)
-	testing.expect_value(t, dm_rounds, i64(0)) // no deathmatch stats written for the cancelled round
+	testing.expect_value(t, dm_rounds, i64(0)) // the round is still running, not saved yet
 	// The state reached every client, including the spectators.
 	gtest_pump(sv, live[:], 6)
 	for c in live {
 		testing.expectf(t, c.ssf3_state.active && c.ssf3_state.phase == .Waiting && c.ssf3_state.champion.slot == u8(p1.slot), "%s saw SSF3 waiting with P1", c.name)
 		testing.expect_value(t, c.ssf3_state.champion.fighter, net.SSF3_Fighter.Ryu)
 	}
-	// Deathmatch joins are refused while SSF3 runs, and the DM round does not restart.
+	// Deathmatch joins keep working while SSF3 runs; two more players resume the round.
 	gtest_action(p3, .Join_Deathmatch, 0)
 	gtest_pump(sv, live[:], 10)
-	testing.expect(t, !sv.players[p3.slot].dm_joined, "deathmatch join is refused while SSF3 runs")
-	testing.expect(t, gtest_chat_text_has(p3, "SSF3 is running"), "and the refusal says why")
-	_, still_ended := sv.game.round.phase.(game.Ended)
-	testing.expect(t, still_ended && sv.gather.ssf3.active, "the deathmatch stays stopped while SSF3 runs")
+	testing.expect(t, sv.players[p3.slot].dm_joined, "deathmatch joins work while SSF3 runs")
+	gtest_action(p5, .Join_Deathmatch, 0)
+	gtest_pump(sv, live[:], 10)
+	testing.expect(t, sv.players[p5.slot].dm_joined, "a third deathmatch player joins alongside SSF3")
+	testing.expect(t, !server_paused(sv) && sv.gather.ssf3.active, "SSF3 and the deathmatch are both live")
 
-	// P2 joins as the challenger: a 3-second Countdown and the first match begin.
+	// P2 joins as the challenger: P2 leaves the deathmatch, while P3 and P5 keep it
+	// playing through the SSF3 Countdown and match.
 	gtest_ssf3_action(p2, .Join, .Ken)
 	testing.expect(t, ssf3_wait_phase(sv, live[:], .Countdown, 60), "the second join starts the Countdown")
+	testing.expect(t, !sv.players[p2.slot].dm_joined, "the SSF3 challenger left the deathmatch")
+	testing.expect_value(t, ssf3_test_dm_count(sv), 2)
+	_, dm_playing := sv.game.round.phase.(game.Playing)
+	testing.expect(t, dm_playing, "the deathmatch keeps playing while SSF3 counts down")
 	testing.expect_value(t, sv.gather.ssf3.champion.slot, u8(p1.slot))
 	testing.expect_value(t, sv.gather.ssf3.challenger.slot, u8(p2.slot))
 	testing.expect_value(t, sv.gather.ssf3.challenger.fighter, net.SSF3_Fighter.Ken)
@@ -1708,6 +1721,12 @@ ssf3_lobby_queue_match_mmr :: proc(t: ^testing.T) {
 	testing.expect(t, p6.has_ssf3_frame && p6.ssf3_frame.phase == .Countdown, "the late joiner gets frames")
 	testing.expect_value(t, p6.ssf3_frame.fighters[0].slot, u8(p1.slot))
 	testing.expect_value(t, p6.ssf3_frame.fighters[1].slot, u8(p2.slot))
+	// The late joiner can enter the deathmatch while SSF3 runs; with P5 it makes two
+	// players, so the deathmatch stays live.
+	gtest_action(p6, .Join_Deathmatch, 0)
+	gtest_pump(sv, live[:], 10)
+	testing.expect(t, sv.players[p6.slot].dm_joined, "the late joiner joined the deathmatch while SSF3 runs")
+	testing.expect(t, ssf3_test_dm_count(sv) >= 2 && !server_paused(sv), "the deathmatch keeps playing with P3, P5 and P6")
 
 	// P3 and P4 join the challenger queue (P2 is the challenger, not in the queue).
 	gtest_ssf3_action(p3, .Join, .Blanka)
@@ -1748,6 +1767,8 @@ ssf3_lobby_queue_match_mmr :: proc(t: ^testing.T) {
 	// Run out the Countdown: Fighting starts with the full 60-second clock.
 	testing.expect(t, ssf3_skip_to(sv, live[:], .Fighting), "the Countdown ends in Fighting")
 	testing.expect_value(t, sv.gather.ssf3.timer, u16(SSF3_ROUND_SECONDS * game.TICK_RATE))
+	_, dm_playing_while_fighting := sv.game.round.phase.(game.Playing)
+	testing.expect(t, dm_playing_while_fighting, "the deathmatch plays alongside the SSF3 Fighting round")
 	// Clear held inputs and let the match finish: champion takes rounds 1 and 2 by KO.
 	gtest_ssf3_input(p1, 0, 0)
 	gtest_ssf3_input(p2, 0, 0)
@@ -1857,8 +1878,8 @@ ssf3_lobby_queue_match_mmr :: proc(t: ^testing.T) {
 	testing.expect_value(t, p5.ssf3_frame.fighters[1].character, net.SSF3_Fighter.Dhalsim)
 }
 
-// Forfeits count for rating, champion promotion, the idle deathmatch restarting when SSF3
-// empties, and a gather starting cancelling an unfinished SSF3 with no rating.
+// Forfeits count for rating, champion promotion, the deathmatch staying untouched when
+// SSF3 empties, and a gather starting cancelling an unfinished SSF3 with no rating.
 @(test)
 ssf3_forfeit_promotion_cancel :: proc(t: ^testing.T) {
 	gather_test_enter_assets()
@@ -1946,26 +1967,27 @@ ssf3_forfeit_promotion_cancel :: proc(t: ^testing.T) {
 	testing.expect(t, map_ok)
 	testing.expect_value(t, matches_after_promote, i64(1)) // no rating for the abandoned result
 
-	// P3 (the last participant) leaves: SSF3 goes inactive and the idle deathmatch comes back.
+	// P3 (the last participant) leaves: SSF3 goes inactive; the idle deathmatch round was
+	// never stopped and stays paused with nobody in it.
 	gtest_ssf3_action(p3, .Leave)
 	for _ in 0 ..< 30 {
 		gtest_pump(sv, live[:], 1)
-		if !sv.gather.ssf3.active && !sv.gather.ssf3.restart_dm_pending do break
+		if !sv.gather.ssf3.active do break
 	}
 	testing.expect(t, !sv.gather.ssf3.active, "SSF3 is inactive with nobody left")
 	testing.expect_value(t, sv.gather.ssf3.phase, net.SSF3_Phase.Inactive)
-	testing.expect_value(t, sv.gather.ssf3.restart_dm_pending, false)
 	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Idle)
-	testing.expect(t, server_paused(sv), "the idle deathmatch waiting room restarts paused with nobody in")
+	testing.expect(t, server_paused(sv), "the idle deathmatch round stays paused with nobody in")
 	_, dm_paused := sv.game.round.phase.(game.Paused)
-	testing.expect(t, dm_paused, "the restarted idle round is the paused deathmatch")
+	testing.expect(t, dm_paused, "the idle round is still the paused deathmatch")
 	gtest_pump(sv, live[:], 8)
 	testing.expect(t, p4.ssf3_state.phase == .Inactive && !p4.ssf3_state.active, "clients saw SSF3 inactive")
 	// Deathmatch joins work again.
 	gtest_action(p4, .Join_Deathmatch, 0)
 	gtest_pump(sv, live[:], 8)
 	testing.expect(t, sv.players[p4.slot].dm_joined, "deathmatch joins work after SSF3 ends")
-	// Joining SSF3 again cancels the deathmatch and drops the joiner's DM state.
+	// Joining SSF3 again drops only the joiner's DM place; the deathmatch round stays
+	// paused and is not cancelled.
 	gtest_ssf3_action(p4, .Join, .Ryu)
 	for _ in 0 ..< 40 {
 		gtest_pump(sv, live[:], 1)
@@ -1973,8 +1995,10 @@ ssf3_forfeit_promotion_cancel :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, sv.gather.ssf3.active, "SSF3 activates again")
 	testing.expect(t, !sv.players[p4.slot].dm_joined, "the SSF3 joiner's own deathmatch state is dropped")
-	testing.expect_value(t, sv.gather.dm_player_count, 0)
-	testing.expect(t, sv.pause_owner == nil && !sv.pause_dm, "pause flags cleared again")
+	testing.expect_value(t, ssf3_test_dm_count(sv), 0)
+	testing.expect(t, sv.pause_dm && sv.pause_owner == nil, "the deathmatch waits paused for players")
+	_, dm_still_paused := sv.game.round.phase.(game.Paused)
+	testing.expect(t, dm_still_paused, "the deathmatch round was not stopped by SSF3")
 	gtest_ssf3_action(p5, .Join, .Ken)
 	testing.expect(t, ssf3_wait_phase(sv, live[:], .Countdown, 60), "P5 becomes challenger")
 	gtest_ssf3_action(p6, .Join, .Blanka)
@@ -1996,7 +2020,6 @@ ssf3_forfeit_promotion_cancel :: proc(t: ^testing.T) {
 	testing.expect_value(t, sv.gather.ssf3.phase, net.SSF3_Phase.Inactive)
 	testing.expect_value(t, sv.gather.ssf3.champion.slot, u8(SSF3_NO_SLOT))
 	testing.expect_value(t, sv.gather.ssf3.queue_count, 0)
-	testing.expect_value(t, sv.gather.ssf3.restart_dm_pending, false)
 	match_rows_after, _, mra_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM ssf3_matches", nil)
 	testing.expect(t, mra_ok)
 	testing.expect_value(t, match_rows_after, match_rows_before) // no rating for the cancelled match
@@ -2004,8 +2027,8 @@ ssf3_forfeit_promotion_cancel :: proc(t: ^testing.T) {
 	testing.expect(t, p5.ssf3_state.phase == .Inactive && !p5.ssf3_state.active, "clients saw SSF3 cancelled by the gather")
 }
 
-// Solo practice over real sockets and the database: `.Practice` from inactive cancels
-// the idle deathmatch (same path as `.Join`), the state/frame wire carries the practice
+// Solo practice over real sockets and the database: `.Practice` from inactive leaves the
+// practicing player's deathmatch place (same path as `.Join`) while the round stays alive for others, the state/frame wire carries the practice
 // flag and Training Dummy, non-champions are refused, live fighter switching works,
 // champion leave ends practice with no dummy result, and a real `.Join` ends practice and
 // starts a normal rated match. The rating/match tables stay empty throughout.
@@ -2045,7 +2068,8 @@ ssf3_practice_wire_and_db :: proc(t: ^testing.T) {
 	testing.expect(t, ssf3_clients_ready(sv, live[:]), "both connected")
 	p1, p2 := clients[0], clients[1]
 
-	// Both in the idle deathmatch first, so practice's activation has to cancel it.
+	// Both in the idle deathmatch first; P1's practice leaves only P1's deathmatch place
+	// while P2 stays in the paused deathmatch.
 	gtest_action(p1, .Join_Deathmatch, 0)
 	gtest_action(p2, .Join_Deathmatch, 0)
 	for _ in 0 ..< 60 {
@@ -2055,8 +2079,8 @@ ssf3_practice_wire_and_db :: proc(t: ^testing.T) {
 	testing.expect(t, !server_paused(sv), "the idle deathmatch plays")
 	testing.expect(t, sv.players[p1.slot].dm_joined && sv.players[p2.slot].dm_joined, "both are in the deathmatch")
 
-	// P1's .Practice from inactive joins as champion and starts practice; the DM is
-	// cancelled without stats, exactly like a .Join activation.
+	// P1's .Practice from inactive joins as champion and starts practice while the DM
+	// round stays alive for P2.
 	gtest_ssf3_action(p1, .Practice, .Ryu)
 	for _ in 0 ..< 60 {
 		gtest_pump(sv, live[:], 1)
@@ -2071,11 +2095,11 @@ ssf3_practice_wire_and_db :: proc(t: ^testing.T) {
 	testing.expect_value(t, sv.gather.ssf3.champion_rounds, u8(0))
 	testing.expect_value(t, sv.gather.ssf3.challenger_rounds, u8(0))
 	testing.expect_value(t, sv.gather.ssf3.winner_slot, u8(SSF3_NO_SLOT))
-	testing.expect(t, !sv.players[p1.slot].dm_joined && !sv.players[p2.slot].dm_joined, "practice activation cleared the deathmatch")
-	testing.expect_value(t, sv.gather.dm_player_count, 0)
-	testing.expect_value(t, sv.gather.dm_recorded, true)
+	testing.expect(t, !sv.players[p1.slot].dm_joined && sv.players[p2.slot].dm_joined, "only the practicing player left the deathmatch")
+	testing.expect(t, sv.gather.dm_recorded == false, "the deathmatch round has not been saved")
 	_, dm_ended := sv.game.round.phase.(game.Ended)
-	testing.expect(t, dm_ended, "the idle deathmatch round was stopped")
+	testing.expect(t, !dm_ended, "the idle deathmatch round was not stopped")
+	testing.expect(t, server_paused(sv), "the deathmatch waits paused with one player left")
 	dm_rounds, _, dm_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM deathmatch_rounds", nil)
 	testing.expect(t, dm_ok)
 	testing.expect_value(t, dm_rounds, i64(0))
@@ -2534,4 +2558,85 @@ ssf3_gather_clan_tag_name :: proc(t: ^testing.T) {
 	testing.expect(t, id3 != 0)
 	a3, a3_ok := gather_db_authenticate(&db, "tok3")
 	testing.expect(t, a3_ok && a3.clan_tag == "" && gather_display_name(a3) == "Solo")
+}
+
+
+// SSF3 and the deathmatch run side by side: two players stay in the deathmatch while two
+// others fight in SSF3, both rounds play at once, and the deathmatch still times out,
+// writes its statistics and rotates to a new map while the SSF3 round is in progress.
+@(test)
+ssf3_and_deathmatch_concurrent_round_rotation :: proc(t: ^testing.T) {
+	gather_test_enter_assets()
+	testing.expect(t, net.net_init())
+	defer net.net_shutdown()
+
+	dir, db_path, db, db_ok := gtest_temp_db(t, "soldatreloaded_ssf3_concurrent_test")
+	if !db_ok do return
+	defer os.remove_all(dir)
+	now := i64(time.to_unix_seconds(time.now()))
+	names := [4]string{"P1", "P2", "P3", "P4"}
+	tokens := [4]string{"cc1", "cc2", "cc3", "cc4"}
+	for i in 0 ..< 4 {
+		testing.expectf(t, gtest_seed_account(&db, names[i], tokens[i], 1000, now) != 0, "seed %s", names[i])
+	}
+	gather_db_close(&db)
+
+	config: res.Server_Config
+	sv := gtest_start_gather(t, &config, SSF3_TEST_PORT_5, db_path)
+	defer free(sv)
+	defer server_destroy(sv)
+
+	clients: [4]^GTest_Client
+	for i in 0 ..< 4 {
+		c := new(GTest_Client)
+		clients[i] = c
+		testing.expectf(t, gtest_open(c, names[i], tokens[i], SSF3_TEST_PORT_5), "connect %s", names[i])
+	}
+	defer for c in clients do free(c)
+	defer for c in clients do if c.link.host != nil do net.net_close(&c.link)
+	live := make([dynamic]^GTest_Client)
+	defer delete(live)
+	for c in clients do append(&live, c)
+	testing.expect(t, ssf3_clients_ready(sv, live[:]), "all four connected")
+	p1, p2, p3, p4 := clients[0], clients[1], clients[2], clients[3]
+
+	// P1 and P2 start the idle deathmatch; P3 and P4 start SSF3.
+	gtest_action(p1, .Join_Deathmatch, 0)
+	gtest_action(p2, .Join_Deathmatch, 0)
+	for _ in 0 ..< 60 {
+		gtest_pump(sv, live[:], 1)
+		if !server_paused(sv) do break
+	}
+	testing.expect(t, !server_paused(sv), "the deathmatch plays with P1 and P2")
+	gtest_ssf3_action(p3, .Join, .Ryu)
+	gtest_pump(sv, live[:], 6)
+	gtest_ssf3_action(p4, .Join, .Ken)
+	testing.expect(t, ssf3_wait_phase(sv, live[:], .Countdown, 60), "P4 starts the SSF3 Countdown")
+	testing.expect(t, ssf3_skip_to(sv, live[:], .Fighting), "SSF3 Fighting starts")
+	testing.expect(t, sv.gather.ssf3.active && sv.gather.ssf3.phase == .Fighting, "SSF3 is fighting")
+	_, dm_playing := sv.game.round.phase.(game.Playing)
+	testing.expect(t, dm_playing, "the deathmatch plays while SSF3 fights")
+	testing.expect(t, ssf3_test_dm_count(sv) == 2, "P1 and P2 are still in the deathmatch")
+	dm_map := sv.map_name
+
+	// The deathmatch map times out and rotates during the SSF3 round.
+	sv.game.round.time_left = 2
+	for _ in 0 ..< 10 {
+		gtest_pump(sv, live[:], 1)
+		if _, ended := sv.game.round.phase.(game.Ended); ended do break
+	}
+	_, dm_ended := sv.game.round.phase.(game.Ended)
+	testing.expect(t, dm_ended, "the deathmatch map ends on time while SSF3 fights")
+	testing.expect(t, sv.gather.ssf3.phase == .Fighting, "SSF3 keeps fighting while the deathmatch round ends")
+	gtest_pump(sv, live[:], game.ROUND_END_TICKS + 35)
+	testing.expect(t, sv.gather.ssf3.phase == .Fighting, "SSF3 keeps fighting through the deathmatch map change")
+	testing.expect(t, utils.short_string_text(&sv.map_name) != utils.short_string_text(&dm_map), "the deathmatch moved to its next map")
+	_, dm_next_playing := sv.game.round.phase.(game.Playing)
+	testing.expect(t, dm_next_playing && sv.game.settings.mode == .Deathmatch, "the next deathmatch map plays alongside SSF3")
+	rounds, _, rounds_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM deathmatch_rounds", nil)
+	testing.expect(t, rounds_ok)
+	testing.expect(t, rounds == i64(1), "the timed-out deathmatch round was saved while SSF3 ran")
+	matches, _, matches_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM ssf3_matches", nil)
+	testing.expect(t, matches_ok)
+	testing.expect_value(t, matches, i64(0)) // the SSF3 match is still unfinished
 }

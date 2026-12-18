@@ -249,12 +249,12 @@ gather_bar_layout :: proc(match: ^Match, state: ^net.Msg_Gather_State, pui_in: o
 		bar.action[3] = .Gather_Menu
 	} else {
 		bar.title = "MINI-GAME  ·  WAITING ROOM"
-		bar.note = "Mini-games while the queue fills · DM 2+ players · SSF3 1v1 · gather at 6 ends them · Esc > Settings > Gather"
+		bar.note = "Mini-games while the queue fills · DM 2+ players · SSF3 1v1 · both can run together · gather at 6 ends them · Esc > Settings > Gather"
 		bar.button_count = 3
-		bar.caption[0] = "JOIN DEATHMATCH"
+		bar.caption[0] = "LEAVE DEATHMATCH" if state.dm_joined else "JOIN DEATHMATCH"
 		bar.enabled[0] = true
-		bar.primary[0] = true
-		bar.action[0] = .Join_Deathmatch
+		bar.primary[0] = !state.dm_joined
+		bar.action[0] = .Leave_Deathmatch if state.dm_joined else .Join_Deathmatch
 		bar.caption[1] = "JOIN SSF3"
 		bar.enabled[1] = can_ssf3
 		bar.primary[1] = can_ssf3

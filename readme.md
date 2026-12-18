@@ -106,8 +106,7 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   the timer reads **PRACTICE**; no round timer or match end, KO resets and practice
   continues; unrated, no stats; a real challenger ends practice and starts a rated
   match). Rounds are best of three at 60 seconds, with combos; the
-  winner stays champion and challengers queue. SSF3 takes priority over deathmatch, which
-  is closed while SSF3 runs. Native **voice chat** is configured in the Settings **Voice**
+  winner stays champion and challengers queue. SSF3 and deathmatch can run concurrently; joining one leaves the other for that player. Native **voice chat** is configured in the Settings **Voice**
   tab (off, push-to-talk or open mic, microphone and voice output devices, mic gain and
   voice volume; push-to-talk is `n` by default): in the lobby, waiting room and
   deathmatch everyone joined hears you, while in team games and active gathers only your
@@ -153,8 +152,8 @@ also run solo **PRACTICE** against an idle **Training Dummy** (unrated, no stats
 round timer; the picker stays open for the champion, **STOP PRACTICE** returns, a KO
 resets and continues, and a real join ends practice and starts a rated match). The winner
 stays champion and challengers queue. It has its own MMR and `/ssf3` leaderboard and
-takes priority over the deathmatch, which is closed while SSF3 runs; a gather starting
-cancels SSF3. The waiting-room mini-games are secondary to the gather queue:
+can run concurrently with the deathmatch (joining one leaves the other for that player);
+a gather starting cancels SSF3 and ends the deathmatch. The waiting-room mini-games are secondary to the gather queue:
 **JOIN PUBLIC GATHER** connects and queues you in the public gather automatically, at six
 the gather starts and the mini-game ends, the deathmatch takes 2 or more players with an
 always-visible mini-game bar (public queue strip, JOIN/LEAVE DEATHMATCH, JOIN PUBLIC
@@ -168,6 +167,17 @@ the lobby, waiting room and deathmatch, while in team games and active gathers o
 teammates do. Normal game sound still uses the system default output, and voice is live
 only. Gathers use the **WM-v4** weapon mod (`docs/wm-v4.weapons.ini`; the active numbers
 are `res.GATHER_WEAPONS` and `assets/weapons.ini`).
+
+In v0.47.0 (wire **VERSION 29**, so v0.46.0 and older clients must update), the
+waiting-room **deathmatch and SSF3 can run at the same time**: the deathmatch keeps its
+own map, clock and players while SSF3 has its own arena and fighters, and a deathmatch
+map can finish and rotate during an SSF3 fight. Joining SSF3 leaves only that player's
+deathmatch place (the round continues for the others and pauses below two players);
+joining the deathmatch is allowed while SSF3 runs, except for players currently in
+SSF3, who are asked to leave it first. Each client shows the screen for its player:
+SSF3 participants/challengers keep the fighting overlay, deathmatch players and
+spectators keep the normal HUD and mini-game bar (with **JOIN SSF3**), and a gather
+starting still ends both.
 
 In v0.46.0 (wire **VERSION 28**, so v0.45.0 and older clients must update), SSF3 attacks
 collide with the gostek's pose box: jumping and crouching dodge strikes, projectiles are
@@ -339,7 +349,7 @@ shown whole and bottom-aligned to the floor. The v0.39.0 ladder reset was
 `scripts/reset-gather-stats.sh`: dry-run by default; `--apply` takes a timestamped
 backup, clears gather/deathmatch/SSF3 history and ratings, resets MMR/rated games, and
 keeps accounts, sessions, profiles, clans, friends and chat. v0.39.1, v0.40.0, v0.41.0,
-v0.42.0, v0.43.0, v0.44.0, v0.45.0 and v0.46.0 need no new reset unless real data has accumulated.
+v0.42.0, v0.43.0, v0.44.0, v0.45.0, v0.46.0 and v0.47.0 need no new reset unless real data has accumulated.
 
 Profile settings are at `https://soldat.c0ns.gripe/settings/profile`; clans, friends and
 your faction are managed at `https://soldat.c0ns.gripe/social`, with clan and faction

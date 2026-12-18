@@ -219,11 +219,24 @@ ssf3_offline_active :: proc(match: ^Match) -> bool {
 	return match.mode == .Offline && match.ssf3_offline.active
 }
 
-// Whether the SSF3 screen owns the match: online the server says SSF3 is running in the
-// gather's waiting room; offline the automatic practice is running locally.
+// Whether the SSF3 screen owns this player's match. Offline training always does. Online,
+// an SSF3 participant or queued player sees it; otherwise a running deathmatch (or a
+// deathmatch place) keeps that player on the deathmatch screen, and the two mini-games
+// can run side by side. A player in neither sees SSF3 while the deathmatch is idle.
+ssf3_overlay_visible :: proc(ssf3: ^net.Msg_SSF3_State, ssf3_known: bool, gather: ^net.Msg_Gather_State, gather_known: bool, dm_active: bool, me: u8) -> bool {
+	if !ssf3_known || !ssf3.active do return false
+	if role, _ := online.ssf3_role_of(ssf3, me); role != .None do return true
+	if gather_known && gather.phase == .Idle {
+		if gather.dm_joined || dm_active do return false
+	}
+	return true
+}
+
 ssf3_overlay_active :: proc(match: ^Match) -> bool {
 	if ssf3_offline_active(match) do return true
-	return match.mode == .Online && match.line != nil && match.line.ssf3_known && match.line.ssf3.active
+	if match.mode != .Online || match.line == nil do return false
+	n := match.line
+	return ssf3_overlay_visible(&n.ssf3, n.ssf3_known, &n.gather, n.gather_known, gather_dm_active(match), u8(match.me))
 }
 
 // The state and frame the overlay reads: the line's online, or the offline simulator's.

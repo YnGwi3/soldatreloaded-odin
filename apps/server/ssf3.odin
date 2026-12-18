@@ -31,12 +31,13 @@ import "../../core/utils"
 //     becomes a spectator if the queue is full).
 //   - If the champion leaves while waiting the next queued player is promoted; if either
 //     fighter leaves during a match the opponent wins by forfeit and the separate SSF3
-//     rating is updated. If the system becomes empty it goes inactive and the idle
-//     deathmatch waiting room restarts.
+//     rating is updated. If the system becomes empty it goes inactive.
 //
-// SSF3 has priority over the deathmatch waiting room: the first participant ends the
-// idle deathmatch without writing its stats, and deathmatch joins are refused until SSF3
-// ends. A gather starting cancels SSF3 without rating an unfinished match.
+// SSF3 runs independently of the waiting-room deathmatch: they share the idle waiting
+// room and can run at the same time. A player joins one or the other (joining SSF3
+// leaves the deathmatch, and a deathmatch join asks an SSF3 participant to leave first),
+// but the other game is never cancelled. A gather starting cancels SSF3 and ends the
+// deathmatch without rating unfinished matches.
 //
 // Separate from gather MMR, ssf3_ratings and ssf3_matches are written in one transaction
 // per decisive match (Elo K=32); guests/missing accounts or a DB failure keep the game
@@ -162,7 +163,6 @@ SSF3 :: struct {
 	loser_mmr:         u32,
 	winner_gain:       i32,
 	state_dirty:       bool,
-	restart_dm_pending: bool, // deactivated: gather_tick restarts the idle deathmatch
 }
 
 // ── Small helpers ─────────────────────────────────────────────────────────────────
@@ -1314,8 +1314,8 @@ ssf3_promote_champion :: proc(sv: ^Server) {
 
 // ── Deactivation, cancellation and reset ──────────────────────────────────────────
 
-// SSF3 has no participants left: it goes inactive and the gather's idle deathmatch
-// waiting room is restarted by gather_tick.
+// SSF3 has no participants left: it goes inactive. The deathmatch keeps its own round
+// and pause state untouched; gather_dm_tick continues it independently.
 ssf3_deactivate :: proc(sv: ^Server) {
 	s := &sv.gather.ssf3
 	s.active = false
@@ -1330,12 +1330,11 @@ ssf3_deactivate :: proc(sv: ^Server) {
 	s.projectiles = {}
 	s.timer = 0
 	s.state_dirty = true
-	s.restart_dm_pending = true
 	ssf3_flush_state(sv)
 }
 
 // A gather started (or the gather reset): clear SSF3 with no rating for an unfinished
-// match and without restarting the deathmatch (the gather/idle map takes over).
+// match. The gather's interrupt already ended the idle deathmatch and map.
 ssf3_cancel :: proc(sv: ^Server) {
 	s := &sv.gather.ssf3
 	was := s.active || s.phase != .Inactive || s.winner_slot != SSF3_NO_SLOT || s.practice
@@ -1345,7 +1344,6 @@ ssf3_cancel :: proc(sv: ^Server) {
 	s.phase = .Inactive
 	s.round = 1
 	s.state_dirty = was
-	s.restart_dm_pending = false
 	if was do ssf3_flush_state(sv)
 }
 
@@ -1359,7 +1357,6 @@ ssf3_reset :: proc(sv: ^Server) {
 	s.phase = .Inactive
 	s.round = 1
 	s.state_dirty = was
-	s.restart_dm_pending = false
 	if was do ssf3_flush_state(sv)
 }
 
@@ -1481,7 +1478,7 @@ ssf3_practice_action :: proc(sv: ^Server, slot: game.Soldier_Id, fighter: net.SS
 		} else {
 			// Active without a champion (defensive): make the sender the champion first.
 			s.practice = false
-			if player.dm_joined do gather_dm_drop_player(sv, slot)
+			if player.dm_joined do gather_dm_leave(sv, slot)
 			if qidx := ssf3_queue_find(s, n); qidx >= 0 do ssf3_queue_remove_at(s, qidx)
 			s.champion = ssf3_player_of(sv, slot, chosen)
 			s.challenger = ssf3_player_empty()
@@ -1521,12 +1518,11 @@ ssf3_join :: proc(sv: ^Server, slot: game.Soldier_Id, fighter: net.SSF3_Fighter)
 		tell(sv, slot, "You're already in SSF3.")
 		return
 	}
-	// Joining SSF3 drops the player's own deathmatch state (SSF3 activates by cancelling
-	// the whole waiting-room deathmatch).
-	if player.dm_joined do gather_dm_drop_player(sv, slot)
+	// A player plays one mini-game at a time: joining SSF3 leaves their own deathmatch
+	// place, while the deathmatch continues for everyone else.
+	if player.dm_joined do gather_dm_leave(sv, slot)
 	if !s.active {
-		// SSF3 takes the waiting room: end the idle deathmatch without writing its stats.
-		gather_dm_cancel(sv)
+		// SSF3 starts alongside the idle deathmatch, which keeps its round and pause state.
 		s.active = true
 		s.phase = .Waiting
 		s.round = 1
@@ -1924,7 +1920,7 @@ ssf3_step_fighting :: proc(sv: ^Server) {
 }
 
 // The gather tick's SSF3 step: flush state, simulate while idle, and send frames while a
-// match exists. `gather_tick` restarts the idle deathmatch when `restart_dm_pending` is set.
+// match exists. The deathmatch has its own tick and keeps running alongside SSF3.
 ssf3_tick :: proc(sv: ^Server) {
 	g := &sv.gather
 	if !g.enabled do return

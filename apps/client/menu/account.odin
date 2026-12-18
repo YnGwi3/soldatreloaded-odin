@@ -677,8 +677,8 @@ account_invite_subview :: proc(menu: ^Menu, in_game: bool) {
 account_minigame_block :: proc(menu: ^Menu) {
 	k := &menu.kit
 	ui.section(k, "MINI-GAMES")
-	account_note(menu, "Deathmatch (2+ players) and SSF3 (1v1) are mini-games while the queue fills.", ui.MUTED)
-	account_note(menu, "A gather at 6 starts and ends them. SSF3 fighters are picked inside SSF3.", ui.MUTED)
+	account_note(menu, "Deathmatch (2+ players) and SSF3 (1v1) are mini-games while the queue fills; they can run together.", ui.MUTED)
+	account_note(menu, "A gather at 6 starts and ends them. Joining one leaves the other for you; SSF3 fighters are picked inside SSF3.", ui.MUTED)
 	live, known, signed_in, pui := account_gather_live(menu)
 	_ = pui
 	if !live || !known {
@@ -700,7 +700,7 @@ account_minigame_block :: proc(menu: ^Menu) {
 	can_join, join_note := online.ssf3_can_join(ssf3, ssf3_known, my_slot, signed_in)
 	ssf3_on := ssf3_known && ssf3.active
 	gather_idle := state.phase == .Idle
-	dm_open := gather_idle && !ssf3_on
+	dm_open := gather_idle && role == .None
 	dm_joined := state.dm_joined
 	row := ui.row(k, ui.CTRL_H + 8, false)
 	if row.shown {
@@ -724,10 +724,14 @@ account_minigame_block :: proc(menu: ^Menu) {
 	switch {
 	case !gather_idle:
 		account_small_note(menu, "A gather is under way; the mini-games open when it ends.", ui.MUTED)
-	case ssf3_on && role == .None:
-		account_small_note(menu, "SSF3 mini-game is on; the deathmatch is closed while it runs.", ui.MUTED)
 	case dm_joined:
-		account_small_note(menu, "You are in the deathmatch; leave it here or with Esc > Leave deathmatch.", ui.ACCENT)
+		if ssf3_on {
+			account_small_note(menu, "You are in the deathmatch; SSF3 is running too. Leave either mini-game independently.", ui.ACCENT)
+		} else {
+			account_small_note(menu, "You are in the deathmatch; leave it here or with Esc > Leave deathmatch.", ui.ACCENT)
+		}
+	case ssf3_on && role == .None:
+		account_small_note(menu, "SSF3 is running; the deathmatch opens independently while the gather is idle.", ui.MUTED)
 	}
 	if role != .None {
 		account_small_note(menu, "You are in SSF3; leave it here or with Esc > Leave SSF3.", ui.ACCENT)

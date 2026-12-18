@@ -265,7 +265,8 @@ menus_follow :: proc(match: ^Match) {
 				fighting := !n.ssf3.practice && role != .Queued && (n.ssf3.phase == .Countdown || n.ssf3.phase == .Fighting || n.ssf3.phase == .Round_End)
 				menus.minigame_leave = .SSF3_Forfeit if fighting else .SSF3
 			}
-		} else if n.gather_known && n.gather.phase == .Idle && n.gather.dm_joined {
+		}
+		if menus.minigame_leave == .None && n.gather_known && n.gather.phase == .Idle && n.gather.dm_joined {
 			menus.minigame_leave = .Deathmatch
 		}
 	}
