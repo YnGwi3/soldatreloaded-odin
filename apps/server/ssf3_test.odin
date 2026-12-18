@@ -706,7 +706,7 @@ ssf3_sim_roll :: proc(t: ^testing.T) {
 	for _ in 0 ..< 3 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
 	x_roll2_start := s.fighters[0].x
 	ssf3_test_step(sv, net.SSF3_INPUT_DOWN, 0, 0, 0)
-	testing.expect_value(t, s.fighters[0].state, .Roll)
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Roll)
 	for _ in 0 ..< 3 {
 		ssf3_test_step(sv, net.SSF3_INPUT_DOWN, net.SSF3_INPUT_LIGHT | net.SSF3_INPUT_BLOCK | net.SSF3_INPUT_SECONDARY, 0, 0)
 	}
@@ -733,7 +733,7 @@ ssf3_sim_roll :: proc(t: ^testing.T) {
 	s.fighters[1].x = 500.0
 	for _ in 0 ..< 3 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
 	ssf3_test_step(sv, net.SSF3_INPUT_DOWN, 0, 0, net.SSF3_INPUT_LIGHT) // P1 rolls, P2 (Ken) lights
-	testing.expect_value(t, s.fighters[0].state, .Roll)
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Roll)
 	for _ in 0 ..< 12 {
 		if s.fighters[0].health < 100 do break
 		ssf3_test_step(sv, net.SSF3_INPUT_DOWN, 0, 0, 0)
@@ -768,13 +768,13 @@ ssf3_sim_cannonball :: proc(t: ^testing.T) {
 	// chains across the stage.
 	land_x, land_vx := land.post_x, land.post_vx
 	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_UP, 0, 0, 0)
-	testing.expect_value(t, s.fighters[0].state, .Jump)
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Jump)
 	testing.expect(t, abs(s.fighters[0].vx - land_vx) < 0.001, "the jump keeps the inverse landing momentum")
 	for _ in 0 ..< 2 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
 	testing.expect(t, abs(s.fighters[0].vx - land_vx) < 0.001, "air control does not reduce faster momentum")
 	testing.expect(t, s.fighters[0].x > land_x + land_vx, "the carried momentum moves the jumper")
 	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN, 0, 0, 0)
-	testing.expect_value(t, s.fighters[0].state, .Cannon)
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Cannon)
 	testing.expect(t, abs(s.fighters[0].vx - ssf3_speed(.Ryu) * SSF3_CANNON_SPEED_MULT) < 0.001, "the second cannonball bursts again at 2.2x run speed")
 	for _ in 0 ..< 80 {
 		if s.fighters[0].state != .Cannon do break
@@ -824,7 +824,7 @@ ssf3_sim_cannonball :: proc(t: ^testing.T) {
 	ssf3_test_step(sv, net.SSF3_INPUT_UP, 0, 0, 0)
 	for _ in 0 ..< 10 do ssf3_test_step(sv, 0, 0, 0, 0)
 	ssf3_test_step(sv, net.SSF3_INPUT_DOWN, 0, 0, 0)
-	testing.expect_value(t, s.fighters[0].state, .Cannon)
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Cannon)
 	ssf3_test_step(sv, 0, net.SSF3_INPUT_LIGHT | net.SSF3_INPUT_BLOCK | net.SSF3_INPUT_SECONDARY, 0, 0)
 	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Cannon)
 	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.None)
@@ -851,7 +851,7 @@ ssf3_sim_cannonball :: proc(t: ^testing.T) {
 	ssf3_test_step(sv, net.SSF3_INPUT_UP, 0, 0, 0)
 	for _ in 0 ..< 10 do ssf3_test_step(sv, 0, 0, 0, 0)
 	ssf3_test_step(sv, net.SSF3_INPUT_DOWN, 0, 0, 0)
-	testing.expect_value(t, s.fighters[0].state, .Cannon)
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Cannon)
 	s.fighters[0].cannon_ticks = 1
 	ssf3_test_step(sv, 0, 0, 0, 0)
 	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Jump)
@@ -1110,7 +1110,7 @@ ssf3_sim_secondary_locked_states :: proc(t: ^testing.T) {
 	ssf3_test_step(sv, net.SSF3_INPUT_UP, 0, 0, 0)
 	for _ in 0 ..< 10 do ssf3_test_step(sv, 0, 0, 0, 0)
 	ssf3_test_step(sv, net.SSF3_INPUT_DOWN, 0, 0, 0)
-	testing.expect_value(t, s.fighters[0].state, .Cannon)
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Cannon)
 	ssf3_test_step(sv, 0, net.SSF3_INPUT_SECONDARY, 0, 0)
 	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Cannon)
 	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.None)
