@@ -223,7 +223,7 @@ update :: proc(client: ^Client, dt: f32) {
 			demo_play(client, request.name)
 		case menu.Play_Ssf3:
 			playing := new(match.Match)
-			if match.match_start_ssf3(playing, client.last_map, client.config, client.mod, &client.sound, online.ssf3_fighter_pick()) {
+			if match.match_start_ssf3(playing, client.last_map, client.config, client.mod, &client.sound, online.ssf3_primary_power_character(online.ssf3_offline_primary_pick())) {
 				screen_switch(client, playing)
 			} else {
 				free(playing)

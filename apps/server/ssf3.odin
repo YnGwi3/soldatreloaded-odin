@@ -100,7 +100,9 @@ SSF3_Fighter_Sim :: struct {
 	slot:           u8,
 	account_id:     i64, // captured at match start, for the rating write
 	name:           net.Name,
-	character:      net.SSF3_Fighter,
+	character:      net.SSF3_Fighter, // legacy gostek archetype (derived from the primary power)
+	primary_power:  net.SSF3_Primary_Power,
+	secondary_power: net.SSF3_Secondary_Power,
 	x, y:           f32,
 	vx:             f32, // horizontal velocity, mirrored from the core soldier
 	vy:             f32,
@@ -168,13 +170,13 @@ SSF3 :: struct {
 // ── Small helpers ─────────────────────────────────────────────────────────────────
 
 ssf3_player_empty :: proc() -> net.SSF3_Player {
-	return net.SSF3_Player{slot = SSF3_NO_SLOT, fighter = .Ryu}
+	return net.SSF3_Player{slot = SSF3_NO_SLOT, fighter = .Ryu, primary_power = .Hadouken, secondary_power = .Shoryuken}
 }
 
 // The solo practice opponent: a real dummy on the wire (name and fighter) but no player
 // slot, so no input, account, queue place or rating can ever belong to it.
 ssf3_dummy_player :: proc() -> net.SSF3_Player {
-	p := net.SSF3_Player{slot = SSF3_NO_SLOT, fighter = .Ryu}
+	p := net.SSF3_Player{slot = SSF3_NO_SLOT, fighter = .Ryu, primary_power = .Hadouken, secondary_power = .Shoryuken}
 	utils.short_string_set(&p.name, SSF3_DUMMY_NAME)
 	return p
 }
@@ -183,8 +185,17 @@ ssf3_player_present :: proc(p: net.SSF3_Player) -> bool {
 	return p.slot != SSF3_NO_SLOT
 }
 
-ssf3_player_of :: proc(sv: ^Server, slot: game.Soldier_Id, fighter: net.SSF3_Fighter) -> net.SSF3_Player {
-	return net.SSF3_Player{slot = u8(slot), fighter = fighter, name = sv.players[slot].name}
+// A player entry for `slot` with the chosen powers. `fighter` is the legacy gostek
+// archetype used by the DB history and base normal stats; it follows the primary power.
+ssf3_player_of :: proc(sv: ^Server, slot: game.Soldier_Id, primary: net.SSF3_Primary_Power, secondary: net.SSF3_Secondary_Power) -> net.SSF3_Player {
+	p := net.SSF3_Player{
+		slot = u8(slot),
+		fighter = ssf3_character_for_primary(primary),
+		name = sv.players[slot].name,
+		primary_power = primary,
+		secondary_power = secondary,
+	}
+	return p
 }
 
 ssf3_clear_roles :: proc(s: ^SSF3) {
@@ -340,8 +351,8 @@ ssf3_frame_of :: proc(sv: ^Server) -> net.Msg_SSF3_Frame {
 		e.legs_frame = f.legs_frame
 		e.body = f.body_anim
 		e.body_frame = f.body_frame
-		e.primary_power = ssf3_primary_power_of(f.character)
-		e.secondary_power = ssf3_secondary_power_of(f.character)
+		e.primary_power = f.primary_power
+		e.secondary_power = f.secondary_power
 	}
 	for i in 0 ..< SSF3_PROJECTILES_MAX {
 		p := &s.projectiles[i]
@@ -437,9 +448,11 @@ SSF3_Attack_Def :: struct {
 	hit_half_height: f32, // vertical half-height of its melee hurtbox window
 }
 
-// The frame data of one attack for one character. Tuned so a light hit's recovery leaves
-// enough time to press heavy and chain before the light's hitstun ends.
-ssf3_attack_def :: proc(character: net.SSF3_Fighter, attack: net.SSF3_Attack) -> SSF3_Attack_Def {
+// The frame data of one attack. The legacy gostek archetype supplies the normal/kick
+// numbers and reach; the chosen primary/secondary powers drive the specials and their
+// melee/throw damage ratios. Tuned so a light hit's recovery leaves enough time to press
+// heavy and chain before the light's hitstun ends.
+ssf3_attack_def :: proc(character: net.SSF3_Fighter, primary: net.SSF3_Primary_Power, secondary: net.SSF3_Secondary_Power, attack: net.SSF3_Attack) -> SSF3_Attack_Def {
 	switch attack {
 	case .Light:
 		return {
@@ -463,26 +476,26 @@ ssf3_attack_def :: proc(character: net.SSF3_Fighter, attack: net.SSF3_Attack) ->
 			hit_height = 42.0, hit_half_height = 30.0,
 		}
 	case .Special:
-		switch character {
-		case .Ryu: // Hadouken
-			return {startup = 8, active = 2, recovery = 18, damage = 11, hitstun = 20, blockstun = 12, pushback = 14.0, projectile = true, projectile_speed = 9.0}
-		case .Ken: // Shoryuken
-			return {startup = 5, active = 6, recovery = 18, damage = 14, range = 85.0, hitstun = 28, blockstun = 16, pushback = 18.0, hit_height = 165.0, hit_half_height = 85.0}
-		case .Blanka: // Electric Thunder
-			return {startup = 5, active = 8, recovery = 16, damage = 10, range = 85.0, hitstun = 22, blockstun = 14, pushback = 12.0, hit_height = 95.0, hit_half_height = 90.0}
-		case .Dhalsim: // Yoga Fire
-			return {startup = 9, active = 2, recovery = 20, damage = 12, hitstun = 22, blockstun = 12, pushback = 14.0, projectile = true, projectile_speed = 8.0}
+		switch primary {
+		case .Hadouken:
+			return {startup = 8, active = 2, recovery = 18, damage = ssf3_primary_power_damage(.Hadouken), hitstun = 20, blockstun = 12, pushback = 14.0, projectile = true, projectile_speed = 9.0}
+		case .Shoryuken:
+			return {startup = 5, active = 6, recovery = 18, damage = ssf3_primary_power_damage(.Shoryuken), range = 85.0, hitstun = 28, blockstun = 16, pushback = 18.0, hit_height = 165.0, hit_half_height = 85.0}
+		case .Electric_Thunder:
+			return {startup = 5, active = 8, recovery = 16, damage = ssf3_primary_power_damage(.Electric_Thunder), range = 85.0, hitstun = 22, blockstun = 14, pushback = 12.0, hit_height = 95.0, hit_half_height = 90.0}
+		case .Yoga_Fire:
+			return {startup = 9, active = 2, recovery = 20, damage = ssf3_primary_power_damage(.Yoga_Fire), hitstun = 22, blockstun = 12, pushback = 14.0, projectile = true, projectile_speed = 8.0}
 		}
 	case .Secondary:
-		switch character {
-		case .Ryu: // Shoryuken: close rising uppercut, high damage and strong hitstun.
-			return {startup = 4, active = 7, recovery = 20, damage = 15, range = 75.0, hitstun = 32, blockstun = 18, pushback = 20.0, hop_vy = 7.0, hit_height = 150.0, hit_half_height = 90.0}
-		case .Ken: // Hadouken: fast projectile.
-			return {startup = 7, active = 2, recovery = 16, damage = 12, hitstun = 22, blockstun = 12, pushback = 14.0, projectile = true, projectile_speed = 10.0}
-		case .Blanka: // Rolling Attack: quick forward-moving hit/ball.
-			return {startup = 4, active = 6, recovery = 14, damage = 13, range = 85.0, hitstun = 26, blockstun = 14, pushback = 16.0, advance = 4.0, hit_height = 45.0, hit_half_height = 35.0}
-		case .Dhalsim: // Yoga Flame: short-range flame burst with long reach.
-			return {startup = 6, active = 6, recovery = 20, damage = 13, range = 150.0, hitstun = 26, blockstun = 14, pushback = 16.0, hit_height = 115.0, hit_half_height = 70.0}
+		switch secondary {
+		case .Shoryuken:
+			return {startup = 4, active = 7, recovery = 20, damage = ssf3_secondary_power_damage(.Shoryuken), range = 75.0, hitstun = 32, blockstun = 18, pushback = 20.0, hop_vy = 7.0, hit_height = 150.0, hit_half_height = 90.0}
+		case .Hadouken:
+			return {startup = 7, active = 2, recovery = 16, damage = ssf3_secondary_power_damage(.Hadouken), hitstun = 22, blockstun = 12, pushback = 14.0, projectile = true, projectile_speed = 10.0}
+		case .Rolling_Attack:
+			return {startup = 4, active = 6, recovery = 14, damage = ssf3_secondary_power_damage(.Rolling_Attack), range = 85.0, hitstun = 26, blockstun = 14, pushback = 16.0, advance = 4.0, hit_height = 45.0, hit_half_height = 35.0}
+		case .Yoga_Flame:
+			return {startup = 6, active = 6, recovery = 20, damage = ssf3_secondary_power_damage(.Yoga_Flame), range = 150.0, hitstun = 26, blockstun = 14, pushback = 16.0, hit_height = 115.0, hit_half_height = 70.0}
 		}
 	case .None:
 	}
@@ -625,7 +638,7 @@ ssf3_try_start_attack :: proc(sv: ^Server, i: int) -> bool {
 ssf3_begin_attack :: proc(sv: ^Server, i: int, attack: net.SSF3_Attack) {
 	s := &sv.gather.ssf3
 	f := &s.fighters[i]
-	def := ssf3_attack_def(f.character, attack)
+	def := ssf3_attack_def(f.character, f.primary_power, f.secondary_power, attack)
 	f.attack = attack
 	f.attack_frame = 0
 	f.attack_hit = false
@@ -687,6 +700,15 @@ ssf3_spawn_projectile :: proc(s: ^SSF3, owner_idx: int, def: SSF3_Attack_Def) {
 		p.x, p.y = ssf3_hand_pos(f, dir)
 		p.vx = dir * def.projectile_speed
 		p.kind = u8(f.character)
+		if f.attack == .Special {
+			switch f.primary_power {
+			case .Hadouken: p.kind = 0
+			case .Yoga_Fire: p.kind = 3
+			case .Shoryuken, .Electric_Thunder:
+			}
+		} else if f.attack == .Secondary && f.secondary_power == .Hadouken {
+			p.kind = 1
+		}
 		p.damage = def.damage
 		p.hitstun = def.hitstun
 		p.blockstun = def.blockstun
@@ -840,6 +862,8 @@ ssf3_setup_fighters :: proc(sv: ^Server) {
 		f := &s.fighters[i]
 		f.slot = p.slot
 		f.character = p.fighter
+		f.primary_power = p.primary_power
+		f.secondary_power = p.secondary_power
 		f.name = p.name
 		f.account_id = 0
 		if int(p.slot) < MAX_PLAYERS {
@@ -903,6 +927,8 @@ ssf3_practice_reset_fighter :: proc(sv: ^Server) {
 	s := &sv.gather.ssf3
 	f := &s.fighters[0]
 	f.character = s.champion.fighter
+	f.primary_power = s.champion.primary_power
+	f.secondary_power = s.champion.secondary_power
 	f.state = .Idle
 	f.attack = .None
 	f.attack_frame = 0
@@ -1052,6 +1078,47 @@ ssf3_fighter_name :: proc(f: net.SSF3_Fighter) -> string {
 	case .Dhalsim: return "Dhalsim"
 	}
 	return "Ryu"
+}
+
+// The legacy gostek archetype for a primary power (DB history and normal stats).
+ssf3_character_for_primary :: proc(primary: net.SSF3_Primary_Power) -> net.SSF3_Fighter {
+	switch primary {
+	case .Hadouken:         return .Ryu
+	case .Shoryuken:        return .Ken
+	case .Electric_Thunder: return .Blanka
+	case .Yoga_Fire:        return .Dhalsim
+	}
+	return .Ryu
+}
+
+// The same melee/throw ratios the training builder shows: projectiles and throws deal
+// 80% of their base damage, melee powers full damage.
+ssf3_MELEE_POWER_RATIO :: f32(1.0)
+ssf3_THROW_POWER_RATIO :: f32(0.8)
+
+ssf3_power_damage :: proc(base: i32, throw: bool) -> i32 {
+	ratio := ssf3_THROW_POWER_RATIO if throw else ssf3_MELEE_POWER_RATIO
+	return i32(f32(base) * ratio + 0.5)
+}
+
+ssf3_primary_power_damage :: proc(primary: net.SSF3_Primary_Power) -> i32 {
+	switch primary {
+	case .Hadouken:         return ssf3_power_damage(11, true)
+	case .Shoryuken:        return ssf3_power_damage(14, false)
+	case .Electric_Thunder: return ssf3_power_damage(10, false)
+	case .Yoga_Fire:        return ssf3_power_damage(12, true)
+	}
+	return 0
+}
+
+ssf3_secondary_power_damage :: proc(secondary: net.SSF3_Secondary_Power) -> i32 {
+	switch secondary {
+	case .Shoryuken:      return ssf3_power_damage(15, false)
+	case .Hadouken:       return ssf3_power_damage(12, true)
+	case .Rolling_Attack: return ssf3_power_damage(13, false)
+	case .Yoga_Flame:     return ssf3_power_damage(13, false)
+	}
+	return 0
 }
 
 ssf3_primary_power_of :: proc(f: net.SSF3_Fighter) -> net.SSF3_Primary_Power {
@@ -1231,7 +1298,7 @@ ssf3_finish_decisive :: proc(sv: ^Server, winner_index: int) {
 
 	// The winner is the champion; no challenger is active while the result stands; the
 	// loser has left the system (they may rejoin the queue).
-	s.champion = net.SSF3_Player{slot = w.slot, fighter = w.character, name = w.name}
+	s.champion = net.SSF3_Player{slot = w.slot, fighter = w.character, name = w.name, primary_power = w.primary_power, secondary_power = w.secondary_power}
 	s.challenger = ssf3_player_empty()
 	s.champion_rounds = u8(clamp(winner_rounds, 0, 255))
 	s.challenger_rounds = u8(clamp(loser_rounds, 0, 255))
@@ -1247,7 +1314,7 @@ ssf3_finish_draw :: proc(sv: ^Server) {
 	if s.practice do return
 	ch := &s.fighters[1]
 	if ch.slot != SSF3_NO_SLOT && s.queue_count < SSF3_QUEUE_MAX {
-		s.queue[s.queue_count] = net.SSF3_Player{slot = ch.slot, fighter = ch.character, name = ch.name}
+		s.queue[s.queue_count] = net.SSF3_Player{slot = ch.slot, fighter = ch.character, name = ch.name, primary_power = ch.primary_power, secondary_power = ch.secondary_power}
 		s.queue_count += 1
 	}
 	ssf3_clear_result(s)
@@ -1422,23 +1489,26 @@ ssf3_leave :: proc(sv: ^Server, slot: game.Soldier_Id) {
 }
 
 // .Select_Fighter: a queue member, the waiting champion, or the champion during Match_End
-// may change fighter; fighters in a match cannot.
-ssf3_select_fighter :: proc(sv: ^Server, slot: game.Soldier_Id, fighter: net.SSF3_Fighter) {
-	if int(fighter) >= SSF3_FIGHTER_COUNT {
-		tell(sv, slot, "Unknown fighter.")
-		return
-	}
+// may change their primary special and secondary power; fighters in a match cannot.
+ssf3_select_powers :: proc(sv: ^Server, slot: game.Soldier_Id, primary_in: net.SSF3_Primary_Power, secondary_in: net.SSF3_Secondary_Power) {
+	primary, secondary := primary_in, secondary_in
+	if int(primary) >= net.SSF3_PRIMARY_COUNT do primary = .Hadouken
+	if int(secondary) >= net.SSF3_SECONDARY_COUNT do secondary = .Shoryuken
 	s := &sv.gather.ssf3
 	n := u8(slot)
 	qidx := ssf3_queue_find(s, n)
 	if qidx >= 0 {
-		s.queue[qidx].fighter = fighter
+		s.queue[qidx].primary_power = primary
+		s.queue[qidx].secondary_power = secondary
+		s.queue[qidx].fighter = ssf3_character_for_primary(primary)
 		s.state_dirty = true
 		ssf3_flush_state(sv)
 		return
 	}
 	if s.champion.slot == n && (s.phase == .Waiting || s.phase == .Match_End || s.practice) {
-		s.champion.fighter = fighter
+		s.champion.primary_power = primary
+		s.champion.secondary_power = secondary
+		s.champion.fighter = ssf3_character_for_primary(primary)
 		if s.practice {
 			// Practice allows switching on the live champion between Countdown/Fighting.
 			ssf3_practice_reset_fighter(sv)
@@ -1448,9 +1518,9 @@ ssf3_select_fighter :: proc(sv: ^Server, slot: game.Soldier_Id, fighter: net.SSF
 		return
 	}
 	if ssf3_is_participant(s, n) {
-		tell(sv, slot, "You can't change fighter during a match.")
+		tell(sv, slot, "You can't change powers during a match.")
 	} else {
-		tell(sv, slot, "Choose a fighter when you join SSF3.")
+		tell(sv, slot, "Choose your powers when you join SSF3.")
 	}
 }
 
@@ -1458,12 +1528,13 @@ ssf3_select_fighter :: proc(sv: ^Server, slot: game.Soldier_Id, fighter: net.SSF
 // champion): the sender joins as champion through the normal .Join activation path and
 // practice starts. The waiting champion starts practice (keeping their current fighter),
 // or stops it when already practising. Anyone else is told practice is unavailable.
-ssf3_practice_action :: proc(sv: ^Server, slot: game.Soldier_Id, fighter: net.SSF3_Fighter) {
+ssf3_practice_action :: proc(sv: ^Server, slot: game.Soldier_Id, primary_in: net.SSF3_Primary_Power, secondary_in: net.SSF3_Secondary_Power) {
 	s := &sv.gather.ssf3
 	player := &sv.players[slot]
 	n := u8(slot)
-	chosen := fighter
-	if int(chosen) >= SSF3_FIGHTER_COUNT do chosen = .Ryu
+	primary, secondary := primary_in, secondary_in
+	if int(primary) >= net.SSF3_PRIMARY_COUNT do primary = .Hadouken
+	if int(secondary) >= net.SSF3_SECONDARY_COUNT do secondary = .Shoryuken
 
 	if s.practice && s.champion.slot == n {
 		ssf3_stop_practice(sv)
@@ -1474,13 +1545,13 @@ ssf3_practice_action :: proc(sv: ^Server, slot: game.Soldier_Id, fighter: net.SS
 	if !s.active || !ssf3_player_present(s.champion) {
 		if !s.active {
 			s.practice = false // clear any stale flag; .Join activates cleanly
-			ssf3_join(sv, slot, chosen)
+			ssf3_join(sv, slot, primary, secondary)
 		} else {
 			// Active without a champion (defensive): make the sender the champion first.
 			s.practice = false
 			if player.dm_joined do gather_dm_leave(sv, slot)
 			if qidx := ssf3_queue_find(s, n); qidx >= 0 do ssf3_queue_remove_at(s, qidx)
-			s.champion = ssf3_player_of(sv, slot, chosen)
+			s.champion = ssf3_player_of(sv, slot, primary, secondary)
 			s.challenger = ssf3_player_empty()
 			s.phase = .Waiting
 			s.round = 1
@@ -1508,12 +1579,13 @@ ssf3_practice_action :: proc(sv: ^Server, slot: game.Soldier_Id, fighter: net.SS
 
 // .Join: the first participant becomes the waiting champion; the second becomes the
 // challenger and starts a match after the Countdown; later joiners wait in the queue.
-ssf3_join :: proc(sv: ^Server, slot: game.Soldier_Id, fighter: net.SSF3_Fighter) {
+ssf3_join :: proc(sv: ^Server, slot: game.Soldier_Id, primary_in: net.SSF3_Primary_Power, secondary_in: net.SSF3_Secondary_Power) {
 	g := &sv.gather
 	s := &g.ssf3
 	player := &sv.players[slot]
-	chosen := fighter
-	if int(chosen) >= SSF3_FIGHTER_COUNT do chosen = .Ryu
+	primary, secondary := primary_in, secondary_in
+	if int(primary) >= net.SSF3_PRIMARY_COUNT do primary = .Hadouken
+	if int(secondary) >= net.SSF3_SECONDARY_COUNT do secondary = .Shoryuken
 	if ssf3_is_participant(s, u8(slot)) {
 		tell(sv, slot, "You're already in SSF3.")
 		return
@@ -1526,7 +1598,7 @@ ssf3_join :: proc(sv: ^Server, slot: game.Soldier_Id, fighter: net.SSF3_Fighter)
 		s.active = true
 		s.phase = .Waiting
 		s.round = 1
-		s.champion = ssf3_player_of(sv, slot, chosen)
+		s.champion = ssf3_player_of(sv, slot, primary, secondary)
 		s.challenger = ssf3_player_empty()
 		s.queue_count = 0
 		s.champion_rounds = 0
@@ -1542,7 +1614,7 @@ ssf3_join :: proc(sv: ^Server, slot: game.Soldier_Id, fighter: net.SSF3_Fighter)
 	if s.practice {
 		// A real challenger ends solo practice and starts a normal rated match at once.
 		s.practice = false
-		s.challenger = ssf3_player_of(sv, slot, chosen)
+		s.challenger = ssf3_player_of(sv, slot, primary, secondary)
 		ssf3_begin_match(sv)
 		ssf3_flush_state(sv)
 		tell(sv, slot, "Practice ended. You are the SSF3 challenger.")
@@ -1552,12 +1624,12 @@ ssf3_join :: proc(sv: ^Server, slot: game.Soldier_Id, fighter: net.SSF3_Fighter)
 	case .Inactive:
 	case .Waiting:
 		if !ssf3_player_present(s.champion) {
-			s.champion = ssf3_player_of(sv, slot, chosen)
+			s.champion = ssf3_player_of(sv, slot, primary, secondary)
 			s.state_dirty = true
 			ssf3_flush_state(sv)
 			return
 		}
-		s.challenger = ssf3_player_of(sv, slot, chosen)
+		s.challenger = ssf3_player_of(sv, slot, primary, secondary)
 		ssf3_begin_match(sv)
 		ssf3_flush_state(sv)
 		tell(sv, slot, "You are the SSF3 challenger.")
@@ -1566,7 +1638,7 @@ ssf3_join :: proc(sv: ^Server, slot: game.Soldier_Id, fighter: net.SSF3_Fighter)
 			tell(sv, slot, "The SSF3 queue is full (8).")
 			return
 		}
-		s.queue[s.queue_count] = ssf3_player_of(sv, slot, chosen)
+		s.queue[s.queue_count] = ssf3_player_of(sv, slot, primary, secondary)
 		s.queue_count += 1
 		s.state_dirty = true
 		ssf3_flush_state(sv)
@@ -1644,13 +1716,13 @@ ssf3_action :: proc(sv: ^Server, slot: game.Soldier_Id, e: ^net.Event) {
 	}
 	switch m.action {
 	case .Join:
-		ssf3_join(sv, slot, m.fighter)
+		ssf3_join(sv, slot, m.primary_power, m.secondary_power)
 	case .Leave:
 		ssf3_leave(sv, slot)
 	case .Select_Fighter:
-		ssf3_select_fighter(sv, slot, m.fighter)
+		ssf3_select_powers(sv, slot, m.primary_power, m.secondary_power)
 	case .Practice:
-		ssf3_practice_action(sv, slot, m.fighter)
+		ssf3_practice_action(sv, slot, m.primary_power, m.secondary_power)
 	}
 }
 
@@ -1777,7 +1849,7 @@ ssf3_step_fighting :: proc(sv: ^Server) {
 			// Advance the attack in progress, ending it after startup+active+recovery.
 			if f.attack != .None {
 				f.attack_frame += 1
-				def := ssf3_attack_def(f.character, f.attack)
+				def := ssf3_attack_def(f.character, f.primary_power, f.secondary_power, f.attack)
 				total := def.startup + def.active + def.recovery
 				if f.attack_frame >= total {
 					f.attack = .None
@@ -1837,7 +1909,7 @@ ssf3_step_fighting :: proc(sv: ^Server) {
 	for i in 0 ..< 2 {
 		f := &s.fighters[i]
 		if f.attack == .None || f.attack_frame == 0 do continue
-		def := ssf3_attack_def(f.character, f.attack)
+		def := ssf3_attack_def(f.character, f.primary_power, f.secondary_power, f.attack)
 		if f.attack_frame < def.startup || f.attack_frame >= def.startup + def.active do continue
 		if def.projectile {
 			if !f.attack_spawned {

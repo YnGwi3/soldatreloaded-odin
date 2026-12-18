@@ -22,16 +22,18 @@ import "../../../core/utils"
 //   Forward means toward
 //   the opponent; mouse aim turns the fighter. LMB light, MMB secondary, M4 heavy, M5
 //   block (J/K/U/L alternates); the secondary power has a 3 s cooldown. The overlay's
-//   guide shows only the fighter picker and each fighter's superpower inputs.
-//   Primary specials (server-detected):
-//     Ryu     Down, Forward + Light  -> Hadouken
-//     Ken     Forward, Down + Heavy  -> Shoryuken
-//     Blanka  Down, Down + Light     -> Electric Thunder
-//     Dhalsim Back, Down + Heavy     -> Yoga Fire
-//   The two directions may be held together or come in either order, and Blanka's held
-//   Down satisfies the double-Down, so real-play input still gets the move.
-//   Secondary power (U, on the ground, 3 s cooldown):
-//     Ryu Shoryuken, Ken Hadouken, Blanka Rolling Attack, Dhalsim Yoga Flame.
+//   guide and the in-game Gather tab show the custom power loadout: each player picks a
+//   primary special and a secondary power (no named characters).
+//   Primary specials (server-detected), named by the chosen power:
+//     Hadouken          Down, Forward + Light
+//     Shoryuken         Forward, Down + Heavy
+//     Electric Thunder  Down, Down + Light
+//     Yoga Fire         Back, Down + Heavy
+//   The two directions may be held together or come in either order, and a held Down
+//   satisfies the double-Down, so real-play input still gets the move.
+//   Secondary powers (U, on the ground, 3 s cooldown):
+//     Shoryuken, Hadouken, Rolling Attack, Yoga Flame.
+//   Throw/projectile powers deal 80% of base damage; melee powers full damage.
 //   Practice: the waiting champion can start a solo practice against an idle Training Dummy
 //   (no rating, continuous: a KO resets both, the clock stays full); a real player joining
 //   ends the practice and starts a rated match. The champion may change fighter during
@@ -162,23 +164,39 @@ SSF3_ROUND_END_TICKS :: 2 * sim.TICK_RATE
 SSF3_MATCH_END_TICKS :: 4 * sim.TICK_RATE
 SSF3_SECONDARY_COOLDOWN_TICKS :: 3 * sim.TICK_RATE // the server's 3 s power cooldown
 
-// The fighter this client picks when it joins (and the menu's / overlay's picker). Kept
-// for the session so choosing on the Gather page carries into the match.
+// The loadout this client picks for the next online join, kept for the session so the
+// in-game Gather tab and overlay picker stay in step.
 @(private = "file")
-fighter_pick := network.SSF3_Fighter.Ryu
+online_primary_power := network.SSF3_Primary_Power.Hadouken
+@(private = "file")
+online_secondary_power := network.SSF3_Secondary_Power.Shoryuken
 
 @(private = "file")
 offline_primary_power := network.SSF3_Primary_Power.Hadouken
 @(private = "file")
 offline_secondary_power := network.SSF3_Secondary_Power.Shoryuken
 
-ssf3_fighter_pick :: proc() -> network.SSF3_Fighter {
-	return fighter_pick
+ssf3_online_primary_pick :: proc() -> network.SSF3_Primary_Power {
+	return online_primary_power
 }
 
-ssf3_fighter_set :: proc(f: network.SSF3_Fighter) {
-	if int(f) < 0 || int(f) >= network.SSF3_FIGHTER_COUNT do return
-	fighter_pick = f
+ssf3_online_primary_set :: proc(power: network.SSF3_Primary_Power) {
+	if int(power) < 0 || int(power) >= network.SSF3_PRIMARY_COUNT do return
+	online_primary_power = power
+}
+
+ssf3_online_secondary_pick :: proc() -> network.SSF3_Secondary_Power {
+	return online_secondary_power
+}
+
+ssf3_online_secondary_set :: proc(power: network.SSF3_Secondary_Power) {
+	if int(power) < 0 || int(power) >= network.SSF3_SECONDARY_COUNT do return
+	online_secondary_power = power
+}
+
+// The legacy gostek archetype for a loadout (used only as the wire/DB style field).
+ssf3_fighter_pick :: proc() -> network.SSF3_Fighter {
+	return ssf3_primary_power_character(online_primary_power)
 }
 
 ssf3_offline_primary_pick :: proc() -> network.SSF3_Primary_Power {
@@ -306,14 +324,35 @@ ssf3_entry_of :: proc(state: ^network.Msg_SSF3_State, slot: u8) -> (entry: netwo
 	return
 }
 
-// The fighter the picker highlights for `slot`: a participant's chosen fighter from the
-// server's state, else this client's local pick (for the next join).
-ssf3_selected_fighter :: proc(state: ^network.Msg_SSF3_State, known: bool, slot: u8) -> network.SSF3_Fighter {
+// The powers the picker highlights for `slot`: a participant's chosen loadout from the
+// server's state, else this client's local picks (for the next join).
+ssf3_selected_powers :: proc(state: ^network.Msg_SSF3_State, known: bool, slot: u8) -> (primary: network.SSF3_Primary_Power, secondary: network.SSF3_Secondary_Power) {
 	if known {
 		entry, role, _ := ssf3_entry_of(state, slot)
-		if role != .None do return entry.fighter
+		if role != .None do return entry.primary_power, entry.secondary_power
 	}
-	return ssf3_fighter_pick()
+	return ssf3_online_primary_pick(), ssf3_online_secondary_pick()
+}
+
+// A player entry's loadout as one short label, e.g. "Hadouken + Shoryuken".
+ssf3_power_text :: proc(primary: network.SSF3_Primary_Power, secondary: network.SSF3_Secondary_Power) -> string {
+	return fmt.tprintf("%s + %s", ssf3_primary_power_info(primary).name, ssf3_secondary_power_info(secondary).name)
+}
+
+ssf3_player_power_text :: proc(p: ^network.SSF3_Player) -> string {
+	return ssf3_power_text(p.primary_power, p.secondary_power)
+}
+
+// The primary/secondary power chip labels, including the damage the server applies
+// (throw powers use the 0.8 ratio).
+ssf3_primary_chip_label :: proc(power: network.SSF3_Primary_Power) -> string {
+	info := ssf3_primary_power_info(power)
+	return fmt.tprintf("%s %d", info.name, info.damage)
+}
+
+ssf3_secondary_chip_label :: proc(power: network.SSF3_Secondary_Power) -> string {
+	info := ssf3_secondary_power_info(power)
+	return fmt.tprintf("%s %d", info.name, info.damage)
 }
 
 // Whether `slot` may change fighter now: a queue member, the waiting champion, the
@@ -395,7 +434,7 @@ ssf3_queue_text :: proc(state: ^network.Msg_SSF3_State) -> string {
 		p := &state.queue[i]
 		name := utils.short_string_text(&p.name)
 		if name == "" do name = "?"
-		fmt.sbprintf(&b, "%s (%s)", name, ssf3_fighter_name(p.fighter))
+		fmt.sbprintf(&b, "%s", name)
 	}
 	return strings.to_string(b)
 }
@@ -415,10 +454,10 @@ ssf3_status :: proc(state: ^network.Msg_SSF3_State, frame_known: bool, frame: ^n
 	if !state.active do return "Idle · first in is champion; winner stays; challengers queue."
 	champ := utils.short_string_text(&state.champion.name)
 	if champ == "" do champ = "-"
-	cf := ssf3_fighter_name(state.champion.fighter)
+	cf := ssf3_player_power_text(&state.champion)
 	chall := utils.short_string_text(&state.challenger.name)
 	if chall == "" do chall = "-"
-	chf := ssf3_fighter_name(state.challenger.fighter)
+	chf := ssf3_player_power_text(&state.challenger)
 	if state.practice {
 		return fmt.tprintf("Practice vs Training Dummy · no rating · champion: %s (%s)", champ, cf)
 	}
@@ -444,8 +483,8 @@ ssf3_status :: proc(state: ^network.Msg_SSF3_State, frame_known: bool, frame: ^n
 			w := utils.short_string_text(&state.winner_name)
 			l := utils.short_string_text(&state.loser_name)
 			mmr := ssf3_mmr_text(state)
-			if mmr != "" do return fmt.tprintf("Match over · %s (%s) beat %s (%s) · %s", w, ssf3_fighter_name(state.winner_fighter), l, ssf3_fighter_name(state.loser_fighter), mmr)
-			return fmt.tprintf("Match over · %s (%s) beat %s (%s)", w, ssf3_fighter_name(state.winner_fighter), l, ssf3_fighter_name(state.loser_fighter))
+			if mmr != "" do return fmt.tprintf("Match over · %s beat %s · %s", w, l, mmr)
+			return fmt.tprintf("Match over · %s beat %s", w, l)
 		}
 		return fmt.tprintf("Match over · draw · %s (%s) stays champion", champ, cf)
 	}

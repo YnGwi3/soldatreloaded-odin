@@ -800,14 +800,14 @@ maybe_tags :: proc(t: ^testing.T) {
 	}
 }
 
-// Wire 29: the .Practice action and Msg_SSF3_State.practice round-trip, including the
+// Wire 30: the .Practice action and Msg_SSF3_State.practice round-trip, including the
 // Training Dummy challenger (slot SSF3_NO_SLOT) and practice=false.
 @(test)
 ssf3_practice_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 29)
+	testing.expect_value(t, net.VERSION, 30)
 	buf: [net.MTU]u8
 
-	action := net.Msg_SSF3_Action{action = .Practice, fighter = .Dhalsim}
+	action := net.Msg_SSF3_Action{action = .Practice, fighter = .Dhalsim, primary_power = .Yoga_Fire, secondary_power = .Yoga_Flame}
 	bytes := net.build(buf[:], .SSF3_Action, net.msg_ssf3_action, &action)
 	testing.expect(t, bytes != nil)
 	b := net.buffer_reader(bytes)
@@ -819,14 +819,16 @@ ssf3_practice_wire :: proc(t: ^testing.T) {
 	testing.expect_value(t, kind, net.Msg_Kind.SSF3_Action)
 	testing.expect_value(t, heard_action.action, net.SSF3_Action_Kind.Practice)
 	testing.expect_value(t, heard_action.fighter, net.SSF3_Fighter.Dhalsim)
+	testing.expect_value(t, heard_action.primary_power, net.SSF3_Primary_Power.Yoga_Fire)
+	testing.expect_value(t, heard_action.secondary_power, net.SSF3_Secondary_Power.Yoga_Flame)
 
 	state: net.Msg_SSF3_State
 	state.active = true
 	state.phase = .Fighting
 	state.practice = true
 	state.round = 1
-	state.champion = net.SSF3_Player{slot = 2, fighter = .Ken, name = utils.short_string(net.NAME_LEN, "Champ")}
-	state.challenger = net.SSF3_Player{slot = net.SSF3_NO_SLOT, fighter = .Ryu, name = utils.short_string(net.NAME_LEN, "Training Dummy")}
+	state.champion = net.SSF3_Player{slot = 2, fighter = .Ken, name = utils.short_string(net.NAME_LEN, "Champ"), primary_power = .Shoryuken, secondary_power = .Yoga_Flame}
+	state.challenger = net.SSF3_Player{slot = net.SSF3_NO_SLOT, fighter = .Ryu, name = utils.short_string(net.NAME_LEN, "Training Dummy"), primary_power = .Hadouken, secondary_power = .Shoryuken}
 	for practice in ([2]bool{true, false}) {
 		state.practice = practice
 		bytes = net.build(buf[:], .SSF3_State, net.msg_ssf3_state, &state)
@@ -841,14 +843,16 @@ ssf3_practice_wire :: proc(t: ^testing.T) {
 		testing.expect_value(t, heard.practice, practice)
 		testing.expect_value(t, heard.challenger.slot, u8(net.SSF3_NO_SLOT))
 		testing.expect_value(t, utils.short_string_text(&heard.challenger.name), "Training Dummy")
+		testing.expect_value(t, heard.champion.primary_power, net.SSF3_Primary_Power.Shoryuken)
+		testing.expect_value(t, heard.champion.secondary_power, net.SSF3_Secondary_Power.Yoga_Flame)
 	}
 }
 
-// Wire 29: Msg_SSF3_Input.extra (jet/prone/kick bits), SSF3_Fighter_State.Prone and the
+// Wire 30: Msg_SSF3_Input.extra (jet/prone/kick bits), SSF3_Fighter_State.Prone and the
 // per-fighter frame.jetting flag round-trip.
 @(test)
 ssf3_jet_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 29)
+	testing.expect_value(t, net.VERSION, 30)
 	testing.expect_value(t, net.SSF3_INPUT_JET, u8(1 << 0))
 	testing.expect_value(t, net.SSF3_INPUT_PRONE, u8(1 << 1))
 	buf: [net.MTU]u8

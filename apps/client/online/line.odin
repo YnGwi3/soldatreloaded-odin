@@ -647,9 +647,14 @@ line_gather_action :: proc(n: ^Line, action: network.Gather_Action, map_index: u
 
 // An SSF3 action to the server: join, leave, or choose a fighter while not fighting.
 // Reliable; only while joined to a real server (not before the Welcome, not in a demo).
-line_ssf3_action :: proc(n: ^Line, action: network.SSF3_Action_Kind, fighter: network.SSF3_Fighter = .Ryu) -> bool {
+line_ssf3_action :: proc(n: ^Line, action: network.SSF3_Action_Kind, primary: network.SSF3_Primary_Power = .Hadouken, secondary: network.SSF3_Secondary_Power = .Shoryuken) -> bool {
 	if !line_live(n) do return false
-	m := network.Msg_SSF3_Action{action = action, fighter = fighter}
+	m := network.Msg_SSF3_Action{
+		action = action,
+		fighter = ssf3_primary_power_character(primary), // legacy gostek archetype
+		primary_power = primary,
+		secondary_power = secondary,
+	}
 	return network.net_send_message(n.link.peer, .SSF3_Action, network.msg_ssf3_action, &m)
 }
 

@@ -670,15 +670,15 @@ account_invite_subview :: proc(menu: ^Menu, in_game: bool) {
 	}
 }
 
-// The in-game Gather tab's mini-game controls: JOIN/LEAVE DEATHMATCH and JOIN/LEAVE SSF3,
-// always available while connected and the gather is idle; SSF3's fighter picker is in
-// the SSF3 overlay itself.
+// The in-game Gather tab's mini-game controls: JOIN/LEAVE DEATHMATCH, JOIN/LEAVE SSF3
+// and the custom SSF3 power loadout, always available while connected and the gather is
+// idle. The same two power rows live in the SSF3 overlay during a match/waiting room.
 @(private = "file")
 account_minigame_block :: proc(menu: ^Menu) {
 	k := &menu.kit
 	ui.section(k, "MINI-GAMES")
 	account_note(menu, "Deathmatch (2+ players) and SSF3 (1v1) are mini-games while the queue fills; they can run together.", ui.MUTED)
-	account_note(menu, "A gather at 6 starts and ends them. Joining one leaves the other for you; SSF3 fighters are picked inside SSF3.", ui.MUTED)
+	account_note(menu, "A gather at 6 starts and ends them. Joining one leaves the other for you; choose your primary and secondary powers below (also editable in the SSF3 overlay).", ui.MUTED)
 	live, known, signed_in, pui := account_gather_live(menu)
 	_ = pui
 	if !live || !known {
@@ -712,12 +712,47 @@ account_minigame_block :: proc(menu: ^Menu) {
 		}
 		if role != .None {
 			if ui.button_at(k, row.x + 10 + bw + 8, row.y + 4, bw, ui.CTRL_H, "LEAVE SSF3", false, false) {
-				online.line_ssf3_action(menu.line, .Leave, online.ssf3_fighter_pick())
+				online.line_ssf3_action(menu.line, .Leave, online.ssf3_online_primary_pick(), online.ssf3_online_secondary_pick())
 			}
 		} else {
 			ssf3_enabled := gather_idle && can_join
 			if ui.button_at(k, row.x + 10 + bw + 8, row.y + 4, bw, ui.CTRL_H, "JOIN SSF3", ssf3_enabled, !ssf3_enabled) && ssf3_enabled {
-				online.line_ssf3_action(menu.line, .Join, online.ssf3_fighter_pick())
+				online.line_ssf3_action(menu.line, .Join, online.ssf3_online_primary_pick(), online.ssf3_online_secondary_pick())
+			}
+		}
+	}
+
+	// Custom power loadout: the same primary/secondary picks as the overlay, configurable
+	// here before joining and (for a queued/waiting champion or between matches) live.
+	if row.shown {
+		head := ui.row(k, 18, false)
+		if head.shown do ui.text_fit(k, ui.TINY, "SSF3 POWER LOADOUT", head.x + 10, head.y + head.h / 2, head.w - 20, ui.MUTED)
+		selected_primary, selected_secondary := online.ssf3_selected_powers(ssf3, ssf3_known, my_slot)
+		can_change := gather_idle && (role == .None || online.ssf3_can_select(ssf3, ssf3_known, my_slot))
+		pr := ui.row(k, ui.CTRL_H + 8, false)
+		if pr.shown {
+			cw := (pr.w - 20 - 18) / 4
+			for power in network.SSF3_Primary_Power {
+				i := int(power)
+				chosen := selected_primary == power
+				label := fmt.tprintf("P · %s", online.ssf3_primary_chip_label(power))
+				if ui.button_at(k, pr.x + 10 + f32(i) * (cw + 6), pr.y + 4, cw, ui.CTRL_H, label, chosen, !can_change) && can_change {
+					online.ssf3_online_primary_set(power)
+					if role != .None do online.line_ssf3_action(menu.line, .Select_Fighter, online.ssf3_online_primary_pick(), online.ssf3_online_secondary_pick())
+				}
+			}
+		}
+		sr := ui.row(k, ui.CTRL_H + 8, false)
+		if sr.shown {
+			cw := (sr.w - 20 - 18) / 4
+			for power in network.SSF3_Secondary_Power {
+				i := int(power)
+				chosen := selected_secondary == power
+				label := fmt.tprintf("U · %s", online.ssf3_secondary_chip_label(power))
+				if ui.button_at(k, sr.x + 10 + f32(i) * (cw + 6), sr.y + 4, cw, ui.CTRL_H, label, chosen, !can_change) && can_change {
+					online.ssf3_online_secondary_set(power)
+					if role != .None do online.line_ssf3_action(menu.line, .Select_Fighter, online.ssf3_online_primary_pick(), online.ssf3_online_secondary_pick())
+				}
 			}
 		}
 	}

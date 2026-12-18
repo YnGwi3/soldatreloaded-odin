@@ -66,7 +66,8 @@ arms_animated :: proc(id: res.Animation_Id) -> bool {
 	#partial switch id {
 	case .Reload, .Clip_In, .Clip_Out, .Slide_Back, .Change, .Throw_Weapon, .Weapon_None, .Punch, .Roll,
 	     .Roll_Back, .Cigar, .Match, .Smoke, .Wipe, .Take_Off, .Groin, .Piss, .Mercy, .Mercy2, .Victory, .Own,
-	     .Breakdown, .Dab, .Yeah, .Melee:
+	     .Breakdown, .Dab, .Yeah, .Melee, .SSF3_Guard, .SSF3_Jab, .SSF3_Hook, .SSF3_Cast, .SSF3_Upper,
+	     .SSF3_Electric, .SSF3_Flame:
 		return true
 	}
 	return false

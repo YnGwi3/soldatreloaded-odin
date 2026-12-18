@@ -897,7 +897,7 @@ func TestTutorialSSF3Content(t *testing.T) {
 		"MINI-GAME · WAITING ROOM",
 		"MINI-GAME · DEATHMATCH · &lt;map&gt; · N PLAYERS",
 		"MINI-GAME · PUBLIC GATHER QUEUE 3/6 · 3 left · you're in · gather at 6 ends SSF3",
-		"four-fighter picker",
+		"primary special", "secondary power", "custom fighter",
 		"JOIN DEATHMATCH",
 		"JOIN SSF3",
 		"Leave deathmatch",

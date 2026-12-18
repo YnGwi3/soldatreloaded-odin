@@ -10,7 +10,7 @@ import "../utils"
 // sent over and over, unreliably, a lost one replaced by the next; news goes once, in
 // order. The two streams' messages are stream.odin's.
 
-VERSION :: 29 // of the wire: a client of another can't join
+VERSION :: 30 // of the wire: a client of another can't join
 DEFAULT_PORT :: 23073
 
 NAME_LEN :: 32
@@ -770,8 +770,8 @@ SSF3_Attack :: enum u8 {
 	Secondary, // the fighter's second power, on a cooldown
 }
 
-// The offline training loadout's selectable powers. Online fighters still use their
-// fixed pair; the training menu mixes these independently.
+// The selectable powers. Offline training and online SSF3 both mix these independently:
+// the chosen primary special and secondary power define the fighter.
 SSF3_Primary_Power :: enum u8 {
 	Hadouken,
 	Shoryuken,
@@ -779,12 +779,16 @@ SSF3_Primary_Power :: enum u8 {
 	Yoga_Fire,
 }
 
+SSF3_PRIMARY_COUNT :: 4
+
 SSF3_Secondary_Power :: enum u8 {
 	Shoryuken,
 	Hadouken,
 	Rolling_Attack,
 	Yoga_Flame,
 }
+
+SSF3_SECONDARY_COUNT :: 4
 
 SSF3_Action_Kind :: enum u8 {
 	Join,
@@ -795,18 +799,24 @@ SSF3_Action_Kind :: enum u8 {
 
 SSF3_Player :: struct {
 	slot:    u8, // SSF3_NO_SLOT when empty
-	fighter: SSF3_Fighter,
+	fighter: SSF3_Fighter, // legacy gostek archetype, derived from the primary power
 	name:    Name,
+	primary_power:   SSF3_Primary_Power,
+	secondary_power: SSF3_Secondary_Power,
 }
 
 Msg_SSF3_Action :: struct {
 	action:  SSF3_Action_Kind,
-	fighter: SSF3_Fighter, // the fighter to use when joining / selecting
+	fighter: SSF3_Fighter, // legacy gostek archetype, derived from primary_power
+	primary_power:   SSF3_Primary_Power, // the chosen primary special
+	secondary_power: SSF3_Secondary_Power, // the chosen secondary power
 }
 
 msg_ssf3_action :: proc(b: ^Buffer, m: ^Msg_SSF3_Action) {
 	net_enum(b, &m.action)
 	net_enum(b, &m.fighter)
+	net_enum(b, &m.primary_power)
+	net_enum(b, &m.secondary_power)
 }
 
 // The queue, champion, current match, round score and last result. Sent reliably
@@ -836,6 +846,8 @@ msg_ssf3_player :: proc(b: ^Buffer, m: ^SSF3_Player) {
 	net_u8(b, &m.slot)
 	net_enum(b, &m.fighter)
 	net_string(b, &m.name)
+	net_enum(b, &m.primary_power)
+	net_enum(b, &m.secondary_power)
 }
 
 msg_ssf3_state :: proc(b: ^Buffer, m: ^Msg_SSF3_State) {

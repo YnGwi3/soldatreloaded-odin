@@ -62,6 +62,15 @@ Animation_Id :: enum {
 	Breakdown,
 	Dab,
 	Yeah,
+	// the SSF3 minigame's fighting poses (scripts/ssf3_poa.py)
+	SSF3_Kick,
+	SSF3_Guard,
+	SSF3_Jab,
+	SSF3_Hook,
+	SSF3_Cast,
+	SSF3_Upper,
+	SSF3_Electric,
+	SSF3_Flame,
 }
 
 // Where an animation's keyframes are, and how it plays: the ticks each frame is held
@@ -121,6 +130,14 @@ ANIMATION_INFO := [Animation_Id]Animation_Info {
 	.Breakdown       = {"cieszy_breakdown.poa", 3, false},
 	.Dab             = {"cieszy_dab.poa", 3, false},
 	.Yeah            = {"cieszy_yeah.poa", 3, false},
+	.SSF3_Kick       = {"ssf3_kick.poa", 1, false},
+	.SSF3_Guard      = {"ssf3_guard.poa", 1, false},
+	.SSF3_Jab        = {"ssf3_jab.poa", 1, false},
+	.SSF3_Hook       = {"ssf3_hook.poa", 1, false},
+	.SSF3_Cast       = {"ssf3_cast.poa", 1, false},
+	.SSF3_Upper      = {"ssf3_upper.poa", 1, false},
+	.SSF3_Electric   = {"ssf3_electric.poa", 1, false},
+	.SSF3_Flame      = {"ssf3_flame.poa", 1, false},
 }
 
 // Where each of the skeleton's points is in one frame. Point n of the file is index n-1.

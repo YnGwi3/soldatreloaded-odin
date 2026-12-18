@@ -144,7 +144,7 @@ frame_path :: proc(stem: string, i: int) -> string {
 	return fmt.tprintf("%s%d.png", stem, i + 1)
 }
 
-@(private = "file")
+@(private = "package")
 draw_turned :: proc(image: Atlas_Image, size, at, center, scale: [2]f32, angle: f32, color: utils.Rgba) {
 	c, s := math.cos(angle), math.sin(angle)
 	along := [2]f32{c, s} * scale.x // the image's x axis in the world

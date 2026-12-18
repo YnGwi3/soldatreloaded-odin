@@ -11,14 +11,15 @@ formats, the post-gather **honour** and **stats** screens, voice chat, and how t
 implements them, the social layer (factions, clans, friends and chat), the parties and
 queues.
 
-This is **v0.47.0** and uses wire **VERSION 29** (v0.46.0 and older clients cannot
-connect). v0.47.0 lets the waiting-room **deathmatch and SSF3 run concurrently**: they
-have independent maps/arenas, clocks and pause states, players choose one at a time
-(joining SSF3 leaves only their own deathmatch place; joining the deathmatch while in
-SSF3 is refused), and each client shows the screen matching that player. The deathmatch
-can finish and rotate its map while an SSF3 fight is in progress. This builds on
-v0.46.0's gostek-pose SSF3 hitboxes, foot **kick**, custom offline training powers and
-15-map gather pool.
+This is **v0.48.0** and uses wire **VERSION 30** (v0.47.0 and older clients cannot
+connect). v0.48.0 removes named SSF3 characters and makes every fighter a **custom
+primary + secondary power loadout**, configurable in the SSF3 overlay and in the in-game
+Gather tab (and offline training), with the throw/melee damage ratios applied online
+too. The foot **kick** now uses its own leg POA animation; new SSF3 POA poses animate
+jabs, hooks, casts, uppercuts, electric and flame powers; and the old flat neon
+projectile/power/hit blocks are replaced by the mod's Soldat spark sprites. This builds
+on v0.47.0's concurrent **deathmatch + SSF3**, v0.46.0's gostek-pose hitboxes and 15-map
+gather pool.
 
 v0.45.0 moved the 3v3
 gather ladder to **TrueSkill** (stored per-account mean and uncertainty, displayed on the
@@ -362,10 +363,12 @@ MMR, rounds, wins, win rate and headshot rate. The DM map pool lives under
 SSF3 is a Street Fighter 3 style 1v1 fighting minigame on the gather server, available
 to signed-in players while the gather is idle. It is one of the two waiting-room
 mini-games and is joined with **JOIN SSF3** on the in-match mini-game bar or in the
-in-game Gather tab; its fighter models are Soldat gosteks. The four-fighter picker lives
-inside the SSF3 overlay itself — there is no fighter picker on the Gather pages: once
-the overlay is up, a queued player, the waiting champion and the champion during the
-result screen can choose or change fighter while not fighting. Fights run on the real
+in-game Gather tab; its fighter models are Soldat gosteks. There are no named
+characters: every player builds a **custom loadout** from a **primary special** and a
+**secondary power**. The same two rows of power chips are in the SSF3 overlay and in the
+in-game Gather tab (Esc → Settings → Gather), so the loadout can be configured before
+joining or changed while queued, as the waiting champion or between matches; fighters
+in a live match are locked. Fights run on the real
 Soldat movement: the gather server steps both fighters with the game's core soldier
 simulation on a flat enclosed core map (2x horizontal motion, 6x gravity, 4x side-jump
 lift, running, crouch/roll, prone, wall collisions and the no-fuel Soldat jet/backflip
@@ -381,11 +384,11 @@ jetting flame.
 SSF3 can also be trained **offline** from the main menu: the **SSF3** entry under
 **TRAINING** (below Customize) opens a custom-character page and **PLAY** starts a local
 practice against the idle Training Dummy on this machine alone — no server, account,
-gather queue, clan queue or rating. Instead of picking one of the four fighters, choose
-a **primary special** (Hadouken, Shoryuken, Electric Thunder or Yoga Fire) and a
-**secondary power** (Shoryuken, Hadouken, Rolling Attack or Yoga Flame); the menu shows
-each base damage, the melee/throw ratio (melee x1.0, throw x0.8), each final damage and
-the combined damage if both connect. The chosen powers are used by the local simulation
+gather queue, clan queue or rating. It uses the same **primary special** (Hadouken,
+Shoryuken, Electric Thunder or Yoga Fire) and **secondary power** (Shoryuken, Hadouken,
+Rolling Attack or Yoga Flame) loadout as online SSF3; the menu shows each base damage,
+the melee/throw ratio (melee x1.0, throw x0.8), each final damage and the combined damage
+if both connect. The chosen powers are used by the local simulation
 and the shared overlay, with the gostek's animations and projectile visuals following the
 chosen powers; the character's appearance remains a standard gostek. It runs the same
 flat core-Soldat arena, punches, foot kick, specials, powers and jet/backflip boost
@@ -410,9 +413,9 @@ as champion; the loser leaves the system and may rejoin the queue. After a 4-sec
 result screen the next queued challenger fights. If the champion leaves while waiting or
 during the result screen, the next queued player is promoted. A draw writes no rating:
 the champion stays and the challenger goes to the back of the queue (or becomes a
-spectator if the queue is full). Fighters are locked during a match; a queued player,
-the waiting champion and the champion during the result screen can change fighter with
-the overlay's fighter picker.
+spectator if the queue is full). The loadout is locked during a match; a queued player,
+the waiting champion and the champion during the result screen can change their primary
+or secondary power with the overlay's chips (or the in-game Gather tab).
 
 **Solo practice.** The waiting champion can select **PRACTICE** in the SSF3 overlay to
 fight an idle **Training Dummy** alone; the server action is `.Practice`. If SSF3 is
@@ -455,8 +458,9 @@ extra buttons) and the wheel can be bound. Defaults:
 
 The Keybinds note reads "SSF3: the same Soldat movement, faster; the jet is the Soldat
 backflip/air trigger (no fuel, no flying); any key, mouse button or wheel can be bound." The overlay's controls panel shows the
-fighter picker online (or the custom loadout offline), the two superpower inputs and the
-kick bind (the movement is Soldat's own, so it is not explained). The jet has no fuel and no bar: it is only the
+primary and secondary power rows with their damage, the two superpower inputs and the
+kick bind (or the custom loadout summary offline); the movement is Soldat's own, so it
+is not explained. The jet has no fuel and no bar: it is only the
 movement trigger. A config from v0.40 or earlier migrates its old
 mouse defaults on first load (M2 heavy becomes M4 heavy, M4 block becomes M5 block, M2
 becomes the jet) and keeps custom binds.
@@ -498,11 +502,11 @@ their feet point.
 **Movement inputs in the minigame.** Left/Right run, Jump jumps, Crouch + direction
 rolls while moving (Crouch alone stays a crouch), Prone toggles lying down, and Jet is
 the held jetpack button. These are the ordinary Soldat controls: the overlay's guide
-does not explain them and shows only the fighter picker and how to do the two
+does not explain them and shows only the power loadout and how to do the two
 superpowers.
 
-**SSF3 layer on top of movement.** Light/Heavy attacks, the foot kick, the four
-character primary specials and the secondary power work as before, as do block
+**SSF3 layer on top of movement.** Light/Heavy attacks, the foot kick, the chosen
+primary special and secondary power work as before, as do block
 (grounded only), hitstun, blockstun, combos, tech/knockback push, health, rounds,
 practice and ratings. Punches and
 powers can start and play while running, rolling, prone or airborne and never cancel the
@@ -518,30 +522,50 @@ LMB (or `J`) and Heavy is Mouse 4 (or `K`), and WASD/arrows supply the direction
 of it can be rebound in the SSF3 Keybinds section. "Forward" is toward the opponent on
 the aimed side.
 
-| Fighter | Primary special | Input | Effect |
-|---|---|---|---|
-| Ryu | Hadouken | Down, Forward + Light (LMB/J) | projectile |
-| Ken | Shoryuken | Forward, Down + Heavy (M4/K) | close uppercut |
-| Blanka | Electric Thunder | Down, Down + Light (LMB/J) | close area attack |
-| Dhalsim | Yoga Fire | Back, Down + Heavy (M4/K) | projectile; longer normal reach |
+| Primary special | Input | Kind | Base damage | Online damage | Effect |
+|---|---|---|---|---|---|
+| Hadouken | Down, Forward + Light (LMB/J) | throw | 11 | 9 | projectile |
+| Shoryuken | Forward, Down + Heavy (M4/K) | melee | 14 | 14 | close uppercut |
+| Electric Thunder | Down, Down + Light (LMB/J) | melee | 10 | 10 | close area attack |
+| Yoga Fire | Back, Down + Heavy (M4/K) | throw | 12 | 10 | projectile; longer normal reach |
 
-**Secondary powers.** Every fighter also has a second character power on the Secondary
-bind (MMB / `U` by default), with a 3-second (180-tick) cooldown tracked per fighter and
+**Secondary powers.** Every loadout also has a secondary power on the Secondary bind
+(MMB / `U` by default), with a 3-second (180-tick) cooldown tracked per fighter and
 shown in the overlay's POWER indicator (and in each frame as `secondary_cd`, 0 when
 ready). It can start while running, rolling, prone or airborne and combines with that
 movement, but not while blocking, during another attack, or in hitstun/blockstun; the
 cooldown resets to ready at the start of each round.
 
-| Fighter | Secondary (MMB/`U`) | Effect |
-|---|---|---|
-| Ryu | Shoryuken | rising uppercut, close range, high damage |
-| Ken | Hadouken | projectile |
-| Blanka | Rolling Attack | quick forward-moving hit |
-| Dhalsim | Yoga Flame | short-range flame burst |
+| Secondary (MMB/`U`) | Kind | Base damage | Online damage | Effect |
+|---|---|---|---|---|
+| Shoryuken | melee | 15 | 15 | rising uppercut, close range, high damage |
+| Hadouken | throw | 12 | 10 | projectile |
+| Rolling Attack | melee | 13 | 13 | quick forward-moving hit |
+| Yoga Flame | melee | 13 | 13 | short-range flame burst |
+
+The online and offline damage numbers are the same: throw/projectile powers use the 0.8
+ratio and melee powers the full ratio. The loadout is shown in the overlay and the
+in-game Gather tab; the server carries the chosen primary/secondary powers in the frame
+and uses them for damage, projectiles and visuals. Historical match rows still store the
+legacy gostek archetype (derived from the primary power) for compatibility, and the
+old character names are not shown in the SSF3 UI, queue or results.
+
+**Fighting animations and effects.** SSF3 uses Soldat's gostek sprite skeleton for its
+fighting poses. New SSF3 POA animations (`assets/data/anims/ssf3_*.poa`, generated by
+`scripts/ssf3_poa.py`) drive the body poses (`ssf3_jab`, `ssf3_hook`, `ssf3_cast`,
+`ssf3_upper`, `ssf3_electric`, `ssf3_flame`, `ssf3_guard`) and a dedicated **leg kick**
+animation (`ssf3_kick`) so the foot attack kicks with the leg instead of playing a punch
+pose. The old flat neon circles/rectangles for hits, blocks, projectiles and powers are
+replaced by the mod's own Soldat spark sprites (`sparks-gfx/lilfire`, `plomyk`,
+`jetfire`, `spawnspark`, `lilblood`, `stuff` and the explosion frames): pixel fireballs
+and trails for the Hadouken/Yoga Fire, sparks for Electric Thunder, flames for
+Shoryuken/Yoga Flame, and blood/spark bursts for hits and blocks.
 
 The **kick** is a separate low foot hit on its own bind (`F`/`C` by default; it uses the
 same attacking-state rules as light/heavy): 6-tick startup, 4 active, 12 recovery, 82
-reach, 7-8 damage depending on the character, and a low vertical band. It hits crouchers
+reach, 7-8 damage depending on the primary power's legacy archetype (Hadouken/Yoga
+Fire 8, Shoryuken/Electric 7), and a low vertical band. It uses the dedicated low leg
+POA kick animation. It hits crouchers
 and rolling opponents, while a jump clears it. A light hit chains into a heavy if the
 heavy is pressed as the light recovers, while the opponent is still in hitstun;
 consecutive hits during hitstun raise the combo counter, which resets when hitstun ends. Blocking cuts damage to 20% (at least 1), with
@@ -669,14 +693,14 @@ keeps nothing.
 - A player only ever receives frames from other joined players; the sender never hears
   their own voice back.
 
-The wire is **VERSION 29** (v0.47.0): v0.46.0 and older clients are incompatible and
-must update. Wire 29 changes no message layout; it is bumped because the concurrent
-mini-game behavior requires the updated client routing (v0.46.0 clients would draw the
-SSF3 overlay over a running deathmatch). Wire 28 added the 15-map gather pool, the SSF3
-Kick attack/input bit, and the primary/secondary power ids on SSF3 frames; wire 27
-widened the player name to 32 bytes (clan tag + account name on gathers); wire 26 added
-the SSF3 frame `fuel` reading and the Soldat `legs`/`legs_frame`/`body`/`body_frame`
-animation fields.
+The wire is **VERSION 30** (v0.48.0): v0.47.0 and older clients are incompatible and
+must update. Wire 30 adds `primary_power`/`secondary_power` to `SSF3_Player` and
+`Msg_SSF3_Action` (the custom loadout; `fighter` remains the legacy gostek archetype
+derived from the primary power); the frame's power fields and the rest of wire 29/28
+remain. Wire 29 changed no layout but required the concurrent-mini-game client routing;
+wire 28 added the 15-map gather pool, the SSF3 Kick attack/input bit and the frame power
+ids; wire 27 widened the player name to 32 bytes; wire 26 added the SSF3 frame `fuel`
+reading and the Soldat `legs`/`legs_frame`/`body`/`body_frame` animation fields.
 
 ## Accounts
 
@@ -922,12 +946,11 @@ and Caddy, with SQLite in the shared `sr-data` volume.
 
 ### Compatibility
 
-This release is **v0.47.0** and uses wire **VERSION 29** (`core/network/message.odin`);
-v0.46.0 and older clients (wire 28 and below) cannot join and must update; the launcher
-fetches the new release. Wire 29 has no new message fields; it requires the updated
-client that routes the deathmatch and SSF3 screens per player when both run at once.
-Wire 28's 15-map gather pool, SSF3 Kick/power fields and wire 27's 32-byte
-`network.Name` remain. Wire 26's SSF3 frame `fuel` and Soldat
+This release is **v0.48.0** and uses wire **VERSION 30** (`core/network/message.odin`);
+v0.47.0 and older clients (wire 29 and below) cannot join and must update; the launcher
+fetches the new release. Wire 30 adds the custom primary/secondary power loadout to
+`SSF3_Player` and `Msg_SSF3_Action`; the frame powers, 15-map gather pool, Kick attack
+and 32-byte `network.Name` remain. Wire 26's SSF3 frame `fuel` and Soldat
 animation fields stay, as do wire 25's `SSF3_Fighter_State.Prone`, the
 `extra` byte in `Msg_SSF3_Input` with `SSF3_INPUT_JET` and `SSF3_INPUT_PRONE`, and
 `Msg_SSF3_Frame.jetting` for jet flames stay; the earlier wire fields
@@ -1069,7 +1092,9 @@ the website's tutorial for the full default key list.
 | `apps/client/online/party.odin` | client party/queue rules, public queue line and UI state shared by the Gather pages and the in-match bar |
 | `apps/client/online/ssf3.odin` | client SSF3 state (including `practice`), fighter data (including secondary powers), roles, status, fighter-picker rules and button state |
 | `apps/client/match/gather.odin` | in-match mini-game bar (public queue state, waiting-room and deathmatch controls), dark modal map picker with pointer/numbers/1-9-0 hotkeys and decider, honour grid and post-gather stats/MVP overlays |
-| `apps/client/match/ssf3.odin` | SSF3 overlay (arcade-neon UI, whole supplied background image contained in the arena, real Soldat animation frames, jet flames, superpower visuals/sounds, fighter picker, superpower-only guide, PRACTICE/STOP PRACTICE and Training Dummy UI, gather-queue strip and chat over the fight) |
+| `apps/client/match/ssf3.odin` | SSF3 overlay (arcade-neon UI, whole supplied background image contained in the arena, real Soldat animation frames plus the custom SSF3 POA poses/kick, Soldat spark-sprite power/projectile/hit effects, jet flames, superpower sounds, primary/secondary power picker, superpower guide, PRACTICE/STOP PRACTICE and Training Dummy UI, gather-queue strip and chat over the fight) |
+| `apps/client/draw/ssf3_art.odin` | The SSF3 Soldat spark-sprite atlas (`lilfire`, `plomyk`, `jetfire`, `spawnspark`, `lilblood`, `stuff`, explosions) used for its pixel effects |
+| `scripts/ssf3_poa.py` | Generator for the custom SSF3 POA poses and the leg kick animation (`ssf3_*.poa`) |
 | `apps/client/menu/controls.odin` | Keybinds page, including the dedicated SSF3 section (ten actions: left/right/jump/crouch, jet, prone, light, heavy, block, secondary; mouse/keyboard/wheel bindable) |
 | `apps/client/hud/menus.odin` | Escape, team, weapons (including the rope boots row), kick and map menus, including the dynamic Leave deathmatch / Leave SSF3 row |
 | `apps/client/draw/preview.odin` | gostek preview poses, including SSF3's real Soldat animation frames and its fighting poses |

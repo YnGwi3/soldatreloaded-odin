@@ -75,9 +75,10 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   GATHER MENU in the waiting room, and during an active deathmatch the map/player count
   plus LEAVE/JOIN DEATHMATCH, LEAVE/JOIN PUBLIC GATHER, JOIN SSF3 and GATHER MENU; a
   pending invite shows below it. The Escape menu offers Leave deathmatch / Leave SSF3
-  (forfeit during a rated fight). SSF3's overlay has its own four-fighter picker (the only
-  place to pick a fighter), gather-queue strip and chat (`T`/`Y`/`/`); its fighters are
-  Ryu, Ken, Blanka and Dhalsim on a 2x bigger arena over the supplied Soldat map
+  (forfeit during a rated fight). SSF3 has no named characters: customize a **primary
+  special** and **secondary power** in the overlay's two chip rows or in the in-game
+  Gather tab (offline training uses the same builder); gather-queue strip and chat
+  (`T`/`Y`/`/`); the custom fighter plays on a 2x bigger arena over the supplied Soldat map
   background (`assets/data/ssf3/background.png`, 1926×686: beach huts, tree, people and
   wooden deck), shown **whole** (contained, never cropped) bottom-aligned in arcade neon
   colours with the fighter floor halfway between the old deck line and the picture bottom; always this
@@ -89,9 +90,11 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   (light/heavy) and powers are not cancelled by running, rolling, prone or being
   airborne, so movement and attacks combine; the attack keeps the gostek's current pose
   and projectiles leave from its hands (higher while airborne, lower while crouched,
-  rolling or prone). The overlay guide shows only the fighter picker and how to do the
-  selected fighter's superpowers; movement is not explained because it is Soldat's own.
-  Superpowers have dedicated arcade sounds; the melee specials have visible effects too.
+  rolling or prone). The overlay guide shows the primary/secondary power chips and how to
+  do the selected powers; movement is not explained because it is Soldat's own.
+  Superpowers have dedicated arcade sounds and visible Soldat spark-sprite effects
+  (`lilfire`, `plomyk`, `jetfire`, `spawnspark`, `lilblood`), with a dedicated leg POA
+  kick and new body POA poses for jabs, hooks, casts, uppercuts, electric and flame.
   The overlay's message log shows player chat only. It is timed and fades after five
   seconds instead of holding connection/server lines. The main menu's **SSF3** page
   (under **TRAINING**, below Customize) starts the same practice locally against the
@@ -134,8 +137,8 @@ other modes, the bonus kits, the flamer and the bows are left out. The **shurike
 secondary and the **rope** boots are in the game and enabled in gathers: the weapons
 menu's boots row switches **Boots: Jet** / **Boots: Rope**, and the shuriken secondary
 is allowed. The waiting room also has **SSF3**: a 1v1 Street Fighter 3 style fighting
-minigame with Ryu, Ken, Blanka and Dhalsim, best-of-three 60-second rounds, combos,
-primary specials and a secondary power, with mouse aim and its own **SSF3** section in
+minigame with a custom primary special + secondary power loadout (no named characters),
+best-of-three 60-second rounds, combos, mouse aim and its own **SSF3** section in
 Settings → Keybinds (WASD/arrows move, LMB light/`J`, RMB jet/`Shift`, MMB secondary/`U`,
 Mouse4 heavy/`K`, Mouse5 block/`L`, X prone). Its movement is the real Soldat movement
 on a flat arena, with 2x horizontal motion, 6x gravity and 4x side-jump lift; the jet
@@ -157,7 +160,7 @@ a gather starting cancels SSF3 and ends the deathmatch. The waiting-room mini-ga
 **JOIN PUBLIC GATHER** connects and queues you in the public gather automatically, at six
 the gather starts and the mini-game ends, the deathmatch takes 2 or more players with an
 always-visible mini-game bar (public queue strip, JOIN/LEAVE DEATHMATCH, JOIN PUBLIC
-GATHER/LEAVE QUEUE, JOIN SSF3, GATHER MENU), SSF3 keeps its own fighter picker, queue
+GATHER/LEAVE QUEUE, JOIN SSF3, GATHER MENU), SSF3 keeps its own power-chips picker, queue
 strip and chat over the overlay, the in-game **Gather** tab (Esc → Settings → Gather)
 holds the queue, friend/clan invites and mini-game toggles, and the Escape menu can
 leave either mini-game. **Voice chat** is native in the game on public and gather servers:
@@ -167,6 +170,17 @@ the lobby, waiting room and deathmatch, while in team games and active gathers o
 teammates do. Normal game sound still uses the system default output, and voice is live
 only. Gathers use the **WM-v4** weapon mod (`docs/wm-v4.weapons.ini`; the active numbers
 are `res.GATHER_WEAPONS` and `assets/weapons.ini`).
+
+In v0.48.0 (wire **VERSION 30**, so v0.47.0 and older clients must update), SSF3 drops
+the named fighters: every player picks a **primary special** and a **secondary power**
+(Hadouken/Shoryuken/Electric Thunder/Yoga Fire and Shoryuken/Hadouken/Rolling
+Attack/Yoga Flame), configured in the SSF3 overlay and the in-game Gather tab as well as
+offline training, with the melee/throw ratios (x1.0/x0.8) applied online too. The kick
+uses its own leg POA animation (`ssf3_kick`) instead of a punch pose, new SSF3 POA
+animations drive the jab, heavy, casts, uppercut, electric and flame attacks, and the
+flat neon projectile/power/hit shapes are replaced by the mod's Soldat spark sprites
+(`lilfire`, `plomyk`, `jetfire`, `spawnspark`, `lilblood`, `stuff`, explosions).
+`scripts/ssf3_poa.py` regenerates the new poses.
 
 In v0.47.0 (wire **VERSION 29**, so v0.46.0 and older clients must update), the
 waiting-room **deathmatch and SSF3 can run at the same time**: the deathmatch keeps its
@@ -349,7 +363,7 @@ shown whole and bottom-aligned to the floor. The v0.39.0 ladder reset was
 `scripts/reset-gather-stats.sh`: dry-run by default; `--apply` takes a timestamped
 backup, clears gather/deathmatch/SSF3 history and ratings, resets MMR/rated games, and
 keeps accounts, sessions, profiles, clans, friends and chat. v0.39.1, v0.40.0, v0.41.0,
-v0.42.0, v0.43.0, v0.44.0, v0.45.0, v0.46.0 and v0.47.0 need no new reset unless real data has accumulated.
+v0.42.0 through v0.48.0 need no new reset unless real data has accumulated.
 
 Profile settings are at `https://soldat.c0ns.gripe/settings/profile`; clans, friends and
 your faction are managed at `https://soldat.c0ns.gripe/social`, with clan and faction

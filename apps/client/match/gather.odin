@@ -580,7 +580,7 @@ gather_panel_input :: proc(match: ^Match) {
 				case .Leave_Queue:     online.line_gather_action(match.line, .Leave_Queue)
 				case .Join_Deathmatch: online.line_gather_action(match.line, .Join_Deathmatch)
 				case .Leave_Deathmatch: online.line_gather_action(match.line, .Leave_Deathmatch)
-				case .Join_SSF3:       ssf3_join(match, online.ssf3_fighter_pick())
+				case .Join_SSF3:       ssf3_join(match)
 				case .Gather_Menu:     match.request = Open_Settings{gather = true}
 				}
 				return

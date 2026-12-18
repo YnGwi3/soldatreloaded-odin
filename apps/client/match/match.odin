@@ -93,6 +93,8 @@ Match :: struct {
 	loadout:    sim.Loadout, // the weapons menu's picks: no primary (the fists) till one is this round; the secondary last picked, the config's till one is
 	honour_preview: draw.Preview, // the Honour screen's gosteks, loaded as it is first shown
 	honour_previewed: bool,
+	ssf3_art: draw.Ssf3_Art, // SSF3's Soldat spark sprites, loaded with the fighting screen
+	ssf3_art_loaded: bool,
 	ssf3_sfx: [2]SSF3_Sfx_Heard, // what the fighting screen heard last, for power/hit sounds
 	ssf3_offline: Ssf3_Offline, // local offline training against the Training Dummy
 	gather_honour_mode: Gather_Honour_Mode, // which pick the Honour screen is making
@@ -249,6 +251,10 @@ match_end :: proc(match: ^Match) {
 		draw.preview_destroy(&match.honour_preview)
 		match.honour_previewed = false
 		match.honour_preview = {}
+	}
+	if match.ssf3_art_loaded {
+		draw.ssf3_art_destroy(&match.ssf3_art)
+		match.ssf3_art_loaded = false
 	}
 	match.gather_honour_mode = .Honour
 	match.auto_queue = false

@@ -168,7 +168,13 @@ gtest_pump_client :: proc(c: ^GTest_Client) {
 }
 
 gtest_ssf3_action :: proc(c: ^GTest_Client, action: net.SSF3_Action_Kind, fighter: net.SSF3_Fighter = .Ryu) {
-	m := net.Msg_SSF3_Action{action = action, fighter = fighter}
+	// The old tests name a legacy fighter; send the powers that fighter had, so those
+	// moves keep testing the same specials. Custom-power tests use gtest_ssf3_powers.
+	gtest_ssf3_powers(c, action, ssf3_primary_power_of(fighter), ssf3_secondary_power_of(fighter), fighter)
+}
+
+gtest_ssf3_powers :: proc(c: ^GTest_Client, action: net.SSF3_Action_Kind, primary: net.SSF3_Primary_Power, secondary: net.SSF3_Secondary_Power, fighter: net.SSF3_Fighter = .Ryu) {
+	m := net.Msg_SSF3_Action{action = action, fighter = fighter, primary_power = primary, secondary_power = secondary}
 	net.net_send_message(c.link.peer, .SSF3_Action, net.msg_ssf3_action, &m)
 }
 

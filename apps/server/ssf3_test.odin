@@ -52,8 +52,8 @@ ssf3_test_match :: proc(sv: ^Server, f0, f1: net.SSF3_Fighter) {
 	s.active = true
 	s.phase = .Waiting
 	s.round = 1
-	s.champion = net.SSF3_Player{slot = 0, fighter = f0, name = sv.players[0].name}
-	s.challenger = net.SSF3_Player{slot = 1, fighter = f1, name = sv.players[1].name}
+	s.champion = net.SSF3_Player{slot = 0, fighter = f0, name = sv.players[0].name, primary_power = ssf3_primary_power_of(f0), secondary_power = ssf3_secondary_power_of(f0)}
+	s.challenger = net.SSF3_Player{slot = 1, fighter = f1, name = sv.players[1].name, primary_power = ssf3_primary_power_of(f1), secondary_power = ssf3_secondary_power_of(f1)}
 	ssf3_clear_result(s)
 	ssf3_begin_match(sv)
 	s.timer = 1
@@ -75,7 +75,7 @@ ssf3_test_lobby :: proc(sv: ^Server, champion: game.Soldier_Id, fighter: net.SSF
 	s.active = true
 	s.phase = .Waiting
 	s.round = 1
-	s.champion = net.SSF3_Player{slot = u8(champion), fighter = fighter, name = sv.players[champion].name}
+	s.champion = net.SSF3_Player{slot = u8(champion), fighter = fighter, name = sv.players[champion].name, primary_power = ssf3_primary_power_of(fighter), secondary_power = ssf3_secondary_power_of(fighter)}
 	s.challenger = ssf3_player_empty()
 	for i in 0 ..< SSF3_QUEUE_MAX do s.queue[i] = ssf3_player_empty()
 	ssf3_clear_result(s)
@@ -306,7 +306,7 @@ ssf3_sim_specials :: proc(t: ^testing.T) {
 	testing.expect(t, spawned, "Hadouken spawns a projectile")
 	testing.expect(t, projectile_frame_ok, "the frame carries the projectile")
 	testing.expect(t, hit, "Hadouken hits")
-	testing.expect_value(t, s.fighters[1].health, i32(89)) // 100 - 11
+	testing.expect_value(t, s.fighters[1].health, i32(91)) // 100 - 9 (Hadouken 11 x 0.8)
 	testing.expect_value(t, s.projectiles[0].active, false)
 
 	// Ken: Forward, Down + Heavy -> Shoryuken (14) in close range.
@@ -333,7 +333,7 @@ ssf3_sim_specials :: proc(t: ^testing.T) {
 	}
 	testing.expect_value(t, s.fighters[1].health, i32(90)) // 100 - 10
 
-	// Dhalsim: Back, Down + Heavy -> Yoga Fire projectile (12); he has the longest reach.
+	// Dhalsim: Back, Down + Heavy -> Yoga Fire projectile (12 base, 10 after the throw ratio); he has the longest reach.
 	ssf3_test_match(sv, .Dhalsim, .Ryu)
 	ssf3_test_step(sv, net.SSF3_INPUT_LEFT, 0, 0, 0) // back (facing right)
 	ssf3_test_step(sv, net.SSF3_INPUT_DOWN, net.SSF3_INPUT_HEAVY, 0, 0)
@@ -352,7 +352,7 @@ ssf3_sim_specials :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, spawned, "Yoga Fire spawns a projectile")
 	testing.expect(t, hit, "Yoga Fire reaches across the stage")
-	testing.expect_value(t, s.fighters[1].health, i32(88)) // 100 - 12
+	testing.expect_value(t, s.fighters[1].health, i32(90)) // 100 - 10 (Yoga Fire 12 x 0.8)
 	testing.expect(t, ssf3_reach(.Dhalsim) > ssf3_reach(.Ryu), "Dhalsim has longer normal reach")
 
 	// The special inputs are forgiving in real play: Ken works with the directions in
@@ -599,8 +599,8 @@ ssf3_sim_forfeit_and_empty :: proc(t: ^testing.T) {
 	s.active = true
 	s.phase = .Waiting
 	s.round = 1
-	s.champion = net.SSF3_Player{slot = 0, fighter = .Ryu, name = sv.players[0].name}
-	s.challenger = net.SSF3_Player{slot = 1, fighter = .Ken, name = sv.players[1].name}
+	s.champion = net.SSF3_Player{slot = 0, fighter = .Ryu, name = sv.players[0].name, primary_power = .Hadouken, secondary_power = .Shoryuken}
+	s.challenger = net.SSF3_Player{slot = 1, fighter = .Ken, name = sv.players[1].name, primary_power = .Shoryuken, secondary_power = .Hadouken}
 	ssf3_clear_result(s)
 	ssf3_begin_match(sv)
 	testing.expect_value(t, s.phase, net.SSF3_Phase.Countdown)
@@ -626,12 +626,12 @@ ssf3_sim_queue_cap :: proc(t: ^testing.T) {
 	s := &sv.gather.ssf3
 	testing.expect_value(t, s.phase, net.SSF3_Phase.Fighting)
 	for i in 2 ..< 10 {
-		ssf3_join(sv, game.Soldier_Id(i), .Ryu)
+		ssf3_join(sv, game.Soldier_Id(i), ssf3_primary_power_of(.Ryu), ssf3_secondary_power_of(.Ryu))
 	}
 	testing.expect_value(t, s.queue_count, SSF3_QUEUE_MAX)
 	testing.expect_value(t, s.queue[0].slot, u8(2))
 	testing.expect_value(t, s.queue[7].slot, u8(9))
-	ssf3_join(sv, game.Soldier_Id(10), .Ken) // the ninth challenger
+	ssf3_join(sv, game.Soldier_Id(10), ssf3_primary_power_of(.Ken), ssf3_secondary_power_of(.Ken)) // the ninth challenger
 	testing.expect_value(t, s.queue_count, SSF3_QUEUE_MAX)
 	testing.expect_value(t, s.queue[7].slot, u8(9))
 	testing.expect(t, !ssf3_is_participant(s, 10), "the ninth challenger is not in SSF3")
@@ -943,7 +943,7 @@ ssf3_sim_special_cancels_roll :: proc(t: ^testing.T) {
 		if s.fighters[1].health < 100 do break
 		ssf3_test_step(sv, 0, 0, 0, 0)
 	}
-	testing.expect_value(t, s.fighters[1].health, i32(89)) // Hadouken 11
+	testing.expect_value(t, s.fighters[1].health, i32(91)) // Hadouken 9 (11 x 0.8)
 
 	// Blanka: run right, S + Right into a roll, then Down, Down + Light cancels it.
 	ssf3_test_match(sv, .Blanka, .Ryu)
@@ -1038,14 +1038,14 @@ ssf3_sim_practice :: proc(t: ^testing.T) {
 
 	// A non-champion cannot start practice from the waiting room.
 	ssf3_test_lobby(sv, 0, .Ryu)
-	ssf3_practice_action(sv, 1, .Ken)
+	ssf3_practice_action(sv, 1, ssf3_primary_power_of(.Ken), ssf3_secondary_power_of(.Ken))
 	testing.expect(t, !s.practice && s.phase == .Waiting && s.active, "a non-champion can't start practice")
 	testing.expect_value(t, s.champion.slot, u8(0))
 	testing.expect_value(t, s.challenger.slot, u8(SSF3_NO_SLOT))
 	testing.expect_value(t, s.challenger.name.length, u8(0))
 
 	// The waiting champion starts practice: dummy challenger, countdown, no rounds/result.
-	ssf3_practice_action(sv, 0, .Ryu)
+	ssf3_practice_action(sv, 0, ssf3_primary_power_of(.Ryu), ssf3_secondary_power_of(.Ryu))
 	testing.expect(t, s.practice, "the waiting champion starts practice")
 	testing.expect_value(t, s.phase, net.SSF3_Phase.Countdown)
 	testing.expect_value(t, s.champion.slot, u8(0))
@@ -1065,11 +1065,11 @@ ssf3_sim_practice :: proc(t: ^testing.T) {
 	testing.expect_value(t, utils.short_string_text(&st.challenger.name), SSF3_DUMMY_NAME)
 
 	// Non-champion cannot toggle/stop practice either.
-	ssf3_practice_action(sv, 1, .Ken)
+	ssf3_practice_action(sv, 1, ssf3_primary_power_of(.Ken), ssf3_secondary_power_of(.Ken))
 	testing.expect(t, s.practice && s.phase == .Countdown && s.champion.slot == 0, "a non-champion can't stop practice")
 
 	// Champion may switch fighter during the practice countdown; the live fighter follows.
-	ssf3_select_fighter(sv, 0, .Ken)
+	ssf3_select_powers(sv, 0, .Shoryuken, .Hadouken)
 	testing.expect_value(t, s.champion.fighter, net.SSF3_Fighter.Ken)
 	testing.expect_value(t, s.fighters[0].character, net.SSF3_Fighter.Ken)
 	fr := ssf3_frame_of(sv)
@@ -1124,7 +1124,7 @@ ssf3_sim_practice :: proc(t: ^testing.T) {
 	s.fighters[1].x = 1450.0
 	ssf3_test_step(sv, 0, net.SSF3_INPUT_LIGHT, 0, 0)
 	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Light)
-	ssf3_select_fighter(sv, 0, .Blanka)
+	ssf3_select_powers(sv, 0, .Electric_Thunder, .Rolling_Attack)
 	testing.expect_value(t, s.champion.fighter, net.SSF3_Fighter.Blanka)
 	testing.expect_value(t, s.fighters[0].character, net.SSF3_Fighter.Blanka)
 	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.None)
@@ -1177,7 +1177,7 @@ ssf3_sim_practice :: proc(t: ^testing.T) {
 	testing.expect_value(t, s.challenger_rounds, u8(0))
 
 	// .Practice again stops it: champion waits alone, dummy and rounds cleared.
-	ssf3_practice_action(sv, 0, .Ryu)
+	ssf3_practice_action(sv, 0, ssf3_primary_power_of(.Ryu), ssf3_secondary_power_of(.Ryu))
 	testing.expect(t, !s.practice && s.phase == .Waiting, "the champion's second .Practice stops practice")
 	testing.expect_value(t, s.champion.slot, u8(0))
 	testing.expect_value(t, s.champion.fighter, net.SSF3_Fighter.Blanka)
@@ -1191,10 +1191,10 @@ ssf3_sim_practice :: proc(t: ^testing.T) {
 
 	// A real challenger joining during practice ends it and starts a normal rated match;
 	// the champion's switched fighter is kept.
-	ssf3_practice_action(sv, 0, .Ryu)
+	ssf3_practice_action(sv, 0, ssf3_primary_power_of(.Ryu), ssf3_secondary_power_of(.Ryu))
 	testing.expect(t, s.practice && s.phase == .Countdown, "practice started again")
 	testing.expect_value(t, s.champion.fighter, net.SSF3_Fighter.Blanka) // action fighter ignored for the waiting champion
-	ssf3_join(sv, 1, .Ken)
+	ssf3_join(sv, 1, ssf3_primary_power_of(.Ken), ssf3_secondary_power_of(.Ken))
 	testing.expect(t, !s.practice, "a real challenger ends practice")
 	testing.expect_value(t, s.phase, net.SSF3_Phase.Countdown)
 	testing.expect_value(t, s.champion.slot, u8(0))
@@ -1217,14 +1217,14 @@ ssf3_sim_practice :: proc(t: ^testing.T) {
 	testing.expect_value(t, s.practice, false)
 	testing.expect_value(t, s.timer, u16(SSF3_ROUND_SECONDS * game.TICK_RATE - 1))
 	// Neither the champion nor the challenger can start practice during a rated match.
-	ssf3_practice_action(sv, 0, .Ryu)
-	ssf3_practice_action(sv, 1, .Ryu)
+	ssf3_practice_action(sv, 0, ssf3_primary_power_of(.Ryu), ssf3_secondary_power_of(.Ryu))
+	ssf3_practice_action(sv, 1, ssf3_primary_power_of(.Ryu), ssf3_secondary_power_of(.Ryu))
 	testing.expect(t, !s.practice && s.phase == .Fighting && s.champion.slot == 0 && s.challenger.slot == 1, "practice is unavailable during a rated match")
 
 	// Champion .Leave during practice leaves SSF3 normally: no dummy forfeit, no result,
 	// no rating state; the lobby goes inactive and the idle deathmatch can restart.
 	ssf3_test_lobby(sv, 0, .Ryu)
-	ssf3_practice_action(sv, 0, .Ryu)
+	ssf3_practice_action(sv, 0, ssf3_primary_power_of(.Ryu), ssf3_secondary_power_of(.Ryu))
 	s.timer = 1
 	ssf3_tick(sv)
 	ssf3_leave(sv, 0)
@@ -1242,9 +1242,9 @@ ssf3_sim_practice :: proc(t: ^testing.T) {
 	// Champion disconnecting during practice promotes the queued challenger instead:
 	// still no forfeit, dummy win or practice left behind.
 	ssf3_test_lobby(sv, 0, .Ryu)
-	s.queue[0] = net.SSF3_Player{slot = 1, fighter = .Ken, name = sv.players[1].name}
+	s.queue[0] = net.SSF3_Player{slot = 1, fighter = .Ken, name = sv.players[1].name, primary_power = .Shoryuken, secondary_power = .Hadouken}
 	s.queue_count = 1
-	ssf3_practice_action(sv, 0, .Ryu)
+	ssf3_practice_action(sv, 0, ssf3_primary_power_of(.Ryu), ssf3_secondary_power_of(.Ryu))
 	s.timer = 1
 	ssf3_tick(sv)
 	ssf3_player_left(sv, 0)
@@ -1268,7 +1268,7 @@ ssf3_sim_practice :: proc(t: ^testing.T) {
 	s.challenger = ssf3_player_empty()
 	for i in 0 ..< SSF3_QUEUE_MAX do s.queue[i] = ssf3_player_empty()
 	ssf3_clear_result(s)
-	ssf3_practice_action(sv, 1, .Ken)
+	ssf3_practice_action(sv, 1, ssf3_primary_power_of(.Ken), ssf3_secondary_power_of(.Ken))
 	testing.expect(t, s.active && s.practice, "a sender becomes champion and starts practice when there was none")
 	testing.expect_value(t, s.phase, net.SSF3_Phase.Countdown)
 	testing.expect_value(t, s.champion.slot, u8(1))
@@ -1339,7 +1339,7 @@ ssf3_sim_secondary :: proc(t: ^testing.T) {
 		if s.fighters[1].health < 100 do break
 	}
 	testing.expect(t, proj_seen, "Ken's second power is a Hadouken projectile")
-	testing.expect_value(t, s.fighters[1].health, i32(88)) // 100 - 12
+	testing.expect_value(t, s.fighters[1].health, i32(90)) // 100 - 10 (Hadouken 12 x 0.8)
 
 	// Blanka: Rolling Attack, 13 damage, moves forward into its ~85 range.
 	ssf3_test_match(sv, .Blanka, .Ryu)
@@ -1740,8 +1740,8 @@ ssf3_lobby_queue_match_mmr :: proc(t: ^testing.T) {
 	testing.expect_value(t, sv.gather.ssf3.queue[1].fighter, net.SSF3_Fighter.Dhalsim)
 	testing.expect_value(t, p5.ssf3_state.queue_count, u8(2))
 
-	// Fighter selection: a queue member may change; a fighter in the match may not; a
-	// spectator can't pick yet.
+	// Power selection: a queue member may change loadout; fighters in the match may not;
+	// a spectator can't pick yet.
 	gtest_ssf3_action(p3, .Select_Fighter, .Dhalsim)
 	gtest_pump(sv, live[:], 6)
 	testing.expect_value(t, sv.gather.ssf3.queue[0].fighter, net.SSF3_Fighter.Dhalsim)
@@ -1750,11 +1750,11 @@ ssf3_lobby_queue_match_mmr :: proc(t: ^testing.T) {
 	gtest_pump(sv, live[:], 6)
 	testing.expect_value(t, sv.gather.ssf3.challenger.fighter, net.SSF3_Fighter.Ken)
 	testing.expect_value(t, sv.gather.ssf3.champion.fighter, net.SSF3_Fighter.Ryu)
-	testing.expect(t, gtest_chat_text_has(p2, "can't change fighter during a match"), "the challenger can't switch mid-match")
-	testing.expect(t, gtest_chat_text_has(p1, "can't change fighter during a match"), "the champion can't switch mid-match")
+	testing.expect(t, gtest_chat_text_has(p2, "can't change powers during a match"), "the challenger can't switch loadout mid-match")
+	testing.expect(t, gtest_chat_text_has(p1, "can't change powers during a match"), "the champion can't switch loadout mid-match")
 	gtest_ssf3_action(p5, .Select_Fighter, .Ken)
 	gtest_pump(sv, live[:], 6)
-	testing.expect(t, gtest_chat_text_has(p5, "Choose a fighter when you join SSF3."), "a spectator can't pick a fighter")
+	testing.expect(t, gtest_chat_text_has(p5, "Choose your powers when you join SSF3."), "a spectator can't pick powers")
 	// Input is accepted only from the two fighters.
 	gtest_ssf3_input(p1, net.SSF3_INPUT_RIGHT, 0)
 	gtest_ssf3_input(p2, net.SSF3_INPUT_LEFT, net.SSF3_INPUT_BLOCK)
@@ -2394,7 +2394,7 @@ ssf3_sim_jet_prone_no_fuel :: proc(t: ^testing.T) {
 	// Practice: the champion moves and jumps against the Training Dummy; the dummy stays
 	// idle, untouched, and the practice clock stays full.
 	ssf3_test_lobby(sv, 0, .Ryu)
-	ssf3_practice_action(sv, 0, .Ryu)
+	ssf3_practice_action(sv, 0, ssf3_primary_power_of(.Ryu), ssf3_secondary_power_of(.Ryu))
 	s.timer = 1
 	ssf3_tick(sv)
 	testing.expect(t, s.practice && s.phase == .Fighting, "practice is fighting")
@@ -2639,4 +2639,71 @@ ssf3_and_deathmatch_concurrent_round_rotation :: proc(t: ^testing.T) {
 	matches, _, matches_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM ssf3_matches", nil)
 	testing.expect(t, matches_ok)
 	testing.expect_value(t, matches, i64(0)) // the SSF3 match is still unfinished
+}
+
+// Online SSF3 now uses the chosen primary and secondary powers rather than a named
+// character: the frame carries the loadout, the melee/throw ratios apply, and the
+// legacy gostek archetype (and DB history) follows the primary power.
+@(test)
+ssf3_sim_custom_power_loadout :: proc(t: ^testing.T) {
+	sv := ssf3_test_server()
+	defer ssf3_test_release(sv)
+	s := &sv.gather.ssf3
+	s^ = {}
+	s.active = true
+	s.phase = .Waiting
+	s.round = 1
+	s.champion = net.SSF3_Player{slot = 0, fighter = .Ken, name = sv.players[0].name, primary_power = .Shoryuken, secondary_power = .Yoga_Flame}
+	s.challenger = net.SSF3_Player{slot = 1, fighter = .Ryu, name = sv.players[1].name, primary_power = .Hadouken, secondary_power = .Rolling_Attack}
+	ssf3_clear_result(s)
+	ssf3_begin_match(sv)
+	s.timer = 1
+	ssf3_tick(sv)
+	f := ssf3_frame_of(sv)
+	testing.expect_value(t, f.fighters[0].primary_power, net.SSF3_Primary_Power.Shoryuken)
+	testing.expect_value(t, f.fighters[0].secondary_power, net.SSF3_Secondary_Power.Yoga_Flame)
+	testing.expect_value(t, f.fighters[1].primary_power, net.SSF3_Primary_Power.Hadouken)
+	testing.expect_value(t, f.fighters[1].secondary_power, net.SSF3_Secondary_Power.Rolling_Attack)
+	testing.expect_value(t, s.champion.fighter, net.SSF3_Fighter.Ken) // legacy archetype follows primary
+	testing.expect_value(t, s.challenger.fighter, net.SSF3_Fighter.Ryu)
+
+	// P1's secondary Yoga Flame (melee, 13 damage) hits P2 at 450.
+	ssf3_test_ready_pair(s)
+	ssf3_test_step(sv, 0, net.SSF3_INPUT_SECONDARY, 0, 0)
+	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Secondary)
+	for _ in 0 ..< 25 {
+		if s.fighters[1].health < 100 do break
+		ssf3_test_step(sv, 0, 0, 0, 0)
+	}
+	testing.expect_value(t, s.fighters[1].health, i32(87))
+
+	// P2's primary Hadouken (throw, 11 base -> 9) hits P1 from 600.
+	ssf3_test_ready_pair(s)
+	s.fighters[1].x = 600.0
+	ssf3_test_step(sv, 0, 0, net.SSF3_INPUT_DOWN, 0)
+	ssf3_test_step(sv, 0, 0, net.SSF3_INPUT_LEFT, net.SSF3_INPUT_LIGHT)
+	testing.expect_value(t, s.fighters[1].attack, net.SSF3_Attack.Special)
+	for _ in 0 ..< 80 {
+		if s.fighters[0].health < 100 do break
+		ssf3_test_step(sv, 0, 0, 0, 0)
+	}
+	testing.expect_value(t, s.fighters[0].health, i32(91))
+}
+
+// Choosing a loadout updates a queued player's powers and legacy archetype; a live
+// fighter's selection is refused.
+@(test)
+ssf3_custom_power_selection :: proc(t: ^testing.T) {
+	sv := ssf3_test_server()
+	defer ssf3_test_release(sv)
+	sv.players[2].joined = true
+	utils.short_string_set(&sv.players[2].name, "P3")
+	s := &sv.gather.ssf3
+	ssf3_test_lobby(sv, 0, .Ryu)
+	s.queue[0] = ssf3_player_of(sv, 2, .Hadouken, .Shoryuken)
+	s.queue_count = 1
+	ssf3_select_powers(sv, 2, .Yoga_Fire, .Rolling_Attack)
+	testing.expect_value(t, s.queue[0].primary_power, net.SSF3_Primary_Power.Yoga_Fire)
+	testing.expect_value(t, s.queue[0].secondary_power, net.SSF3_Secondary_Power.Rolling_Attack)
+	testing.expect_value(t, s.queue[0].fighter, net.SSF3_Fighter.Dhalsim)
 }
