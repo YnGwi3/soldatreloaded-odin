@@ -63,7 +63,7 @@
           <div><dt>Headshot hits / rate</dt><dd>{{$p.Stats.Headshots}} / {{pct $p.Stats.HeadshotRatio}}</dd></div>
           <div><dt>Damage dealt / taken</dt><dd>{{$p.Stats.DamageDealt}} / {{$p.Stats.DamageTaken}}</dd></div>
           <div><dt>Flag grabs / returns / drops / throws</dt><dd>{{$p.Stats.FlagGrabs}} / {{$p.Stats.FlagReturns}} / {{$p.Stats.FlagDrops}} / {{$p.Stats.FlagThrows}}</dd></div>
-          <div><dt>Shot accuracy</dt><dd>{{pct $p.Stats.Accuracy}}</dd></div>
+          <div><dt>Shot accuracy</dt><dd>{{if $p.Stats.ShotsFired}}{{pct $p.Stats.Accuracy}}{{else}}—{{end}}</dd></div>
         </dl>
       </section>
     </div>
@@ -98,7 +98,7 @@
         <article class="metric">
           <span>Rounds played</span>
           <b>{{$p.Deathmatch.Rounds}}</b>
-          <small>{{$p.Deathmatch.Kills}} kills · {{$p.Deathmatch.Deaths}} deaths · {{pct $p.Deathmatch.Accuracy}} shot accuracy</small>
+          <small>{{$p.Deathmatch.Kills}} kills · {{$p.Deathmatch.Deaths}} deaths · {{if $p.Deathmatch.ShotsFired}}{{pct $p.Deathmatch.Accuracy}}{{else}}—{{end}} shot accuracy</small>
         </article>
         <article class="metric">
           <span>Rounds won</span>

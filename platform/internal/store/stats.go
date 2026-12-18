@@ -125,6 +125,17 @@ func ratio(numerator, denominator int) float64 {
 	return float64(numerator) / float64(denominator)
 }
 
+func accuracy(hits, fired int) float64 {
+	if fired <= 0 {
+		return 0
+	}
+	value := float64(hits) / float64(fired)
+	if value > 1 {
+		return 1
+	}
+	return value
+}
+
 func (s *Store) StatsFor(ctx context.Context, accountID int64) (Stats, error) {
 	var st Stats
 	if err := s.db.QueryRowContext(ctx, `
@@ -166,10 +177,7 @@ func (s *Store) StatsFor(ctx context.Context, accountID int64) (Stats, error) {
 	st.DamageRatio = ratio(st.DamageDealt, st.DamageTaken)
 	st.HeadshotRatio = ratio(st.Headshots, st.ShotsHit)
 	st.CapsPerMap = ratio(st.Captures, st.MapsPlayed)
-	st.Accuracy = ratio(st.ShotsHit, st.ShotsFired)
-	if st.Accuracy > 1 {
-		st.Accuracy = 1
-	}
+	st.Accuracy = accuracy(st.ShotsHit, st.ShotsFired)
 	return st, nil
 }
 
@@ -194,10 +202,7 @@ func (s *Store) DeathmatchStatsFor(ctx context.Context, accountID int64) (Deathm
 	st.KDRatio = ratio(st.Kills, st.Deaths)
 	st.WinRate = ratio(st.Wins, st.Rounds)
 	st.DamageRatio = ratio(st.DamageDealt, st.DamageTaken)
-	st.Accuracy = ratio(st.ShotsHit, st.ShotsFired)
-	if st.Accuracy > 1 {
-		st.Accuracy = 1
-	}
+	st.Accuracy = accuracy(st.ShotsHit, st.ShotsFired)
 	st.HeadshotRatio = ratio(st.Headshots, st.ShotsHit)
 	if st.Rounds > 0 {
 		if err := s.db.QueryRowContext(ctx, `

@@ -56,8 +56,8 @@
             <td class="num">{{$e.Stats.FlagReturns}}</td>
             <td class="num">{{$e.Stats.FlagDrops}}</td>
             <td class="num">{{$e.Stats.FlagThrows}}</td>
-            <td class="num">{{pct $e.Stats.HeadshotRatio}}</td>
-            <td class="num">{{pct $e.Stats.Accuracy}}</td>
+            <td class="num">{{if $e.Stats.ShotsHit}}{{pct $e.Stats.HeadshotRatio}}{{else}}—{{end}}</td>
+            <td class="num">{{if $e.Stats.ShotsFired}}{{pct $e.Stats.Accuracy}}{{else}}—{{end}}</td>
             <td class="num">{{$e.Account.Honour}}/{{$e.Account.Dishonour}}</td>
             <td class="num">{{$e.Account.HonourScore}}</td>
           </tr>
