@@ -31,14 +31,14 @@ WEATHER_DROPS :: 8
 
 // The last tick's sparks: what it did, then what the world now holds.
 @(private = "package")
-sparks_burst :: proc(sparks: ^Sparks, game: ^sim.Game) {
+sparks_burst :: proc(sparks: ^Sparks, game: ^sim.Game, art: ^Art, offsets: ^[sim.MAX_PLAYERS]utils.Vec2, before: ^Snapshot) {
 	for event in sa.slice(&game.output.events) {
 		sparks_event(sparks, game, event)
 	}
 	for ruling in sa.slice(&game.output.rulings) {
 		if respawn, is_respawn := ruling.(sim.Respawn); is_respawn do spawn_spark(sparks, game, respawn)
 	}
-	jets_burn(sparks, game)
+	jets_burn(sparks, game, art, offsets, before)
 	rockets_smoke(sparks, game)
 	reloads_drop(sparks, game)
 	corpses_bleed(sparks, game)
@@ -244,13 +244,16 @@ spawn_spark :: proc(sparks: ^Sparks, game: ^sim.Game, respawn: sim.Respawn) {
 
 // From each foot, back along the shin, a flame in the jet's colour now and then, and
 // smoke now and then (SpriteEffects.pas JetEffects). On the lowest drawn point of the
-// foot; in the horizontal superman jet it is nudged two units horizontally toward the
-// foot, away from the knee.
+// foot; in the horizontal superman jet it is nudged back from the soldier's facing,
+// behind the boot.
 @(private = "file")
-JET_SUPERMAN_STEP :: f32(6)
+JET_SUPERMAN_BACK :: f32(4)
 
 @(private = "file")
-jets_burn :: proc(sparks: ^Sparks, game: ^sim.Game) {
+JET_SUPERMAN_UP :: f32(9)
+
+@(private = "file")
+jets_burn :: proc(sparks: ^Sparks, game: ^sim.Game, art: ^Art, offsets: ^[sim.MAX_PLAYERS]utils.Vec2, before: ^Snapshot) {
 	// each foot, its toe, and the leg it flames back along: from its knee up to its hip
 	legs := [2]struct {
 		foot, toe, knee, hip: int,
@@ -261,19 +264,68 @@ jets_burn :: proc(sparks: ^Sparks, game: ^sim.Game) {
 		jet := soldier.player.look.jet
 		jet.a = 255
 		mode := air_mode(&soldier)
+		old_joints := sim.Joints{}
+		has_old_joints := false
+		if before != nil {
+			previous := &before.soldiers[id]
+			if previous.active && previous.vitals.life == soldier.vitals.life && previous.vitals.dead == soldier.vitals.dead {
+				old_joints = sim.soldier_pose(game.resources.animations, previous, previous.body.pos)
+				if art != nil {
+					tick := game.world.tick
+					if tick > 0 do tick -= 1
+					old_joints = visual_soldier_pose(
+						game.resources.animations,
+						art.air_animations,
+						previous,
+						previous.body.pos,
+						tick,
+						&art.air_transitions[id],
+						&art.air_tuning,
+						art.air_styles,
+					)
+				}
+				if offsets != nil {
+					for &joint in old_joints do joint += offsets[id]
+				}
+				has_old_joints = true
+			}
+		}
+		backflip := soldier.pose.legs.id == .Roll_Back && soldier.pose.body.id == .Roll_Back
+		prone_superman := soldier.controls.stance == .Prone && !soldier.body.on_ground && !backflip
+		falling_straight := mode == 4 && soldier.controls.stance != .Prone &&
+			soldier.body.velocity.y > math.abs(soldier.body.velocity.x)
+		superman_pose := !backflip && (prone_superman || falling_straight)
 		for leg in legs {
 			foot, toe := joints[leg.foot - 1], joints[leg.toe - 1]
 			sole := foot if foot.y > toe.y else toe
 			at := sole + {-1, 0}
+			old_at := at
+			if has_old_joints {
+				old_foot, old_toe := old_joints[leg.foot - 1], old_joints[leg.toe - 1]
+				old_sole := old_foot if old_foot.y > old_toe.y else old_toe
+				old_at = old_sole + {-1, 0}
+			}
 			// The horizontal jet (the superman pose) tucks the legs: move the flame
-			// horizontally toward the foot, not lower.
-			if mode == 2 || mode == 3 {
-				if toe.x >= joints[leg.knee - 1].x do at.x += JET_SUPERMAN_STEP
-				else do at.x -= JET_SUPERMAN_STEP
+			// back from the soldier's facing, behind the boot.
+			if superman_pose {
+				at.x -= f32(soldier.body.direction) * JET_SUPERMAN_BACK
+				at.y -= JET_SUPERMAN_UP
+				old_at.x -= f32(soldier.body.direction) * JET_SUPERMAN_BACK
+				old_at.y -= JET_SUPERMAN_UP
 			}
 			back := utils.normalize(joints[leg.hip - 1] - joints[leg.knee - 1]) * -0.5
-			if below(sparks, 8) == 0 do spark_add(sparks, .Smoke, at, soldier.body.velocity, 75)
-			if below(sparks, 7) == 0 do spark_add(sparks, .Jet_Fire, at, back, 40, jet)
+			if below(sparks, 8) == 0 {
+				if smoke := spark_add(sparks, .Smoke, at, soldier.body.velocity, 75); smoke != nil && has_old_joints {
+					smoke.old_pos = old_at
+					smoke.keep_old_pos_once = true
+				}
+			}
+			if below(sparks, 7) == 0 {
+				if fire := spark_add(sparks, .Jet_Fire, at, back, 40, jet); fire != nil && has_old_joints {
+					fire.old_pos = old_at
+					fire.keep_old_pos_once = true
+				}
+			}
 		}
 	}
 }

@@ -59,6 +59,7 @@ Spark :: struct {
 	// where it was and how long it had to live a tick ago, for the frames between ticks
 	old_pos:   utils.Vec2,
 	old_life:  f32,
+	keep_old_pos_once: bool,
 	color:     utils.Rgba, // the spawn spark's shirt, the jet flame's colour
 	weapon:    res.Weapon, // a casing's or a clip's
 	piece:     u8,         // a clod's, of the four
@@ -212,11 +213,11 @@ sparks_init :: proc(sparks: ^Sparks) {
 // they made. A standing round's sparks, paused or ended, hang where they are, silent,
 // and none are made, a held jet's flames among them (UpdateFrame's MapChangeCounter).
 // Those made off a soldier come off it as `art` draws it, moved by `offsets` online.
-sparks_tick :: proc(sparks: ^Sparks, game: ^sim.Game, art: ^Art = nil, offsets: ^[sim.MAX_PLAYERS]utils.Vec2 = nil) {
+sparks_tick :: proc(sparks: ^Sparks, game: ^sim.Game, art: ^Art = nil, offsets: ^[sim.MAX_PLAYERS]utils.Vec2 = nil, before: ^Snapshot = nil) {
 	sa.clear(&sparks.noises)
 	if sim.round_standing(&game.round) do return
 	for id in 0 ..< sim.MAX_PLAYERS do sparks.shift[id] = soldier_shift(art, game, id, offsets[id] if offsets != nil else {})
-	sparks_burst(sparks, game)
+	sparks_burst(sparks, game, art, offsets, before)
 	for &spark in sparks.pool {
 		if spark.kind != .None do spark_step(sparks, &spark, game.world.polymap)
 	}
@@ -241,7 +242,8 @@ spark_add :: proc(sparks: ^Sparks, kind: Spark_Kind, pos, vel: utils.Vec2, life:
 
 @(private = "file")
 spark_step :: proc(sparks: ^Sparks, spark: ^Spark, polymap: ^res.Poly_Map) {
-	spark.old_pos = spark.pos
+	if !spark.keep_old_pos_once do spark.old_pos = spark.pos
+	spark.keep_old_pos_once = false
 	spark.old_life = spark.life
 	if spark_moves(spark.kind) {
 		spark.vel.y += SPARK_GRAVITY
