@@ -97,9 +97,11 @@ tag runs `.github/workflows/release.yml`, each step only if the one before succe
    icon, as `.github/discord-notify.jq` makes it. Not for a pre-release. It can be run by
    hand from the Actions tab, or with `gh workflow run`, to announce a release again, or
    with notes and a title of its own.
-5. **itch**: `itch.yml` pushes the game to itch.io (below). Not for a pre-release.
-
 ### itch.io
+
+The itch push is not part of releases at the moment (the `BUTLER_API_KEY` secret is
+missing, so the job fails; it was removed from `release.yml`). The `itch.yml` workflow
+still exists for a manual push once the secret is set.
 
 The game is on itch.io too, at https://soldatreloaded.itch.io/soldat-reloaded (the
 `ITCH_GAME` in `itch.yml`), for players who install it with the itch app, which keeps
@@ -110,9 +112,8 @@ to the channel `windows` or `linux`, as the release's version. The server isn't 
 itch.io.
 
 It needs an API key of the page's account (https://itch.io/user/settings/api-keys) as
-the repository's secret `BUTLER_API_KEY` (Settings → Secrets and variables → Actions);
-without it, the itch job fails and the rest of the release stands. Every release goes
-up with the rest. To push one that is out already:
+the repository's secret `BUTLER_API_KEY` (Settings → Secrets and variables → Actions).
+To push a release by hand:
 
 ```bash
 gh workflow run itch.yml -f tag=v0.25.0
