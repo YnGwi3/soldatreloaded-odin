@@ -110,9 +110,9 @@ client_config_round_trip :: proc(t: ^testing.T) {
 	graphics, _ := json.marshal(config.graphics, allocator = context.temp_allocator)
 	testing.expect(t, again.player == config.player && string(graphics_again) == string(graphics) && again.interface == config.interface, "its settings as they were")
 	testing.expect(t, len(again.binds) == len(config.binds) && again.binds["alt+q"] == "say_team Cover me!" && again.binds["mouse1"] == "+fire", "and its binds")
-	testing.expect(t, len(again.ssf3_binds) == len(config.ssf3_binds) && len(again.ssf3_binds) == 19, "its SSF3 keys kept whole")
+	testing.expect(t, len(again.ssf3_binds) == len(config.ssf3_binds) && len(again.ssf3_binds) == 21, "its SSF3 keys kept whole")
 	testing.expect(t, again.ssf3_binds["mouse1"] == "+ssf3_light" && again.ssf3_binds["mouse2"] == "+ssf3_jet" && again.ssf3_binds["mouse3"] == "+ssf3_secondary" && again.ssf3_binds["mouse4"] == "+ssf3_heavy" && again.ssf3_binds["mouse5"] == "+ssf3_block", "with the Soldat mouse defaults: LMB light, RMB jet, MMB secondary, M4 heavy, M5 block")
-	testing.expect(t, again.ssf3_binds["j"] == "+ssf3_light" && again.ssf3_binds["k"] == "+ssf3_heavy" && again.ssf3_binds["u"] == "+ssf3_secondary" && again.ssf3_binds["l"] == "+ssf3_block" && again.ssf3_binds["shift"] == "+ssf3_jet" && again.ssf3_binds["x"] == "+ssf3_prone", "and the keyboard alternates: J light, K heavy, U secondary, L block, Shift jet, X prone")
+	testing.expect(t, again.ssf3_binds["j"] == "+ssf3_light" && again.ssf3_binds["k"] == "+ssf3_heavy" && again.ssf3_binds["f"] == "+ssf3_kick" && again.ssf3_binds["c"] == "+ssf3_kick" && again.ssf3_binds["u"] == "+ssf3_secondary" && again.ssf3_binds["l"] == "+ssf3_block" && again.ssf3_binds["shift"] == "+ssf3_jet" && again.ssf3_binds["x"] == "+ssf3_prone", "and the keyboard alternates: J light, K heavy, F/C kick, U secondary, L block, Shift jet, X prone")
 	testing.expect(t, again.ssf3_binds["a"] == "+ssf3_left" && again.ssf3_binds["d"] == "+ssf3_right" && again.ssf3_binds["w"] == "+ssf3_jump" && again.ssf3_binds["s"] == "+ssf3_crouch", "and WASD moves, jumps and crouches/rolls")
 	testing.expect(t, again.binds["mouse1"] == "+fire" && again.binds["mouse3"] == "+emotes" && again.binds["mouse2"] == "+jet", "the SSF3 keys leave the game's own binds alone")
 }
