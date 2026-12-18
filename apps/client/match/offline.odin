@@ -11,6 +11,7 @@ import "../../../core/utils"
 import "../draw"
 import "../hud"
 import "../input"
+import "../sound"
 
 // Offline Play: this machine decides. Me and the bots on the config's limits, the rounds
 // played on its maps in turn, everyone placed as a server would place them, and the
@@ -150,6 +151,7 @@ round_start :: proc(match: ^Match) -> bool {
 	sim.game_start_round(game, match.map_name, seed = u64(time.time_to_unix_nano(time.now()))) or_return
 	match.dummies = {} // a new round lets them go, its world all new
 	draw.sparks_init(&match.sparks) // the last round's go with it (ChangeMap)
+	if match.sounds != nil do sound.sound_silence(match.sounds) // nor the last round's loops or one-shots
 	sim.clear_output(&game.output)
 
 	soldier := &game.world.soldiers[me]

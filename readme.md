@@ -22,35 +22,42 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   **gather mode** (`-gather`) hosts one account-only 3v3 best-of-three at a time, with
   MMR-balanced teams, one-minute team map votes, a random decider and full per-map
   stats in SQLite. While the queue is open, signed-in players can also opt into the
-  waiting-room deathmatch: random five-minute maps (Rok, Jungle, Arena, Arena2, Arena3),
-  no kill limit, teamless, and saved to a separate deathmatch ranking. After a gather
+  waiting-room deathmatch: random five-minute maps (Rok, Jungle, Arena, Arena2, Arena3,
+  Ash), no kill limit, teamless, and saved to a separate deathmatch ranking. Each gather
+  map starts with a 10-second `MAP STARTS IN N` countdown, every hit on a player in a
+  gather is capped at 50 damage (so M79/LAW no longer one-shot; normal servers are
+  uncapped), and the rope boots are available in the gather weapon selection. After a gather
   the six players give honour and dishonour on a gostek grid, then see a team and player
   stats screen with assists and an MVP; a separate Honour score appears on the
-  leaderboard. Players can pause once per map with `!p` and only the pauser can `!up`.
-  The waiting room queues with three buttons: **JOIN PUBLIC GATHER** (solo, or a Friends
-  party kept on one team in the MMR split), **JOIN FRIEND QUEUE** (a party of up to
+  leaderboard. Players can pause once per map with `!p` and only the pauser can `!up`; a
+  player pause auto-unpauses after 45 seconds (admin and waiting-room pauses unchanged).
+  The waiting room puts **JOIN PUBLIC GATHER** first/top (solo, or a Friends party kept
+  on one team in the MMR split), followed by **JOIN FRIEND QUEUE** (a party of up to
   three, with friend invites) and **JOIN CLAN QUEUE** (a clan party of three, fighting
   another clan's three in a 3v3); social chat covers friends, clan and faction, with
   `/f`, `/c`, `/faction`, `/w` in game and a shared Social page. It also relays native
   voice chat and hosts
   the waiting-room mini-games that run while the public gather queue fills: SSF3, a 1v1
-  fighting minigame with Soldat movement, secondary powers and its own MMR, and the
+  fighting minigame with Soldat movement, mouse aim, dedicated keybinds, secondary powers
+  and its own MMR, and the
   deathmatch (2 or more players, free-for-all, no player cap).
 - **The client** has its main menu, Offline Play against bots, and online play: the
   server browser, joining by address or by a link
   (`soldatreloaded://join/host:port[/password]`, which a release's game makes its own as
   it starts, on Windows and Linux), the chat, votes, the radio and spectating, with
   the HUD, sound and the full look of the game. Its **Gather** page creates or signs in
-  to an account, shows the player's record and offers the three queue buttons — **JOIN
-  PUBLIC GATHER**, **JOIN FRIEND QUEUE** and **JOIN CLAN QUEUE**; JOIN PUBLIC GATHER
-  connects when needed and, for a signed-in player, automatically queues the public
-  gather and enters the waiting room, while the other two open friend and clan invite
-  subviews (parties of up to three, kept on one team; clan wars 3v3). The same three
-  buttons and invite subviews live in the in-game **Gather** tab under **Esc → Settings →
+  to an account, shows the player's record and puts **JOIN PUBLIC GATHER** first/top, with
+  **JOIN FRIEND QUEUE** and **JOIN CLAN QUEUE** below it; JOIN PUBLIC GATHER connects when
+  needed and, for a signed-in player, automatically queues the public gather and enters
+  the waiting room, while the other two open friend and clan invite subviews (parties of
+  up to three, kept on one team; clan wars 3v3). The same three buttons and invite
+  subviews live in the in-game **Gather** tab under **Esc → Settings →
   Gather** — a clean, dark settings-style page over the game with **RETURN TO GAME**,
   also opened by **GATHER MENU** on the mini-game bar; there is no SSF3 picker or
-  deathmatch toggle on the Gather pages. The gather panel over a match runs the map
-  vote, honour grid and post-gather stats screen. The waiting-room **mini-games** are
+  deathmatch toggle on the Gather pages. The gather panel over a match runs the dark
+  modal map picker (numbered maps, `1`–`9`/`0` hotkeys, visible pointer), the 10-second
+  `MAP STARTS IN N` countdown before each map, the honour grid and the post-gather stats
+  screen; the old top-centre gather score box is gone. The waiting-room **mini-games** are
   secondary to the queue: **SSF3** (1v1) and the **deathmatch** (2 or more players,
   free-for-all, no player cap) stay playable while the public gather queue fills — at six
   the gather starts and the mini-game ends. In game an always-visible mini-game bar shows
@@ -60,17 +67,20 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   pending invite shows below it. The Escape menu offers Leave deathmatch / Leave SSF3
   (forfeit while fighting). SSF3's overlay has its own four-fighter picker (the only
   place to pick a fighter), gather-queue strip and chat (`T`/`Y`/`/`); its fighters are
-  Ryu, Ken, Blanka and Dhalsim on a 2x bigger arena drawn over the current Soldat map,
-  using Soldat movement without jet — momentum, variable jumps, rolls and
-  cannonballs/inverse cannonballs — plus primary specials and a secondary power on `U`
-  with a 3-second cooldown. Rounds are best of three at 60 seconds, with combos; the
+  Ryu, Ken, Blanka and Dhalsim on a 2x bigger arena set in the zoomed-in centre of the
+  current real Soldat map, using Soldat movement without jet — momentum, variable jumps,
+  rolls and cannonballs/inverse cannonballs — with mouse aim and its own **SSF3** section
+  in **Settings → Keybinds** (defaults WASD/arrows, LMB light/primary + `J`, RMB heavy +
+  `K`, MMB secondary + `U`, Mouse4 block + `L`), WASD motions + mouse buttons for the
+  primary specials, and a secondary power with a 3-second cooldown. Rounds are best of
+  three at 60 seconds, with combos; the
   winner stays champion and challengers queue. SSF3 takes priority over deathmatch, which
   is closed while SSF3 runs. Native **voice chat** is configured in the Settings **Voice**
   tab (off, push-to-talk or open mic, microphone and voice output devices, mic gain and
   voice volume; push-to-talk is `n` by default): in the lobby, waiting room and
   deathmatch everyone joined hears you, while in team games and active gathers only your
   teammates do, and the game's own sound stays on the system default output. The shared
-  pause overlay is in the same panels. A **Social** page above Customize shows friends
+  pause overlay notes the 45-second auto-unpause. A **Social** page above Customize shows friends
   (with direct messages), your clan and roster, and faction chat. Games are recorded as
   demos and played back.
 - **The platform** (`platform/`) is the website and account API: registration and login
@@ -89,12 +99,15 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
 
 The game has capture the flag and a teamless deathmatch waiting room; the C game's
 other modes, the bonus kits, the flamer and the bows are left out. The **shuriken**
-secondary and the **rope** boots are in the game; enabling them in gathers is on the
-roadmap. The waiting room also has **SSF3**: a 1v1 Street Fighter 3 style fighting
+secondary and the **rope** boots are in the game and enabled in gathers: the weapons
+menu's boots row switches **Boots: Jet** / **Boots: Rope**, and the shuriken secondary
+is allowed. The waiting room also has **SSF3**: a 1v1 Street Fighter 3 style fighting
 minigame with Ryu, Ken, Blanka and Dhalsim, best-of-three 60-second rounds, combos,
-primary specials and a secondary power on `U`. It uses Soldat movement — momentum
-running, variable jumps, rolls, cannonballs and inverse cannonballs — on a 2x bigger
-arena drawn over the current Soldat waiting-room map as a tinted backdrop. The winner
+primary specials and a secondary power, with mouse aim and its own **SSF3** section in
+Settings → Keybinds (WASD/arrows, LMB light/primary + `J`, RMB heavy + `K`, MMB secondary
+with `U`, Mouse4 block with `L`). It uses Soldat movement — momentum running, variable jumps,
+rolls, cannonballs and inverse cannonballs — on a 2x bigger arena set in the zoomed-in
+centre of the current real Soldat map as a tinted backdrop. The winner
 stays champion and challengers queue. It has its own MMR and `/ssf3` leaderboard and
 takes priority over the deathmatch, which is closed while SSF3 runs; a gather starting
 cancels SSF3. The waiting-room mini-games are secondary to the gather queue:
@@ -111,6 +124,17 @@ the lobby, waiting room and deathmatch, while in team games and active gathers o
 teammates do. Normal game sound still uses the system default output, and voice is live
 only. Gathers use the **WM-v4** weapon mod (`docs/wm-v4.weapons.ini`; the active numbers
 are `res.GATHER_WEAPONS` and `assets/weapons.ini`).
+
+In v0.39.0, every hit on a player in a gather is capped at 50 damage (soldiers have 150
+health, so three capped hits kill; M79/LAW no longer one-shot; normal servers unchanged), each gather map starts with a 10-second
+`MAP STARTS IN N` countdown, the map picker is a dark modal with numbered maps and
+`1`–`9`/`0` hotkeys, a player's `!p` auto-unpauses after 45 seconds, rope is available
+in the gather weapon selection, the old top-centre gather score box is gone, and SSF3
+has its own keybinds, mouse aim and zoomed centre of the real Soldat map (Ash joins the
+deathmatch pool). The release also resets the gather ladder after the test gather:
+gather MMR returns to 1000 and rated games to 0, and all gather/deathmatch/SSF3 history
+and ratings are cleared while accounts, sessions, profiles, clans, friends and chat are
+kept.
 
 ## Running it
 
@@ -176,19 +200,23 @@ The client's **Gather** page defaults to `https://soldat.c0ns.gripe` and
 are required for gathers and optional for public servers. The launcher chooses the page
 the game opens on: Gather (the default), Online play, Offline play or the player editor.
 On the Gather page, **JOIN PUBLIC GATHER** connects and, when you are signed in,
-automatically queues you in the public gather and enters the waiting room; **JOIN FRIEND
-QUEUE** and **JOIN CLAN QUEUE** open friend and clan invite subviews. While the queue
+automatically queues you in the public gather and enters the waiting room; it sits
+first/top, with **JOIN FRIEND QUEUE** and **JOIN CLAN QUEUE** below it opening the friend
+and clan invite subviews. While the queue
 fills, play the waiting-room mini-games — **SSF3**, or the deathmatch for 2 or more
 players — from the in-match mini-game bar; **GATHER MENU** or Esc → Settings → Gather
 opens the in-game Gather tab. The public queue strip, chat, invite bar and Escape-menu
 leave keep the queue visible; your queue place is kept and at six the gather starts.
-SSF3 closes the deathmatch until it empties.
+SSF3 closes the deathmatch until it empties. The v0.39.0 ladder reset is
+`scripts/reset-gather-stats.sh`: dry-run by default; `--apply` takes a timestamped
+backup, clears gather/deathmatch/SSF3 history and ratings, resets MMR/rated games, and
+keeps accounts, sessions, profiles, clans, friends and chat.
 
 Profile settings are at `https://soldat.c0ns.gripe/settings/profile`; clans, friends and
 your faction are managed at `https://soldat.c0ns.gripe/social`, with clan and faction
 stats at `https://soldat.c0ns.gripe/clans` and `/factions`, and the separate SSF3 ladder
 at `https://soldat.c0ns.gripe/ssf3`. In game, `!p`/`!up` pause and resume (once per
-player per map), and voice chat is in the Settings **Voice** tab (hold `n` by default to
+player per map; a player pause auto-unpauses after 45 seconds), and voice chat is in the Settings **Voice** tab (hold `n` by default to
 push-to-talk); `/f <message>` broadcasts to online friends,
 `/w <user> <message>` DMs one friend, `/c <message>` talks to your clan and
 `/faction <message>` to your faction. The client's Social page above Customize shows

@@ -64,6 +64,7 @@ GTest_Client :: struct {
 	map_mode:    game.Game_Mode,
 	map_limit:   u16,
 	map_time_left: u32,
+	map_rope:    bool,
 	closed:      bool,
 }
 
@@ -115,6 +116,7 @@ gtest_pump_client :: proc(c: ^GTest_Client) {
 				c.map_mode = m.mode
 				c.map_limit = m.limit
 				c.map_time_left = m.time_left
+				c.map_rope = m.rope
 			case .Gather_Pool:
 				m: net.Msg_Gather_Pool
 				net.msg_gather_pool(&b, &m)
@@ -190,6 +192,17 @@ gtest_pump :: proc(sv: ^Server, clients: []^GTest_Client, ticks: int) {
 		server_pump(sv, 1.0 / f64(game.TICK_RATE))
 		for c in clients do gtest_pump_client(c)
 		time.sleep(time.Millisecond)
+	}
+}
+
+// Tests that are not about the 10-second map-start countdown run the hold out at once:
+// the next server tick unpauses and broadcasts the end of the PAUSE_MAP_START hold.
+gtest_skip_map_start :: proc(sv: ^Server, clients: []^GTest_Client) {
+	if !sv.gather.map_start_hold do return
+	sv.gather.map_start_deadline = sv.ticks
+	for _ in 0 ..< 20 {
+		gtest_pump(sv, clients, 1)
+		if !sv.gather.map_start_hold && !server_paused(sv) do break
 	}
 }
 
@@ -348,6 +361,7 @@ gather_flow :: proc(t: ^testing.T) {
 	sv.gather.vote_deadline = sv.ticks // the one-minute timer, run out
 	gtest_pump(sv, live, 8)
 	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Playing)
+	gtest_skip_map_start(sv, live)
 	testing.expect_value(t, utils.short_string_text(&sv.gather.map_names[0]), "ctf_newLava")
 	testing.expect_value(t, sv.gather.map_number, 1)
 	testing.expect_value(t, sv.gather.map_picks[0], net.Gather_Side.Alpha)
@@ -396,6 +410,7 @@ gather_flow :: proc(t: ^testing.T) {
 	sv.gather.vote_deadline = sv.ticks
 	gtest_pump(sv, live, 8)
 	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Playing)
+	gtest_skip_map_start(sv, live)
 	testing.expect_value(t, utils.short_string_text(&sv.gather.map_names[1]), "ctf_Blade")
 	testing.expect_value(t, sv.gather.map_number, 2)
 
@@ -422,6 +437,7 @@ gather_flow :: proc(t: ^testing.T) {
 	sv.gather.deadline = sv.ticks
 	gtest_pump(sv, live, 8)
 	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Playing)
+	gtest_skip_map_start(sv, live)
 	testing.expect_value(t, sv.gather.map_number, 3)
 
 	// Alpha takes the decider; the series and the six accounts are written.
@@ -674,6 +690,7 @@ gather_two_zero_then_abort :: proc(t: ^testing.T) {
 		sv.gather.vote_deadline = sv.ticks
 		gtest_pump(sv, live, 8)
 		testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Playing)
+		gtest_skip_map_start(sv, live)
 	}
 
 	// Map 1, then Bravo's pick for map 2; Alpha wins both and the series ends 2-0.
@@ -689,6 +706,7 @@ gather_two_zero_then_abort :: proc(t: ^testing.T) {
 	sv.gather.vote_deadline = sv.ticks
 	gtest_pump(sv, live, 8)
 	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Playing)
+	gtest_skip_map_start(sv, live)
 	testing.expect_value(t, utils.short_string_text(&sv.gather.map_names[1]), "ctf_Rotten")
 	sv.game.round.captures[.Alpha] = 10
 	gtest_pump(sv, live, 8)
@@ -788,7 +806,7 @@ gather_deathmatch_waiting_room :: proc(t: ^testing.T) {
 	{
 		in_pool := false
 		for name in GATHER_DM_MAP_POOL do in_pool ||= utils.short_string_text(&sv.map_name) == name
-		testing.expect(t, in_pool, "the idle map is one of the five deathmatch maps")
+		testing.expect(t, in_pool, "the idle map is one of the six deathmatch maps")
 	}
 	for thing in sv.game.world.things do if thing.kind == .Alpha_Flag || thing.kind == .Bravo_Flag do testing.expect(t, false, "a deathmatch map has no flags")
 

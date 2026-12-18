@@ -69,6 +69,7 @@ Hit :: struct {
 	distance:  f32,        // the bullet's flight, for the killer's readout
 	airtime:   i32,
 	ricochets: u8,
+	uncapped:  bool, // never capped by max_hit_damage: kill commands, mercy, lethal map polygons
 }
 
 // The owner's decisions, which a client tells the server: every shot it fires, its gun

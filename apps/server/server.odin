@@ -125,6 +125,7 @@ Server :: struct {
 	pause_owner: Maybe(Slot),              // the player whose !p paused the round; nil for an admin's or the waiting room's pause (pause.odin)
 	pause_dm:    bool,                     // the waiting-room deathmatch paused itself for lack of a second player
 	pause_used:  [MAX_PLAYERS]bool,        // this round's !p already spent, per slot
+	pause_deadline: u32,                   // sv.ticks when a player's !p auto-unpauses; 0 for none
 	gather:      Gather,                   // the gather, when started with -gather (gather.odin)
 }
 
@@ -249,6 +250,7 @@ server_pump :: proc(sv: ^Server, dt: f64) -> bool {
 		bots.bots_hear(&sv.bots, sv.game)
 		gather_observe_tick(sv)
 		line_snapshots(sv)
+		pause_tick(sv)
 		gather_tick(sv)
 		sv.accumulator -= TICK_SECONDS
 		if !round_change(sv) do return false
@@ -279,6 +281,7 @@ server_pause :: proc(sv: ^Server, paused: bool) -> bool {
 			if sv.pause_owner != nil {
 				sv.pause_owner = nil
 				sv.pause_dm = false
+				sv.pause_deadline = 0
 				pause_broadcast(sv, true, net.PAUSE_NO_PLAYER, {})
 				return true
 			}
@@ -287,6 +290,7 @@ server_pause :: proc(sv: ^Server, paused: bool) -> bool {
 		if !game.round_pause(&sv.game.round, true) do return false
 		sv.pause_owner = nil
 		sv.pause_dm = false
+		sv.pause_deadline = 0
 		pause_broadcast(sv, true, net.PAUSE_NO_PLAYER, {})
 		return true
 	}
@@ -294,6 +298,12 @@ server_pause :: proc(sv: ^Server, paused: bool) -> bool {
 	if !game.round_pause(&sv.game.round, false) do return false
 	sv.pause_owner = nil
 	sv.pause_dm = false
+	sv.pause_deadline = 0
+	if sv.gather.map_start_hold {
+		// An admin unpause ends the gather's map-start hold early; its own timer is done.
+		gather_map_start_clear(sv)
+		sv.gather.dirty = true
+	}
 	pause_broadcast(sv, false, net.PAUSE_NO_PLAYER, {})
 	return true
 }

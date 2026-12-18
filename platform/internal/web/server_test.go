@@ -710,17 +710,23 @@ func TestRoadmapPageContentAndNav(t *testing.T) {
 		"Clan gather 3v3", "CLAN GATHER", "clan-vs-clan",
 		"Friend parties in the public gather", "public gather", "at most two friend parties",
 		"JOIN FRIEND QUEUE", "JOIN CLAN QUEUE", "JOIN PUBLIC GATHER",
-		"in-game Gather tab under Esc → Settings → Gather", "waiting-room mini-games",
+		"JOIN PUBLIC GATHER sits first/top", "in the in-game Gather tab (Esc → Settings → Gather)", "waiting-room mini-games",
+		"capped at 50 damage", "M79/LAW no longer one-shot", "normal servers unchanged",
+		"numbered maps", "1–9/0 hotkeys", "10-second map-start countdown", "MAP STARTS IN N",
+		"top-centre gather score box",
 		"Profile customization", "picture", "hobbies", "gender", "LGBTQIA+ friendly",
 		"Player pause commands", "!p", "!up", "Only the pauser can unpause",
+		"auto-unpauses after 45 seconds", "45-second auto-unpause in v0.39.0", "map-start countdown",
 		"Admin panel", "soldat.c0ns.gripe/adminpanel", "ban players", "administer accounts",
-		"Rope and shuriken in gathers", "enabled in gathers", "First to add", "Next",
+		"Rope and shuriken in gathers", "Boots: Rope", "shuriken remains allowed in gathers", "Next",
 		"New weapons", "homing missile", "land mines", "community-driven weapons",
 		"Pet mode in the gather queue", "choose a pet", "build it a house", "pet it", "food", "Other players",
 		"Dragonflies mode", "ctf_run", "gostek rides above",
 		"Street Fighter 3 mode", "SSF3", "1v1 waiting-room mini-game", "JOIN DEATHMATCH", "combos", "Ryu", "Ken", "Blanka", "Dhalsim", "Soldat gosteks", "leaderboard",
 		"Soldat movement without jet", "momentum running", "rolls", "cannonballs/inverse cannonballs",
-		"secondary power on <code>U</code>", "2x bigger arena", "drawn over the current Soldat map", "map backdrops",
+		"secondary power", "2x bigger arena", "zoomed-in centre of the current real Soldat map", "2.2×",
+		"SSF3</strong> section in Settings → Keybinds", "the mouse aims your fighter",
+		"WASD motions + mouse buttons trigger the specials", "Ash joins the deathmatch pool",
 		"inside the SSF3 overlay", "four-fighter picker", "secondary to the public gather queue",
 		"2 or more players", "always-visible mini-game bar", "PUBLIC GATHER QUEUE X/6 · N left",
 		"JOIN DEATHMATCH", "JOIN SSF3", "GATHER MENU", "queue strip", "Leave SSF3 is a forfeit during a fight",
@@ -728,7 +734,7 @@ func TestRoadmapPageContentAndNav(t *testing.T) {
 		"In-game Social page", "Clan and faction stats", "/clans", "/factions",
 		"In-game voice chat", "lobby", "waiting room", "deathmatch", "team games", "only your teammates",
 		"Push-to-talk", "+voice", "<code>n</code> by default",
-		"Live in v0.37.0", "Live in v0.38.0", "Wire 23: v0.37.x clients must update",
+		"Live in v0.37.0", "Live in v0.38.0", "v0.39.0", "Wire 23: v0.37.x clients must update",
 		"Honour system", "post-gather honour and dishonour", "separate honour score", "Shipped",
 		"Post-gather stats screen", "team and player stats",
 		"MVP selection", "formula", "Live in v0.35.0",
@@ -744,27 +750,34 @@ func TestRoadmapPageContentAndNav(t *testing.T) {
 			t.Errorf("needs-insights group missing %q", want)
 		}
 	}
-	// Rope and shuriken is the first item in Next; the shipped work follows.
+	// Nothing is queued in Next right now; the shipped work follows.
 	next := text[strings.Index(text, `id="next"`):strings.Index(text, `id="shipped"`)]
-	if !strings.Contains(next, "Rope and shuriken in gathers") || strings.Contains(next, "MVP selection") {
-		t.Error("Next group should hold the first item only")
+	if !strings.Contains(next, "Nothing new is queued") || strings.Contains(next, "roadmap-card") {
+		t.Error("Next group should be empty and say nothing is queued")
 	}
 	shipped := text[strings.Index(text, `id="shipped"`):strings.Index(text, `id="planned"`)]
 	for _, want := range []string{
 		"Honour system", "Post-gather stats screen", "MVP selection",
 		"Factions, clans and friends", "Clan gather 3v3", "Friend parties in the public gather",
 		"JOIN FRIEND QUEUE", "JOIN CLAN QUEUE", "JOIN PUBLIC GATHER",
-		"in-game Gather tab under Esc → Settings → Gather", "waiting-room mini-games",
+		"JOIN PUBLIC GATHER sits first/top", "in the in-game Gather tab (Esc → Settings → Gather)", "waiting-room mini-games",
+		"capped at 50 damage", "M79/LAW no longer one-shot", "normal servers unchanged",
+		"numbered maps", "1–9/0 hotkeys", "10-second map-start countdown", "MAP STARTS IN N",
+		"top-centre gather score box",
 		"Profile customization", "Player pause commands", "In-game Social page", "Clan and faction stats",
+		"auto-unpauses after 45 seconds", "45-second auto-unpause in v0.39.0", "map-start countdown",
 		"In-game voice chat", "Push-to-talk", "+voice", "only your teammates",
 		"Street Fighter 3 mode", "SSF3", "JOIN DEATHMATCH", "Ryu", "Ken", "Blanka", "Dhalsim", "Soldat gosteks",
 		"Soldat movement without jet", "momentum running", "rolls", "cannonballs/inverse cannonballs",
-		"secondary power on <code>U</code>", "2x bigger arena", "drawn over the current Soldat map",
+		"secondary power", "2x bigger arena", "zoomed-in centre of the current real Soldat map", "2.2×",
+		"SSF3</strong> section in Settings → Keybinds", "the mouse aims your fighter",
+		"WASD motions + mouse buttons trigger the specials", "Ash joins the deathmatch pool",
 		"inside the SSF3 overlay", "four-fighter picker", "secondary to the public gather queue",
 		"2 or more players", "always-visible mini-game bar", "PUBLIC GATHER QUEUE X/6 · N left",
 		"JOIN DEATHMATCH", "JOIN SSF3", "GATHER MENU", "queue strip", "Leave SSF3 is a forfeit during a fight",
 		"Escape menu can leave either mini-game",
-		"map backdrops", "Live in v0.37.0", "Live in v0.38.0", "Wire 23: v0.37.x clients must update",
+		"Rope and shuriken in gathers", "Boots: Rope", "shuriken remains allowed in gathers",
+		"Live in v0.37.0", "Live in v0.38.0", "v0.39.0", "Wire 23: v0.37.x clients must update",
 	} {
 		if !strings.Contains(shipped, want) {
 			t.Errorf("shipped group missing %q", want)
@@ -798,16 +811,19 @@ func TestRoadmapPageContentAndNav(t *testing.T) {
 	}
 	for _, stale := range []string{
 		"v0.36.0 clients must update", "FIND GATHER", "FIND PUBLIC GATHER",
-		"PLAY WITH FRIENDS", "QUEUE PANEL", "HIDE QUEUE",
+		"PLAY WITH FRIENDS", "QUEUE PANEL", "HIDE QUEUE", "First to add", "enabled in gathers",
 	} {
 		if strings.Contains(text, stale) {
 			t.Errorf("roadmap still contains stale text %q", stale)
 		}
 	}
-	for _, badge := range []string{"status-next", "status-shipped", "status-planned", "status-insights", "status-last"} {
+	for _, badge := range []string{"status-shipped", "status-planned", "status-insights", "status-last"} {
 		if !strings.Contains(text, badge) {
 			t.Errorf("roadmap has no %s badge", badge)
 		}
+	}
+	if strings.Contains(text, "status-next") {
+		t.Error("roadmap still has a Next item badge")
 	}
 }
 
@@ -824,8 +840,10 @@ func TestTutorialSSF3Content(t *testing.T) {
 		t.Fatal("tutorial page has unfinished template output")
 	}
 	for _, want := range []string{
-		"This release is v0.38.0 and uses wire version 23",
+		"This release is v0.39.0 and uses wire version 23",
 		"SSF3 fighting in the waiting room",
+		"first/top action",
+		"sits first/top on both",
 		"JOIN PUBLIC GATHER",
 		"JOIN FRIEND QUEUE",
 		"JOIN CLAN QUEUE",
@@ -852,6 +870,35 @@ func TestTutorialSSF3Content(t *testing.T) {
 		"2 or more players",
 		"no player cap",
 		"chat over the overlay",
+		"50 damage",
+		"M79",
+		"LAW",
+		"one-shot",
+		"Boots: Rope",
+		"boots row",
+		"shuriken secondary is available",
+		"MAP STARTS IN N",
+		"GET READY",
+		"10-second",
+		"map picker",
+		"number badge",
+		"press <kbd>1</kbd>",
+		"keypad",
+		"in-game pointer",
+		"top-centre gather score box",
+		"auto-unpauses after 45 seconds",
+		"45-second",
+		"SSF3 keybinds and mouse aim",
+		"Settings → Keybinds → SSF3",
+		"LMB",
+		"RMB",
+		"MMB",
+		"Mouse4",
+		"mouse aims your fighter",
+		"WASD/arrows",
+		"six small maps",
+		"Ash",
+		"Why didn't my M79 or LAW one-shot?",
 		"Soldat movement",
 		"momentum-based",
 		"roll",
@@ -865,9 +912,13 @@ func TestTutorialSSF3Content(t *testing.T) {
 		"POWER",
 		"0 to 2000",
 		"2x bigger arena",
-		"tinted full-screen backdrop",
+		"zoomed-in centre of the current real Soldat map",
+		"2.2×",
+		"tinted dark with warm and cool glows",
 		"with no new assets",
-		"v0.38.0 adds Soldat movement",
+		"v0.38.0 added Soldat movement",
+		"v0.39.0 adds the 50-damage gather cap",
+		"Nothing new is queued for the next release",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("tutorial missing %q", want)
@@ -877,6 +928,7 @@ func TestTutorialSSF3Content(t *testing.T) {
 		"wire version 22",
 		"v0.36.0 clients",
 		"This release is v0.37.0",
+		"This release is v0.38.0",
 		"Not yet. In-game voice chat",
 		"It needs two players.",
 		"Connect to the gather server from the Gather page in the client.",
@@ -886,6 +938,11 @@ func TestTutorialSSF3Content(t *testing.T) {
 		"QUEUE PANEL",
 		"HIDE QUEUE",
 		"GATHER QUEUE 3/6 · you're in",
+		"five small maps",
+		"tinted full-screen backdrop",
+		"second power on <kbd>U</kbd>",
+		"Down, Forward + Light (J)",
+		"v0.38.0 adds Soldat movement",
 	} {
 		if strings.Contains(text, stale) {
 			t.Errorf("tutorial still contains stale text %q", stale)

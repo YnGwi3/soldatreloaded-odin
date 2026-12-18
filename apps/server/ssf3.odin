@@ -1564,13 +1564,23 @@ ssf3_step_fighting :: proc(sv: ^Server) {
 		}
 	}
 
-	// Auto-facing: each fighter turns toward the other.
+	// Auto-facing: each fighter turns toward the other, unless the mouse aim sent exactly
+	// one aim bit (SSF3_INPUT_AIM_LEFT/RIGHT in dir); that overrides the facing. The aim
+	// bits are ignored by movement and the direction-symbol/special history, which only
+	// read the low four bits.
 	for i in 0 ..< 2 {
+		f := &s.fighters[i]
 		other := 1 - i
-		if s.fighters[other].x < s.fighters[i].x {
-			s.fighters[i].facing_left = true
-		} else if s.fighters[other].x > s.fighters[i].x {
-			s.fighters[i].facing_left = false
+		aim_left := (f.input.dir & net.SSF3_INPUT_AIM_LEFT) != 0
+		aim_right := (f.input.dir & net.SSF3_INPUT_AIM_RIGHT) != 0
+		if aim_left != aim_right {
+			f.facing_left = aim_left
+			continue
+		}
+		if s.fighters[other].x < f.x {
+			f.facing_left = true
+		} else if s.fighters[other].x > f.x {
+			f.facing_left = false
 		}
 	}
 

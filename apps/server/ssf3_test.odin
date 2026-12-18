@@ -916,6 +916,66 @@ ssf3_sim_special_cancels_roll :: proc(t: ^testing.T) {
 	testing.expect_value(t, s.fighters[1].health, i32(90)) // Electric Thunder 10
 }
 
+// Mouse aim: exactly one AIM_LEFT/AIM_RIGHT bit in Msg_SSF3_Input.dir overrides the
+// automatic facing that way; neither bit (or both) keeps facing the opponent. The aim bits
+// are ignored by movement and by the direction-symbol/special history.
+@(test)
+ssf3_sim_aim_facing :: proc(t: ^testing.T) {
+	sv := ssf3_test_server()
+	defer free(sv)
+	s := &sv.gather.ssf3
+	ssf3_test_match(sv, .Ryu, .Ken)
+	ssf3_test_ready_pair(s)
+	s.fighters[0].x = 400.0
+	s.fighters[1].x = 450.0
+
+	// Normally P1 (left of P2) faces right.
+	ssf3_test_step(sv, 0, 0, 0, 0)
+	testing.expect(t, !s.fighters[0].facing_left, "P1 auto-faces the opponent on the right")
+	testing.expect(t, s.fighters[1].facing_left, "P2 auto-faces the opponent on the left")
+
+	// AIM_LEFT overrides the facing, without moving.
+	ssf3_test_step(sv, net.SSF3_INPUT_AIM_LEFT, 0, 0, 0)
+	testing.expect(t, s.fighters[0].facing_left, "AIM_LEFT turns P1 away from the opponent")
+	testing.expect_value(t, s.fighters[0].x, f32(400.0))
+	// AIM_RIGHT on P2 (right of P1) turns P2 away too.
+	ssf3_test_step(sv, net.SSF3_INPUT_AIM_LEFT, 0, net.SSF3_INPUT_AIM_RIGHT, 0)
+	testing.expect(t, s.fighters[0].facing_left && !s.fighters[1].facing_left, "both aim overrides hold")
+
+	// Movement bits still work alongside an aim bit: RIGHT + AIM_LEFT moves right while
+	// facing left. (Movement ignores the aim bits.)
+	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_AIM_LEFT, 0, 0, 0)
+	testing.expect(t, s.fighters[0].facing_left, "the aim override stays while moving")
+	testing.expect(t, s.fighters[0].x > 400.0, "movement still follows the low direction bits")
+
+	// Neither aim bit falls back to auto-facing.
+	ssf3_test_step(sv, 0, 0, 0, 0)
+	testing.expect(t, !s.fighters[0].facing_left, "no aim bit falls back to facing the opponent")
+	testing.expect(t, s.fighters[1].facing_left, "P2 falls back too")
+
+	// Both aim bits at once are ambiguous and fall back to auto-facing.
+	ssf3_test_step(sv, net.SSF3_INPUT_AIM_LEFT | net.SSF3_INPUT_AIM_RIGHT, 0, 0, 0)
+	testing.expect(t, !s.fighters[0].facing_left, "both aim bits fall back to auto-facing")
+
+	// With P1 on the right of P2, auto-facing is left; AIM_RIGHT overrides it to right.
+	s.fighters[0].x = 500.0
+	s.fighters[1].x = 400.0
+	ssf3_test_step(sv, 0, 0, 0, 0)
+	testing.expect(t, s.fighters[0].facing_left, "auto-facing turns left after crossing over")
+	ssf3_test_step(sv, net.SSF3_INPUT_AIM_RIGHT, 0, 0, 0)
+	testing.expect(t, !s.fighters[0].facing_left, "AIM_RIGHT overrides the left auto-facing")
+	ssf3_test_step(sv, 0, 0, 0, 0)
+	testing.expect(t, s.fighters[0].facing_left, "releasing the aim falls back to auto-facing")
+
+	// The direction-symbol history ignores the aim bits: with facing right, RIGHT +
+	// AIM_LEFT is still Forward (not Back), and DOWN + AIM_RIGHT is still Down.
+	f := &s.fighters[0]
+	f.facing_left = false
+	testing.expect_value(t, ssf3_dir_symbol(f, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_AIM_LEFT), u8(SSF3_Dir.Forward))
+	testing.expect_value(t, ssf3_dir_symbol(f, net.SSF3_INPUT_DOWN | net.SSF3_INPUT_AIM_RIGHT), u8(SSF3_Dir.Down))
+	testing.expect_value(t, ssf3_dir_symbol(f, net.SSF3_INPUT_AIM_LEFT), u8(SSF3_Dir.Neutral))
+}
+
 // Secondary powers: per-character hit/range/damage, 180-tick cooldown with secondary_cd in
 // the frame, a second press during cooldown refused and ready again at 0, and the cooldown
 // reset by a new round.

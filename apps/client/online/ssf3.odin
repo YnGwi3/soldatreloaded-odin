@@ -35,16 +35,16 @@ SSF3_Role :: enum {
 SSF3_Fighter_Info :: struct {
 	name:      string,
 	special:   string, // the primary special's name
-	hint:      string, // the primary special's input, in the fighting keys (J light, K heavy)
+	hint:      string, // the primary special's input, in the fighting keys (Light/Heavy; bound in Settings)
 	secondary: string, // the U power's name
 	color:     utils.Rgba,
 }
 
 SSF3_FIGHTERS :: [network.SSF3_Fighter]SSF3_Fighter_Info {
-	.Ryu     = {"Ryu", "Hadouken", "Down, Forward + J", "Shoryuken", {120, 170, 255, 255}},
-	.Ken     = {"Ken", "Shoryuken", "Forward, Down + K", "Hadouken", {255, 120, 72, 255}},
-	.Blanka  = {"Blanka", "Electric Thunder", "Down, Down + J", "Rolling Attack", {112, 224, 128, 255}},
-	.Dhalsim = {"Dhalsim", "Yoga Fire", "Back, Down + K", "Yoga Flame", {240, 200, 84, 255}},
+	.Ryu     = {"Ryu", "Hadouken", "Down, Forward + Light", "Shoryuken", {120, 170, 255, 255}},
+	.Ken     = {"Ken", "Shoryuken", "Forward, Down + Heavy", "Hadouken", {255, 120, 72, 255}},
+	.Blanka  = {"Blanka", "Electric Thunder", "Down, Down + Light", "Rolling Attack", {112, 224, 128, 255}},
+	.Dhalsim = {"Dhalsim", "Yoga Fire", "Back, Down + Heavy", "Yoga Flame", {240, 200, 84, 255}},
 }
 
 // The server's tunables, for the one frame before the first frame arrives (the frame
@@ -99,10 +99,10 @@ ssf3_fighter_secondary :: proc(f: network.SSF3_Fighter) -> string {
 // at the narrowest page; the selected fighter's full hint sits under the cards.
 ssf3_fighter_card_hint :: proc(f: network.SSF3_Fighter) -> string {
 	switch f {
-	case .Ryu:     return "Down, Fwd + J"
-	case .Ken:     return "Fwd, Down + K"
-	case .Blanka:  return "Down, Down + J"
-	case .Dhalsim: return "Back, Down + K"
+	case .Ryu:     return "Down, Fwd + Light"
+	case .Ken:     return "Fwd, Down + Heavy"
+	case .Blanka:  return "Down, Down + Light"
+	case .Dhalsim: return "Back, Down + Heavy"
 	}
 	return ""
 }
@@ -111,12 +111,17 @@ ssf3_fighter_color :: proc(f: network.SSF3_Fighter) -> utils.Rgba {
 	return ssf3_fighter_info(f).color
 }
 
-// The fighting input bits from what is held: A/D/W/S, J/K/L and U (secondary power).
-ssf3_input_bits :: proc(left, right, up, down, light, heavy, block, secondary: bool) -> (dir, buttons: u8) {
+// The fighting input bits from what is held: movement, the four attacks and the aim
+// direction. `dir` carries left/right/up/down and the aim bits (AIM_LEFT/AIM_RIGHT, from
+// the mouse cursor's side of the fighter; none leaves the server's auto-facing);
+// `buttons` carries light/heavy/block/secondary.
+ssf3_input_bits :: proc(left, right, up, down, light, heavy, block, secondary: bool, aim_left := false, aim_right := false) -> (dir, buttons: u8) {
 	if left do dir |= network.SSF3_INPUT_LEFT
 	if right do dir |= network.SSF3_INPUT_RIGHT
 	if up do dir |= network.SSF3_INPUT_UP
 	if down do dir |= network.SSF3_INPUT_DOWN
+	if aim_left do dir |= network.SSF3_INPUT_AIM_LEFT
+	else if aim_right do dir |= network.SSF3_INPUT_AIM_RIGHT
 	if light do buttons |= network.SSF3_INPUT_LIGHT
 	if heavy do buttons |= network.SSF3_INPUT_HEAVY
 	if block do buttons |= network.SSF3_INPUT_BLOCK

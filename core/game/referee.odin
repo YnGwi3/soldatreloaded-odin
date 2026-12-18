@@ -27,6 +27,7 @@ judge :: proc(world: ^World, resources: ^Resources, authority: ^Authority, out: 
 			weapon  = .Punch, // none: the original's HealthHit with a What of -1 (ServerCommands.pas)
 			amount  = BRUTAL_KILL_WOUND if asked.brutal else KILL_WOUND,
 			pos     = soldier.body.pos,
+			uncapped = true, // /kill and /brutalkill always kill, even under a gather damage cap
 		}, out)
 	}
 	sa.clear(&world.kills_asked)
@@ -145,7 +146,7 @@ world_ask_kill :: proc(world: ^World, id: Soldier_Id, brutal: bool) {
 // Suicide is a hit on oneself, applied like any other, and a brutal one.
 @(private = "file")
 suicide_hit :: proc(world: ^World, id: Soldier_Id) -> Hit {
-	return {shooter = id, target = id, weapon = .Punch, amount = 4.0 * DEFAULT_HEALTH, pos = world.soldiers[id].body.pos}
+	return {shooter = id, target = id, weapon = .Punch, amount = 4.0 * DEFAULT_HEALTH, pos = world.soldiers[id].body.pos, uncapped = true}
 }
 
 // Whether a hit wounds at all: a teammate's doesn't, though it still shoves. There is no
@@ -160,7 +161,12 @@ wounds :: proc(world: ^World, hit: Hit) -> bool {
 // What a hit would take off its target's health: none where it does not wound. Every
 // machine asks it, to foresee a kill a bullet goes on through.
 hit_damage :: proc(world: ^World, hit: Hit) -> f32 {
-	return hit.amount if wounds(world, hit) else 0
+	if !wounds(world, hit) do return 0
+	amount := hit.amount
+	if !hit.uncapped && amount > 0 && world.rules.max_hit_damage > 0 && amount > world.rules.max_hit_damage {
+		amount = world.rules.max_hit_damage
+	}
+	return amount
 }
 
 // The wound of a hit, and the death of a soldier it leaves below 1. A corpse is wounded

@@ -1167,6 +1167,7 @@ gather_pause_dm :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, !server_paused(sv), "the pauser leaving unpauses the game")
 	testing.expect(t, sv.pause_owner == nil, "the owner is cleared when the pauser leaves")
+	testing.expect_value(t, sv.pause_deadline, u32(0))
 	testing.expect(t, gtest_chat_text_has(p0, "Game unpaused: P2 left."), "everyone hears why it resumed")
 	testing.expect(t, !p0.pause.paused && p0.pause.by_slot == u8(net.PAUSE_NO_PLAYER), "the auto-unpause is broadcast")
 }
@@ -1224,6 +1225,7 @@ gather_pause_map :: proc(t: ^testing.T) {
 		if sv.gather.phase == .Playing do break
 	}
 	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Playing)
+	gtest_skip_map_start(sv, live[:])
 	testing.expect(t, !server_paused(sv), "the gather map plays")
 	m0, m1 := clients[0], clients[1]
 
@@ -1293,6 +1295,7 @@ gather_pause_map :: proc(t: ^testing.T) {
 		if sv.gather.phase == .Playing do break
 	}
 	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Playing)
+	gtest_skip_map_start(sv, live[:])
 	for used, i in sv.pause_used {
 		if used do testing.expectf(t, false, "slot %d's pause wasn't reset by the new map", i)
 	}

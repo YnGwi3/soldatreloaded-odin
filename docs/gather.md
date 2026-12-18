@@ -11,8 +11,10 @@ formats, the post-gather **honour** and **stats** screens, voice chat, and how t
 implements them, the social layer (factions, clans, friends and chat), the parties and
 queues.
 
-This is the **v0.38.0** release and wire **VERSION 23**: v0.37.x clients are incompatible
-and must update.
+This is the **v0.39.0** release and wire **VERSION 23** (unchanged from v0.38.0):
+v0.38.0 clients can still connect, but v0.39.0 is needed for the new map-start countdown
+UI, map picker and numbers, SSF3 mouse/keybind controls and zoomed map centre; v0.37.x
+clients are incompatible and must update.
 
 The in-game version of this guide, with the map notes and competitive advice, is the
 website's **How to play** page (`platform/internal/web/templates/tutorial.html`).
@@ -25,19 +27,36 @@ website's **How to play** page (`platform/internal/web/templates/tutorial.html`)
 | Teams | 3v3, balanced by MMR |
 | Maps | up to 3: Alpha's pick, Bravo's pick, then a random decider if needed |
 | Map length | 10 minutes |
+| Map start | 10-second `MAP STARTS IN N` countdown before each map |
 | Capture limit | 10 |
+| Health | 150 per soldier (gathers; hits are capped at 50) |
 | Respawns | 3 to 5 seconds after a death |
-| Weapons | all guns, WM-v4 numbers, one grenade at spawn |
+| Weapons | all guns, WM-v4 numbers, one grenade at spawn; rope boots available (Boots: Jet / Rope) |
+| Damage cap | 50 per hit on gather players (M79/LAW cannot one-shot); normal servers uncapped |
 | Series | best of three; 2–0 ends it after two maps |
 | Draws | a map ends drawn when both teams have the same captures; a 1–1–1 or 0–0–0 series is a match draw |
+
+### Damage cap and rope
+
+Every hit on a player in a gather is capped at **50 damage per hit**. Soldiers have
+**150 health**, so three capped hits kill; the cap applies to direct and splash damage
+(so the M79 and LAW can no longer one-shot a full-health player) and is the damage
+recorded in `damage_dealt` / `damage_taken` and used for assists. Normal public and
+deathmatch servers are uncapped. Only kill commands (`/kill`, `/brutal`), suicide,
+mercy and lethal map self-hits bypass the cap.
+
+The gather weapon selection also allows the **rope** boots: the weapons menu's boots
+row toggles **Boots: Jet** / **Boots: Rope** (the rope replaces the jet boots for a
+soldier that chooses it), and the shuriken secondary is allowed in gathers too.
 
 ### Queue, parties and teams
 
 The gather server hosts **one gather at a time**. The out-of-game Gather page (account,
 server address and queue) and the in-game **Gather** tab under **Esc → Settings** — a
 clean, dark, semi-transparent page over the game like the other Settings pages, with
-**RETURN TO GAME** — have the same three queue buttons: **JOIN PUBLIC GATHER**, **JOIN
-FRIEND QUEUE** and **JOIN CLAN QUEUE**. **JOIN PUBLIC GATHER** joins
+**RETURN TO GAME** — put **JOIN PUBLIC GATHER** first/top on its own, with **JOIN
+FRIEND QUEUE** and **JOIN CLAN QUEUE** below it; the main page's account and
+server-address settings sit below those. **JOIN PUBLIC GATHER** joins
 the public queue, as a solo player or as the leader of a Friends party queueing the whole
 party. Outside a connection it connects to the gather server and, for a signed-in
 player, automatically queues the public gather and takes the player to the waiting room
@@ -131,6 +150,13 @@ dissolved and the queue resets.
 
 ### Map vote
 
+Each gather map — map 1, map 2 and a decider — starts with a **10-second ready-up
+countdown** once it has loaded. The round is held paused with `GET READY` and
+`MAP STARTS IN N` in the centre of the screen (not the normal pause banner); `!p` and
+`!up` are refused during it, and a player joining mid-countdown sees the remaining
+seconds. After 10 seconds the countdown clears and the map plays; an admin `/unpause`
+can end the hold early.
+
 1. **Map 1 — Alpha's turn.** All ten maps are candidates. Only Alpha's three players can
    vote. They have 60 seconds and can change their vote while the timer runs.
 2. **Map 2 — Bravo's turn.** Bravo votes on the nine maps that are not map 1, again for
@@ -138,7 +164,18 @@ dissolved and the queue resets.
 3. **The decider.** If one team has won both opening maps, the gather ends. Otherwise —
    at 1–1, 1–0, 0–1 or 0–0 — the server chooses **map 3 at random from the eight maps
    that neither team picked**. There is no vote for the decider; a six-second transition
-   runs before it starts.
+   runs before it loads, and its map-start countdown then runs as for any map.
+
+The map picker (and the decider screen) is a modal, dark settings-like overlay: the map
+is dimmed behind a strong dark panel, and the in-game pointer is shown so clicks are
+visible. Every candidate map has a number badge on its left (1..10 in pool order; the
+list is compacted for map 2, so its nine maps are numbered 1..9). The team whose turn it
+is votes by clicking a map or pressing **1–9** (and **0** for the tenth map; keypad
+digits too); the vote goes to the displayed map and can be changed until the timer runs
+out. The hint reads "Click a map or press 1-9/0 (0 = 10) to vote; change it until time
+ends." The other team follows the count. The old top-centre
+`GATHER #… · MAP #… · ALPHA x - y BRAVO` score box is gone; the series score is on the
+scoreboard (`F1`) and the gather screens.
 
 The highest vote wins. If two or more maps are tied, the voting team's captain's vote
 decides when it is for one of the tied maps; otherwise the server chooses at random
@@ -208,7 +245,7 @@ refused while SSF3 is active (see SSF3 below).
 |---|---|
 | Players | 2 or more signed-in players (no player cap); the clock waits below 2 |
 | Teams | none: every soldier is on its own, with friendly fire |
-| Maps | random from **Rok**, **Jungle**, **Arena**, **Arena2**, **Arena3**; no immediate repeat |
+| Maps | random from **Rok**, **Jungle**, **Arena**, **Arena2**, **Arena3** and **Ash** (`ctf_Ash`); no immediate repeat |
 | Map length | 5 minutes |
 | Kill limit | none: the map always runs the full five minutes |
 | Respawns | the gather server's 3 to 5 second waves |
@@ -266,9 +303,10 @@ inside the SSF3 overlay itself — there is no fighter picker on the Gather page
 the overlay is up, a queued player, the waiting champion and the champion during the
 result screen can choose or change fighter while not fighting. Fights use Soldat
 movement without jet boots — momentum, variable jumps, rolls and cannonballs — on a 2x
-bigger arena drawn over the current Soldat waiting-room map. The gather server owns the
-fight (movement, attacks, primary and secondary powers, combos, rounds and ratings);
-the client sends input and draws the frames it receives.
+bigger arena set in the zoomed-in centre of the current real Soldat map (Rok, Jungle,
+Arena, Arena2, Arena3 or Ash). The gather server owns the fight (movement, attacks,
+primary and secondary powers, combos, rounds and ratings); the client sends input and
+draws the frames it receives.
 
 SSF3 is a waiting-room mini-game, secondary to the public gather queue: the queue keeps
 filling while a fight runs, and a visible strip on the overlay shows the gather queue
@@ -291,46 +329,74 @@ spectator if the queue is full). Fighters are locked during a match; a queued pl
 the waiting champion and the champion during the result screen can change fighter with
 the overlay's fighter picker.
 
-**Controls.** `A`/`D` move (arrow keys also work), `W` jump (hold for a higher jump,
-release early for a short hop), `S` crouch or roll on the ground and cannonball in the
-air, `J` light, `K` heavy, `L` block, `U` secondary power. Fighters face each other
-automatically; "forward" is toward the opponent and "back" is away.
+**Controls and SSF3 keybinds.** SSF3 has its own bind section on the **Settings →
+Keybinds** page, below the Soldat controls, so the fighting game can use WASD and the
+mouse while the normal game keys stay as they are. Every action takes two keys/buttons,
+and keyboard keys, mouse buttons (including middle and extra buttons) and the wheel can
+be bound. Defaults:
+
+| SSF3 action | Default keys |
+|---|---|
+| Left | `A` / Left arrow |
+| Right | `D` / Right arrow |
+| Jump | `W` / Up arrow |
+| Crouch / roll / cannon | `S` / Down arrow |
+| Light (primary / special) | Left mouse button (LMB) / `J` |
+| Heavy | Right mouse button (RMB) / `K` |
+| Block | Mouse 4 / `L` |
+| Secondary power | Middle mouse button (MMB) / `U` |
+
+The Keybinds note reads "SSF3: Soldat movement with no jets; the mouse aims your
+fighter. Keyboard, mouse buttons and the wheel can all be bound." The overlay's help
+lines show the current binds.
+
+**Mouse aim and facing.** The mouse aims your fighter: the cursor's side of your fighter
+turns them left or right, with a small 6-unit dead zone over the fighter that leaves the
+server's auto-facing. Exactly one aim bit overrides auto-facing; with no aim bit (or
+both, or the cursor over the fighter) the fighter faces the opponent automatically. The
+aim bits use spare high bits of the existing SSF3 input direction (no wire bump), and
+attacks, projectiles, specials, forward/back motions and the inverse-cannonball check
+all use the resulting facing.
 
 **Soldat movement.** There is no jet: running is momentum-based, with ground
 acceleration, friction and air control, and horizontal momentum carries through jumps
-and landings. Pressing `S` while moving on the ground starts a **roll**: a short,
-crouched speed burst (18 ticks at 1.6× the character's run speed) faster than walking
-that ends on its own or can be jumped out of; `S` while standing still remains a crouch.
-Pressing `W` starts a jump; holding it jumps higher, and releasing early gives a short
-hop (gravity doubles while rising with `W` released).
+and landings. Pressing Crouch (`S` by default) while moving on the ground starts a
+**roll**: a short, crouched speed burst (18 ticks at 1.6× the character's run speed)
+faster than walking that ends on its own or can be jumped out of; Crouch while standing
+still remains a crouch. Pressing Jump (`W`) starts a jump; holding it jumps higher, and
+releasing early gives a short hop (gravity doubles while rising with Jump released).
 
-While airborne, a fresh `S` press starts a **cannonball**: a fast, low horizontal flip
-burst at 2.2× run speed in the held direction (or the facing direction when no direction
-is held), with a small upward pop and gravity applying, no jet. It ends on landing or
-after 50 ticks. While rolling or cannonballing, a fighter cannot attack or block.
-Landing from a cannonball while facing the direction of travel — moving toward the
-opponent — is an **inverse cannonball**: forward momentum is multiplied by 1.07 with a
-5-unit forward step, and the client gets an 18-tick INVERSE flash; landing while moving
-away is a regular cannonball. Momentum persists on landing, so chains (jump → release
-`W` → `S`, again) work.
+While airborne, a fresh Crouch press starts a **cannonball**: a fast, low horizontal
+flip burst at 2.2× run speed in the held direction (or the facing/aim direction when no
+direction is held), with a small upward pop and gravity applying, no jet. It ends on
+landing or after 50 ticks. While rolling or cannonballing, a fighter cannot attack or
+block. Landing from a cannonball while facing the direction of travel — moving toward
+the opponent — is an **inverse cannonball**: forward momentum is multiplied by 1.07
+with a 5-unit forward step, and the client gets an 18-tick INVERSE flash; landing while
+moving away is a regular cannonball. Momentum persists on landing, so chains (jump →
+release Jump → Crouch, again) work.
 
 **Primary specials.** Detected by the server from the last 25 ticks of
-facing-relative directions plus the attack press:
+facing-relative directions plus the Light or Heavy press. With the defaults Light is
+LMB (or `J`) and Heavy is RMB (or `K`), and WASD/arrows supply the directions; all of
+it can be rebound in the SSF3 Keybinds section. "Forward" is toward the opponent on the
+aimed side.
 
 | Fighter | Primary special | Input | Effect |
 |---|---|---|---|
-| Ryu | Hadouken | Down, Forward + Light (J) | projectile |
-| Ken | Shoryuken | Forward, Down + Heavy (K) | close uppercut |
-| Blanka | Electric Thunder | Down, Down + Light (J) | close area attack |
-| Dhalsim | Yoga Fire | Back, Down + Heavy (K) | projectile; longer normal reach |
+| Ryu | Hadouken | Down, Forward + Light (LMB/J) | projectile |
+| Ken | Shoryuken | Forward, Down + Heavy (RMB/K) | close uppercut |
+| Blanka | Electric Thunder | Down, Down + Light (LMB/J) | close area attack |
+| Dhalsim | Yoga Fire | Back, Down + Heavy (RMB/K) | projectile; longer normal reach |
 
-**Secondary powers.** Every fighter also has a second character power on `U`, with a
-3-second (180-tick) cooldown tracked per fighter and shown in the overlay's POWER
-indicator (and in each frame as `secondary_cd`, 0 when ready). It can only start while
-grounded and free — not while blocking, or during an attack, roll, cannonball, hitstun
-or blockstun — and the cooldown resets to ready at the start of each round.
+**Secondary powers.** Every fighter also has a second character power on the Secondary
+bind (MMB / `U` by default), with a 3-second (180-tick) cooldown tracked per fighter and
+shown in the overlay's POWER indicator (and in each frame as `secondary_cd`, 0 when
+ready). It can only start while grounded and free — not while blocking, or during an
+attack, roll, cannonball, hitstun or blockstun — and the cooldown resets to ready at the
+start of each round.
 
-| Fighter | Secondary (`U`) | Effect |
+| Fighter | Secondary (MMB/`U`) | Effect |
 |---|---|---|
 | Ryu | Shoryuken | rising uppercut, close range, high damage |
 | Ken | Hadouken | projectile |
@@ -346,10 +412,13 @@ blockstun and pushback, and resets the combo. Each fighter has 100 health per ro
 from 0 to 2000, fighters start around 500 and 1500, and jump and cannonball flight fits
 the larger room. The client's arena overlay is larger too: it runs the full width and is
 much taller than the old panel, with the health bars above and the controls overlaid
-along its lower edge. The current Soldat waiting-room map (the idle/deathmatch map: Rok,
-Jungle, Arena, Arena2, Arena3, etc.) is drawn as the full-screen arena backdrop behind
-the fighters, cover-cropped and tinted dark with warm and cool glows for readability; no
-new art assets are added and it follows the current map.
+along its lower edge. The backdrop is a **zoomed-in centre of the current real Soldat
+map** (the waiting-room/deathmatch map: Rok, Jungle, Arena, Arena2, Arena3 or Ash): the
+minimap's sky and polygons are shown at 2.2× zoom around the map's centre (a little
+below middle), stretched across the screen and tinted dark with warm and cool glows, so
+the fight reads as taking place in the middle of a real map. It uses no new art assets,
+follows the current map, and falls back to the night gradient if the map picture is not
+in hand.
 
 **Rounds and match.** A round is 60 seconds. A KO ends it at once; otherwise the higher
 health at the clock wins, and equal health is a drawn round. The match is best of three
@@ -446,7 +515,10 @@ keeps nothing.
 - A player only ever receives frames from other joined players; the sender never hears
   their own voice back.
 
-The wire is **VERSION 23** (v0.38.0). v0.37.x clients are incompatible and must update.
+The wire is **VERSION 23**, unchanged in v0.39.0: v0.38.0 clients can still connect, but
+v0.39.0 is needed for the new map-start countdown UI, map picker and numbers, SSF3
+mouse/keybind controls and zoomed map centre; v0.37.x clients are incompatible and must
+update.
 
 ## Accounts
 
@@ -668,9 +740,28 @@ and Caddy, with SQLite in the shared `sr-data` volume.
 
 ### Compatibility
 
-This release is **v0.38.0** and uses wire **VERSION 23** (`core/network/message.odin`).
-A v0.37.x client cannot join a v0.38.0 server and must update; the launcher fetches the
-new release.
+This release is **v0.39.0** and uses wire **VERSION 23** (`core/network/message.odin`),
+unchanged from v0.38.0. The only wire additions reuse existing fields: `PAUSE_MAP_START`
+(254) in `Pause.by_slot` for the gather map-start countdown, and the SSF3 aim bits in
+the spare high bits of `Msg_SSF3_Input.dir`. A v0.38.0 client can still connect, but
+v0.39.0 is needed for the new map-start countdown UI, map picker and numbers, SSF3
+mouse/keybind controls and zoomed map centre. A v0.37.x client (wire 22) cannot join and
+must update; the launcher fetches the new release.
+
+### Resetting gather stats
+
+`scripts/reset-gather-stats.sh` resets the shared database's competitive history for a
+new season (the v0.39.0 release runs it after the test gather). It is dry-run by
+default; `--apply` makes a timestamped backup beside the database, resets in one
+transaction and verifies the result. Stop the gather server first so no result is
+written while it runs. It clears the gather history and ratings — `matches`,
+`match_players`, `match_maps`, `player_map_stats`, `gather_honours`,
+`deathmatch_rounds`, `deathmatch_stats`, `ssf3_ratings` and `ssf3_matches` — and resets
+every account's gather fields (MMR back to 1000, rated games to 0; wins/draws/losses and
+career totals derive from the cleared history and return to zero). Accounts,
+sessions, profiles, avatars, clans, friends and social chat are kept unchanged, and
+existing logins keep working. It refuses to run until the current schema exists (start
+the v0.39.0 platform once first); see `scripts/reset-gather-stats.sh --help`.
 
 ## Player commands and controls
 
@@ -686,12 +777,16 @@ commands. In a gather:
 On any game server:
 
 - The pause commands are chat lines **`!p`** and **`!up`**. `!p` pauses the game and
-  `!up` resumes it. Each player may pause **once
-  per map**; only the player who paused may unpause with `!up`, and other players are
-  told who can resume. Spectators and bots cannot pause. Admin `/pause` and `/unpause`
-  still work and override a player pause. While paused, the server freezes the round
-  and shows a pause overlay to everyone, including a player who joins mid-pause. The
-  waiting-room deathmatch's automatic pause does not need this command.
+  `!up` resumes it. Each player may pause **once per map**; only the player who paused
+  may unpause with `!up`, and other players are told who can resume. A player pause
+  **auto-unpauses after 45 seconds** (the pause overlay says so, and the server
+  announces why it resumed). Spectators and bots cannot pause. Admin `/pause` and
+  `/unpause` still work and override a player pause; admin pauses and the
+  waiting-room deathmatch's automatic pause have no 45-second limit. While paused, the
+  server freezes the round and shows a pause overlay to everyone, including a player
+  who joins mid-pause. During the 10-second map-start hold, `!p` and `!up` are refused
+  and the screen shows `GET READY` / `MAP STARTS IN N` instead of the pause banner; an
+  admin `/unpause` ends the hold early.
 - **Voice chat** works on public and gather servers: set the mode and devices in
   Settings → Voice, and hold the key bound to **Push to talk** (`+voice`, `n` by
   default) to speak in push-to-talk mode (see Voice chat above).
@@ -714,13 +809,14 @@ shows the same conversations and lets you DM a friend from the menu even when yo
 not connected to a server. `/dm` is still the deathmatch waiting-room toggle (refused
 while SSF3 is active).
 
-In SSF3, normal gameplay input is replaced by the fighting controls: `A`/`D` move, `W`
-jump (hold for higher), `S` crouch or roll on the ground and cannonball in the air, `J`
-light, `K` heavy, `L` block, `U` secondary power, with the primary specials above.
-Voice push-to-talk and the Escape menu keep working. Text chat also stays available in
-the waiting-room mini-games: `T` opens public chat, `Y` team chat and `/` commands,
-including over the SSF3 overlay (typing does not move or attack there) and during the
-deathmatch.
+In SSF3, normal gameplay input is replaced by the fighting controls from the **Settings
+→ Keybinds → SSF3** section: by default Left/Right on `A`/`D` (or Left/Right arrows),
+Jump on `W`/Up arrow, Crouch/roll/cannon on `S`/Down arrow, Light on LMB/`J`, Heavy on
+RMB/`K`, Block on Mouse4/`L` and Secondary on MMB/`U`; the mouse aims your fighter (see
+SSF3 above). Voice push-to-talk and the Escape menu keep working. Text chat also stays
+available in the waiting-room mini-games: `T` opens public chat, `Y` team chat and `/`
+commands, including over the SSF3 overlay (typing does not move or attack there) and
+during the deathmatch.
 
 The **Escape menu** works in every mini-game and adds a dynamic button for the one you
 are in: **Leave deathmatch** when you are in the waiting-room deathmatch (it opts you
@@ -746,8 +842,8 @@ the website's tutorial for the full default key list.
 
 | File | Role |
 |---|---|
-| `core/network/message.odin` | wire messages and `VERSION` 23: `Gather_Pool`, `Gather_State`, `Gather_Action`, `Gather_Party`, `Gather_Summary`, `Pause`, `Voice`, `SSF3_Action`, `SSF3_State`, `SSF3_Frame`, `SSF3_Input`, and the account token in `Hello` |
-| `core/resources/client_config.odin` | client config, including `Voice_Settings` defaults and the `+voice` key bind |
+| `core/network/message.odin` | wire messages and `VERSION` 23 (unchanged in v0.39.0): `Gather_Pool`, `Gather_State`, `Gather_Action`, `Gather_Party`, `Gather_Summary`, `Pause` (with `PAUSE_MAP_START`), `Voice`, `SSF3_Action`, `SSF3_State`, `SSF3_Frame`, `SSF3_Input` (with the aim bits), and the account token in `Hello` |
+| `core/resources/client_config.odin` | client config, including `Voice_Settings` defaults, the `+voice` key bind and SSF3 keybinds (`ssf3_binds` / `SSF3_DEFAULT_BINDS`) |
 | `platform/internal/store/schema.sql` | shared database schema, kept identical to `apps/server/gather_schema.odin` |
 | `platform/internal/store/social.go` | profile, avatar, clan and friend data and queries |
 | `platform/internal/store/chat.go` | social chat messages and validation |
@@ -759,31 +855,33 @@ the website's tutorial for the full default key list.
 | `platform/internal/web/clans.go` | `/clans`, `/clans/{tag}` and `/factions` pages |
 | `platform/internal/web/ssf3_test.go` | SSF3 API, `/ssf3` page and profile tests |
 | `platform/internal/web/templates/ssf3.html` | the `/ssf3` leaderboard page |
-| `apps/server/gather.odin` | gather queue and party orchestration, team balancing, votes, Bo3/decider, assists, MVP, honour, stats, MMR, database writes, idle deathmatch |
+| `apps/server/gather.odin` | gather queue and party orchestration, team balancing, votes, map picker inputs, 10-second map-start hold, 50-damage cap and rope tuning, Bo3/decider, assists, MVP, honour, stats, MMR, database writes, idle deathmatch (including Ash) |
 | `apps/server/party.odin` | friend and clan parties, invites, candidates, the public queue and the clan 3v3 |
 | `apps/server/voice.odin` | voice relay and channel rules (`voice_team_only`, `voice_allowed`) |
-| `apps/server/ssf3.odin` | SSF3 lobby, challenger queue, Soldat movement (roll/cannonball/inverse), secondary powers, 2x stage simulation, forfeits and separate MMR writes |
-| `apps/server/pause.odin` | `!p`/`!up`, admin pause ownership and pause broadcasts |
+| `apps/server/ssf3.odin` | SSF3 lobby, challenger queue, Soldat movement (roll/cannonball/inverse), mouse-aim facing override, secondary powers, 2x stage simulation, forfeits and separate MMR writes |
+| `apps/server/pause.odin` | `!p`/`!up`, 45-second player-pause auto-unpause, map-start hold, admin pause ownership and pause broadcasts |
 | `apps/server/social.odin` | social chat poll/delivery, `/f`, `/c`, `/faction` and `/w` |
 | `apps/server/gather_db.odin` | direct SQLite helpers and session authentication |
 | `apps/server/gather_schema.odin` | Odin copy of the schema (including `ssf3_ratings` and `ssf3_matches`) |
-| `apps/server/gather_test.odin` | real-socket gather integration tests |
-| `apps/server/gather_social_test.odin` | assists/MVP, pause and social chat tests |
+| `apps/server/gather_test.odin` | real-socket gather integration tests, including the map-start hold |
+| `apps/server/gather_social_test.odin` | assists/MVP, damage cap, pause and 45-second auto-unpause, and social chat tests |
+| `apps/server/gather_v039_test.odin` | v0.39 tests: 50-damage cap and rope, 45-second player pause limit, 10-second map-start hold |
 | `apps/server/gather_party_test.odin` | friend party, public queue, clan 3v3 and party leave-rule tests |
 | `apps/server/voice_test.odin` | real-socket voice relay and channel tests |
-| `apps/server/ssf3_test.odin` | SSF3 movement (roll/cannonball/inverse), secondary powers, 2x stage, lobby, forfeit, deathmatch priority and MMR tests |
+| `apps/server/ssf3_test.odin` | SSF3 movement (roll/cannonball/inverse), mouse aim, secondary powers, 2x stage, lobby, forfeit, deathmatch priority and MMR tests |
 | `apps/client/menu/menu.odin` | menu pages and rail, with the Gather tab available in game under Esc → Settings → Gather |
-| `apps/client/menu/account.odin` | account, Gather page and in-game Gather tab: JOIN PUBLIC/FRIEND/CLAN QUEUE, friend and clan invite subviews, mini-game toggles and RETURN TO GAME |
+| `apps/client/menu/account.odin` | account, Gather page and in-game Gather tab: JOIN PUBLIC GATHER first/top, JOIN FRIEND/CLAN QUEUE, invite subviews, mini-game toggles and RETURN TO GAME |
 | `apps/client/menu/social.odin` | social API data and the menu Social page state |
 | `apps/client/menu/social_page.odin` | Faction, Clan and Friends tabs, chat and DM |
 | `apps/client/menu/voice.odin` | Settings Voice tab: mode, devices, gain, volume and help |
 | `apps/client/online/party.odin` | client party/queue rules, public queue line and UI state shared by the Gather pages and the in-match bar |
 | `apps/client/online/ssf3.odin` | client SSF3 fighter data (including secondary powers), roles, status and button state |
-| `apps/client/match/gather.odin` | in-match mini-game bar (public queue state, waiting-room and deathmatch controls), vote, honour grid and post-gather stats/MVP overlays |
-| `apps/client/match/ssf3.odin` | SSF3 overlay (2x arena, Soldat map backdrop, movement/secondary visuals, fighter picker, gather-queue strip and chat over the fight), controls and spectator/queue UI |
-| `apps/client/hud/menus.odin` | Escape, team, weapons, kick and map menus, including the dynamic Leave deathmatch / Leave SSF3 row |
+| `apps/client/match/gather.odin` | in-match mini-game bar (public queue state, waiting-room and deathmatch controls), dark modal map picker with pointer/numbers/1-9-0 hotkeys and decider, honour grid and post-gather stats/MVP overlays |
+| `apps/client/match/ssf3.odin` | SSF3 overlay (2x arena, 2.2× map-centre zoom backdrop, mouse-aim facing, dedicated keybinds, movement/secondary visuals, fighter picker, gather-queue strip and chat over the fight), controls and spectator/queue UI |
+| `apps/client/menu/controls.odin` | Keybinds page, including the dedicated SSF3 section (eight actions, mouse/keyboard/wheel bindable) |
+| `apps/client/hud/menus.odin` | Escape, team, weapons (including the rope boots row), kick and map menus, including the dynamic Leave deathmatch / Leave SSF3 row |
 | `apps/client/draw/preview.odin` | gostek preview poses, including SSF3's roll and airborne cannonball tumble |
 | `apps/client/match/voice.odin` | per-tick voice capture send and received-frame playback |
 | `apps/client/sound/voice.odin` | miniaudio capture/playback engine, device list and mixing |
 | `apps/client/online/line.odin` | line state: gather, party, SSF3 and voice frames |
-| `apps/client/hud/draw_pause.odin` | the shared pause overlay |
+| `apps/client/hud/draw_pause.odin` | the shared pause overlay with the 45-second auto-unpause note and the gather `MAP STARTS IN N` countdown |

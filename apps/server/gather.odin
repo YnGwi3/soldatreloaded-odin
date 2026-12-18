@@ -17,7 +17,7 @@ import "../../core/utils"
 // the one-minute team map votes, the random decider, and every match, map and player
 // stat written to the SQLite database the platform also serves.
 // While the gather is idle, signed-in players can opt into a teamless five-minute
-// deathmatch (Rok, Jungle, Arena, Arena2, Arena3) without leaving the queue; it is
+// deathmatch (Rok, Jungle, Arena, Arena2, Arena3, ctf_Ash) without leaving the queue; it is
 // recorded in its own tables for the deathmatch ranking and interrupted when a gather
 // forms.
 //
@@ -31,10 +31,12 @@ import "../../core/utils"
 GATHER_QUEUE_SIZE :: 6
 GATHER_PICK_SECONDS :: 60
 GATHER_BETWEEN_SECONDS :: 6
+GATHER_MAP_START_SECONDS :: 10 // ready-up hold before a gather map starts playing
 GATHER_HONOUR_SECONDS :: 45
 GATHER_STATS_SECONDS :: 30
 GATHER_ELO_K :: 32.0
-GATHER_DM_POOL_MAX :: 5
+GATHER_MAX_HIT_DAMAGE :: f32(50.0) // M79/LAW and other large hits cap here on gather servers
+GATHER_DM_POOL_MAX :: 6
 GATHER_ASSIST_TICKS :: 5 * game.TICK_RATE // a teammate's damage counts for an assist this long
 
 // The pool, by the .pms stems under data/maps; the same list the website shows
@@ -53,7 +55,8 @@ GATHER_MAP_POOL := [net.GATHER_POOL_MAX]string {
 	"ctf_Tv",
 }
 
-// The deathmatch waiting room's pool, random each map: the classic small DM maps.
+// The deathmatch waiting room's pool, random each map: the classic small DM maps plus
+// ctf_Ash (so the SSF3 real-map backdrop can be Ash too).
 @(rodata)
 GATHER_DM_MAP_POOL := [GATHER_DM_POOL_MAX]string {
 	"Rok",
@@ -61,6 +64,7 @@ GATHER_DM_MAP_POOL := [GATHER_DM_POOL_MAX]string {
 	"Arena",
 	"Arena2",
 	"Arena3",
+	"ctf_Ash",
 }
 
 Gather_Map_Stats :: struct {
@@ -146,6 +150,8 @@ Gather :: struct {
 	vote_candidates: u16,
 	votes:          [MAX_PLAYERS]u8, // pool index plus one; 0 for no vote
 	map_started:    u32,
+	map_start_hold: bool, // the 10-second pre-map countdown holds the round paused
+	map_start_deadline: u32, // sv.ticks when the map-start hold ends
 	deadline:       u32,
 	decider_index:  int,
 	stats:          [MAX_PLAYERS]Gather_Map_Stats,
@@ -174,6 +180,8 @@ gather_tune_settings :: proc(settings: ^game.Game_Settings) {
 	settings.respawn_max_wave = 5 * game.TICK_RATE
 	settings.max_grenades = 2 // the game's own 2 gives the 1 a soldier carries at spawn
 	settings.medikit_cooldown = 2
+	settings.rope = true // gather rounds allow the rope/boots row in the weapon menu
+	settings.max_hit_damage = GATHER_MAX_HIT_DAMAGE
 	settings.guns_off = {}
 }
 
@@ -694,7 +702,23 @@ gather_begin_map :: proc(sv: ^Server, pool_index, map_number: int, pick_team: ne
 	if !round_start(sv, utils.short_string_text(&g.map_names[map_number - 1])) {
 		log.errorf("gather: %s couldn't be started", utils.short_string_text(&g.map_names[map_number - 1]))
 		gather_abort(sv, "the next map couldn't be loaded")
+		return
 	}
+	// Every gather map starts with a 10-second ready-up hold: the round is paused with the
+	// client's map-start marker, and Msg_Gather_State.vote_seconds carries the countdown.
+	if game.round_pause(&sv.game.round, true) {
+		g.map_start_hold = true
+		g.map_start_deadline = sv.ticks + u32(GATHER_MAP_START_SECONDS * game.TICK_RATE)
+		g.dirty = true
+		pause_broadcast(sv, true, net.PAUSE_MAP_START, {})
+	}
+}
+
+// Forget the map-start hold (the round itself is paused/unpaused by the caller). Called
+// on map end, reset/abort, a new round, SSF3 taking the waiting room, and an admin unpause.
+gather_map_start_clear :: proc(sv: ^Server) {
+	sv.gather.map_start_hold = false
+	sv.gather.map_start_deadline = 0
 }
 
 @(private = "file")
@@ -810,6 +834,7 @@ gather_dm_drop_player :: proc(sv: ^Server, slot: game.Soldier_Id) {
 gather_dm_cancel :: proc(sv: ^Server) {
 	g := &sv.gather
 	if g.active || g.phase != .Idle do return
+	gather_map_start_clear(sv)
 	round := &sv.game.round
 	if _, ended := round.phase.(game.Ended); !ended do game.round_stop(round)
 	sv.pause_owner = nil
@@ -943,6 +968,7 @@ gather_reset_idle :: proc(sv: ^Server) {
 	}
 	g.active = false
 	g.phase = .Idle
+	gather_map_start_clear(sv)
 	g.match_id = 0
 	g.match_started = 0
 	g.queue_count = 0
@@ -985,6 +1011,11 @@ gather_reset_idle :: proc(sv: ^Server) {
 gather_map_finished :: proc(sv: ^Server) {
 	g := &sv.gather
 	if !g.active || g.phase != .Playing do return
+	if g.map_start_hold {
+		gather_map_start_clear(sv)
+		game.round_pause(&sv.game.round, false)
+		pause_broadcast(sv, false, net.PAUSE_MAP_START, {})
+	}
 	map_number := g.map_number
 	if map_number < 1 || map_number > 3 do return
 	ended, is_ended := sv.game.round.phase.(game.Ended)
@@ -1392,7 +1423,21 @@ gather_tick :: proc(sv: ^Server) {
 		case .Vote:
 			if i64(sv.ticks) >= i64(g.vote_deadline) do gather_resolve_vote(sv)
 		case .Playing:
-			if _, ended := sv.game.round.phase.(game.Ended); ended do gather_map_finished(sv)
+			if g.map_start_hold {
+				if i64(sv.ticks) >= i64(g.map_start_deadline) {
+					gather_map_start_clear(sv)
+					if game.round_pause(&sv.game.round, false) {
+						pause_broadcast(sv, false, net.PAUSE_MAP_START, {})
+					}
+					sv.pause_owner = nil
+					sv.pause_dm = false
+					sv.pause_deadline = 0
+					g.dirty = true
+				}
+			}
+			if !g.map_start_hold {
+				if _, ended := sv.game.round.phase.(game.Ended); ended do gather_map_finished(sv)
+			}
 		case .Between:
 			if i64(sv.ticks) >= i64(g.deadline) {
 				gather_begin_map(sv, g.decider_index, 3, .None, true)
@@ -1419,6 +1464,9 @@ gather_seconds_left :: proc(g: ^Gather, now: u32) -> int {
 	deadline: u32
 	#partial switch g.phase {
 	case .Vote:    deadline = g.vote_deadline
+	case .Playing:
+		if !g.map_start_hold do return 0
+		deadline = g.map_start_deadline
 	case .Between: deadline = g.deadline
 	case .Honour:  deadline = g.deadline
 	case .Results: deadline = g.deadline

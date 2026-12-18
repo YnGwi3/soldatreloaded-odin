@@ -272,7 +272,7 @@ soldier_touch_polygon :: proc(
 ) {
 	soldier := &world.soldiers[id]
 	self_hit :: proc(soldier: ^Soldier, id: Soldier_Id, amount: f32, out: ^Tick_Output) {
-		emit(out, Hit{shooter = id, target = id, weapon = .Punch, amount = amount, part = POLYGON_HIT_PART, pos = soldier.body.pos, impact = soldier.body.velocity})
+		emit(out, Hit{shooter = id, target = id, weapon = .Punch, amount = amount, part = POLYGON_HIT_PART, pos = soldier.body.pos, impact = soldier.body.velocity, uncapped = true})
 	}
 
 	#partial switch type {

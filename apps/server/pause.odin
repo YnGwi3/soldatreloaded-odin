@@ -22,6 +22,14 @@ import "../../core/utils"
 // The waiting-room deathmatch pauses itself while fewer than two players are opted in.
 // That pause is marked here too (pause_dm) so its own count check only ever resumes a
 // pause it made, never a player's !p or an admin's pause.
+//
+// A player's !p pause auto-resumes after PAUSE_PLAYER_LIMIT_SECONDS (45 s); an admin's
+// pause and the waiting-room DM pause have no time limit. A gather map's 10 s ready-up
+// hold (PAUSE_MAP_START, gather.map_start_hold) is separate: !p is refused during it,
+// the 45 s player timer never owns it, and only the gather timer or an admin can end it.
+
+PAUSE_PLAYER_LIMIT_SECONDS :: 45
+PAUSE_PLAYER_LIMIT_TICKS :: 45 * game.TICK_RATE
 
 // Whether a player may start a pause now: joined, not a bot, and on a team (or in the
 // waiting-room deathmatch) rather than spectating.
@@ -41,6 +49,10 @@ pause_player_pause :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	// Spectators and bots never pause, whatever the round is doing.
 	if !pause_player_can_pause(sv, slot) {
 		tell(sv, slot, "Spectators can't pause the game.")
+		return
+	}
+	if sv.gather.enabled && sv.gather.map_start_hold {
+		tell(sv, slot, "The game is paused for the map start countdown.")
 		return
 	}
 	if _, playing := round.phase.(game.Playing); !playing {
@@ -68,8 +80,9 @@ pause_player_pause :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	sv.pause_owner = slot
 	sv.pause_dm = false
 	sv.pause_used[slot] = true
+	sv.pause_deadline = sv.ticks + u32(PAUSE_PLAYER_LIMIT_TICKS)
 	pause_broadcast(sv, true, u8(slot), player.name)
-	server_say_kind(sv, .Game, {}, fmt.tprintf("Game paused by %s. Only %s can unpause with !up (one pause per player per round).", name, name))
+	server_say_kind(sv, .Game, {}, fmt.tprintf("Game paused by %s. Only %s can unpause with !up (auto-unpauses after %d seconds; one pause per player per round).", name, name, PAUSE_PLAYER_LIMIT_SECONDS))
 }
 
 // "!up" / "!unpause": resume the round, if this player paused it.
@@ -77,6 +90,10 @@ pause_player_pause :: proc(sv: ^Server, slot: game.Soldier_Id) {
 pause_player_unpause :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	if !server_paused(sv) {
 		tell(sv, slot, "The game isn't paused.")
+		return
+	}
+	if sv.gather.enabled && sv.gather.map_start_hold {
+		tell(sv, slot, "The game is paused for the map start countdown.")
 		return
 	}
 	owner, has := sv.pause_owner.?
@@ -98,6 +115,7 @@ pause_player_unpause :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	player := &sv.players[slot]
 	sv.pause_owner = nil
 	sv.pause_dm = false
+	sv.pause_deadline = 0
 	pause_broadcast(sv, false, u8(slot), player.name)
 	server_say_kind(sv, .Game, {}, fmt.tprintf("Game unpaused by %s.", utils.short_string_text(&player.name)))
 }
@@ -124,6 +142,10 @@ pause_command :: proc(sv: ^Server, slot: game.Soldier_Id, text: string) -> bool 
 // PAUSE_NO_PLAYER for an admin or waiting-room pause).
 pause_current_message :: proc(sv: ^Server) -> net.Msg_Pause {
 	m := net.Msg_Pause{paused = server_paused(sv), by_slot = net.PAUSE_NO_PLAYER}
+	if sv.gather.enabled && sv.gather.map_start_hold {
+		m.by_slot = net.PAUSE_MAP_START
+		return m
+	}
 	if owner, has := sv.pause_owner.?; has && int(owner) < MAX_PLAYERS && sv.players[owner].joined {
 		m.by_slot = u8(owner)
 		m.by_name = sv.players[owner].name
@@ -150,6 +172,9 @@ pause_round_reset :: proc(sv: ^Server) {
 	sv.pause_owner = nil
 	sv.pause_dm = false
 	sv.pause_used = {}
+	sv.pause_deadline = 0
+	sv.gather.map_start_hold = false
+	sv.gather.map_start_deadline = 0
 }
 
 // The waiting-room deathmatch's own pause while fewer than two players are opted in. It
@@ -176,10 +201,28 @@ pause_player_left :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	owner, has := sv.pause_owner.?
 	if !has || int(owner) != int(slot) do return
 	sv.pause_owner = nil
+	sv.pause_deadline = 0
 	if !server_paused(sv) do return
 	if game.round_pause(&sv.game.round, false) {
 		sv.pause_dm = false
 		pause_broadcast(sv, false, net.PAUSE_NO_PLAYER, {})
 		server_say_kind(sv, .Game, {}, fmt.tprintf("Game unpaused: %s left.", utils.short_string_text(&sv.players[slot].name)))
 	}
+}
+
+// Each server tick: a player's !p pause auto-unpauses once its 45-second limit is reached.
+// Called after the tick's clock advances (server_pump), so a pause set at sv.ticks T ends
+// at sv.ticks T + 45*TICK_RATE. Admin pauses, the waiting-room DM pause and the gather
+// map-start hold have no pause_deadline and are never touched here.
+pause_tick :: proc(sv: ^Server) {
+	if sv.pause_deadline == 0 || sv.pause_owner == nil do return
+	if sv.gather.enabled && sv.gather.map_start_hold do return
+	if !server_paused(sv) do return
+	if i64(sv.ticks) < i64(sv.pause_deadline) do return
+	if !game.round_pause(&sv.game.round, false) do return
+	sv.pause_owner = nil
+	sv.pause_dm = false
+	sv.pause_deadline = 0
+	pause_broadcast(sv, false, net.PAUSE_NO_PLAYER, {})
+	server_say_kind(sv, .Game, {}, fmt.tprintf("Game auto-unpaused: the %d second pause limit was reached.", PAUSE_PLAYER_LIMIT_SECONDS))
 }

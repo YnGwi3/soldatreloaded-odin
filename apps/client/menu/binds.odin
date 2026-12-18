@@ -4,6 +4,7 @@ import "core:fmt"
 import "core:strings"
 
 import res "../../../core/resources"
+import "../input"
 
 // The keys and the taunts, as the config's binds: a key's name to the command it runs.
 // An empty command lets a key go (one of the game's own among them), so a key is unbound
@@ -14,32 +15,39 @@ import res "../../../core/resources"
 // page shows on a control's two chips. The game's own key for it comes first while it is
 // still bound to it, so a key added beside it doesn't take its place; the rest by name.
 keys_of :: proc(config: ^res.Client_Config, command: string) -> (keys: [2]string) {
-	first := ""
-	for bind in res.DEFAULT_BINDS {
-		if bind[1] == command && config.binds[bind[0]] == command do first = bind[0]
-	}
-	for key, bound in config.binds {
-		if bound != command || key == first do continue
-		switch {
-		case keys[0] == "" || key < keys[0]: keys[1], keys[0] = keys[0], key
-		case keys[1] == "" || key < keys[1]: keys[1] = key
-		}
-	}
-	if first != "" do keys[1], keys[0] = keys[0], first
-	return
+	return input.binds_of(config.binds, res.DEFAULT_BINDS[:], command)
+}
+
+// The SSF3 section's two keys for an SSF3 command, from its own bind map.
+ssf3_keys_of :: proc(config: ^res.Client_Config, command: string) -> (keys: [2]string) {
+	return input.binds_of(config.ssf3_binds, res.SSF3_DEFAULT_BINDS[:], command)
 }
 
 // A control's chip set: its key, `was`, let go, and `key` ("" for none) doing `command`
 // in its place. A key doing something else does this instead; the other chip's key, and
 // any further key of `command`'s written in the config by hand, stay as they are.
 set_key :: proc(menu: ^Menu, was, key, command: string) {
-	if was != "" && was != key do bind(menu, was, "")
-	if key != "" do bind(menu, key, command)
+	set_key_in(menu, &menu.config.binds, was, key, command)
+}
+
+// The SSF3 section's chip changed, as set_key for the game's own keys.
+ssf3_set_key :: proc(menu: ^Menu, was, key, command: string) {
+	set_key_in(menu, &menu.config.ssf3_binds, was, key, command)
 }
 
 // `key` bound to `command`; "" unbinds it.
 bind :: proc(menu: ^Menu, key, command: string) {
-	binds := &menu.config.binds
+	bind_in(menu, &menu.config.binds, key, command)
+}
+
+@(private = "file")
+set_key_in :: proc(menu: ^Menu, binds: ^map[string]string, was, key, command: string) {
+	if was != "" && was != key do bind_in(menu, binds, was, "")
+	if key != "" do bind_in(menu, binds, key, command)
+}
+
+@(private = "file")
+bind_in :: proc(menu: ^Menu, binds: ^map[string]string, key, command: string) {
 	if key in binds {
 		binds[key] = strings.clone(command, config_allocator(menu))
 	} else if command != "" { // a key bound to nothing that isn't bound needs no word
@@ -246,4 +254,3 @@ taunt_set :: proc(menu: ^Menu, slot: int, modifier: Taunt_Modifier, text: string
 	}
 	for m in Taunt_Modifier do bind(menu, taunt_combo(slot, m), text if m == modifier else "")
 }
-

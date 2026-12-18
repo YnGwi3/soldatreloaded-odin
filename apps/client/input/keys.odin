@@ -81,6 +81,40 @@ bound_pressed :: proc(config: ^res.Client_Config, command: string) -> bool {
 	return false
 }
 
+// The two keys bound to `command` in a bind map with its own defaults, "" where there are
+// fewer: the game's own key while it is still bound to it comes first, so a key added
+// beside it doesn't take its place; the rest by name. The SSF3 keys have a map of their
+// own (ssf3_binds), read the same way as the game's binds.
+binds_of :: proc(binds: map[string]string, defaults: [][2]string, command: string) -> (keys: [2]string) {
+	first := ""
+	for bind in defaults {
+		if bind[1] == command && binds[bind[0]] == command {
+			first = bind[0]
+			break
+		}
+	}
+	for key, bound in binds {
+		if bound != command || key == first do continue
+		switch {
+		case keys[0] == "" || key < keys[0]: keys[1], keys[0] = keys[0], key
+		case keys[1] == "" || key < keys[1]: keys[1] = key
+		}
+	}
+	if first != "" do keys[1], keys[0] = keys[0], first
+	return
+}
+
+// Whether any key bound to `command` in `binds` is held now (a wheel notch counts as a
+// press for the frame it turns): the held SSF3 movement, attack and block keys.
+bound_down :: proc(binds: map[string]string, command: string) -> bool {
+	for name, bound in binds {
+		if bound != command do continue
+		modifiers, key, ok := key_parse(name)
+		if ok && modifiers_down(modifiers) && key_down(key) do return true
+	}
+	return false
+}
+
 // Every one of `modifiers` held; true for none.
 modifiers_down :: proc(modifiers: Modifiers) -> bool {
 	for m in modifiers do if !modifier_down(m) do return false

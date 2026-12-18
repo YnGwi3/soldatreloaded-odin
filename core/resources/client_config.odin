@@ -37,6 +37,7 @@ Client_Config :: struct {
 	mutes:     Mute_Settings `jsoncomment:"the chat kept off your screen: kinds of it, and players by name"`,
 	account:   Account_Settings `jsoncomment:"your optional Soldat Reloaded account: the session token the Gather and Account page keeps"`,
 	binds:     map[string]string `jsoncomment:"your keys: a key to a command; an empty command lets one of the game's own go (client_config_bind)"`,
+	ssf3_binds: map[string]string `jsoncomment:"the SSF3 mini-game's own keys: a key to an SSF3 command (+ssf3_left, +ssf3_light, ...)"`,
 
 	arena:     virtual.Arena `json:"-"`, // everything the config's strings and binds are allocated in
 	broken:    bool `json:"-"`,          // its file couldn't be read, so it is never written over
@@ -550,6 +551,31 @@ DEFAULT_BINDS := [?][2]string {
 	{"alt+h", "say Bye!"},
 }
 
+// The SSF3 mini-game's keys: its own section on the Keybinds page, separate from the
+// Soldat controls above, so WASD and the mouse buttons can move and attack in SSF3 while
+// the game's own keys stay as they are. Two keys per action: Soldat-style movement on
+// WASD and the arrows, and the mouse for the powers (LMB light, RMB heavy, MMB secondary,
+// M4 block), with the old J/K/U/L as the alternates.
+@(rodata)
+SSF3_DEFAULT_BINDS := [?][2]string {
+	{"a", "+ssf3_left"},
+	{"leftarrow", "+ssf3_left"},
+	{"d", "+ssf3_right"},
+	{"rightarrow", "+ssf3_right"},
+	{"w", "+ssf3_jump"},
+	{"uparrow", "+ssf3_jump"},
+	{"s", "+ssf3_crouch"},
+	{"downarrow", "+ssf3_crouch"},
+	{"mouse1", "+ssf3_light"},
+	{"j", "+ssf3_light"},
+	{"mouse2", "+ssf3_heavy"},
+	{"k", "+ssf3_heavy"},
+	{"mouse4", "+ssf3_block"},
+	{"l", "+ssf3_block"},
+	{"mouse3", "+ssf3_secondary"},
+	{"u", "+ssf3_secondary"},
+}
+
 
 // The defaults, and the file at `path` over them; the file made with the defaults if it
 // isn't there. Where it isn't but `old_path` is (the JSON config of before), that is read
@@ -687,5 +713,9 @@ client_config_reset :: proc(config: ^Client_Config) {
 	config.binds = make(map[string]string, virtual.arena_allocator(&config.arena))
 	for bind in DEFAULT_BINDS {
 		config.binds[bind[0]] = bind[1]
+	}
+	config.ssf3_binds = make(map[string]string, virtual.arena_allocator(&config.arena))
+	for bind in SSF3_DEFAULT_BINDS {
+		config.ssf3_binds[bind[0]] = bind[1]
 	}
 }

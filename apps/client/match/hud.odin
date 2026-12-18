@@ -83,7 +83,14 @@ hud_data :: proc(match: ^Match, config: ^res.Client_Config) -> (data: hud.Hud_Da
 	}
 	_, data.paused = round.phase.(sim.Paused)
 	_, data.ended = round.phase.(sim.Ended)
-	if match.line != nil && match.line.paused && data.paused {
+	data.map_start_seconds = 0
+	if match.mode == .Online && match.line != nil && match.line.gather_known &&
+	   match.line.paused && match.line.pause_by_slot == network.PAUSE_MAP_START &&
+	   match.line.gather.phase == .Playing {
+		// The gather's 10-second map-start hold: its own countdown, not the pause banner.
+		data.map_start_seconds = max(i32(match.line.gather.vote_seconds), 1)
+	}
+	if match.line != nil && match.line.paused && data.paused && match.line.pause_by_slot != network.PAUSE_MAP_START {
 		// The gather waiting room pauses its deathmatch round for want of players, and a
 		// joiner may be told of that pause; it is nobody's pause to resume, so no banner.
 		waiting_room := match.mode == .Online && match.line.gather_known &&
@@ -369,7 +376,7 @@ limbo_tick :: proc(match: ^Match) {
 	// weapons menu comes back at the first life once unpaused); Escape and the chat stay
 	// usable.
 	server_paused := false
-	if match.line != nil && match.line.paused {
+	if match.line != nil && match.line.paused && match.line.pause_by_slot != network.PAUSE_MAP_START {
 		_, round_paused := match.game.round.phase.(sim.Paused)
 		server_paused = round_paused
 	}

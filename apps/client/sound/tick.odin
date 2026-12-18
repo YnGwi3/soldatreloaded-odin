@@ -30,6 +30,10 @@ sound_tick :: proc(s: ^Sound, game: ^sim.Game, me: sim.Soldier_Id, followed: May
 		for &voices in s.reserved {
 			for &r in voices do reserved_stop(s, &r)
 		}
+		// The wind is the one loop outside a soldier's reserved voices: it must stop with
+		// the round too, or a weather map keeps sounding after its end and through the
+		// map change.
+		reserved_stop(s, &s.wind)
 	}
 	if _, paused := game.round.phase.(sim.Paused); paused do return
 
@@ -46,7 +50,7 @@ sound_tick :: proc(s: ^Sound, game: ^sim.Game, me: sim.Soldier_Id, followed: May
 	// the weather (WeatherEffects.pas): the wind, the one loop the original gives rain,
 	// sandstorm and snow alike, from the camera, kept up by being played every tick
 	weather := world.polymap.weather
-	if weather >= 1 && weather <= 3 && s.weather {
+	if !standing && weather >= 1 && weather <= 3 && s.weather {
 		reserved_play(s, &s.wind, "sfx_wind.wav", s.camera)
 	} else {
 		reserved_stop(s, &s.wind)

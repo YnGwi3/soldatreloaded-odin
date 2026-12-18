@@ -31,6 +31,7 @@ Game_Settings :: struct {
 	guns_collide:     bool, // and dropped guns
 	rope:             bool, // the rope gear is allowed (sv_rope); off, a rope soldier's boots are jets
 	gravity:          f32,  // pulling everything down, each tick
+	max_hit_damage:   f32,  // per-hit damage cap; 0 for none. Gathers cap M79/LAW at 50
 	weapons:          res.Weapon_Table, // every weapon's numbers: Soldat's own (SOLDAT_WEAPONS), or a server's
 }
 
@@ -45,5 +46,6 @@ DEFAULT_GAME_SETTINGS :: Game_Settings {
 	medikit_cooldown = 2,
 	rope             = false,
 	gravity          = 0.06,
+	max_hit_damage   = 0.0,
 	weapons          = SOLDAT_WEAPONS,
 }

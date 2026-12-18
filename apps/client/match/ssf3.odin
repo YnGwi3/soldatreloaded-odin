@@ -22,10 +22,11 @@ import "../ui"
 // SSF3, the gather waiting room's 1v1 fighting minigame, on the client:
 //
 //   - The full-screen fighting overlay, drawn instead of the HUD and the gather panel
-//     while the server says SSF3 is active. The current Soldat map (as the minimap
-//     renders its sky and polygons) fills the screen behind the fight, tinted dark with
-//     warm/cool glows; the stage is the whole width (server x 0..2000, heights up to 800)
-//     with the ground near the bottom and the controls overlaid on the lower edge.
+//     while the server says SSF3 is active. The current real Soldat map (as the minimap
+//     renders its sky and polygons) is zoomed into its centre behind the fight, tinted
+//     dark with warm/cool glows; the stage is the whole width (server x 0..2000, heights
+//     up to 800) with the ground near the bottom and the controls overlaid on the lower
+//     edge. No jets: Soldat movement with the SSF3 section's own keys.
 //   - The two fighters' gosteks on that stage (from Msg_SSF3_Frame's positions): Soldat
 //     movement (run, hold-W jump, crouch, roll, air cannonball with an inverse landing),
 //     the U secondary power, hit/block flashes, projectiles, power cooldown, health and
@@ -33,11 +34,14 @@ import "../ui"
 //     match results with MMR, the challenger queue, the fighter picker and the JOIN
 //     CHALLENGER QUEUE / LEAVE SSF3 buttons.
 //   - While SSF3 is active the ordinary Soldat gameplay input is gated: keys go to the
-//     fight (A/D move, W jump, S crouch/roll/cannonball, J light, K heavy, L block,
-//     U secondary; sent every tick as Msg_SSF3_Input to the server, never positions), and
-//     nothing shoots or votes. Chat still works over the overlay (T public, Y team,
-//     / command; the prompt has the keys and the fight input goes neutral while typing),
-//     and the Escape menu and voice push-to-talk keep working.
+//     fight from the SSF3 section of the Keybinds page (config.ssf3_binds; by default WASD
+//     and arrows move/jump/crouch, LMB light, RMB heavy, MMB secondary, M4 block, with
+//     J/K/U/L as alternates; sent every tick as Msg_SSF3_Input to the server, never
+//     positions), and nothing shoots or votes. The mouse cursor's side of the fighter is
+//     sent as the aim bits, so Soldat-style mouse aim turns the fighter; over the fighter
+//     the server's auto-facing stands. Chat still works over the overlay (T public, Y
+//     team, / command; the prompt has the keys and the fight input goes neutral while
+//     typing), and the Escape menu and voice push-to-talk keep working.
 //   - A gather-queue strip under the top HUD says where the public queue stands (the
 //     mini-game ends when a gather starts at 6); recent chat lines and the prompt draw
 //     over the arena and controls.
@@ -58,6 +62,9 @@ SSF3_CHIP_H :: f32(34)
 SSF3_CHIP_GAP :: f32(4)
 SSF3_POWER_W :: f32(98)
 SSF3_POWER_H :: f32(19)
+SSF3_BACKDROP_ZOOM :: f32(2.2)         // the real map's centre, zoomed in this much
+SSF3_BACKDROP_CENTER :: [2]f32{0.5, 0.55} // the map region shown, in the picture; a little below middle
+SSF3_AIM_DEADZONE :: f32(6)            // cursor units either side of the fighter that leave auto-facing
 
 // The overlay's own lettering, on top of the ui's styles.
 SSF3_TITLE :: ui.Style{.Display, 16, 0.03}
@@ -126,26 +133,53 @@ ssf3_leave :: proc(match: ^Match) {
 // ---------------------------------------------------------------------------------
 // Input
 
-// The fighting keys held this tick: A/D/W/S move, jump, crouch/roll/cannonball; J light,
-// K heavy, L block, U secondary power. Arrow keys work as movement too, for players who
-// use them in Soldat.
-ssf3_read_keys :: proc() -> (dir, buttons: u8) {
-	left := rl.IsKeyDown(.A) || rl.IsKeyDown(.LEFT)
-	right := rl.IsKeyDown(.D) || rl.IsKeyDown(.RIGHT)
-	up := rl.IsKeyDown(.W) || rl.IsKeyDown(.UP)
-	down := rl.IsKeyDown(.S) || rl.IsKeyDown(.DOWN)
-	light := rl.IsKeyDown(.J)
-	heavy := rl.IsKeyDown(.K)
-	block := rl.IsKeyDown(.L)
-	secondary := rl.IsKeyDown(.U)
-	return online.ssf3_input_bits(left, right, up, down, light, heavy, block, secondary)
+// The mouse's side of my fighter on the stage: Soldat-style mouse aim. The cursor left or
+// right of the fighter's body turns that way (one aim bit overrides the server's
+// auto-facing); in the dead zone over the fighter neither bit is sent, so auto-facing
+// stands. No aim while a menu or the chat prompt has the mouse.
+ssf3_aim :: proc(match: ^Match, n: ^online.Line) -> (left, right: bool) {
+	if hud.menus_any_open(&match.hud.menus) || prompt_up(match) do return
+	slot := u8(match.me)
+	side := -1
+	if n.ssf3.champion.slot == slot do side = 0
+	else if n.ssf3.challenger.slot == slot do side = 1
+	if side < 0 do return
+	frame, _ := ssf3_view_frame(n)
+	ff := &frame.fighters[side]
+	l := ssf3_overlay_layout(match, match.camera.view.x)
+	fx := l.stage_x0 + clamp(ff.x, 0, SSF3_STAGE_MAX_X) * l.k
+	dx := match.input.cursor.x - fx
+	if dx < -SSF3_AIM_DEADZONE do return true, false
+	if dx > SSF3_AIM_DEADZONE do return false, true
+	return
+}
+
+// The fighting keys held this tick, from the SSF3 section of the Keybinds page
+// (config.ssf3_binds): Soldat movement on WASD and the arrows, the powers on the mouse
+// (LMB light, RMB heavy, MMB secondary, M4 block) and their keyboard alternates, or
+// whatever the player bound. Plus the mouse's aim side of the fighter.
+ssf3_read_keys :: proc(match: ^Match, n: ^online.Line) -> (dir, buttons: u8) {
+	binds := match.config.ssf3_binds
+	aim_left, aim_right := ssf3_aim(match, n)
+	return online.ssf3_input_bits(
+		input.bound_down(binds, "+ssf3_left"),
+		input.bound_down(binds, "+ssf3_right"),
+		input.bound_down(binds, "+ssf3_jump"),
+		input.bound_down(binds, "+ssf3_crouch"),
+		input.bound_down(binds, "+ssf3_light"),
+		input.bound_down(binds, "+ssf3_heavy"),
+		input.bound_down(binds, "+ssf3_block"),
+		input.bound_down(binds, "+ssf3_secondary"),
+		aim_left,
+		aim_right,
+	)
 }
 
 // Each tick: while a match is being fought and I am one of its two fighters, send the
 // held fighting input to the server. Nothing when I am a spectator, the waiting champion
 // or queued, and nothing outside the two fighters' phases. While the Escape menu or the
 // settings are up a neutral input is sent, so the fighter stands rather than keeps the
-// keys held when the menu opened.
+// keys held when the menu opened. A click the overlay's own buttons took is no attack.
 ssf3_tick :: proc(match: ^Match) {
 	n := match.line
 	if match.mode != .Online || n == nil || !online.line_live(n) do return
@@ -158,8 +192,8 @@ ssf3_tick :: proc(match: ^Match) {
 	slot := u8(match.me)
 	if slot != n.ssf3.champion.slot && slot != n.ssf3.challenger.slot do return
 	dir, buttons: u8
-	if !match.in_settings && .Escape not_in match.hud.menus.open && !prompt_up(match) {
-		dir, buttons = ssf3_read_keys()
+	if !match.in_settings && .Escape not_in match.hud.menus.open && !prompt_up(match) && !match.input.clicked {
+		dir, buttons = ssf3_read_keys(match, n)
 	}
 	online.line_ssf3_input(n, dir, buttons)
 }
@@ -969,6 +1003,43 @@ ssf3_draw_stage :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, state: ^net.M
 	}
 }
 
+// A bind key's name as the help shows it: the mouse and arrows short, a keyboard key in
+// capitals, modifiers and combinations as written ("ALT+E").
+@(private = "file")
+ssf3_key_text :: proc(name: string) -> string {
+	switch name {
+	case "":           return "-"
+	case "mouse1":     return "LMB"
+	case "mouse2":     return "RMB"
+	case "mouse3":     return "MMB"
+	case "mouse4":     return "M4"
+	case "mouse5":     return "M5"
+	case "mwheelup":   return "Wheel+"
+	case "mwheeldown": return "Wheel-"
+	case "leftarrow":  return "Left"
+	case "rightarrow": return "Right"
+	case "uparrow":    return "Up"
+	case "downarrow":  return "Down"
+	case "space":      return "Space"
+	case "shift":      return "Shift"
+	case "ctrl":       return "Ctrl"
+	case "alt":        return "Alt"
+	case "enter":      return "Enter"
+	case "tab":        return "Tab"
+	}
+	return strings.to_upper(name, context.temp_allocator)
+}
+
+// One SSF3 action's two keys as the help shows them: "LMB/J", or the one key bound, or
+// "-" when the action is unbound.
+@(private = "file")
+ssf3_bind_pair :: proc(config: ^res.Client_Config, command: string) -> string {
+	keys := input.binds_of(config.ssf3_binds, res.SSF3_DEFAULT_BINDS[:], command)
+	if keys[0] == "" && keys[1] == "" do return "-"
+	if keys[1] == "" do return ssf3_key_text(keys[0])
+	return fmt.tprintf("%s/%s", ssf3_key_text(keys[0]), ssf3_key_text(keys[1]))
+}
+
 @(private = "file")
 ssf3_draw_controls :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, state: ^net.Msg_SSF3_State) {
 	view_w := l.w
@@ -1017,10 +1088,16 @@ ssf3_draw_controls :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, state: ^ne
 	hint := fmt.tprintf("%s · P: %s (%s) · U: %s (3s cooldown)", sel.name, sel.special, sel.hint, sel.secondary)
 	ui.write(u, ui.BODY, ssf3_fit(u, ui.BODY, hint, view_w - 2 * SSF3_MARGIN), {SSF3_MARGIN, 421}, ui.TEXT)
 
-	// The movement, chat and gather help, in four compact lines; each fighter's primary
-	// and secondary names are on its card above, and its keys on the selected line.
-	help1 := "A/D move · W jump (hold higher) · S crouch / roll · S in air cannonball · J light · K heavy · L block · U secondary · Esc menu · Forward = toward opponent"
-	help2 := "Roll: hold S while moving · Cannonball: jump, release W, press S in the air in a direction · Inverse: land facing your opponent = momentum bonus"
+	// The movement, chat and gather help, in four compact lines; the controls line is
+	// built from the SSF3 keybinds now set (config.ssf3_binds), and each fighter's primary
+	// and secondary names are on its card above, with the selected fighter's special and
+	// keys on its line.
+	config := match.config
+	help1 := fmt.tprintf("Move %s, %s · Jump %s · Crouch/roll/cannon %s · Light %s · Heavy %s · Block %s · Secondary %s · mouse aims",
+		ssf3_bind_pair(config, "+ssf3_left"), ssf3_bind_pair(config, "+ssf3_right"), ssf3_bind_pair(config, "+ssf3_jump"),
+		ssf3_bind_pair(config, "+ssf3_crouch"), ssf3_bind_pair(config, "+ssf3_light"), ssf3_bind_pair(config, "+ssf3_heavy"),
+		ssf3_bind_pair(config, "+ssf3_block"), ssf3_bind_pair(config, "+ssf3_secondary"))
+	help2 := "No jets · Mouse aims · Roll: hold crouch while moving · Cannonball: jump, release jump, press crouch in air · Inverse: land facing your foe = momentum bonus"
 	help3 := "Chat: T public · Y team · / command · Enter sends · Esc closes the prompt · chat pauses the fight while typing"
 	help4 := "Mini-game while the public gather queue fills · pick a fighter above · a gather at 6 ends SSF3"
 	for line, i in ([4]string{help1, help2, help3, help4}) {
@@ -1029,37 +1106,44 @@ ssf3_draw_controls :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, state: ^ne
 }
 
 // The backdrop: the current Soldat map (its sky and polygons as the minimap renders them,
-// rebuilt by minimap_fit when the map changes) cover-cropped across the screen and
-// tinted back, with warm/cool arena glows, dark bands under the top HUD and the controls,
-// and the arena floor line. Falls back to the night gradient when no map picture is in
-// hand.
+// rebuilt by minimap_fit when the map changes), zoomed 2.2x into its centre and tinted
+// back, with warm/cool arena glows, dark bands under the top HUD and the controls, and
+// the arena floor line. Falls back to the night gradient when no map picture is in hand.
 @(private = "file")
 ssf3_draw_backdrop :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout) {
 	view_w := l.w
 	view_h := f32(ui.VIEW_HEIGHT)
-	// The current Soldat map: the minimap picture (its sky and polygons, rebuilt by
-	// minimap_fit when the map changes) cover-cropped across the whole screen. It goes
-	// out in a flush of its own, before the overlay's shapes. Without one (no map yet),
-	// the night gradient stands in for it.
+	// The current Soldat map, zoomed into its middle: the minimap picture (its sky and
+	// polygons, rebuilt by minimap_fit when the map changes) cover-cropped, then cropped
+	// to a 2.2x window around the map's centre and a little below it, so the fight reads
+	// as being in the middle of a real Soldat map. It goes out in a flush of its own,
+	// before the overlay's shapes. Without a map picture (no map yet), the night gradient
+	// stands in for it.
 	mm := &match.minimap
 	has_map := mm.target.id != 0 && mm.size.x > 0 && mm.size.y > 0
 	if has_map {
 		img_aspect := mm.size.x / mm.size.y
 		view_aspect := view_w / view_h
-		dw, dh := view_w, view_h
+		// The cover-crop the full map would take to fill the view: the whole width or the
+		// whole height, whichever fits, with the other cropped. Then zoom into its centre.
+		span_u, span_v := f32(1), f32(1)
 		if view_aspect > img_aspect {
-			dh = view_w / img_aspect
+			span_v = img_aspect / view_aspect
 		} else {
-			dw = view_h * img_aspect
+			span_u = view_aspect / img_aspect
 		}
-		x0 := (view_w - dw) / 2
-		y0 := (view_h - dh) / 2
-		corners := [4][2]f32{{x0, y0}, {x0 + dw, y0}, {x0 + dw, y0 + dh}, {x0, y0 + dh}}
+		span_u /= SSF3_BACKDROP_ZOOM
+		span_v /= SSF3_BACKDROP_ZOOM
+		cu := clamp(SSF3_BACKDROP_CENTER.x, span_u / 2, 1 - span_u / 2)
+		cv := clamp(SSF3_BACKDROP_CENTER.y, span_v / 2, 1 - span_v / 2)
+		u0, v0 := cu - span_u / 2, cv - span_v / 2
+		u1, v1 := u0 + span_u, v0 + span_v
+		corners := [4][2]f32{{0, 0}, {view_w, 0}, {view_w, view_h}, {0, view_h}}
 		for &c in corners do c *= u.scale
 		tint := utils.Rgba{210, 210, 228, 255}
 		rlgl.DrawRenderBatchActive() // whatever the world left, before the map's own flush
 		rl.BeginBlendMode(.ALPHA_PREMULTIPLY)
-		draw.draw_quad(mm.image, corners, {{0, 0}, {1, 0}, {1, 1}, {0, 1}}, {tint, tint, tint, tint})
+		draw.draw_quad(mm.image, corners, {{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}}, {tint, tint, tint, tint})
 		rlgl.DrawRenderBatchActive()
 		rl.EndBlendMode()
 	} else {

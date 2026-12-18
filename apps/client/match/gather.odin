@@ -108,6 +108,19 @@ gather_panel_box :: proc(u: ^ui.Ui, x, y, w, h: f32) {
 	ui.box(u, x, y, w, h, {10, 13, 21, 238}, ui.BORDER_HOT)
 }
 
+// The map picker and the decider are full-screen modal moments: dim the map behind them
+// and put a strong, dark settings-like panel on top so the map list stays readable
+// whatever the map underneath looks like.
+@(private = "file")
+gather_modal_backdrop :: proc(u: ^ui.Ui) {
+	ui.rect(u, 0, 0, u.width, ui.VIEW_HEIGHT, {0, 0, 0, 155})
+}
+
+@(private = "file")
+gather_modal_box :: proc(u: ^ui.Ui, x, y, w, h: f32) {
+	ui.box(u, x, y, w, h, {8, 10, 17, 250}, ui.BORDER_HOT)
+}
+
 @(private = "file")
 gather_button_style :: proc(u: ^ui.Ui, x, y, w, h: f32, label: string, primary, chosen, enabled: bool) {
 	fill, border, text := ui.CONTROL, ui.BORDER_HOT, ui.TEXT
@@ -429,6 +442,55 @@ gather_vote_button_rect :: proc(view_w: f32, index: int) -> (x, y, w, h: f32) {
 	return
 }
 
+// The maps still in this vote, in the order they are shown and numbered (1..N, up to
+// 10). The buttons and the number keys both go through this list, so a filtered
+// candidate set keeps its displayed numbers and hotkeys in step.
+gather_vote_visible :: proc(state: ^net.Msg_Gather_State) -> (pool: [net.GATHER_POOL_MAX]int, count: int) {
+	for i in 0 ..< net.GATHER_POOL_MAX {
+		if state.candidates & (u16(1) << uint(i)) != 0 {
+			pool[count] = i
+			count += 1
+		}
+	}
+	return
+}
+
+// The number key pressed this frame, as the map number it stands for: 1..9, and 0 for
+// the tenth map. Keypad digits count too.
+gather_vote_number_of_digit :: proc(digit: int) -> int {
+	return 10 if digit == 0 else digit
+}
+
+@(private = "file")
+gather_vote_number_key :: proc() -> (number: int, pressed: bool) {
+	for digit in 0 ..= 9 {
+		top := rl.KeyboardKey(int(rl.KeyboardKey.ZERO) + digit)
+		pad := rl.KeyboardKey(int(rl.KeyboardKey.KP_0) + digit)
+		if rl.IsKeyPressed(top) || rl.IsKeyPressed(pad) {
+			return gather_vote_number_of_digit(digit), true
+		}
+	}
+	return 0, false
+}
+
+gather_vote_for_number :: proc(state: ^net.Msg_Gather_State, number: int) -> (pool_index: int, ok: bool) {
+	pool, count := gather_vote_visible(state)
+	index := number - 1
+	if index < 0 || index >= count do return 0, false
+	return pool[index], true
+}
+
+@(private = "file")
+gather_vote_key :: proc(match: ^Match, state: ^net.Msg_Gather_State) -> bool {
+	if state.phase != .Vote || state.my_team != state.vote_team do return false
+	number, pressed := gather_vote_number_key()
+	if !pressed do return false
+	pool_index, ok := gather_vote_for_number(state, number)
+	if !ok do return false
+	online.line_gather_action(match.line, .Vote, u8(pool_index))
+	return true
+}
+
 gather_between_rect :: proc(view_w: f32) -> (x, y, w, h: f32) {
 	w, h = 360, 84
 	x, y = (view_w - w) / 2, 86
@@ -476,8 +538,12 @@ gather_panel_input :: proc(match: ^Match) {
 	// tick after joining opened it before the gather state arrived.
 	if .Team in match.hud.menus.open do hud.menus_show(&match.hud.menus, .Team, false)
 	if gather_waiting_for_play(match) && .Weapons in match.hud.menus.open do hud.menus_show(&match.hud.menus, .Weapons, false)
-	if !rl.IsMouseButtonPressed(.LEFT) || match.input.clicked do return
 	if match.settings || hud.menus_any_open(&match.hud.menus) do return
+	// Number keys 1..9 and 0 (the tenth map) vote for the displayed map, same as a click.
+	if match.line.gather.phase == .Vote && !prompt_up(match) && !match.radio.open {
+		if gather_vote_key(match, &match.line.gather) do return
+	}
+	if !rl.IsMouseButtonPressed(.LEFT) || match.input.clicked do return
 	state := match.line.gather
 	point := match.input.cursor
 	view_w := match.camera.view.x
@@ -518,11 +584,12 @@ gather_panel_input :: proc(match: ^Match) {
 		}
 	case .Vote:
 		if state.my_team != state.vote_team do return
-		for i in 0 ..< net.GATHER_POOL_MAX {
-			if state.candidates & (u16(1) << uint(i)) == 0 do continue
-			x, y, w, h := gather_vote_button_rect(view_w, i)
+		pool, count := gather_vote_visible(&state)
+		for n in 0 ..< count {
+			x, y, w, h := gather_vote_button_rect(view_w, n)
 			if gather_inside(point, x, y, w, h) {
-				online.line_gather_action(match.line, .Vote, u8(i))
+				gather_take_click(match)
+				online.line_gather_action(match.line, .Vote, u8(pool[n]))
 				return
 			}
 		}
@@ -597,7 +664,8 @@ gather_panel_draw :: proc(match: ^Match, u: ^ui.Ui) {
 	case .Vote:
 		gather_draw_vote(match, u, view_w)
 	case .Playing:
-		gather_draw_playing(u, view_w, state)
+		// No score box at the top: the map-start countdown is drawn by the HUD's pause
+		// layer (PAUSE_MAP_START), and the HUD carries the rest while the map is played.
 	case .Between:
 		gather_draw_between(match, u, view_w)
 	case .Honour:
@@ -644,7 +712,10 @@ gather_draw_dm_invite :: proc(match: ^Match, u: ^ui.Ui, view_w: f32, state: ^net
 gather_draw_vote :: proc(match: ^Match, u: ^ui.Ui, view_w: f32) {
 	state := match.line.gather
 	x, y, w, h := gather_vote_rect(view_w)
-	gather_panel_box(u, x, y, w, h)
+	rlgl.DisableBackfaceCulling() // the modal's shapes are wound either way, as the menu's
+	defer rlgl.EnableBackfaceCulling()
+	gather_modal_backdrop(u)
+	gather_modal_box(u, x, y, w, h)
 	team := gather_team_name(state.vote_team)
 	title := fmt.tprintf("%s VOTES ON MAP %d", team, state.map_number)
 	ui.write(u, ui.SECTION, title, {x + 14, y + 12}, gather_side_color(state.vote_team))
@@ -652,15 +723,18 @@ gather_draw_vote :: proc(match: ^Match, u: ^ui.Ui, view_w: f32) {
 	gather_text_right(u, ui.BOLD, timer, x + w - 14, y + 10, ui.WARN if state.vote_seconds <= 10 else ui.TEXT)
 	eligible := state.my_team == state.vote_team
 	if eligible {
-		ui.write(u, ui.BODY, "Pick a map. You can change your vote until the timer ends.", {x + 14, y + 35}, ui.MUTED)
+		hint := "Click a map or press 1-9/0 (0 = 10) to vote; change it until time ends."
+		ui.write(u, ui.BODY, gather_fit(u, ui.BODY, hint, w - 28), {x + 14, y + 35}, ui.MUTED)
 	} else {
-		ui.write(u, ui.BODY, fmt.tprintf("%s is choosing its map. You can follow the count.", team), {x + 14, y + 35}, ui.MUTED)
+		line := fmt.tprintf("%s is choosing its map. You can follow the count.", team)
+		ui.write(u, ui.BODY, gather_fit(u, ui.BODY, line, w - 28), {x + 14, y + 35}, ui.MUTED)
 	}
-	// A compact explanation of the tie rule, beneath the list.
-	ui.write(u, ui.TINY, "Most votes wins. The team captain breaks a tie.", {x + 14, y + h - 22}, ui.FAINT)
-	for i in 0 ..< net.GATHER_POOL_MAX {
-		if state.candidates & (u16(1) << uint(i)) == 0 do continue
-		bx, by, bw, bh := gather_vote_button_rect(view_w, i)
+	// The maps still in the vote, numbered 1..N as displayed (0 on the keyboard is the
+	// tenth map). A filtered candidate set is compacted, keeping numbers and keys equal.
+	pool, count := gather_vote_visible(&state)
+	for n in 0 ..< count {
+		i := pool[n]
+		bx, by, bw, bh := gather_vote_button_rect(view_w, n)
 		chosen := int(state.my_vote) == i + 1
 		fill, border := ui.CONTROL, ui.BORDER
 		if chosen {
@@ -669,31 +743,38 @@ gather_draw_vote :: proc(match: ^Match, u: ^ui.Ui, view_w: f32) {
 			border = ui.BORDER_HOT
 		}
 		ui.box(u, bx, by, bw, bh, fill, border)
+		// The number on the left of the map's button.
+		badge := f32(18)
+		bx_badge, by_badge := bx + 5, by + (bh - badge) / 2
+		badge_fill := ui.ACCENT if chosen else ui.CONTROL_HOT
+		badge_text: rl.Color = {255, 255, 255, 255} if chosen else ui.TEXT if eligible else ui.MUTED
+		ui.rrect(u, bx_badge, by_badge, badge, badge, 3, badge_fill)
+		number := fmt.tprintf("%d", n + 1)
+		gather_text_mid(u, ui.TINY, number, bx_badge + badge / 2, by_badge + (badge - ui.height_of(u, ui.TINY)) / 2, badge_text)
 		name := ""
 		if i < int(match.line.gather_pool.count) {
 			name = gather_map_title(utils.short_string_text(&match.line.gather_pool.maps[i]))
 		}
-		ui.write(u, ui.BOLD, name, {bx + 9, by + (bh - ui.height_of(u, ui.BOLD)) / 2}, ui.TEXT if eligible else ui.MUTED)
+		name_x := bx + 5 + badge + 6
+		name_w := (bx + bw - 9 - 26) - name_x
+		ui.write(u, ui.BOLD, gather_fit(u, ui.BOLD, name, name_w), {name_x, by + (bh - ui.height_of(u, ui.BOLD)) / 2}, ui.TEXT if eligible else ui.MUTED)
 		votes := state.votes[i]
 		vote_text := fmt.tprintf("%d", votes)
 		gather_text_right(u, ui.BODY, vote_text, bx + bw - 9, by + (bh - ui.height_of(u, ui.BODY)) / 2, ui.TEXT if votes > 0 else ui.FAINT)
 	}
-}
-
-@(private = "file")
-gather_draw_playing :: proc(u: ^ui.Ui, view_w: f32, state: net.Msg_Gather_State) {
-	text := fmt.tprintf("GATHER #%d  ·  MAP %d  ·  ALPHA %d - %d BRAVO", state.match_id, max(state.map_number, u8(1)), state.alpha_wins, state.bravo_wins)
-	w := min(max(ui.width_of(u, ui.BOLD, text) + 28, 280), view_w - 40)
-	x, y := (view_w - w) / 2, f32(8)
-	ui.box(u, x, y, w, 24, {10, 13, 21, 205}, ui.BORDER)
-	gather_text_mid(u, ui.BOLD, text, view_w / 2, y + (24 - ui.height_of(u, ui.BOLD)) / 2, ui.TEXT)
+	// A compact explanation of the tie rule, beneath the list.
+	ui.write(u, ui.TINY, "Most votes wins. The team captain breaks a tie.", {x + 14, y + h - 22}, ui.FAINT)
+	gather_draw_pointer(match, u)
 }
 
 @(private = "file")
 gather_draw_between :: proc(match: ^Match, u: ^ui.Ui, view_w: f32) {
 	state := match.line.gather
 	x, y, w, h := gather_between_rect(view_w)
-	gather_panel_box(u, x, y, w, h)
+	rlgl.DisableBackfaceCulling() // the modal's shapes are wound either way, as the menu's
+	defer rlgl.EnableBackfaceCulling()
+	gather_modal_backdrop(u)
+	gather_modal_box(u, x, y, w, h)
 	gather_text_mid(u, ui.SECTION, fmt.tprintf("DECIDER  ·  STARTS IN %d", state.vote_seconds), view_w / 2, y + 12, ui.WARN)
 	name := "—"
 	if state.map_number >= 1 && state.map_number <= 3 {
@@ -701,6 +782,7 @@ gather_draw_between :: proc(match: ^Match, u: ^ui.Ui, view_w: f32) {
 	}
 	gather_text_mid(u, ui.BOLD, name, view_w / 2, y + 34, ui.TEXT)
 	gather_text_mid(u, ui.BODY, "Random, from the maps neither team picked.", view_w / 2, y + 58, ui.MUTED)
+	gather_draw_pointer(match, u)
 }
 
 // ---------------------------------------------------------------------------------

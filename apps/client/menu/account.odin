@@ -393,22 +393,21 @@ account_click_public :: proc(menu: ^Menu, b: Gather_Public_Button) {
 	}
 }
 
-// The three queue buttons: JOIN PUBLIC GATHER (or LEAVE QUEUE / CANCEL), JOIN FRIEND
-// QUEUE and JOIN CLAN QUEUE, centred together when they fit and stacked otherwise. They
-// keep their natural widths so no caption is cut at the narrowest page.
+// The two party buttons (JOIN FRIEND QUEUE and JOIN CLAN QUEUE), centred together when
+// they fit and stacked otherwise; the public gather's button sits above them on its own.
 @(private = "file")
-account_queue_buttons :: proc(menu: ^Menu, captions: [3]string, enabled, primary: [3]bool) -> (clicked: [3]bool) {
+account_party_buttons :: proc(menu: ^Menu, captions: [2]string, enabled, primary: [2]bool) -> (clicked: [2]bool) {
 	k := &menu.kit
 	gap := f32(6)
-	widths: [3]f32
+	widths: [2]f32
 	total: f32
-	for i in 0 ..< 3 {
+	for i in 0 ..< 2 {
 		widths[i] = max(ui.button_w(k, captions[i]), 80)
 		total += widths[i]
 	}
-	total += gap * 2
+	total += gap
 	if k.w - 16 < total {
-		for i in 0 ..< 3 {
+		for i in 0 ..< 2 {
 			r := ui.row(k, ui.CTRL_H + 6, false)
 			if !r.shown do continue
 			if ui.button_at(k, r.x + 8, r.y + 3, r.w - 16, ui.CTRL_H, captions[i], primary[i], !enabled[i]) && enabled[i] {
@@ -421,7 +420,7 @@ account_queue_buttons :: proc(menu: ^Menu, captions: [3]string, enabled, primary
 	if !r.shown do return
 	x := r.x + (r.w - total) / 2
 	if x < r.x + 8 do x = r.x + 8
-	for i in 0 ..< 3 {
+	for i in 0 ..< 2 {
 		if ui.button_at(k, x, r.y + 5, widths[i], ui.CTRL_H, captions[i], primary[i], !enabled[i]) && enabled[i] {
 			clicked[i] = true
 		}
@@ -463,14 +462,25 @@ account_open_sub :: proc(menu: ^Menu, sub: Gather_Sub, live, known: bool, pui: o
 	}
 }
 
-// The queue status, the invitation, the three queue buttons and the notes that explain
-// them; shared by the main Gather page and the in-game Gather tab.
+// The public gather block: one prominent action first (JOIN PUBLIC GATHER / LEAVE QUEUE
+// / CANCEL / IN QUEUE), then the queue's state and the notes that explain it. Both
+// Gather pages put this above the party controls.
 @(private = "file")
-account_queue_block :: proc(menu: ^Menu, in_game, live, known, signed_in: bool, pui_in: online.Gather_Party_UI) {
-	pui := pui_in
+account_public_block :: proc(menu: ^Menu, in_game, live, known, signed_in: bool, pui: online.Gather_Party_UI) {
+	k := &menu.kit
 	public := account_public_button(menu, in_game, live, known, signed_in, pui)
+	r := ui.row(k, ui.CTRL_H + 12, false)
+	if r.shown {
+		bw := max(ui.button_w(k, public.caption), 230)
+		if bw > r.w - 16 do bw = r.w - 16
+		if ui.button_at(k, r.x + (r.w - bw) / 2, r.y + 6, bw, ui.CTRL_H, public.caption, public.primary, !public.enabled) && public.enabled {
+			account_click_public(menu, public)
+		}
+	}
+	if public.note != "" do account_small_note(menu, public.note, ui.WARN)
 	if live && known {
-		line, kind := online.gather_public_queue_line(&menu.line.gather, &pui)
+		party_view := pui
+		line, kind := online.gather_public_queue_line(&menu.line.gather, &party_view)
 		account_note(menu, line, ui.ACCENT if kind == .In else ui.TEXT if kind == .Waiting else ui.MUTED)
 		if pui.actions_note != "" do account_small_note(menu, pui.actions_note, ui.WARN)
 	} else if live {
@@ -478,25 +488,30 @@ account_queue_block :: proc(menu: ^Menu, in_game, live, known, signed_in: bool, 
 	} else if menu.line.state != .Off {
 		account_note(menu, "Connecting to the gather server...", ui.MUTED)
 	} else if in_game {
-		account_note(menu, "Not connected to a gather server.", ui.MUTED)
+		if public.note == "" do account_note(menu, "Not connected to a gather server.", ui.MUTED)
 	} else {
-		account_note(menu, "Not connected. JOIN PUBLIC GATHER connects and queues you.", ui.MUTED)
+		account_note(menu, "JOIN PUBLIC GATHER connects, queues you and takes you to the waiting room.", ui.MUTED)
 	}
 	if menu.account.auto_queue do account_small_note(menu, "Joining the public gather queue...", ui.ACCENT)
+	if known && pui.queued && !pui.in_party do account_small_note(menu, "You are in the public queue; play a mini-game while it fills.", ui.ACCENT)
+}
+
+// The friend and clan party block: any invitation, the two party buttons (which open
+// their invite subviews) and the notes about the player's party/queue state.
+@(private = "file")
+account_party_block :: proc(menu: ^Menu, in_game, live, known: bool, pui: online.Gather_Party_UI) {
+	_ = in_game
 	if known && pui.has_invite do account_invite_block(menu, pui)
 
-	captions := [3]string{public.caption, "JOIN FRIEND QUEUE", "JOIN CLAN QUEUE"}
-	enabled := [3]bool{public.enabled, true, true}
-	primary := [3]bool{public.primary, false, false}
-	clicked := account_queue_buttons(menu, captions, enabled, primary)
-	if clicked[0] && public.enabled do account_click_public(menu, public)
-	if clicked[1] do account_open_sub(menu, .Friends, live, known, pui)
-	if clicked[2] do account_open_sub(menu, .Clan, live, known, pui)
+	captions := [2]string{"JOIN FRIEND QUEUE", "JOIN CLAN QUEUE"}
+	enabled := [2]bool{true, true}
+	primary := [2]bool{false, false}
+	clicked := account_party_buttons(menu, captions, enabled, primary)
+	if clicked[0] do account_open_sub(menu, .Friends, live, known, pui)
+	if clicked[1] do account_open_sub(menu, .Clan, live, known, pui)
 
-	if public.note != "" do account_small_note(menu, public.note, ui.WARN)
 	if known {
 		if pui.in_party && pui.queued_note != "" do account_small_note(menu, pui.queued_note, ui.ACCENT if pui.queued else ui.MUTED)
-		if pui.queued && !pui.in_party do account_small_note(menu, "You are in the public queue; play a mini-game while it fills.", ui.ACCENT)
 		if pui.in_party && pui.kind == .Friends && !pui.queued do account_small_note(menu, "Friends party open: JOIN FRIEND QUEUE invites friends and starts the queue.", ui.MUTED)
 		if pui.in_party && pui.kind == .Clan && !pui.queued do account_small_note(menu, "Clan party open: JOIN CLAN QUEUE invites clanmates and enters the clan queue.", ui.MUTED)
 	}
@@ -734,8 +749,10 @@ page_gather_ingame :: proc(menu: ^Menu) {
 	account_ensure_profile(menu)
 	live, known, signed_in, pui := account_gather_live(menu)
 	ui.section(k, "PUBLIC GATHER")
+	account_public_block(menu, true, live, known, signed_in, pui)
 	account_note(menu, "The public gather starts at 6 signed-in players; the queue is open while idle.", ui.MUTED)
-	account_queue_block(menu, true, live, known, signed_in, pui)
+	ui.section(k, "FRIEND & CLAN QUEUES")
+	account_party_block(menu, true, live, known, pui)
 	account_note(menu, "Friends: up to 3 (you + 2). Clan: your 3 vs another clan's 3.", ui.MUTED)
 	account_minigame_block(menu)
 	r := ui.row(k, ui.CTRL_H + 12, false)
@@ -759,6 +776,16 @@ page_gather :: proc(menu: ^Menu) {
 		return
 	}
 	account_ensure_profile(menu)
+	live, known, signed_in, pui := account_gather_live(menu)
+	ui.section(k, "PUBLIC GATHER")
+	account_public_block(menu, false, live, known, signed_in, pui)
+	account_note(menu, "Six signed-in players form a public gather; parties stay on one team.", ui.MUTED)
+
+	ui.section(k, "FRIEND & CLAN QUEUES")
+	account_party_block(menu, false, live, known, pui)
+	account_note(menu, "Friends: up to 3 players (you + 2). Clan: your clan's 3 vs another clan's 3.", ui.MUTED)
+	account_note(menu, "In-game, play a mini-game while the queue fills: deathmatch (2+) or SSF3 (1v1).", ui.MUTED)
+
 	ui.section(k, "ACCOUNT")
 	if !account_signed_in(menu) {
 		ui.text_row(k, "Username", &a.username, 20, "Your gather name", account_allocator(menu))
@@ -798,16 +825,8 @@ page_gather :: proc(menu: ^Menu) {
 	ui.section(k, "GATHER SERVER")
 	ui.text_row(k, "Address", &menu.config.network.gather, 63, "soldat.c0ns.gripe:23074", config_allocator(menu))
 	ui.text_row(k, "Account website", &menu.config.network.platform, 95, "https://soldat.c0ns.gripe", config_allocator(menu))
-	account_note(menu, "Six signed-in players form a public gather; parties stay on one team.", ui.MUTED)
 	account_note(menu, "The captain picks, the team votes on the map for one minute.", ui.MUTED)
 	account_note(menu, "Three maps at most, 10 minutes and 10 captures each.", ui.MUTED)
-
-	ui.section(k, "QUEUE")
-	live, known, signed_in, pui := account_gather_live(menu)
-	account_queue_block(menu, false, live, known, signed_in, pui)
-	account_note(menu, "JOIN PUBLIC GATHER connects, queues you and takes you to the waiting room.", ui.MUTED)
-	account_note(menu, "Friends: up to 3 players (you + 2). Clan: your clan's 3 vs another clan's 3.", ui.MUTED)
-	account_note(menu, "In-game, play a mini-game while the queue fills: deathmatch (2+) or SSF3 (1v1).", ui.MUTED)
 	account_note(menu, "At 6 the gather starts. In-game, Esc > Settings > Gather manages the queue.", ui.MUTED)
 
 	// The footer: where the connection stands.

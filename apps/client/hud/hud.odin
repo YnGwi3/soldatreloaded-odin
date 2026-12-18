@@ -147,7 +147,7 @@ hud_draw :: proc(u: ^ui.Ui, hud: ^Hud, data: ^Hud_Data, minimap: ^draw.Minimap) 
 	draw_team_scores(u, data)
 	z = zoom_around(u, board_anchor(u), by) // who won, the pause's word, the stats and the scoreboard's, where the scoreboard is
 	if data.ended && hud.scoreboard && players(data) > 1 do draw_round_end(u, data, board_bottom)
-	if data.paused && !data.server_paused do draw_paused(u)
+	if data.paused && !data.server_paused && data.map_start_seconds == 0 do draw_paused(u)
 	if hud.stats do draw_stats(u, art, feed, data, hud.scoreboard)
 	if hud.scoreboard do draw_scoreboard(u, data, board_bottom)
 	zoom_end(z)

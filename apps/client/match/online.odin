@@ -12,6 +12,7 @@ import "../draw"
 import "../hud"
 import "../input"
 import "../online"
+import "../sound"
 
 // On a server (and as a demo plays, which is the same road): the world made anew for
 // each round's map, nobody in it until the snapshots say; each tick the server's word of
@@ -57,6 +58,7 @@ world_make :: proc(match: ^Match) -> bool {
 	}
 	sim.clear_output(&game.output)
 	draw.sparks_init(&match.sparks) // the last round's go with it (ChangeMap)
+	if match.sounds != nil do sound.sound_silence(match.sounds) // nor the last round's loops or one-shots
 	online.line_weapons_apply(n, game)
 	online.line_clock_apply(n, game)
 	game.settings.capture_limit = n.limit

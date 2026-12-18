@@ -369,6 +369,7 @@ GATHER_ROSTER_MAX :: 6
 GATHER_HONOUR_NONE :: 0xFF
 GATHER_MVP_NONE :: 0xFF
 PAUSE_NO_PLAYER :: 0xFF
+PAUSE_MAP_START :: u8(254) // the gather's 10-second map-start countdown holds the round
 
 Gather_Queue_Kind :: enum u8 {
 	Open,    // anyone signed in may join
@@ -595,7 +596,8 @@ msg_gather_summary :: proc(b: ^Buffer, m: ^Msg_Gather_Summary) {
 
 // A pause, by a player or an admin. The server sends this on every pause or unpause, and
 // to a player joining while the game is paused. by_slot is PAUSE_NO_PLAYER for an admin
-// pause; by_name is the player's name (empty for admin).
+// pause, or PAUSE_MAP_START for the gather's map-start countdown; by_name is the player's
+// name (empty for an admin or the map-start countdown).
 Msg_Pause :: struct {
 	paused:  bool,
 	by_slot: u8,
@@ -906,9 +908,13 @@ SSF3_INPUT_LIGHT :: u8(1 << 4)
 SSF3_INPUT_HEAVY :: u8(1 << 5)
 SSF3_INPUT_BLOCK :: u8(1 << 6)
 SSF3_INPUT_SECONDARY :: u8(1 << 7)
+// Aim bits in Msg_SSF3_Input.dir (the high bits; movement uses the low four). Exactly one
+// set overrides the automatic facing that way; neither or both keep facing the opponent.
+SSF3_INPUT_AIM_LEFT :: u8(1 << 4)
+SSF3_INPUT_AIM_RIGHT :: u8(1 << 5)
 
 Msg_SSF3_Input :: struct {
-	dir:     u8, // left/right/up/down bits
+	dir:     u8, // left/right/up/down bits, plus the aim-left/aim-right bits
 	buttons: u8, // light/heavy/block bits
 }
 

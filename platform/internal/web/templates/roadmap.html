@@ -11,21 +11,12 @@
   <div class="wrap">
     <div class="section-head">
       <div>
-        <p class="eyebrow">First in line</p>
+        <p class="eyebrow">All caught up</p>
         <h2>Next</h2>
       </div>
-      <p class="section-lede">The first changes coming to the game and to gathers.</p>
+      <p class="section-lede">Nothing new is queued for the next release right now; the latest work is in Shipped below.</p>
     </div>
-    <div class="roadmap-grid">
-      <article class="roadmap-card">
-        <div class="roadmap-head">
-          <h3>Rope and shuriken in gathers</h3>
-          <span class="status-badge status-next">Next</span>
-        </div>
-        <p>The rope and shuriken are already in the game; next they are enabled in gathers, with the same rules for everyone.</p>
-        <p class="roadmap-note">First to add.</p>
-      </article>
-    </div>
+    <div class="roadmap-grid"></div>
   </div>
 </section>
 
@@ -84,8 +75,8 @@
           <h3>Friend parties in the public gather</h3>
           <span class="status-badge status-shipped">Shipped</span>
         </div>
-        <p>JOIN FRIEND QUEUE: a leader invites up to two online friends, then queues the whole party into the public gather with JOIN PUBLIC GATHER. The party stays on one team while solos or another friend party fill the remaining places; at most two friend parties can be in the public queue. JOIN PUBLIC GATHER connects and queues a signed-in player in the public gather automatically, while the waiting-room mini-games run; the same three buttons and invite subviews live in the in-game Gather tab under Esc → Settings → Gather.</p>
-        <p class="roadmap-note">Live in v0.35.0; rebuilt as friend parties in v0.37.0.</p>
+        <p>JOIN FRIEND QUEUE: a leader invites up to two online friends, then queues the whole party into the public gather with JOIN PUBLIC GATHER. The party stays on one team while solos or another friend party fill the remaining places; at most two friend parties can be in the public queue. JOIN PUBLIC GATHER sits first/top on the Gather page and the in-game Gather tab (Esc → Settings → Gather), connects and queues a signed-in player in the public gather automatically, while the waiting-room mini-games run; JOIN FRIEND QUEUE and JOIN CLAN QUEUE sit below it with the invite subviews. Gather rules also updated in v0.39.0: every hit on a player is capped at 50 damage (M79/LAW no longer one-shot; normal servers unchanged), the map picker is a dark modal with numbered maps and click or 1–9/0 hotkeys, each map starts with a 10-second <code>MAP STARTS IN N</code> countdown, and the old top-centre gather score box is gone.</p>
+        <p class="roadmap-note">Live in v0.35.0; rebuilt as friend parties in v0.37.0; public button first/top, 50-damage cap, numbered map picker and 10-second map-start countdown in v0.39.0.</p>
       </article>
       <article class="roadmap-card">
         <div class="roadmap-head">
@@ -100,8 +91,8 @@
           <h3>Player pause commands</h3>
           <span class="status-badge status-shipped">Shipped</span>
         </div>
-        <p>Any player can type <code>!p</code> in chat to pause the game and <code>!up</code> to unpause. Only the pauser can unpause, once per map.</p>
-        <p class="roadmap-note">Live in v0.35.0 on all game servers.</p>
+        <p>Any player can type <code>!p</code> in chat to pause the game and <code>!up</code> to unpause. Only the pauser can unpause, once per map. A player pause auto-unpauses after 45 seconds; admin pauses and the waiting-room deathmatch's pause are unchanged, and the 10-second map-start countdown refuses <code>!p</code>/<code>!up</code>.</p>
+        <p class="roadmap-note">Live in v0.35.0 on all game servers; 45-second auto-unpause in v0.39.0.</p>
       </article>
       <article class="roadmap-card">
         <div class="roadmap-head">
@@ -132,8 +123,16 @@
           <h3>Street Fighter 3 mode</h3>
           <span class="status-badge status-shipped">Shipped</span>
         </div>
-        <p>SSF3: a 1v1 waiting-room mini-game, joined with <code>JOIN SSF3</code> on the in-match mini-game bar or in the in-game Gather tab (Esc → Settings → Gather). Its four-fighter picker is inside the SSF3 overlay: fight with Soldat gosteks as Ryu, Ken, Blanka or Dhalsim in best-of-three 60-second rounds, with combos, primary specials and a secondary power on <code>U</code>. It uses Soldat movement without jet — momentum running, variable jumps, rolls and cannonballs/inverse cannonballs — on a 2x bigger arena drawn over the current Soldat map. The winner stays champion, challengers queue and everyone else spectates, with a separate SSF3 leaderboard. The waiting-room mini-games — SSF3 and the deathmatch (2 or more players, any number) — are secondary to the public gather queue: an always-visible mini-game bar shows <code>PUBLIC GATHER QUEUE X/6 · N left</code> with JOIN DEATHMATCH, JOIN SSF3 and GATHER MENU, the SSF3 overlay has its own queue strip and chat (T/Y/<code>/</code>), the Escape menu can leave either mini-game (Leave SSF3 is a forfeit during a fight), and at six the gather starts.</p>
-        <p class="roadmap-note">Live in v0.38.0 with Soldat movement, secondary powers, map backdrops, the 2x arena and the mini-game UX; first shipped in v0.37.0 with its own SSF3 MMR at <code>/ssf3</code>. Wire 23: v0.37.x clients must update.</p>
+        <p>SSF3: a 1v1 waiting-room mini-game, joined with <code>JOIN SSF3</code> on the in-match mini-game bar or in the in-game Gather tab (Esc → Settings → Gather). Its four-fighter picker is inside the SSF3 overlay, and its controls have their own <strong>SSF3</strong> section in Settings → Keybinds (defaults: WASD/arrows, LMB light/primary + J, RMB heavy + K, MMB secondary + U, Mouse4 block + L); the mouse aims your fighter, and WASD motions + mouse buttons trigger the specials. Fight with Soldat gosteks as Ryu, Ken, Blanka or Dhalsim in best-of-three 60-second rounds, with combos, primary specials and a secondary power. It uses Soldat movement without jet — momentum running, variable jumps, rolls and cannonballs/inverse cannonballs — on a 2x bigger arena set in the zoomed-in centre of the current real Soldat map (2.2×, tinted; Ash joins the deathmatch pool). The winner stays champion, challengers queue and everyone else spectates, with a separate SSF3 leaderboard. The waiting-room mini-games — SSF3 and the deathmatch (2 or more players, any number) — are secondary to the public gather queue: an always-visible mini-game bar shows <code>PUBLIC GATHER QUEUE X/6 · N left</code> with JOIN DEATHMATCH, JOIN SSF3 and GATHER MENU, the SSF3 overlay has its own queue strip and chat (T/Y/<code>/</code>), the Escape menu can leave either mini-game (Leave SSF3 is a forfeit during a fight), and at six the gather starts.</p>
+        <p class="roadmap-note">Live in v0.38.0 with Soldat movement, secondary powers, the 2x arena and the mini-game UX; v0.39.0 adds dedicated SSF3 keybinds, mouse aim and the zoomed real-map centre. First shipped in v0.37.0 with its own SSF3 MMR at <code>/ssf3</code>. Wire 23: v0.37.x clients must update.</p>
+      </article>
+      <article class="roadmap-card">
+        <div class="roadmap-head">
+          <h3>Rope and shuriken in gathers</h3>
+          <span class="status-badge status-shipped">Shipped</span>
+        </div>
+        <p>Gather weapon selection includes the rope: the weapons menu's boots row switches <code>Boots: Jet</code> / <code>Boots: Rope</code>, and the shuriken secondary is allowed in gathers too.</p>
+        <p class="roadmap-note">Rope enabled in v0.39.0; shuriken remains allowed in gathers.</p>
       </article>
     </div>
   </div>
