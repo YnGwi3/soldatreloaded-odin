@@ -41,7 +41,8 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   voice chat and hosts
   the waiting-room mini-games that run while the public gather queue fills: SSF3, a 1v1
   fighting minigame with Soldat movement, mouse aim, dedicated keybinds, secondary powers
-  and its own MMR, and the
+  and its own MMR (including solo practice against an idle Training Dummy, unrated and
+  writing no rows), and the
   deathmatch (2 or more players, free-for-all, no player cap).
 - **The client** has its main menu, Offline Play against bots, and online play: the
   server browser, joining by address or by a link
@@ -67,15 +68,20 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   GATHER MENU in the waiting room, and during an active deathmatch the map/player count
   plus LEAVE/JOIN DEATHMATCH, LEAVE/JOIN PUBLIC GATHER, JOIN SSF3 and GATHER MENU; a
   pending invite shows below it. The Escape menu offers Leave deathmatch / Leave SSF3
-  (forfeit while fighting). SSF3's overlay has its own four-fighter picker (the only
+  (forfeit during a rated fight). SSF3's overlay has its own four-fighter picker (the only
   place to pick a fighter), gather-queue strip and chat (`T`/`Y`/`/`); its fighters are
-  Ryu, Ken, Blanka and Dhalsim on a 2x bigger arena set in the zoomed-in centre of the
-  current real Soldat map, using Soldat movement without jet — momentum, variable jumps,
+  Ryu, Ken, Blanka and Dhalsim on a 2x bigger arena over the **Ash-centre real-map
+  playfield** (`assets/data/ssf3/ash_center.png`, 1600×1200, rendered from
+  `ctf_Ash.polywonks` via `scripts/render_ssf3_ash.py`; always Ash, independent of the
+  waiting-room map), using Soldat movement without jet — momentum, variable jumps,
   rolls and cannonballs/inverse cannonballs — with mouse aim and its own **SSF3** section
   in **Settings → Keybinds** (defaults WASD/arrows, LMB light/primary + `J`, RMB heavy +
   `K`, MMB secondary + `U`, Mouse4 block + `L`), WASD motions + mouse buttons for the
-  primary specials, and a secondary power with a 3-second cooldown. Rounds are best of
-  three at 60 seconds, with combos; the
+  primary specials, and a secondary power with a 3-second cooldown. The waiting champion
+  can press **PRACTICE** to fight an idle **Training Dummy** (**STOP PRACTICE** returns;
+  the timer reads **PRACTICE**; no round timer or match end, KO resets and practice
+  continues; unrated, no stats; a real challenger ends practice and starts a rated
+  match). Rounds are best of three at 60 seconds, with combos; the
   winner stays champion and challengers queue. SSF3 takes priority over deathmatch, which
   is closed while SSF3 runs. Native **voice chat** is configured in the Settings **Voice**
   tab (off, push-to-talk or open mic, microphone and voice output devices, mic gain and
@@ -108,8 +114,12 @@ minigame with Ryu, Ken, Blanka and Dhalsim, best-of-three 60-second rounds, comb
 primary specials and a secondary power, with mouse aim and its own **SSF3** section in
 Settings → Keybinds (WASD/arrows, LMB light/primary + `J`, RMB heavy + `K`, MMB secondary
 with `U`, Mouse4 block with `L`). It uses Soldat movement — momentum running, variable jumps,
-rolls, cannonballs and inverse cannonballs — on a 2x bigger arena set in the zoomed-in
-centre of the current real Soldat map as a tinted backdrop. The winner
+rolls, cannonballs and inverse cannonballs — on a 2x bigger arena over the **Ash-centre
+real-map playfield** (always Ash, independent of the waiting-room map; the map's walls,
+grass, crates and sky at 1600×1200, ground around 79% height). The waiting champion can
+also run solo **PRACTICE** against an idle **Training Dummy** (unrated, no stats, no
+round timer; the picker stays open for the champion, **STOP PRACTICE** returns, a KO
+resets and continues, and a real join ends practice and starts a rated match). The winner
 stays champion and challengers queue. It has its own MMR and `/ssf3` leaderboard and
 takes priority over the deathmatch, which is closed while SSF3 runs; a gather starting
 cancels SSF3. The waiting-room mini-games are secondary to the gather queue:
@@ -127,19 +137,30 @@ teammates do. Normal game sound still uses the system default output, and voice 
 only. Gathers use the **WM-v4** weapon mod (`docs/wm-v4.weapons.ini`; the active numbers
 are `res.GATHER_WEAPONS` and `assets/weapons.ini`).
 
+In v0.40.0, SSF3 adds solo **practice** — the waiting champion presses **PRACTICE** to
+fight an idle **Training Dummy** (**STOP PRACTICE** returns; no rating, no stats, no
+round timer, KO resets and practice continues; a real join ends practice and starts a
+rated match) — and the **Ash-centre real-map playfield**, a full-screen 1600×1200 image
+rendered from the centre of Ash (`assets/data/ssf3/ash_center.png`, from
+`assets/data/ssf3/ctf_Ash.polywonks` via `scripts/render_ssf3_ash.py`) with the map's
+ground around 79% height and the fighters at the same scale; it is always Ash centre,
+independent of the waiting-room map. The wire moves to **VERSION 24** (the practice
+action and state flag): v0.39.1 and older clients cannot join and must update.
+
 In v0.39.0, each gather map starts with a 10-second `MAP STARTS IN N` countdown, the map
 picker is a dark modal with numbered maps and `1`–`9`/`0` hotkeys, a player's `!p`
 auto-unpauses after 45 seconds, rope is available in the gather weapon selection, the old
-top-centre gather score box is gone, and SSF3 has its own keybinds, mouse aim and zoomed
-centre of the real Soldat map (Ash joins the deathmatch pool). v0.39.1 is a server-side
+top-centre gather score box is gone, and SSF3 got its own keybinds and mouse aim (its
+map-centre backdrop was replaced by the Ash-centre playfield in v0.40.0; Ash joined the
+deathmatch pool). v0.39.1 is a server-side
 hotfix: weapon damage and gameplay are back to pre-v0.39 behaviour (the M79 and LAW
 one-shot a 150-health soldier again), and gather and waiting-room deathmatch damage
 stats now count effective damage — each hit counts at most the victim's health before it
 — so overkill is not recorded. The v0.39.0 release also reset the gather ladder after
 the test gather: gather MMR returns to 1000 and rated games to 0, and all
 gather/deathmatch/SSF3 history and ratings are cleared while accounts, sessions,
-profiles, clans, friends and chat are kept; v0.39.1 stores no new numbers and needs no
-new reset unless real data has accumulated.
+profiles, clans, friends and chat are kept; v0.39.1 and v0.40.0 need no new reset unless
+real data has accumulated.
 
 ## Running it
 
@@ -212,11 +233,12 @@ fills, play the waiting-room mini-games — **SSF3**, or the deathmatch for 2 or
 players — from the in-match mini-game bar; **GATHER MENU** or Esc → Settings → Gather
 opens the in-game Gather tab. The public queue strip, chat, invite bar and Escape-menu
 leave keep the queue visible; your queue place is kept and at six the gather starts.
-SSF3 closes the deathmatch until it empties. The v0.39.0 ladder reset was
+SSF3 closes the deathmatch until it empties; its **PRACTICE** mode fights an idle
+Training Dummy and uses the Ash-centre playfield. The v0.39.0 ladder reset was
 `scripts/reset-gather-stats.sh`: dry-run by default; `--apply` takes a timestamped
 backup, clears gather/deathmatch/SSF3 history and ratings, resets MMR/rated games, and
-keeps accounts, sessions, profiles, clans, friends and chat. v0.39.1 needs no new reset
-unless real data has accumulated.
+keeps accounts, sessions, profiles, clans, friends and chat. v0.39.1 and v0.40.0 need no
+new reset unless real data has accumulated.
 
 Profile settings are at `https://soldat.c0ns.gripe/settings/profile`; clans, friends and
 your faction are managed at `https://soldat.c0ns.gripe/social`, with clan and faction

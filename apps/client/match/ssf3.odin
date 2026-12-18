@@ -22,10 +22,13 @@ import "../ui"
 // SSF3, the gather waiting room's 1v1 fighting minigame, on the client:
 //
 //   - The full-screen fighting overlay, drawn instead of the HUD and the gather panel
-//     while the server says SSF3 is active. The current real Soldat map (as the minimap
-//     renders its sky and polygons) is zoomed into its centre behind the fight, tinted
-//     dark with warm/cool glows; the stage is the whole width (server x 0..2000, heights
-//     up to 800) with the ground near the bottom and the controls overlaid on the lower
+//     while the server says SSF3 is active. Behind the fight is the Ash-centre playfield:
+//     one 4:3 picture of the real Ash map's middle (data/ssf3/ash_center.png, rendered by
+//     scripts/render_ssf3_ash.py from ctf_Ash.polywonks), drawn full-screen/cover with a
+//     light tint, warm/cool glows and the HUD/controls bands. It is always Ash centre,
+//     whatever map the waiting room is playing, and does not use the minimap. The stage is
+//     the whole width (server x 0..2000, heights up to 800) with the fighters' ground on
+//     the picture's central ground near the bottom and the controls overlaid on the lower
 //     edge. No jets: Soldat movement with the SSF3 section's own keys.
 //   - The two fighters' gosteks on that stage (from Msg_SSF3_Frame's positions): Soldat
 //     movement (run, hold-W jump, crouch, roll, air cannonball with an inverse landing),
@@ -42,6 +45,11 @@ import "../ui"
 //     the server's auto-facing stands. Chat still works over the overlay (T public, Y
 //     team, / command; the prompt has the keys and the fight input goes neutral while
 //     typing), and the Escape menu and voice push-to-talk keep working.
+//   - Practice: the waiting champion can start a solo practice against an idle Training
+//     Dummy (PRACTICE / STOP PRACTICE; no rating, no round end, a KO resets both). The
+//     picker stays open for the champion during practice; the top shows PRACTICE instead
+//     of the clock and the dummy side reads Training Dummy. A real player joining ends
+//     practice and starts a rated match. The Ash-centre stage stays the same.
 //   - A gather-queue strip under the top HUD says where the public queue stands (the
 //     mini-game ends when a gather starts at 6); recent chat lines and the prompt draw
 //     over the arena and controls.
@@ -62,9 +70,41 @@ SSF3_CHIP_H :: f32(34)
 SSF3_CHIP_GAP :: f32(4)
 SSF3_POWER_W :: f32(98)
 SSF3_POWER_H :: f32(19)
-SSF3_BACKDROP_ZOOM :: f32(2.2)         // the real map's centre, zoomed in this much
-SSF3_BACKDROP_CENTER :: [2]f32{0.5, 0.55} // the map region shown, in the picture; a little below middle
+// The SSF3 stage's playfield: the centre of the real Ash map, rendered offline from
+// ctf_Ash.polywonks to one 1600x1200 (4:3) picture by scripts/render_ssf3_ash.py. Its
+// ground is at ~79% of the height, matching the fighters' floor (SSF3_GROUND_Y 380 of
+// 480); the whole picture fills the view and the fighters stay on the same stage. Always
+// Ash centre, whatever map the waiting room is playing.
+SSF3_ASH_PLAYFIELD :: "data/ssf3/ash_center.png"
+SSF3_ASH_GROUND :: f32(0.79)           // the map ground's place in the picture, top to bottom
 SSF3_AIM_DEADZONE :: f32(6)            // cursor units either side of the fighter that leave auto-facing
+
+// The Ash playfield picture, loaded once on the first SSF3 frame and kept for the
+// session; none (id 0) when the picture is missing, and the backdrop falls back to the
+// night gradient.
+@(private = "file")
+ssf3_ash_texture: rl.Texture2D
+@(private = "file")
+ssf3_ash_loaded: bool
+
+@(private = "file")
+ssf3_ash_playfield :: proc() -> rl.Texture2D {
+	if !ssf3_ash_loaded {
+		ssf3_ash_loaded = true
+		image := rl.LoadImage(SSF3_ASH_PLAYFIELD)
+		if image.data != nil {
+			tex := rl.LoadTextureFromImage(image)
+			rl.UnloadImage(image)
+			if tex.id != 0 {
+				rl.GenTextureMipmaps(&tex) // the picture is drawn at 640..1280 wide from 1600
+				rl.SetTextureFilter(tex, .TRILINEAR)
+				rl.SetTextureWrap(tex, .CLAMP)
+				ssf3_ash_texture = tex
+			}
+		}
+	}
+	return ssf3_ash_texture
+}
 
 // The overlay's own lettering, on top of the ui's styles.
 SSF3_TITLE :: ui.Style{.Display, 16, 0.03}
@@ -105,8 +145,8 @@ ssf3_overlay_active :: proc(match: ^Match) -> bool {
 // Actions
 
 // The player picked a fighter: always remembered for the next join; a participant who
-// is allowed to change now (queue member, waiting champion, champion in Match_End) also
-// tells the server with .Select_Fighter.
+// is allowed to change now (queue member, waiting champion, champion in Match_End, or the
+// champion during practice) also tells the server with .Select_Fighter.
 ssf3_pick_fighter :: proc(match: ^Match, fighter: net.SSF3_Fighter) {
 	online.ssf3_fighter_set(fighter)
 	n := match.line
@@ -128,6 +168,12 @@ ssf3_join :: proc(match: ^Match, fighter: net.SSF3_Fighter) {
 // Leave SSF3: the queue, or the champion spot, or a live match (a forfeit).
 ssf3_leave :: proc(match: ^Match) {
 	if match.line != nil do online.line_ssf3_action(match.line, .Leave, online.ssf3_fighter_pick())
+}
+
+// Start or stop solo practice against the Training Dummy: the waiting champion sends
+// .Practice; the server toggles it (no rating, the dummy is idle, a real join ends it).
+ssf3_practice_toggle :: proc(match: ^Match) {
+	if match.line != nil do online.line_ssf3_action(match.line, .Practice, online.ssf3_fighter_pick())
 }
 
 // ---------------------------------------------------------------------------------
@@ -253,7 +299,9 @@ SSF3_Layout :: struct {
 	chips:           [net.SSF3_FIGHTER_COUNT]Ssf3_Box,
 	join:            Ssf3_Box,
 	leave:           Ssf3_Box,
+	join_caption:    string, // JOIN CHALLENGER QUEUE, or PRACTICE / STOP PRACTICE for the champion
 	join_enabled:    bool,
+	join_practice:   bool, // the join slot sends .Practice now
 	leave_enabled:   bool,
 	picker_enabled:  bool,
 	selected:        net.SSF3_Fighter,
@@ -300,10 +348,32 @@ ssf3_overlay_layout :: proc(match: ^Match, view_w: f32) -> (l: SSF3_Layout) {
 	l.picker_enabled = online.ssf3_can_select(state, n.ssf3_known, slot)
 	can_join, join_note := online.ssf3_can_join(state, n.ssf3_known, slot, signed_in)
 	can_leave, _ := online.ssf3_can_leave(state, n.ssf3_known, slot)
+	l.join_caption = "JOIN CHALLENGER QUEUE"
 	l.join_enabled = actions_open && can_join
 	l.leave_enabled = actions_open && can_leave
 
-	switch l.role {
+	// The join slot also holds practice: the waiting champion gets PRACTICE (or STOP
+	// PRACTICE while practicing); everyone else keeps JOIN CHALLENGER QUEUE (joining a
+	// champion's practice ends it and starts a rated match).
+	if state.practice {
+		if l.role == .Champion {
+			l.join_caption, l.join_practice, l.join_enabled = "STOP PRACTICE", true, actions_open
+		}
+	} else if l.role == .Champion && state.phase == .Waiting {
+		l.join_caption, l.join_practice, l.join_enabled = "PRACTICE", true, actions_open
+	}
+
+	if state.practice {
+		l.role_note = "PRACTICE · training dummy · no rating"
+		if l.role == .None {
+			if signed_in && can_join {
+				l.role_note = "PRACTICE · training dummy · no rating · join to challenge"
+			} else if join_note != "" {
+				l.role_note, l.note_warn = join_note, true
+			}
+		}
+	} else {
+		switch l.role {
 	case .Champion:
 		switch state.phase {
 		case .Waiting:
@@ -330,6 +400,7 @@ ssf3_overlay_layout :: proc(match: ^Match, view_w: f32) -> (l: SSF3_Layout) {
 				l.role_note = join_note
 				l.note_warn = true
 			}
+		}
 		}
 	}
 	if !actions_open {
@@ -388,6 +459,7 @@ ssf3_side_name :: proc(state: ^net.Msg_SSF3_State, f: ^net.SSF3_Fighter_Frame) -
 		name := utils.short_string_text(&state.champion.name)
 		return name if name != "" else "Champion"
 	}
+	if state.practice do return "Training Dummy"
 	if state.challenger.slot != net.SSF3_NO_SLOT && f.slot == state.challenger.slot {
 		name := utils.short_string_text(&state.challenger.name)
 		return name if name != "" else "Challenger"
@@ -438,7 +510,11 @@ ssf3_panel_input :: proc(match: ^Match) {
 	}
 	if l.join_enabled && ssf3_inside(point, l.join.x, l.join.y, l.join.w, l.join.h) {
 		match.input.clicked = true
-		ssf3_join(match, l.selected)
+		if l.join_practice {
+			ssf3_practice_toggle(match)
+		} else {
+			ssf3_join(match, l.selected)
+		}
 		return
 	}
 	if l.leave_enabled && ssf3_inside(point, l.leave.x, l.leave.y, l.leave.w, l.leave.h) {
@@ -775,41 +851,53 @@ ssf3_draw_top :: proc(u: ^ui.Ui, l: ^SSF3_Layout, state: ^net.Msg_SSF3_State, fr
 	cx := l.cx
 	ui.write(u, SSF3_TITLE, "SSF3", {SSF3_MARGIN, 3}, ui.ACCENT)
 	title_w := ui.width_of(u, SSF3_TITLE, "SSF3")
-	ui.write(u, ui.TINY, "1v1 FIGHTING · WAITING ROOM", {SSF3_MARGIN + title_w + 10, 11}, ui.MUTED)
+	subtitle := "1v1 FIGHTING · PRACTICE" if state.practice else "1v1 FIGHTING · WAITING ROOM"
+	ui.write(u, ui.TINY, subtitle, {SSF3_MARGIN + title_w + 10, 11}, ui.MUTED)
 
-	phase := online.ssf3_phase_text(state.phase)
-	if state.phase == .Countdown || state.phase == .Fighting || state.phase == .Round_End {
+	phase := "PRACTICE  ·  NO RATING" if state.practice else online.ssf3_phase_text(state.phase)
+	if !state.practice && (state.phase == .Countdown || state.phase == .Fighting || state.phase == .Round_End) {
 		phase = fmt.tprintf("ROUND %d / 3  ·  %s", state.round, phase)
 	}
 	ssf3_text_right(u, ui.BOLD, phase, view_w - SSF3_MARGIN, 8, ui.TEXT)
 
-	show_bars := state.phase != .Waiting && state.phase != .Inactive
+	show_bars := state.practice || (state.phase != .Waiting && state.phase != .Inactive)
 	left_x1 := cx - 40
 	right_x0 := cx + 40
 	if show_bars {
 		ssf3_draw_hp_bar(u, SSF3_MARGIN, 28, left_x1 - SSF3_MARGIN, 15, int(frame.fighters[0].health), false)
 		ssf3_draw_hp_bar(u, right_x0, 28, view_w - SSF3_MARGIN - right_x0, 15, int(frame.fighters[1].health), true)
-		ui.box(u, cx - 34, 22, 68, 46, {12, 15, 24, 245}, ui.BORDER_HOT)
+		box_w := f32(88) if state.practice else f32(68)
+		ui.box(u, cx - box_w / 2, 22, box_w, 46, {12, 15, 24, 245}, ui.BORDER_HOT)
 		big, small: string
-		switch state.phase {
-		case .Countdown:
-			big = fmt.tprintf("%d", online.ssf3_countdown(timer))
-			small = fmt.tprintf("ROUND %d", state.round)
-		case .Fighting:
-			big = online.ssf3_clock(timer)
-			small = fmt.tprintf("ROUND %d", state.round)
-		case .Round_End:
-			ko := frame.fighters[0].state == .KO || frame.fighters[1].state == .KO ||
-				frame.fighters[0].health == 0 || frame.fighters[1].health == 0
-			big = "KO" if ko else "TIME"
-			small = fmt.tprintf("ROUND %d", state.round)
-		case .Match_End:
-			big, small = "END", "MATCH"
-		case .Inactive, .Waiting:
+		if state.practice {
+			// Practice: the clock stays full and there is no round end; the top says so.
+			big, small = "PRACTICE", "NO RATING"
+		} else {
+			switch state.phase {
+			case .Countdown:
+				big = fmt.tprintf("%d", online.ssf3_countdown(timer))
+				small = fmt.tprintf("ROUND %d", state.round)
+			case .Fighting:
+				big = online.ssf3_clock(timer)
+				small = fmt.tprintf("ROUND %d", state.round)
+			case .Round_End:
+				ko := frame.fighters[0].state == .KO || frame.fighters[1].state == .KO ||
+					frame.fighters[0].health == 0 || frame.fighters[1].health == 0
+				big = "KO" if ko else "TIME"
+				small = fmt.tprintf("ROUND %d", state.round)
+			case .Match_End:
+				big, small = "END", "MATCH"
+			case .Inactive, .Waiting:
+			}
 		}
 		big_col := ui.ACCENT if state.phase == .Countdown || state.phase == .Round_End else ui.TEXT
-		ssf3_text_mid(u, SSF3_TIMER, big, cx, 25, big_col)
-		ssf3_text_mid(u, ui.TINY, small, cx, 54, ui.MUTED)
+		if state.practice {
+			ssf3_text_mid(u, ui.BOLD, big, cx, 31, ui.ACCENT)
+			ssf3_text_mid(u, ui.TINY, small, cx, 52, ui.MUTED)
+		} else {
+			ssf3_text_mid(u, SSF3_TIMER, big, cx, 25, big_col)
+			ssf3_text_mid(u, ui.TINY, small, cx, 54, ui.MUTED)
+		}
 	} else {
 		ssf3_text_mid(u, SSF3_NAME, "VS", cx, 40, ui.MUTED)
 	}
@@ -826,6 +914,7 @@ ssf3_draw_top :: proc(u: ^ui.Ui, l: ^SSF3_Layout, state: ^net.Msg_SSF3_State, fr
 			ui.rrect(u, px, pip_y, 8, 8, 2, SSF3_PIP_ON if on else SSF3_PIP_OFF)
 		}
 		role := "CHAMPION" if champ else "CHALLENGER"
+		if state.practice && !champ do role = "TRAINING DUMMY"
 		role_col := ui.ACCENT if champ else ui.MUTED
 		if side == 0 {
 			ui.write(u, ui.TINY, role, {SSF3_MARGIN + 28, pip_y - 1}, role_col)
@@ -837,7 +926,7 @@ ssf3_draw_top :: proc(u: ^ui.Ui, l: ^SSF3_Layout, state: ^net.Msg_SSF3_State, fr
 
 		// Names: the player, then the fighter's name in its colour.
 		name := ssf3_side_name(state, f)
-		waiting_slot := side == 1 && state.phase == .Waiting
+		waiting_slot := side == 1 && state.phase == .Waiting && !state.practice
 		if waiting_slot do name = "Waiting for a challenger"
 		info := online.ssf3_fighter_info(f.character)
 		avail := (cx - 40) - SSF3_MARGIN
@@ -884,7 +973,7 @@ ssf3_draw_stage :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, state: ^net.M
 		match.honour_previewed = true
 	}
 
-	if state.phase == .Waiting {
+	if state.phase == .Waiting && !state.practice {
 		if state.champion.slot != net.SSF3_NO_SLOT {
 			champ := net.SSF3_Fighter_Frame{
 				slot        = state.champion.slot,
@@ -907,9 +996,11 @@ ssf3_draw_stage :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, state: ^net.M
 		return
 	}
 
+	// In practice the challenger is the idle Training Dummy (slot NO_SLOT): draw it like
+	// any other side. In a rated match a missing side is only drawn in Match_End.
 	for side in 0 ..< 2 {
 		ff := &frame.fighters[side]
-		if ff.slot == net.SSF3_NO_SLOT && state.phase != .Match_End do continue
+		if ff.slot == net.SSF3_NO_SLOT && state.phase != .Match_End && !state.practice do continue
 		ssf3_draw_fighter(match, u, l, ff, seconds)
 	}
 
@@ -942,7 +1033,18 @@ ssf3_draw_stage :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, state: ^net.M
 		ssf3_text_mid(u, SSF3_NAME, text, px, py + 1, ui.ACCENT)
 	}
 
-	switch state.phase {
+	// Practice is continuous: no countdown, KO, round or match-result banners; the top
+	// says PRACTICE instead of the clock and a KO simply resets both fighters on the server.
+	if state.practice {
+		// Practice: only the get-ready countdown; no KO, round-end or match-result banner.
+		if state.phase == .Countdown {
+			bw := f32(250)
+			ui.box(u, cx - bw / 2, 124, bw, 94, {8, 10, 17, 214}, ui.ACCENT)
+			ssf3_text_mid(u, SSF3_BIG, fmt.tprintf("%d", online.ssf3_countdown(timer)), cx, 130, ui.ACCENT)
+			ssf3_text_mid(u, SSF3_NAME, "PRACTICE  ·  GET READY", cx, 191, ui.TEXT)
+		}
+	} else {
+		switch state.phase {
 	case .Countdown:
 		bw := f32(250)
 		ui.box(u, cx - bw / 2, 124, bw, 94, {8, 10, 17, 214}, ui.ACCENT)
@@ -1000,6 +1102,7 @@ ssf3_draw_stage :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, state: ^net.M
 		if state.queue_count > 0 do next_text = fmt.tprintf("Next challenger steps up in %ds", online.ssf3_countdown(timer))
 		ssf3_text_mid(u, ui.TINY, next_text, cx, py + ph - 24, ui.TEXT)
 	case .Inactive, .Waiting:
+		}
 	}
 }
 
@@ -1080,7 +1183,7 @@ ssf3_draw_controls :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, state: ^ne
 
 	join_hot := interactive && l.join_enabled && ssf3_inside(point, l.join.x, l.join.y, l.join.w, l.join.h)
 	leave_hot := interactive && l.leave_enabled && ssf3_inside(point, l.leave.x, l.leave.y, l.leave.w, l.leave.h)
-	ssf3_draw_button(u, l.join, "JOIN CHALLENGER QUEUE", l.join_enabled, l.join_enabled, join_hot)
+	ssf3_draw_button(u, l.join, l.join_caption, l.join_enabled, l.join_enabled, join_hot)
 	ssf3_draw_button(u, l.leave, "LEAVE SSF3", l.leave_enabled && !l.join_enabled, l.leave_enabled, leave_hot)
 
 	// The picked fighter's primary and secondary, with their keys.
@@ -1099,51 +1202,56 @@ ssf3_draw_controls :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, state: ^ne
 		ssf3_bind_pair(config, "+ssf3_block"), ssf3_bind_pair(config, "+ssf3_secondary"))
 	help2 := "No jets · Mouse aims · Roll: hold crouch while moving · Cannonball: jump, release jump, press crouch in air · Inverse: land facing your foe = momentum bonus"
 	help3 := "Chat: T public · Y team · / command · Enter sends · Esc closes the prompt · chat pauses the fight while typing"
-	help4 := "Mini-game while the public gather queue fills · pick a fighter above · a gather at 6 ends SSF3"
+	help4 := "Ash centre stage · practice vs the Training Dummy (no rating) · pick a fighter above · gather at 6 ends SSF3"
 	for line, i in ([4]string{help1, help2, help3, help4}) {
 		ui.write(u, SSF3_HELP, ssf3_fit(u, SSF3_HELP, line, view_w - 2 * SSF3_MARGIN), {SSF3_MARGIN, 437 + f32(i) * 10}, ui.MUTED if i < 2 else ui.FAINT)
 	}
 }
 
-// The backdrop: the current Soldat map (its sky and polygons as the minimap renders them,
-// rebuilt by minimap_fit when the map changes), zoomed 2.2x into its centre and tinted
-// back, with warm/cool arena glows, dark bands under the top HUD and the controls, and
-// the arena floor line. Falls back to the night gradient when no map picture is in hand.
+// The backdrop: the Ash-centre playfield, the real map's middle rendered as one 4:3
+// picture (SSF3_ASH_PLAYFIELD), drawn full-screen/cover in its own premultiplied flush
+// behind the fighters. At 4:3 it fills the view exactly and its ground sits at ~79% of
+// the height, on the fighters' floor line; at wider aspects the picture covers the view
+// and is cropped vertically with the ground kept at that same line (so the map's central
+// ground stays under the fighters' feet). A light dark tint, warm/cool glows and the
+// top/strip and controls bands keep the HUD and controls readable while the map stays
+// recognizable. Without the picture, the night gradient stands in for it. It no longer
+// depends on the waiting room's map or the minimap.
 @(private = "file")
 ssf3_draw_backdrop :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout) {
+	_ = match // the playfield is always Ash centre, not the current map
 	view_w := l.w
 	view_h := f32(ui.VIEW_HEIGHT)
-	// The current Soldat map, zoomed into its middle: the minimap picture (its sky and
-	// polygons, rebuilt by minimap_fit when the map changes) cover-cropped, then cropped
-	// to a 2.2x window around the map's centre and a little below it, so the fight reads
-	// as being in the middle of a real Soldat map. It goes out in a flush of its own,
-	// before the overlay's shapes. Without a map picture (no map yet), the night gradient
-	// stands in for it.
-	mm := &match.minimap
-	has_map := mm.target.id != 0 && mm.size.x > 0 && mm.size.y > 0
-	if has_map {
-		img_aspect := mm.size.x / mm.size.y
+	tex := ssf3_ash_playfield()
+	if tex.id != 0 {
+		img_aspect := f32(tex.width) / f32(tex.height)
 		view_aspect := view_w / view_h
-		// The cover-crop the full map would take to fill the view: the whole width or the
-		// whole height, whichever fits, with the other cropped. Then zoom into its centre.
-		span_u, span_v := f32(1), f32(1)
-		if view_aspect > img_aspect {
-			span_v = img_aspect / view_aspect
+		u0, v0, u1, v1: f32
+		if view_aspect >= img_aspect {
+			// Cover: the picture spans the view's width, taller than the view; crop the top
+			// and bottom so its ground stays on the fighters' floor line.
+			img_h := view_w / img_aspect
+			extra := img_h - view_h
+			top := l.ground_y - SSF3_ASH_GROUND * img_h // view y where the picture's top goes
+			top = clamp(top, -extra, 0)
+			v0 = -top / img_h
+			v1 = v0 + view_h / img_h
+			u0, u1 = 0, 1
 		} else {
-			span_u = view_aspect / img_aspect
+			// Narrower than 4:3: the picture spans the height, cropped evenly at the sides.
+			img_w := view_h * img_aspect
+			extra := img_w - view_w
+			u0 = (extra / 2) / img_w
+			u1 = u0 + view_w / img_w
+			v0, v1 = 0, 1
 		}
-		span_u /= SSF3_BACKDROP_ZOOM
-		span_v /= SSF3_BACKDROP_ZOOM
-		cu := clamp(SSF3_BACKDROP_CENTER.x, span_u / 2, 1 - span_u / 2)
-		cv := clamp(SSF3_BACKDROP_CENTER.y, span_v / 2, 1 - span_v / 2)
-		u0, v0 := cu - span_u / 2, cv - span_v / 2
-		u1, v1 := u0 + span_u, v0 + span_v
 		corners := [4][2]f32{{0, 0}, {view_w, 0}, {view_w, view_h}, {0, view_h}}
 		for &c in corners do c *= u.scale
-		tint := utils.Rgba{210, 210, 228, 255}
-		rlgl.DrawRenderBatchActive() // whatever the world left, before the map's own flush
+		image := draw.Atlas_Image{texture = tex, uv = {0, 0}, uv_size = {1, 1}}
+		tint := utils.Rgba{255, 255, 255, 255}
+		rlgl.DrawRenderBatchActive() // whatever the world left, before the playfield's own flush
 		rl.BeginBlendMode(.ALPHA_PREMULTIPLY)
-		draw.draw_quad(mm.image, corners, {{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}}, {tint, tint, tint, tint})
+		draw.draw_quad(image, corners, {{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}}, {tint, tint, tint, tint})
 		rlgl.DrawRenderBatchActive()
 		rl.EndBlendMode()
 	} else {
@@ -1151,15 +1259,16 @@ ssf3_draw_backdrop :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout) {
 		ui.shade(u, 0, 0, view_w, view_h, SSF3_BG_TOP, SSF3_BG_BOTTOM, false)
 	}
 
-	// Tint the map back so the fight reads over it; the glows give the arena its warm and
-	// cool sides, and the bands keep the top HUD and the controls' text clear.
-	ui.rect(u, 0, 0, view_w, view_h, {7, 8, 15, 88})
-	ui.glow(u, view_w * 0.16, l.ground_y, 270, {255, 104, 40, 58})
-	ui.glow(u, view_w * 0.84, l.ground_y, 270, {70, 150, 255, 56})
-	ui.rect(u, 0, 0, view_w, 96, {6, 8, 14, 190})
-	ui.rect(u, 0, 340, view_w, view_h, {6, 8, 14, 132})
+	// Light tint so the fight and text read over the map; the glows warm the left and
+	// cool the right, and the bands keep the top HUD, strip and controls clear.
+	ui.rect(u, 0, 0, view_w, view_h, {7, 8, 15, 64})
+	ui.glow(u, view_w * 0.16, l.ground_y, 270, {255, 104, 40, 46})
+	ui.glow(u, view_w * 0.84, l.ground_y, 270, {70, 150, 255, 44})
+	ui.rect(u, 0, 0, view_w, SSF3_ARENA_TOP, {6, 8, 14, 176})
+	ui.rect(u, 0, 340, view_w, view_h, {6, 8, 14, 118})
 
-	// The arena floor and its edges: the stage is the whole width, x 0..2000.
+	// The arena floor and its edges: the stage is the whole width, x 0..2000, and the
+	// floor line sits on the Ash playfield's central ground.
 	ui.rect(u, 0, l.ground_y, view_w, l.ground_y + 2, {255, 255, 255, 46})
 	ui.rect(u, l.stage_x0, SSF3_ARENA_TOP, l.stage_x0 + 2, l.ground_y, {255, 255, 255, 24})
 	ui.rect(u, l.stage_x1 - 2, SSF3_ARENA_TOP, l.stage_x1, l.ground_y, {255, 255, 255, 24})

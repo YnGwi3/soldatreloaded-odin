@@ -6,6 +6,7 @@ import "core:time"
 
 import "../../core/game"
 import net "../../core/network"
+import "../../core/utils"
 
 // SSF3: the waiting room's 1v1 fighting minigame.
 //
@@ -80,6 +81,7 @@ SSF3_QUEUE_MAX :: net.SSF3_QUEUE_MAX
 SSF3_PROJECTILES_MAX :: net.SSF3_PROJECTILES_MAX
 SSF3_NO_SLOT :: net.SSF3_NO_SLOT
 SSF3_FIGHTER_COUNT :: net.SSF3_FIGHTER_COUNT
+SSF3_DUMMY_NAME :: "Training Dummy"
 
 // ── The simulation's data ─────────────────────────────────────────────────────────
 
@@ -134,6 +136,7 @@ SSF3_Fighter_Sim :: struct {
 SSF3 :: struct {
 	active:            bool,
 	phase:             net.SSF3_Phase,
+	practice:          bool, // solo practice against the Training Dummy
 	round:             int, // 1..3, current/next round
 	champion:          net.SSF3_Player,
 	challenger:        net.SSF3_Player,
@@ -164,6 +167,14 @@ SSF3 :: struct {
 
 ssf3_player_empty :: proc() -> net.SSF3_Player {
 	return net.SSF3_Player{slot = SSF3_NO_SLOT, fighter = .Ryu}
+}
+
+// The solo practice opponent: a real dummy on the wire (name and fighter) but no player
+// slot, so no input, account, queue place or rating can ever belong to it.
+ssf3_dummy_player :: proc() -> net.SSF3_Player {
+	p := net.SSF3_Player{slot = SSF3_NO_SLOT, fighter = .Ryu}
+	utils.short_string_set(&p.name, SSF3_DUMMY_NAME)
+	return p
 }
 
 ssf3_player_present :: proc(p: net.SSF3_Player) -> bool {
@@ -249,6 +260,7 @@ ssf3_state_of :: proc(sv: ^Server) -> net.Msg_SSF3_State {
 	m: net.Msg_SSF3_State
 	m.active = s.active
 	m.phase = s.phase
+	m.practice = s.practice
 	m.round = u8(clamp(s.round, 1, SSF3_MAX_ROUNDS))
 	m.queue_count = u8(clamp(s.queue_count, 0, SSF3_QUEUE_MAX))
 	for i in 0 ..< s.queue_count do m.queue[i] = s.queue[i]
@@ -900,6 +912,68 @@ ssf3_begin_match :: proc(sv: ^Server) {
 	s.state_dirty = true
 }
 
+// Start solo practice against the Training Dummy: the champion stays, challenger becomes
+// the dummy, and the normal Countdown/Fighting machinery runs. No round wins or result.
+ssf3_start_practice :: proc(sv: ^Server) {
+	s := &sv.gather.ssf3
+	s.practice = true
+	s.challenger = ssf3_dummy_player()
+	ssf3_begin_match(sv)
+	s.state_dirty = true
+	ssf3_flush_state(sv)
+}
+
+// Stop practice: back to the champion waiting alone. Champion stays, dummy and any live
+// practice state are cleared, rounds back to zero.
+ssf3_stop_practice :: proc(sv: ^Server) {
+	s := &sv.gather.ssf3
+	s.practice = false
+	s.challenger = ssf3_player_empty()
+	s.phase = .Waiting
+	s.round = 1
+	s.champion_rounds = 0
+	s.challenger_rounds = 0
+	s.total_health = {0, 0}
+	s.timer = 0
+	ssf3_reset_round_state(s)
+	ssf3_clear_result(s)
+	s.state_dirty = true
+	ssf3_flush_state(sv)
+}
+
+// Changing fighter during practice: update the live champion fighter and drop any
+// transient state from the old character so every fighter can be tried at once. The
+// dummy and the champion's position/health are left alone.
+ssf3_practice_reset_fighter :: proc(s: ^SSF3) {
+	f := &s.fighters[0]
+	f.character = s.champion.fighter
+	f.state = .Idle
+	f.attack = .None
+	f.attack_frame = 0
+	f.attack_hit = false
+	f.attack_spawned = false
+	f.attack_dir = 0.0
+	f.hitstun = 0
+	f.blockstun = 0
+	f.blocking = false
+	f.crouching = false
+	f.roll_ticks = 0
+	f.cannon_ticks = 0
+	f.jump_boost = false
+	f.inverse_ticks = 0
+	f.secondary_cd = 0
+	f.vx = 0.0
+	f.vy = 0.0
+	f.y = 0.0
+	f.grounded = true
+	f.combo = 0
+	f.input = {}
+	f.prev_input = {}
+	f.hist_len = 0
+	s.fighters[1].combo = 0
+	s.projectiles = {}
+}
+
 ssf3_begin_fighting :: proc(s: ^SSF3) {
 	s.phase = .Fighting
 	s.timer = u16(SSF3_ROUND_SECONDS * game.TICK_RATE)
@@ -1149,6 +1223,7 @@ ssf3_db_record_result :: proc(db: ^Gather_DB, winner_account, loser_account: i64
 // 4-second Match_End holds the result.
 ssf3_finish_decisive :: proc(sv: ^Server, winner_index: int) {
 	s := &sv.gather.ssf3
+	if s.practice do return // practice never rates or records a result
 	if winner_index != 0 && winner_index != 1 do return
 	loser_index := 1 - winner_index
 	w := &s.fighters[winner_index]
@@ -1188,6 +1263,7 @@ ssf3_finish_decisive :: proc(sv: ^Server, winner_index: int) {
 // challenger returns to the back of the queue (or becomes a spectator if it is full).
 ssf3_finish_draw :: proc(sv: ^Server) {
 	s := &sv.gather.ssf3
+	if s.practice do return
 	ch := &s.fighters[1]
 	if ch.slot != SSF3_NO_SLOT && s.queue_count < SSF3_QUEUE_MAX {
 		s.queue[s.queue_count] = net.SSF3_Player{slot = ch.slot, fighter = ch.character, name = ch.name}
@@ -1204,6 +1280,7 @@ ssf3_finish_draw :: proc(sv: ^Server) {
 // next queued challenger starts a new match or the champion waits alone.
 ssf3_after_match_end :: proc(sv: ^Server) {
 	s := &sv.gather.ssf3
+	s.practice = false // practice never reaches Match_End, but never leak the flag into a lobby
 	ssf3_clear_result(s)
 	s.champion_rounds = 0
 	s.challenger_rounds = 0
@@ -1231,6 +1308,9 @@ ssf3_after_match_end :: proc(sv: ^Server) {
 // the next queued player, or start a new match with them, or go inactive when empty.
 ssf3_promote_champion :: proc(sv: ^Server) {
 	s := &sv.gather.ssf3
+	s.practice = false // practice cannot survive a champion change
+	s.projectiles = {}
+	s.timer = 0
 	ssf3_clear_result(s)
 	s.champion_rounds = 0
 	s.challenger_rounds = 0
@@ -1259,6 +1339,7 @@ ssf3_deactivate :: proc(sv: ^Server) {
 	s := &sv.gather.ssf3
 	s.active = false
 	s.phase = .Inactive
+	s.practice = false
 	s.round = 1
 	ssf3_clear_roles(s)
 	ssf3_clear_result(s)
@@ -1276,7 +1357,7 @@ ssf3_deactivate :: proc(sv: ^Server) {
 // match and without restarting the deathmatch (the gather/idle map takes over).
 ssf3_cancel :: proc(sv: ^Server) {
 	s := &sv.gather.ssf3
-	was := s.active || s.phase != .Inactive || s.winner_slot != SSF3_NO_SLOT
+	was := s.active || s.phase != .Inactive || s.winner_slot != SSF3_NO_SLOT || s.practice
 	s^ = {}
 	ssf3_clear_roles(s)
 	ssf3_clear_result(s)
@@ -1290,7 +1371,7 @@ ssf3_cancel :: proc(sv: ^Server) {
 // Initial state and gather reset to idle: SSF3 is inactive.
 ssf3_reset :: proc(sv: ^Server) {
 	s := &sv.gather.ssf3
-	was := s.active || s.phase != .Inactive || s.winner_slot != SSF3_NO_SLOT
+	was := s.active || s.phase != .Inactive || s.winner_slot != SSF3_NO_SLOT || s.practice
 	s^ = {}
 	ssf3_clear_roles(s)
 	ssf3_clear_result(s)
@@ -1321,12 +1402,21 @@ ssf3_leave :: proc(sv: ^Server, slot: game.Soldier_Id) {
 		return
 	}
 	if s.champion.slot == n {
-		switch s.phase {
-		case .Inactive:
-		case .Waiting, .Match_End:
+		if s.practice {
+			// Leaving practice is leaving SSF3: no forfeit to the dummy and no rating.
+			s.practice = false
+			s.challenger = ssf3_player_empty()
+			s.projectiles = {}
+			s.timer = 0
 			ssf3_promote_champion(sv)
-		case .Countdown, .Fighting, .Round_End:
-			ssf3_finish_decisive(sv, 1) // the challenger wins by forfeit
+		} else {
+			switch s.phase {
+			case .Inactive:
+			case .Waiting, .Match_End:
+				ssf3_promote_champion(sv)
+			case .Countdown, .Fighting, .Round_End:
+				ssf3_finish_decisive(sv, 1) // the challenger wins by forfeit
+			}
 		}
 		s.state_dirty = true
 		ssf3_flush_state(sv)
@@ -1369,8 +1459,12 @@ ssf3_select_fighter :: proc(sv: ^Server, slot: game.Soldier_Id, fighter: net.SSF
 		ssf3_flush_state(sv)
 		return
 	}
-	if s.champion.slot == n && (s.phase == .Waiting || s.phase == .Match_End) {
+	if s.champion.slot == n && (s.phase == .Waiting || s.phase == .Match_End || s.practice) {
 		s.champion.fighter = fighter
+		if s.practice {
+			// Practice allows switching on the live champion between Countdown/Fighting.
+			ssf3_practice_reset_fighter(s)
+		}
 		s.state_dirty = true
 		ssf3_flush_state(sv)
 		return
@@ -1380,6 +1474,58 @@ ssf3_select_fighter :: proc(sv: ^Server, slot: game.Soldier_Id, fighter: net.SSF
 	} else {
 		tell(sv, slot, "Choose a fighter when you join SSF3.")
 	}
+}
+
+// .Practice: toggle solo practice against the Training Dummy. Inactive (or active with no
+// champion): the sender joins as champion through the normal .Join activation path and
+// practice starts. The waiting champion starts practice (keeping their current fighter),
+// or stops it when already practising. Anyone else is told practice is unavailable.
+ssf3_practice_action :: proc(sv: ^Server, slot: game.Soldier_Id, fighter: net.SSF3_Fighter) {
+	s := &sv.gather.ssf3
+	player := &sv.players[slot]
+	n := u8(slot)
+	chosen := fighter
+	if int(chosen) >= SSF3_FIGHTER_COUNT do chosen = .Ryu
+
+	if s.practice && s.champion.slot == n {
+		ssf3_stop_practice(sv)
+		tell(sv, slot, "Practice stopped.")
+		return
+	}
+
+	if !s.active || !ssf3_player_present(s.champion) {
+		if !s.active {
+			s.practice = false // clear any stale flag; .Join activates cleanly
+			ssf3_join(sv, slot, chosen)
+		} else {
+			// Active without a champion (defensive): make the sender the champion first.
+			s.practice = false
+			if player.dm_joined do gather_dm_drop_player(sv, slot)
+			if qidx := ssf3_queue_find(s, n); qidx >= 0 do ssf3_queue_remove_at(s, qidx)
+			s.champion = ssf3_player_of(sv, slot, chosen)
+			s.challenger = ssf3_player_empty()
+			s.phase = .Waiting
+			s.round = 1
+			s.champion_rounds = 0
+			s.challenger_rounds = 0
+			s.total_health = {0, 0}
+			s.projectiles = {}
+			ssf3_clear_result(s)
+			s.state_dirty = true
+		}
+		if s.active && s.phase == .Waiting && s.champion.slot == n && !s.practice {
+			ssf3_start_practice(sv)
+			tell(sv, slot, "Practice started. Press Practice again to stop.")
+		}
+		return
+	}
+
+	if s.champion.slot == n && s.phase == .Waiting && !s.practice {
+		ssf3_start_practice(sv)
+		tell(sv, slot, "Practice started. Press Practice again to stop.")
+		return
+	}
+	tell(sv, slot, "Practice is unavailable right now (only the waiting champion can start it).")
 }
 
 // .Join: the first participant becomes the waiting champion; the second becomes the
@@ -1414,6 +1560,15 @@ ssf3_join :: proc(sv: ^Server, slot: game.Soldier_Id, fighter: net.SSF3_Fighter)
 		s.state_dirty = true
 		ssf3_flush_state(sv)
 		tell(sv, slot, "You are the SSF3 champion. Waiting for a challenger.")
+		return
+	}
+	if s.practice {
+		// A real challenger ends solo practice and starts a normal rated match at once.
+		s.practice = false
+		s.challenger = ssf3_player_of(sv, slot, chosen)
+		ssf3_begin_match(sv)
+		ssf3_flush_state(sv)
+		tell(sv, slot, "Practice ended. You are the SSF3 challenger.")
 		return
 	}
 	switch s.phase {
@@ -1457,12 +1612,21 @@ ssf3_player_left :: proc(sv: ^Server, slot: game.Soldier_Id) {
 		return
 	}
 	if s.champion.slot == n {
-		switch s.phase {
-		case .Inactive:
-		case .Waiting, .Match_End:
+		if s.practice {
+			// A champion disconnecting in practice leaves SSF3 normally: no forfeit/rating.
+			s.practice = false
+			s.challenger = ssf3_player_empty()
+			s.projectiles = {}
+			s.timer = 0
 			ssf3_promote_champion(sv)
-		case .Countdown, .Fighting, .Round_End:
-			ssf3_finish_decisive(sv, 1) // the challenger wins by forfeit; the rating counts
+		} else {
+			switch s.phase {
+			case .Inactive:
+			case .Waiting, .Match_End:
+				ssf3_promote_champion(sv)
+			case .Countdown, .Fighting, .Round_End:
+				ssf3_finish_decisive(sv, 1) // the challenger wins by forfeit; the rating counts
+			}
 		}
 		s.state_dirty = true
 		ssf3_flush_state(sv)
@@ -1508,6 +1672,8 @@ ssf3_action :: proc(sv: ^Server, slot: game.Soldier_Id, e: ^net.Event) {
 		ssf3_leave(sv, slot)
 	case .Select_Fighter:
 		ssf3_select_fighter(sv, slot, m.fighter)
+	case .Practice:
+		ssf3_practice_action(sv, slot, m.fighter)
 	}
 }
 
@@ -1539,8 +1705,12 @@ ssf3_step_fighting :: proc(sv: ^Server) {
 	s := &sv.gather.ssf3
 	if s.phase != .Fighting do return
 
-	// Round clock.
-	if s.timer > 0 do s.timer -= 1
+	// Round clock. Practice has no round clock: the timer is held at its full value.
+	if s.practice {
+		s.timer = u16(SSF3_ROUND_SECONDS * game.TICK_RATE)
+	} else if s.timer > 0 {
+		s.timer -= 1
+	}
 
 	// Stuns, the secondary cooldown and the inverse flash count down; a hitstun ending
 	// resets the combo on both frames.
@@ -1884,6 +2054,18 @@ ssf3_step_fighting :: proc(sv: ^Server) {
 	ko0 := s.fighters[0].health <= 0
 	ko1 := s.fighters[1].health <= 0
 	if ko0 || ko1 {
+		if s.practice {
+			// Continuous practice: a KO resets both fighters at once and Fighting carries on;
+			// no round win, no Round_End/Match_End, no result or rating, timer back to full.
+			ssf3_reset_round_state(s)
+			s.round = 1
+			s.champion_rounds = 0
+			s.challenger_rounds = 0
+			s.total_health = {0, 0}
+			s.timer = u16(SSF3_ROUND_SECONDS * game.TICK_RATE)
+			s.state_dirty = true
+			return
+		}
 		if ko0 {
 			s.fighters[0].health = 0
 			s.fighters[0].state = .KO
@@ -1903,7 +2085,7 @@ ssf3_step_fighting :: proc(sv: ^Server) {
 		ssf3_finish_round(s, winner)
 		return
 	}
-	if s.timer == 0 {
+	if !s.practice && s.timer == 0 {
 		winner := -1
 		if s.fighters[0].health > s.fighters[1].health {
 			winner = 0

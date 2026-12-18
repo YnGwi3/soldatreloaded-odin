@@ -261,7 +261,8 @@ menus_follow :: proc(match: ^Match) {
 		n := match.line
 		if n.ssf3_known && n.ssf3.active {
 			if role, _ := online.ssf3_role_of(&n.ssf3, u8(match.me)); role != .None {
-				fighting := role != .Queued && (n.ssf3.phase == .Countdown || n.ssf3.phase == .Fighting || n.ssf3.phase == .Round_End)
+				// Practice is a solo session with no rating: leaving it is not a forfeit.
+				fighting := !n.ssf3.practice && role != .Queued && (n.ssf3.phase == .Countdown || n.ssf3.phase == .Fighting || n.ssf3.phase == .Round_End)
 				menus.minigame_leave = .SSF3_Forfeit if fighting else .SSF3
 			}
 		} else if n.gather_known && n.gather.phase == .Idle && n.gather.dm_joined {

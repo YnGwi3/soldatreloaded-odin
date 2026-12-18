@@ -799,3 +799,47 @@ maybe_tags :: proc(t: ^testing.T) {
 		testing.expectf(t, got.carrying.held == held, "held %v as a delta read back %v", held, got.carrying.held)
 	}
 }
+
+// Wire 24: the .Practice action and Msg_SSF3_State.practice round-trip, including the
+// Training Dummy challenger (slot SSF3_NO_SLOT) and practice=false.
+@(test)
+ssf3_practice_wire :: proc(t: ^testing.T) {
+	testing.expect_value(t, net.VERSION, 24)
+	buf: [net.MTU]u8
+
+	action := net.Msg_SSF3_Action{action = .Practice, fighter = .Dhalsim}
+	bytes := net.build(buf[:], .SSF3_Action, net.msg_ssf3_action, &action)
+	testing.expect(t, bytes != nil)
+	b := net.buffer_reader(bytes)
+	kind: net.Msg_Kind
+	heard_action: net.Msg_SSF3_Action
+	net.msg_kind(&b, &kind)
+	net.msg_ssf3_action(&b, &heard_action)
+	testing.expect(t, net.buffer_done(&b))
+	testing.expect_value(t, kind, net.Msg_Kind.SSF3_Action)
+	testing.expect_value(t, heard_action.action, net.SSF3_Action_Kind.Practice)
+	testing.expect_value(t, heard_action.fighter, net.SSF3_Fighter.Dhalsim)
+
+	state: net.Msg_SSF3_State
+	state.active = true
+	state.phase = .Fighting
+	state.practice = true
+	state.round = 1
+	state.champion = net.SSF3_Player{slot = 2, fighter = .Ken, name = utils.short_string(24, "Champ")}
+	state.challenger = net.SSF3_Player{slot = net.SSF3_NO_SLOT, fighter = .Ryu, name = utils.short_string(24, "Training Dummy")}
+	for practice in ([2]bool{true, false}) {
+		state.practice = practice
+		bytes = net.build(buf[:], .SSF3_State, net.msg_ssf3_state, &state)
+		testing.expect(t, bytes != nil)
+		b = net.buffer_reader(bytes)
+		heard: net.Msg_SSF3_State
+		net.msg_kind(&b, &kind)
+		net.msg_ssf3_state(&b, &heard)
+		testing.expect(t, net.buffer_done(&b))
+		testing.expect_value(t, kind, net.Msg_Kind.SSF3_State)
+		testing.expect(t, heard == state, "the practice state came through the wire")
+		testing.expect_value(t, heard.practice, practice)
+		testing.expect_value(t, heard.challenger.slot, u8(net.SSF3_NO_SLOT))
+		testing.expect_value(t, utils.short_string_text(&heard.challenger.name), "Training Dummy")
+	}
+}

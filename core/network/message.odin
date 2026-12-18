@@ -10,7 +10,7 @@ import "../utils"
 // sent over and over, unreliably, a lost one replaced by the next; news goes once, in
 // order. The two streams' messages are stream.odin's.
 
-VERSION :: 23 // of the wire: a client of another can't join
+VERSION :: 24 // of the wire: a client of another can't join
 DEFAULT_PORT :: 23073
 
 Name :: utils.Short_String(24)     // a player's
@@ -770,6 +770,7 @@ SSF3_Action_Kind :: enum u8 {
 	Join,
 	Leave,
 	Select_Fighter,
+	Practice, // toggle solo practice against the Training Dummy
 }
 
 SSF3_Player :: struct {
@@ -793,6 +794,7 @@ msg_ssf3_action :: proc(b: ^Buffer, m: ^Msg_SSF3_Action) {
 Msg_SSF3_State :: struct {
 	active:           bool,
 	phase:            SSF3_Phase,
+	practice:         bool, // solo practice against the Training Dummy
 	round:            u8, // current/next round, 1..3
 	queue_count:      u8,
 	queue:            [SSF3_QUEUE_MAX]SSF3_Player,
@@ -819,6 +821,7 @@ msg_ssf3_player :: proc(b: ^Buffer, m: ^SSF3_Player) {
 msg_ssf3_state :: proc(b: ^Buffer, m: ^Msg_SSF3_State) {
 	net_bool(b, &m.active)
 	net_enum(b, &m.phase)
+	net_bool(b, &m.practice)
 	net_u8(b, &m.round)
 	net_u8(b, &m.queue_count)
 	if m.queue_count > SSF3_QUEUE_MAX {

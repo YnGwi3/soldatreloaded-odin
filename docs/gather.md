@@ -11,13 +11,12 @@ formats, the post-gather **honour** and **stats** screens, voice chat, and how t
 implements them, the social layer (factions, clans, friends and chat), the parties and
 queues.
 
-This is the **v0.39.1** release and wire **VERSION 23** (unchanged from v0.38.0 and
-v0.39.0): v0.38.0 and v0.39.0 clients can still connect, but v0.39.x is needed for the
-new map-start countdown UI, map picker and numbers, SSF3 mouse/keybind controls and
-zoomed map centre; v0.37.x clients are incompatible and must update. v0.39.1 is a
-server-side hotfix: weapon damage and gameplay are back to their pre-v0.39 behaviour
-(the M79 and LAW one-shot a 150-health soldier again), and only the gather and
-deathmatch damage stats now count effective damage with no overkill.
+This is the **v0.40.0** release and wire **VERSION 24**: v0.39.1 and older clients are
+incompatible and must update. v0.40.0 adds **SSF3 solo practice** and the **Ash-centre
+real-map playfield**, and keeps the v0.39 batch: the numbered map picker, 10-second
+map-start countdown, 45-second player-pause auto-unpause, rope in gather weapon
+selection, SSF3 keybinds/mouse aim, menu order, effective-damage gather/DM stats (no
+overkill; M79/LAW still one-shot a 150-health soldier) and the stats reset.
 
 The in-game version of this guide, with the map notes and competitive advice, is the
 website's **How to play** page (`platform/internal/web/templates/tutorial.html`).
@@ -311,10 +310,10 @@ inside the SSF3 overlay itself — there is no fighter picker on the Gather page
 the overlay is up, a queued player, the waiting champion and the champion during the
 result screen can choose or change fighter while not fighting. Fights use Soldat
 movement without jet boots — momentum, variable jumps, rolls and cannonballs — on a 2x
-bigger arena set in the zoomed-in centre of the current real Soldat map (Rok, Jungle,
-Arena, Arena2, Arena3 or Ash). The gather server owns the fight (movement, attacks,
-primary and secondary powers, combos, rounds and ratings); the client sends input and
-draws the frames it receives.
+bigger arena over the **Ash-centre real-map playfield** (always Ash, independent of the
+waiting-room map). The gather server owns the fight (movement, attacks, primary and
+secondary powers, combos, rounds and ratings); the client sends input and draws the
+frames it receives.
 
 SSF3 is a waiting-room mini-game, secondary to the public gather queue: the queue keeps
 filling while a fight runs, and a visible strip on the overlay shows the gather queue
@@ -336,6 +335,24 @@ the champion stays and the challenger goes to the back of the queue (or becomes 
 spectator if the queue is full). Fighters are locked during a match; a queued player,
 the waiting champion and the champion during the result screen can change fighter with
 the overlay's fighter picker.
+
+**Solo practice.** The waiting champion can select **PRACTICE** in the SSF3 overlay to
+fight an idle **Training Dummy** alone; the server action is `.Practice`. If SSF3 is
+inactive or has no champion, the sender joins as waiting champion and starts practice;
+while a champion waits, that champion can start practice. The dummy is a standby
+opponent that never moves, attacks or blocks. Practice starts with a short
+`PRACTICE · GET READY` countdown; it has no round timer and no round or match end — the
+overlay's timer shows **PRACTICE** — and a KO resets both fighters'
+health, positions and power cooldowns and practice continues. The champion can change
+fighter with the overlay's picker during practice (all four fighters can be tried).
+**STOP PRACTICE** returns the champion to the waiting state; leaving SSF3 leaves it
+without a forfeit to the dummy. Practice is unrated and writes nothing: no
+`ssf3_ratings` or `ssf3_matches` rows and no gather or deathmatch stats. The gather
+queue keeps filling and the queue strip and chat stay up; a gather at six ends practice
+too. If a real player joins while the champion practices, practice ends, the dummy is
+cleared and the joiner becomes the challenger in a normal rated match; spectators can
+watch. Only the waiting champion can start or stop practice — other players are told
+practice is unavailable.
 
 **Controls and SSF3 keybinds.** SSF3 has its own bind section on the **Settings →
 Keybinds** page, below the Soldat controls, so the fighting game can use WASD and the
@@ -416,17 +433,23 @@ opponent is still in hitstun; consecutive hits during hitstun raise the combo co
 which resets when the hitstun ends. Blocking cuts damage to 20% (at least 1), with
 blockstun and pushback, and resets the combo. Each fighter has 100 health per round.
 
-**Arena and map backdrop.** The combat stage is twice as wide as before: world x runs
+**Arena and Ash playfield.** The combat stage is twice as wide as before: world x runs
 from 0 to 2000, fighters start around 500 and 1500, and jump and cannonball flight fits
 the larger room. The client's arena overlay is larger too: it runs the full width and is
 much taller than the old panel, with the health bars above and the controls overlaid
-along its lower edge. The backdrop is a **zoomed-in centre of the current real Soldat
-map** (the waiting-room/deathmatch map: Rok, Jungle, Arena, Arena2, Arena3 or Ash): the
-minimap's sky and polygons are shown at 2.2× zoom around the map's centre (a little
-below middle), stretched across the screen and tinted dark with warm and cool glows, so
-the fight reads as taking place in the middle of a real map. It uses no new art assets,
-follows the current map, and falls back to the night gradient if the map picture is not
-in hand.
+along its lower edge. Behind the fighters is the **Ash-centre real-map playfield**:
+`assets/data/ssf3/ash_center.png` (1600×1200, 4:3), rendered from the provided
+centre-of-Ash map `assets/data/ssf3/ctf_Ash.polywonks` by
+`scripts/render_ssf3_ash.py`. It shows Ash's own walls, grass, crates and sky, framed
+with the map's ground at about **79% of the height** — the fighters' floor
+(`SSF3_GROUND_Y` 380 of 480) — so the stage is the middle of Ash around its central
+ground. The image is drawn full-screen behind the fight (cover-cropped around the
+centre at other aspect ratios) and lightly tinted with warm and cool glows, top and
+bottom bands and a floor line so the HUD and controls read while the map stays
+recognisable. The fighters keep the same scale and 0..2000 stage; the playfield is
+always Ash centre, independent of the waiting-room/deathmatch map, and no longer uses
+the current map's minimap. If the image is missing, the client falls back to the
+earlier night gradient.
 
 **Rounds and match.** A round is 60 seconds. A KO ends it at once; otherwise the higher
 health at the clock wins, and equal health is a drawn round. The match is best of three
@@ -437,10 +460,12 @@ a round and 2-second pauses after a round.
 
 **Leaving and forfeits.** The Escape menu offers **Leave SSF3** while you are the
 champion, the challenger or in the challenger queue, shown as **Leave SSF3 (forfeit)**
-during a countdown, a fighting round or the round end. Leaving (or disconnecting)
-during the countdown, a fighting round or a round's end is a forfeit: the opponent wins
-the match and the SSF3 rating counts. Leaving during the result screen, or as a waiting
-champion, has no forfeit (the champion spot is filled from the queue as above). A
+in a rated match's countdown, fighting round or round end. Leaving (or disconnecting)
+during a rated match's countdown, a fighting round or a round's end is a forfeit: the
+opponent wins the match and the SSF3 rating counts. Leaving during the result screen, or
+as a waiting champion, has no forfeit (the champion spot is filled from the queue as
+above). In solo practice, leaving (or disconnecting) simply leaves SSF3 — there is no
+forfeit to the dummy and no rating; **STOP PRACTICE** is the way back to waiting. A
 spectator or queued player leaving simply leaves the system.
 
 **Deathmatch priority and gathers.** SSF3 takes priority over the deathmatch waiting
@@ -461,7 +486,8 @@ decisive match (including a forfeit) reads both players' rows in `ssf3_ratings` 
 fighters, MMR before and after for each player, winner and loser rounds, and the end
 time. A draw writes nothing. Guests, missing accounts or a database failure keep the
 game result, log the error and leave the rating fields zero. The result screen shows
-the winner's and loser's new MMR and the winner's gain. SSF3 never changes gather MMR.
+the winner's and loser's new MMR and the winner's gain. Practice matches are not
+decisive and write no rating or match row. SSF3 never changes gather MMR.
 
 The website exposes the separate ladder at **`/ssf3`** (ranked by SSF3 MMR, then wins,
 then username; only accounts with at least one game; up to 50 rows), **`GET /api/ssf3`**
@@ -523,10 +549,8 @@ keeps nothing.
 - A player only ever receives frames from other joined players; the sender never hears
   their own voice back.
 
-The wire is **VERSION 23**, unchanged in v0.39.0 and v0.39.1: v0.38.0 and v0.39.0
-clients can still connect, but v0.39.x is needed for the new map-start countdown UI, map
-picker and numbers, SSF3 mouse/keybind controls and zoomed map centre; v0.37.x clients
-are incompatible and must update.
+The wire is **VERSION 24** (v0.40.0): v0.39.1 and older clients are incompatible and
+must update. Wire 24 adds the SSF3 practice action and state flag.
 
 ## Accounts
 
@@ -749,24 +773,21 @@ and Caddy, with SQLite in the shared `sr-data` volume.
 
 ### Compatibility
 
-This release is **v0.39.1** and uses wire **VERSION 23** (`core/network/message.odin`),
-unchanged from v0.38.0 and v0.39.0. The only wire additions in v0.39 reuse existing
-fields: `PAUSE_MAP_START` (254) in `Pause.by_slot` for the gather map-start countdown,
-and the SSF3 aim bits in the spare high bits of `Msg_SSF3_Input.dir`. A v0.38.0 or
-v0.39.0 client can still connect, but v0.39.x is needed for the new map-start countdown
-UI, map picker and numbers, SSF3 mouse/keybind controls and zoomed map centre. A
-v0.37.x client (wire 22) cannot join and must update; the launcher fetches the new
-release. v0.39.1 itself is a server-side hotfix with no wire change.
+This release is **v0.40.0** and uses wire **VERSION 24** (`core/network/message.odin`).
+Wire 24 adds `SSF3_Action_Kind.Practice` and the `practice` flag to `Msg_SSF3_State`;
+v0.39.1 and older clients (wire 23 and below) cannot join and must update; the launcher
+fetches the new release. The v0.39 wire additions (`PAUSE_MAP_START` in `Pause.by_slot`
+and the SSF3 aim bits in `Msg_SSF3_Input.dir`) are unchanged.
 
 ### Resetting gather stats
 
 `scripts/reset-gather-stats.sh` resets the shared database's competitive history for a
-new season (the v0.39.0 batch's release ran it after the test gather; v0.39.1 changes
-only the damage-stat calculation and stores no new numbers, so it needs no new reset
-unless real data has accumulated). It is dry-run by default; `--apply` makes a
-timestamped backup beside the database, resets in one transaction and verifies the
-result. Stop the gather server first so no result is written while it runs. It clears
-the gather history and ratings — `matches`,
+new season (the v0.39.0 batch's release ran it after the test gather; v0.39.1 and
+v0.40.0 change no stored ratings and add no new reset step — practice writes no rows —
+so no new reset is needed unless real data has accumulated). It is dry-run by default;
+`--apply` makes a timestamped backup beside the database, resets in one transaction and
+verifies the result. Stop the gather server first so no result is written while it
+runs. It clears the gather history and ratings — `matches`,
 `match_players`, `match_maps`, `player_map_stats`, `gather_honours`,
 `deathmatch_rounds`, `deathmatch_stats`, `ssf3_ratings` and `ssf3_matches` — and resets
 every account's gather fields (MMR back to 1000, rated games to 0; wins/draws/losses and
@@ -854,7 +875,7 @@ the website's tutorial for the full default key list.
 
 | File | Role |
 |---|---|
-| `core/network/message.odin` | wire messages and `VERSION` 23 (unchanged in v0.39.0 and v0.39.1): `Gather_Pool`, `Gather_State`, `Gather_Action`, `Gather_Party`, `Gather_Summary`, `Pause` (with `PAUSE_MAP_START`), `Voice`, `SSF3_Action`, `SSF3_State`, `SSF3_Frame`, `SSF3_Input` (with the aim bits), and the account token in `Hello` |
+| `core/network/message.odin` | wire messages and `VERSION` 24: `Gather_Pool`, `Gather_State`, `Gather_Action`, `Gather_Party`, `Gather_Summary`, `Pause` (with `PAUSE_MAP_START`), `Voice`, `SSF3_Action` (with `Practice`), `SSF3_State` (with `practice`), `SSF3_Frame`, `SSF3_Input` (with the aim bits), and the account token in `Hello` |
 | `core/resources/client_config.odin` | client config, including `Voice_Settings` defaults, the `+voice` key bind and SSF3 keybinds (`ssf3_binds` / `SSF3_DEFAULT_BINDS`) |
 | `platform/internal/store/schema.sql` | shared database schema, kept identical to `apps/server/gather_schema.odin` |
 | `platform/internal/store/social.go` | profile, avatar, clan and friend data and queries |
@@ -870,7 +891,7 @@ the website's tutorial for the full default key list.
 | `apps/server/gather.odin` | gather queue and party orchestration, team balancing, votes, map picker inputs, 10-second map-start hold, effective-damage stats (no overkill) and rope tuning, Bo3/decider, assists, MVP, honour, stats, MMR, database writes, idle deathmatch (including Ash) |
 | `apps/server/party.odin` | friend and clan parties, invites, candidates, the public queue and the clan 3v3 |
 | `apps/server/voice.odin` | voice relay and channel rules (`voice_team_only`, `voice_allowed`) |
-| `apps/server/ssf3.odin` | SSF3 lobby, challenger queue, Soldat movement (roll/cannonball/inverse), mouse-aim facing override, secondary powers, 2x stage simulation, forfeits and separate MMR writes |
+| `apps/server/ssf3.odin` | SSF3 lobby, challenger queue, solo practice against the Training Dummy (no rating/stats, KO reset, real join ends it), Soldat movement (roll/cannonball/inverse), mouse-aim facing override, secondary powers, 2x stage simulation, forfeits and separate MMR writes |
 | `apps/server/pause.odin` | `!p`/`!up`, 45-second player-pause auto-unpause, map-start hold, admin pause ownership and pause broadcasts |
 | `apps/server/social.odin` | social chat poll/delivery, `/f`, `/c`, `/faction` and `/w` |
 | `apps/server/gather_db.odin` | direct SQLite helpers and session authentication |
@@ -880,16 +901,16 @@ the website's tutorial for the full default key list.
 | `apps/server/gather_v039_test.odin` | v0.39.1 tests: effective-damage stats and rope, 45-second player pause limit, 10-second map-start hold |
 | `apps/server/gather_party_test.odin` | friend party, public queue, clan 3v3 and party leave-rule tests |
 | `apps/server/voice_test.odin` | real-socket voice relay and channel tests |
-| `apps/server/ssf3_test.odin` | SSF3 movement (roll/cannonball/inverse), mouse aim, secondary powers, 2x stage, lobby, forfeit, deathmatch priority and MMR tests |
+| `apps/server/ssf3_test.odin` | SSF3 movement (roll/cannonball/inverse), mouse aim, secondary powers, 2x stage, lobby, practice, forfeit, deathmatch priority and MMR tests |
 | `apps/client/menu/menu.odin` | menu pages and rail, with the Gather tab available in game under Esc → Settings → Gather |
 | `apps/client/menu/account.odin` | account, Gather page and in-game Gather tab: JOIN PUBLIC GATHER first/top, JOIN FRIEND/CLAN QUEUE, invite subviews, mini-game toggles and RETURN TO GAME |
 | `apps/client/menu/social.odin` | social API data and the menu Social page state |
 | `apps/client/menu/social_page.odin` | Faction, Clan and Friends tabs, chat and DM |
 | `apps/client/menu/voice.odin` | Settings Voice tab: mode, devices, gain, volume and help |
 | `apps/client/online/party.odin` | client party/queue rules, public queue line and UI state shared by the Gather pages and the in-match bar |
-| `apps/client/online/ssf3.odin` | client SSF3 fighter data (including secondary powers), roles, status and button state |
+| `apps/client/online/ssf3.odin` | client SSF3 state (including `practice`), fighter data (including secondary powers), roles, status, fighter-picker rules and button state |
 | `apps/client/match/gather.odin` | in-match mini-game bar (public queue state, waiting-room and deathmatch controls), dark modal map picker with pointer/numbers/1-9-0 hotkeys and decider, honour grid and post-gather stats/MVP overlays |
-| `apps/client/match/ssf3.odin` | SSF3 overlay (2x arena, 2.2× map-centre zoom backdrop, mouse-aim facing, dedicated keybinds, movement/secondary visuals, fighter picker, gather-queue strip and chat over the fight), controls and spectator/queue UI |
+| `apps/client/match/ssf3.odin` | SSF3 overlay (2x arena, Ash-centre real-map playfield, mouse-aim facing, dedicated keybinds, movement/secondary visuals, fighter picker, PRACTICE/STOP PRACTICE and Training Dummy UI, gather-queue strip and chat over the fight), controls and spectator/queue UI |
 | `apps/client/menu/controls.odin` | Keybinds page, including the dedicated SSF3 section (eight actions, mouse/keyboard/wheel bindable) |
 | `apps/client/hud/menus.odin` | Escape, team, weapons (including the rope boots row), kick and map menus, including the dynamic Leave deathmatch / Leave SSF3 row |
 | `apps/client/draw/preview.odin` | gostek preview poses, including SSF3's roll and airborne cannonball tumble |
@@ -897,3 +918,6 @@ the website's tutorial for the full default key list.
 | `apps/client/sound/voice.odin` | miniaudio capture/playback engine, device list and mixing |
 | `apps/client/online/line.odin` | line state: gather, party, SSF3 and voice frames |
 | `apps/client/hud/draw_pause.odin` | the shared pause overlay with the 45-second auto-unpause note and the gather `MAP STARTS IN N` countdown |
+| `assets/data/ssf3/ash_center.png` | SSF3 Ash-centre real-map playfield, 1600×1200 (4:3), rendered from `ctf_Ash.polywonks` |
+| `assets/data/ssf3/ctf_Ash.polywonks` | source centre-of-Ash polywonks map used to render the SSF3 playfield |
+| `scripts/render_ssf3_ash.py` | generator that renders `assets/data/ssf3/ash_center.png` from `assets/data/ssf3/ctf_Ash.polywonks` |

@@ -16,6 +16,7 @@ import "../../core/utils"
 
 SSF3_TEST_PORT_1 :: 40052
 SSF3_TEST_PORT_2 :: 40053
+SSF3_TEST_PORT_3 :: 40056
 
 // ── Direct simulation helpers (no sockets, no DB) ─────────────────────────────────
 
@@ -50,6 +51,20 @@ ssf3_test_step :: proc(sv: ^Server, dir0, btn0, dir1, btn1: u8) {
 	s.fighters[0].input = {dir = dir0, buttons = btn0}
 	s.fighters[1].input = {dir = dir1, buttons = btn1}
 	ssf3_tick(sv)
+}
+
+// An active, idle SSF3 lobby with one waiting champion and nothing else (no game/DM state
+// needed for the direct practice tests).
+ssf3_test_lobby :: proc(sv: ^Server, champion: game.Soldier_Id, fighter: net.SSF3_Fighter = .Ryu) {
+	s := &sv.gather.ssf3
+	s^ = {}
+	s.active = true
+	s.phase = .Waiting
+	s.round = 1
+	s.champion = net.SSF3_Player{slot = u8(champion), fighter = fighter, name = sv.players[champion].name}
+	s.challenger = ssf3_player_empty()
+	for i in 0 ..< SSF3_QUEUE_MAX do s.queue[i] = ssf3_player_empty()
+	ssf3_clear_result(s)
 }
 
 ssf3_test_ready_pair :: proc(s: ^SSF3) {
@@ -976,6 +991,260 @@ ssf3_sim_aim_facing :: proc(t: ^testing.T) {
 	testing.expect_value(t, ssf3_dir_symbol(f, net.SSF3_INPUT_AIM_LEFT), u8(SSF3_Dir.Neutral))
 }
 
+// Solo practice: dummy opponent, no timer/round/match end/rating, continuous KO resets,
+// champion-only toggle, live fighter switching, real challenger ending practice and
+// champion leave/disconnect leaving SSF3 without a dummy forfeit.
+@(test)
+ssf3_sim_practice :: proc(t: ^testing.T) {
+	sv := ssf3_test_server()
+	defer free(sv)
+	sv.players[2].joined = true
+	utils.short_string_set(&sv.players[2].name, "P3")
+	s := &sv.gather.ssf3
+
+	// A non-champion cannot start practice from the waiting room.
+	ssf3_test_lobby(sv, 0, .Ryu)
+	ssf3_practice_action(sv, 1, .Ken)
+	testing.expect(t, !s.practice && s.phase == .Waiting && s.active, "a non-champion can't start practice")
+	testing.expect_value(t, s.champion.slot, u8(0))
+	testing.expect_value(t, s.challenger.slot, u8(SSF3_NO_SLOT))
+	testing.expect_value(t, s.challenger.name.length, u8(0))
+
+	// The waiting champion starts practice: dummy challenger, countdown, no rounds/result.
+	ssf3_practice_action(sv, 0, .Ryu)
+	testing.expect(t, s.practice, "the waiting champion starts practice")
+	testing.expect_value(t, s.phase, net.SSF3_Phase.Countdown)
+	testing.expect_value(t, s.champion.slot, u8(0))
+	testing.expect_value(t, s.champion.fighter, net.SSF3_Fighter.Ryu)
+	testing.expect_value(t, s.challenger.slot, u8(SSF3_NO_SLOT))
+	testing.expect_value(t, s.challenger.fighter, net.SSF3_Fighter.Ryu)
+	testing.expect_value(t, utils.short_string_text(&s.challenger.name), SSF3_DUMMY_NAME)
+	testing.expect_value(t, s.round, 1)
+	testing.expect_value(t, s.champion_rounds, u8(0))
+	testing.expect_value(t, s.challenger_rounds, u8(0))
+	testing.expect_value(t, s.winner_slot, u8(SSF3_NO_SLOT))
+	testing.expect_value(t, s.timer, u16(SSF3_COUNTDOWN_TICKS))
+	st := ssf3_state_of(sv)
+	testing.expect_value(t, st.practice, true)
+	testing.expect_value(t, st.phase, net.SSF3_Phase.Countdown)
+	testing.expect_value(t, st.challenger.slot, u8(SSF3_NO_SLOT))
+	testing.expect_value(t, utils.short_string_text(&st.challenger.name), SSF3_DUMMY_NAME)
+
+	// Non-champion cannot toggle/stop practice either.
+	ssf3_practice_action(sv, 1, .Ken)
+	testing.expect(t, s.practice && s.phase == .Countdown && s.champion.slot == 0, "a non-champion can't stop practice")
+
+	// Champion may switch fighter during the practice countdown; the live fighter follows.
+	ssf3_select_fighter(sv, 0, .Ken)
+	testing.expect_value(t, s.champion.fighter, net.SSF3_Fighter.Ken)
+	testing.expect_value(t, s.fighters[0].character, net.SSF3_Fighter.Ken)
+	fr := ssf3_frame_of(sv)
+	testing.expect_value(t, fr.phase, net.SSF3_Phase.Countdown)
+	testing.expect_value(t, fr.fighters[0].slot, u8(0))
+	testing.expect_value(t, fr.fighters[0].character, net.SSF3_Fighter.Ken)
+	testing.expect_value(t, fr.fighters[1].slot, u8(SSF3_NO_SLOT))
+	testing.expect_value(t, fr.fighters[1].character, net.SSF3_Fighter.Ryu)
+	testing.expect_value(t, fr.fighters[1].state, net.SSF3_Fighter_State.Idle)
+
+	// Countdown -> Fighting; the practice clock stays full and the dummy stays idle.
+	s.timer = 1
+	ssf3_tick(sv)
+	testing.expect_value(t, s.phase, net.SSF3_Phase.Fighting)
+	testing.expect(t, s.practice, "practice is still on in Fighting")
+	testing.expect_value(t, s.timer, u16(SSF3_ROUND_SECONDS * game.TICK_RATE))
+	for _ in 0 ..< 12 do ssf3_test_step(sv, 0, 0, 0, 0)
+	testing.expect_value(t, s.fighters[1].x, SSF3_START_X_1)
+	testing.expect_value(t, s.fighters[1].y, f32(0.0))
+	testing.expect_value(t, s.fighters[1].state, net.SSF3_Fighter_State.Idle)
+	testing.expect_value(t, s.fighters[1].attack, net.SSF3_Attack.None)
+	testing.expect_value(t, s.fighters[1].health, i32(100))
+	testing.expect_value(t, s.fighters[1].vx, f32(0.0))
+	testing.expect(t, s.fighters[1].facing_left, "the dummy auto-faces the champion")
+	testing.expect_value(t, s.timer, u16(SSF3_ROUND_SECONDS * game.TICK_RATE))
+	testing.expect_value(t, s.phase, net.SSF3_Phase.Fighting)
+
+	// The champion's light hit reduces the dummy's health; no round result is recorded.
+	s.fighters[0].x = 1450.0
+	s.fighters[1].x = 1500.0
+	ssf3_test_step(sv, 0, net.SSF3_INPUT_LIGHT, 0, 0)
+	for _ in 0 ..< 12 {
+		if s.fighters[1].health < 100 do break
+		ssf3_test_step(sv, 0, 0, 0, 0)
+	}
+	testing.expect_value(t, s.fighters[1].health, i32(96)) // Ken light 4
+	testing.expect(t, s.fighters[1].state == .Hit || s.fighters[1].hitstun > 0, "the dummy reacts to the hit")
+	testing.expect_value(t, s.phase, net.SSF3_Phase.Fighting)
+	testing.expect_value(t, s.practice, true)
+	testing.expect_value(t, s.champion_rounds, u8(0))
+	testing.expect_value(t, s.challenger_rounds, u8(0))
+	testing.expect_value(t, s.timer, u16(SSF3_ROUND_SECONDS * game.TICK_RATE))
+
+	// Switching fighter during practice updates the live character and cancels a running
+	// attack from the old fighter; the dummy keeps its health and position.
+	dummy_health := s.fighters[1].health
+	for _ in 0 ..< 20 {
+		if s.fighters[1].hitstun == 0 do break
+		ssf3_test_step(sv, 0, 0, 0, 0)
+	}
+	s.fighters[0].x = 1400.0
+	s.fighters[1].x = 1450.0
+	ssf3_test_step(sv, 0, net.SSF3_INPUT_LIGHT, 0, 0)
+	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Light)
+	ssf3_select_fighter(sv, 0, .Blanka)
+	testing.expect_value(t, s.champion.fighter, net.SSF3_Fighter.Blanka)
+	testing.expect_value(t, s.fighters[0].character, net.SSF3_Fighter.Blanka)
+	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.None)
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Idle)
+	testing.expect_value(t, s.fighters[0].secondary_cd, 0)
+	testing.expect_value(t, s.fighters[1].health, dummy_health)
+	testing.expect_value(t, s.fighters[1].x, f32(1450.0))
+	testing.expect_value(t, s.fighters[1].character, net.SSF3_Fighter.Ryu)
+	testing.expect_value(t, s.phase, net.SSF3_Phase.Fighting)
+	testing.expect_value(t, s.practice, true)
+
+	// A KO in practice resets both fighters immediately and keeps Fighting: health,
+	// positions, cooldowns and projectiles reset; no round win, timer back to full.
+	s.fighters[0].secondary_cd = 77
+	s.fighters[0].x = 1400.0
+	s.fighters[1].x = 1450.0
+	s.fighters[1].health = 1
+	ssf3_test_step(sv, 0, net.SSF3_INPUT_LIGHT, 0, 0) // Blanka light 4 -> KO at frame 4
+	for _ in 0 ..< 12 {
+		if s.fighters[1].health == SSF3_START_HEALTH do break
+		ssf3_test_step(sv, 0, 0, 0, 0)
+	}
+	testing.expect_value(t, s.phase, net.SSF3_Phase.Fighting)
+	testing.expect_value(t, s.practice, true)
+	testing.expect_value(t, s.fighters[0].health, i32(100))
+	testing.expect_value(t, s.fighters[1].health, i32(100))
+	testing.expect_value(t, s.fighters[0].x, SSF3_START_X_0)
+	testing.expect_value(t, s.fighters[1].x, SSF3_START_X_1)
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Idle)
+	testing.expect_value(t, s.fighters[1].state, net.SSF3_Fighter_State.Idle)
+	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.None)
+	testing.expect_value(t, s.fighters[0].secondary_cd, 0)
+	testing.expect_value(t, s.fighters[0].character, net.SSF3_Fighter.Blanka)
+	testing.expect_value(t, s.fighters[1].slot, u8(SSF3_NO_SLOT))
+	testing.expect_value(t, utils.short_string_text(&s.fighters[1].name), SSF3_DUMMY_NAME)
+	testing.expect_value(t, s.timer, u16(SSF3_ROUND_SECONDS * game.TICK_RATE))
+	testing.expect_value(t, s.champion_rounds, u8(0))
+	testing.expect_value(t, s.challenger_rounds, u8(0))
+	testing.expect_value(t, s.winner_slot, u8(SSF3_NO_SLOT))
+	testing.expect_value(t, s.round, 1)
+	testing.expect_value(t, s.active, true)
+
+	// The practice timer never runs out and practice never enters Round_End/Match_End.
+	for _ in 0 ..< 3700 do ssf3_test_step(sv, 0, 0, 0, 0)
+	testing.expect_value(t, s.phase, net.SSF3_Phase.Fighting)
+	testing.expect_value(t, s.practice, true)
+	testing.expect_value(t, s.timer, u16(SSF3_ROUND_SECONDS * game.TICK_RATE))
+	testing.expect_value(t, ssf3_frame_of(sv).timer_ticks, u16(SSF3_ROUND_SECONDS * game.TICK_RATE))
+	testing.expect_value(t, s.champion_rounds, u8(0))
+	testing.expect_value(t, s.challenger_rounds, u8(0))
+
+	// .Practice again stops it: champion waits alone, dummy and rounds cleared.
+	ssf3_practice_action(sv, 0, .Ryu)
+	testing.expect(t, !s.practice && s.phase == .Waiting, "the champion's second .Practice stops practice")
+	testing.expect_value(t, s.champion.slot, u8(0))
+	testing.expect_value(t, s.champion.fighter, net.SSF3_Fighter.Blanka)
+	testing.expect_value(t, s.challenger.slot, u8(SSF3_NO_SLOT))
+	testing.expect_value(t, s.challenger.name.length, u8(0))
+	testing.expect_value(t, s.champion_rounds, u8(0))
+	testing.expect_value(t, s.challenger_rounds, u8(0))
+	testing.expect_value(t, s.winner_slot, u8(SSF3_NO_SLOT))
+	testing.expect_value(t, s.timer, u16(0))
+	testing.expect_value(t, ssf3_state_of(sv).practice, false)
+
+	// A real challenger joining during practice ends it and starts a normal rated match;
+	// the champion's switched fighter is kept.
+	ssf3_practice_action(sv, 0, .Ryu)
+	testing.expect(t, s.practice && s.phase == .Countdown, "practice started again")
+	testing.expect_value(t, s.champion.fighter, net.SSF3_Fighter.Blanka) // action fighter ignored for the waiting champion
+	ssf3_join(sv, 1, .Ken)
+	testing.expect(t, !s.practice, "a real challenger ends practice")
+	testing.expect_value(t, s.phase, net.SSF3_Phase.Countdown)
+	testing.expect_value(t, s.champion.slot, u8(0))
+	testing.expect_value(t, s.champion.fighter, net.SSF3_Fighter.Blanka)
+	testing.expect_value(t, s.challenger.slot, u8(1))
+	testing.expect_value(t, s.challenger.fighter, net.SSF3_Fighter.Ken)
+	testing.expect_value(t, utils.short_string_text(&s.challenger.name), "P2")
+	testing.expect_value(t, s.timer, u16(SSF3_COUNTDOWN_TICKS))
+	testing.expect_value(t, s.round, 1)
+	testing.expect_value(t, s.champion_rounds, u8(0))
+	testing.expect_value(t, s.challenger_rounds, u8(0))
+	rf := ssf3_frame_of(sv)
+	testing.expect_value(t, rf.fighters[0].character, net.SSF3_Fighter.Blanka)
+	testing.expect_value(t, rf.fighters[1].slot, u8(1))
+	testing.expect_value(t, rf.fighters[1].character, net.SSF3_Fighter.Ken)
+	s.timer = 1
+	ssf3_tick(sv)
+	ssf3_test_step(sv, 0, 0, 0, 0)
+	testing.expect_value(t, s.phase, net.SSF3_Phase.Fighting)
+	testing.expect_value(t, s.practice, false)
+	testing.expect_value(t, s.timer, u16(SSF3_ROUND_SECONDS * game.TICK_RATE - 1))
+	// Neither the champion nor the challenger can start practice during a rated match.
+	ssf3_practice_action(sv, 0, .Ryu)
+	ssf3_practice_action(sv, 1, .Ryu)
+	testing.expect(t, !s.practice && s.phase == .Fighting && s.champion.slot == 0 && s.challenger.slot == 1, "practice is unavailable during a rated match")
+
+	// Champion .Leave during practice leaves SSF3 normally: no dummy forfeit, no result,
+	// no rating state; the lobby goes inactive and the idle deathmatch can restart.
+	ssf3_test_lobby(sv, 0, .Ryu)
+	ssf3_practice_action(sv, 0, .Ryu)
+	s.timer = 1
+	ssf3_tick(sv)
+	ssf3_leave(sv, 0)
+	testing.expect(t, !s.active, "the champion leaving practice empties SSF3")
+	testing.expect_value(t, s.phase, net.SSF3_Phase.Inactive)
+	testing.expect_value(t, s.practice, false)
+	testing.expect_value(t, s.champion.slot, u8(SSF3_NO_SLOT))
+	testing.expect_value(t, s.challenger.slot, u8(SSF3_NO_SLOT))
+	testing.expect_value(t, s.winner_slot, u8(SSF3_NO_SLOT))
+	testing.expect_value(t, s.winner_name.length, u8(0))
+	testing.expect_value(t, s.loser_name.length, u8(0))
+	testing.expect_value(t, s.champion_rounds, u8(0))
+	testing.expect_value(t, s.challenger_rounds, u8(0))
+	testing.expect_value(t, s.restart_dm_pending, true)
+
+	// Champion disconnecting during practice promotes the queued challenger instead:
+	// still no forfeit, dummy win or practice left behind.
+	ssf3_test_lobby(sv, 0, .Ryu)
+	s.queue[0] = net.SSF3_Player{slot = 1, fighter = .Ken, name = sv.players[1].name}
+	s.queue_count = 1
+	ssf3_practice_action(sv, 0, .Ryu)
+	s.timer = 1
+	ssf3_tick(sv)
+	ssf3_player_left(sv, 0)
+	testing.expect(t, s.active && !s.practice, "disconnecting in practice leaves SSF3 normally")
+	testing.expect_value(t, s.phase, net.SSF3_Phase.Waiting)
+	testing.expect_value(t, s.champion.slot, u8(1))
+	testing.expect_value(t, s.champion.fighter, net.SSF3_Fighter.Ken)
+	testing.expect_value(t, s.challenger.slot, u8(SSF3_NO_SLOT))
+	testing.expect_value(t, s.queue_count, 0)
+	testing.expect_value(t, s.winner_slot, u8(SSF3_NO_SLOT))
+	testing.expect_value(t, s.champion_rounds, u8(0))
+	testing.expect_value(t, s.challenger_rounds, u8(0))
+	testing.expect_value(t, s.restart_dm_pending, false)
+	testing.expect_value(t, ssf3_state_of(sv).practice, false)
+
+	// Active with no champion (defensive): the sender becomes champion and starts practice.
+	s^ = {}
+	s.active = true
+	s.phase = .Waiting
+	s.round = 1
+	s.champion = ssf3_player_empty()
+	s.challenger = ssf3_player_empty()
+	for i in 0 ..< SSF3_QUEUE_MAX do s.queue[i] = ssf3_player_empty()
+	ssf3_clear_result(s)
+	ssf3_practice_action(sv, 1, .Ken)
+	testing.expect(t, s.active && s.practice, "a sender becomes champion and starts practice when there was none")
+	testing.expect_value(t, s.phase, net.SSF3_Phase.Countdown)
+	testing.expect_value(t, s.champion.slot, u8(1))
+	testing.expect_value(t, s.champion.fighter, net.SSF3_Fighter.Ken)
+	testing.expect_value(t, s.challenger.slot, u8(SSF3_NO_SLOT))
+	testing.expect_value(t, utils.short_string_text(&s.challenger.name), SSF3_DUMMY_NAME)
+}
+
 // Secondary powers: per-character hit/range/damage, 180-tick cooldown with secondary_cd in
 // the frame, a second press during cooldown refused and ready again at 0, and the cooldown
 // reset by a new round.
@@ -1369,7 +1638,7 @@ ssf3_lobby_queue_match_mmr :: proc(t: ^testing.T) {
 		testing.expect_value(t, c.ssf3_frame.fighters[0].secondary_cd, u16(0))
 		testing.expect_value(t, c.ssf3_frame.fighters[0].inverse, false)
 	}
-	// Wire-23 fields round-trip with non-zero values too (Countdown frames read the sim
+	// Wire-23 frame fields (still in wire 24) round-trip with non-zero values (Countdown frames read the sim
 	// state directly; cooldown/flash do not count down until Fighting).
 	sv.gather.ssf3.fighters[0].secondary_cd = 42
 	sv.gather.ssf3.fighters[0].inverse_ticks = 5
@@ -1701,4 +1970,217 @@ ssf3_forfeit_promotion_cancel :: proc(t: ^testing.T) {
 	testing.expect_value(t, match_rows_after, match_rows_before) // no rating for the cancelled match
 	gtest_pump(sv, live[:], 10)
 	testing.expect(t, p5.ssf3_state.phase == .Inactive && !p5.ssf3_state.active, "clients saw SSF3 cancelled by the gather")
+}
+
+// Solo practice over real sockets and the database: `.Practice` from inactive cancels
+// the idle deathmatch (same path as `.Join`), the state/frame wire carries the practice
+// flag and Training Dummy, non-champions are refused, live fighter switching works,
+// champion leave ends practice with no dummy result, and a real `.Join` ends practice and
+// starts a normal rated match. The rating/match tables stay empty throughout.
+@(test)
+ssf3_practice_wire_and_db :: proc(t: ^testing.T) {
+	gather_test_enter_assets()
+	testing.expect(t, net.net_init())
+	defer net.net_shutdown()
+
+	dir, db_path, db, db_ok := gtest_temp_db(t, "soldatreloaded_ssf3_practice_test")
+	if !db_ok do return
+	defer os.remove_all(dir)
+	now := i64(time.to_unix_seconds(time.now()))
+	names := [2]string{"P1", "P2"}
+	tokens := [2]string{"pr1", "pr2"}
+	for i in 0 ..< 2 {
+		testing.expectf(t, gtest_seed_account(&db, names[i], tokens[i], 1000, now) != 0, "seed %s", names[i])
+	}
+	gather_db_close(&db)
+
+	config: res.Server_Config
+	sv := gtest_start_gather(t, &config, SSF3_TEST_PORT_3, db_path)
+	defer free(sv)
+	defer server_destroy(sv)
+
+	clients: [2]^GTest_Client
+	for i in 0 ..< 2 {
+		c := new(GTest_Client)
+		clients[i] = c
+		testing.expectf(t, gtest_open(c, names[i], tokens[i], SSF3_TEST_PORT_3), "connect %s", names[i])
+	}
+	defer for c in clients do free(c)
+	defer for c in clients do if c.link.host != nil do net.net_close(&c.link)
+	live := make([dynamic]^GTest_Client)
+	defer delete(live)
+	for c in clients do append(&live, c)
+	testing.expect(t, ssf3_clients_ready(sv, live[:]), "both connected")
+	p1, p2 := clients[0], clients[1]
+
+	// Both in the idle deathmatch first, so practice's activation has to cancel it.
+	gtest_action(p1, .Join_Deathmatch, 0)
+	gtest_action(p2, .Join_Deathmatch, 0)
+	for _ in 0 ..< 60 {
+		gtest_pump(sv, live[:], 1)
+		if !server_paused(sv) do break
+	}
+	testing.expect(t, !server_paused(sv), "the idle deathmatch plays")
+	testing.expect(t, sv.players[p1.slot].dm_joined && sv.players[p2.slot].dm_joined, "both are in the deathmatch")
+
+	// P1's .Practice from inactive joins as champion and starts practice; the DM is
+	// cancelled without stats, exactly like a .Join activation.
+	gtest_ssf3_action(p1, .Practice, .Ryu)
+	for _ in 0 ..< 60 {
+		gtest_pump(sv, live[:], 1)
+		if sv.gather.ssf3.practice do break
+	}
+	testing.expect(t, sv.gather.ssf3.active && sv.gather.ssf3.practice, "P1's .Practice starts solo practice")
+	testing.expect_value(t, sv.gather.ssf3.phase, net.SSF3_Phase.Countdown)
+	testing.expect_value(t, sv.gather.ssf3.champion.slot, u8(p1.slot))
+	testing.expect_value(t, sv.gather.ssf3.champion.fighter, net.SSF3_Fighter.Ryu)
+	testing.expect_value(t, sv.gather.ssf3.challenger.slot, u8(SSF3_NO_SLOT))
+	testing.expect_value(t, utils.short_string_text(&sv.gather.ssf3.challenger.name), SSF3_DUMMY_NAME)
+	testing.expect_value(t, sv.gather.ssf3.champion_rounds, u8(0))
+	testing.expect_value(t, sv.gather.ssf3.challenger_rounds, u8(0))
+	testing.expect_value(t, sv.gather.ssf3.winner_slot, u8(SSF3_NO_SLOT))
+	testing.expect(t, !sv.players[p1.slot].dm_joined && !sv.players[p2.slot].dm_joined, "practice activation cleared the deathmatch")
+	testing.expect_value(t, sv.gather.dm_player_count, 0)
+	testing.expect_value(t, sv.gather.dm_recorded, true)
+	_, dm_ended := sv.game.round.phase.(game.Ended)
+	testing.expect(t, dm_ended, "the idle deathmatch round was stopped")
+	dm_rounds, _, dm_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM deathmatch_rounds", nil)
+	testing.expect(t, dm_ok)
+	testing.expect_value(t, dm_rounds, i64(0))
+
+	// Wire round-trip: state.practice, the Training Dummy challenger and frames reach everyone.
+	gtest_pump(sv, live[:], 8)
+	for c in live {
+		testing.expectf(t, c.ssf3_state.active && c.ssf3_state.practice, "%s sees practice active", c.name)
+		testing.expect_value(t, c.ssf3_state.phase, net.SSF3_Phase.Countdown)
+		testing.expect_value(t, c.ssf3_state.champion.slot, u8(p1.slot))
+		testing.expect_value(t, c.ssf3_state.challenger.slot, u8(SSF3_NO_SLOT))
+		testing.expect_value(t, c.ssf3_state.challenger.fighter, net.SSF3_Fighter.Ryu)
+		testing.expect_value(t, utils.short_string_text(&c.ssf3_state.challenger.name), "Training Dummy")
+		testing.expect(t, c.has_ssf3_frame && c.ssf3_frame.phase == .Countdown, "%s gets practice frames", c.name)
+		testing.expect_value(t, c.ssf3_frame.fighters[0].slot, u8(p1.slot))
+		testing.expect_value(t, c.ssf3_frame.fighters[1].slot, u8(SSF3_NO_SLOT))
+		testing.expect_value(t, c.ssf3_frame.fighters[1].character, net.SSF3_Fighter.Ryu)
+		testing.expect_value(t, c.ssf3_frame.fighters[1].state, net.SSF3_Fighter_State.Idle)
+	}
+
+	// Champion Select_Fighter during practice works over the wire; the frames follow.
+	gtest_ssf3_action(p1, .Select_Fighter, .Blanka)
+	gtest_pump(sv, live[:], 8)
+	testing.expect_value(t, sv.gather.ssf3.champion.fighter, net.SSF3_Fighter.Blanka)
+	testing.expect_value(t, sv.gather.ssf3.fighters[0].character, net.SSF3_Fighter.Blanka)
+	for c in live {
+		testing.expectf(t, c.ssf3_state.practice && c.ssf3_state.champion.fighter == .Blanka, "%s sees the practice fighter switch", c.name)
+		testing.expect_value(t, c.ssf3_frame.phase, net.SSF3_Phase.Countdown)
+		testing.expect_value(t, c.ssf3_frame.fighters[0].character, net.SSF3_Fighter.Blanka)
+		testing.expect_value(t, c.ssf3_frame.fighters[1].slot, u8(SSF3_NO_SLOT))
+		testing.expect_value(t, c.ssf3_frame.fighters[1].character, net.SSF3_Fighter.Ryu)
+	}
+
+	// P2 is a spectator, not the champion: .Practice is refused, input is ignored and the
+	// dummy stays idle.
+	gtest_ssf3_action(p2, .Practice, .Ken)
+	gtest_ssf3_input(p2, net.SSF3_INPUT_RIGHT, net.SSF3_INPUT_LIGHT)
+	gtest_pump(sv, live[:], 8)
+	testing.expect(t, sv.gather.ssf3.practice && sv.gather.ssf3.phase == .Countdown && sv.gather.ssf3.champion.slot == u8(p1.slot), "a non-champion can't toggle practice")
+	testing.expect(t, gtest_chat_text_has(p2, "Practice is unavailable"), "the non-champion is told practice is unavailable")
+	testing.expect_value(t, sv.gather.ssf3.fighters[1].x, SSF3_START_X_1)
+	testing.expect_value(t, sv.gather.ssf3.fighters[1].health, i32(100))
+	testing.expect_value(t, sv.gather.ssf3.fighters[1].state, net.SSF3_Fighter_State.Idle)
+	testing.expect_value(t, sv.gather.ssf3.fighters[1].attack, net.SSF3_Attack.None)
+	testing.expect_value(t, sv.gather.ssf3.fighters[1].input.dir, u8(0))
+	testing.expect_value(t, sv.gather.ssf3.fighters[1].input.buttons, u8(0))
+
+	// No rating or match rows from practice, ever.
+	matches, _, m_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM ssf3_matches", nil)
+	testing.expect(t, m_ok)
+	testing.expect_value(t, matches, i64(0))
+	ratings, _, r_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM ssf3_ratings", nil)
+	testing.expect(t, r_ok)
+	testing.expect_value(t, ratings, i64(0))
+
+	// Countdown -> Fighting: the practice clock stays full.
+	sv.gather.ssf3.timer = 1
+	for _ in 0 ..< 20 {
+		gtest_pump(sv, live[:], 1)
+		if sv.gather.ssf3.phase == .Fighting do break
+	}
+	testing.expect_value(t, sv.gather.ssf3.phase, net.SSF3_Phase.Fighting)
+	testing.expect(t, sv.gather.ssf3.practice, "practice continues into Fighting")
+	testing.expect_value(t, sv.gather.ssf3.timer, u16(SSF3_ROUND_SECONDS * game.TICK_RATE))
+	gtest_pump(sv, live[:], 8)
+	for c in live {
+		testing.expectf(t, c.ssf3_state.practice && c.ssf3_state.phase == .Fighting, "%s sees practice Fighting", c.name)
+		testing.expect_value(t, c.ssf3_frame.timer_ticks, u16(SSF3_ROUND_SECONDS * game.TICK_RATE))
+		testing.expect_value(t, c.ssf3_frame.fighters[1].slot, u8(SSF3_NO_SLOT))
+	}
+	matches, _, m_ok = gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM ssf3_matches", nil)
+	testing.expect(t, m_ok)
+	testing.expect_value(t, matches, i64(0))
+	ratings, _, r_ok = gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM ssf3_ratings", nil)
+	testing.expect(t, r_ok)
+	testing.expect_value(t, ratings, i64(0))
+
+	// Champion .Leave during practice leaves SSF3 normally: no dummy forfeit/result/rating.
+	gtest_ssf3_action(p1, .Leave, .Ryu)
+	for _ in 0 ..< 60 {
+		gtest_pump(sv, live[:], 1)
+		if !sv.gather.ssf3.active do break
+	}
+	testing.expect(t, !sv.gather.ssf3.active, "champion leave ends practice and SSF3")
+	testing.expect_value(t, sv.gather.ssf3.phase, net.SSF3_Phase.Inactive)
+	testing.expect_value(t, sv.gather.ssf3.practice, false)
+	testing.expect_value(t, sv.gather.ssf3.winner_slot, u8(SSF3_NO_SLOT))
+	testing.expect_value(t, sv.gather.ssf3.winner_name.length, u8(0))
+	testing.expect_value(t, sv.gather.ssf3.loser_name.length, u8(0))
+	testing.expect_value(t, sv.gather.ssf3.champion_rounds, u8(0))
+	testing.expect_value(t, sv.gather.ssf3.challenger_rounds, u8(0))
+	gtest_pump(sv, live[:], 8)
+	for c in live {
+		testing.expectf(t, !c.ssf3_state.active && !c.ssf3_state.practice, "%s sees practice ended with SSF3", c.name)
+	}
+	matches, _, m_ok = gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM ssf3_matches", nil)
+	testing.expect(t, m_ok)
+	testing.expect_value(t, matches, i64(0))
+	ratings, _, r_ok = gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM ssf3_ratings", nil)
+	testing.expect(t, r_ok)
+	testing.expect_value(t, ratings, i64(0))
+
+	// P1 starts practice again from the idle waiting room; a real P2 .Join ends practice
+	// and starts a normal rated Countdown with P2 as the challenger.
+	gtest_ssf3_action(p1, .Practice, .Ryu)
+	for _ in 0 ..< 60 {
+		gtest_pump(sv, live[:], 1)
+		if sv.gather.ssf3.practice do break
+	}
+	testing.expect(t, sv.gather.ssf3.practice && sv.gather.ssf3.champion.slot == u8(p1.slot), "practice restarts from idle")
+	gtest_ssf3_action(p2, .Join, .Ken)
+	for _ in 0 ..< 60 {
+		gtest_pump(sv, live[:], 1)
+		if !sv.gather.ssf3.practice && sv.gather.ssf3.phase == .Countdown && sv.gather.ssf3.challenger.slot == u8(p2.slot) do break
+	}
+	testing.expect(t, !sv.gather.ssf3.practice, "a real challenger ends practice")
+	testing.expect_value(t, sv.gather.ssf3.phase, net.SSF3_Phase.Countdown)
+	testing.expect_value(t, sv.gather.ssf3.champion.slot, u8(p1.slot))
+	testing.expect_value(t, sv.gather.ssf3.challenger.slot, u8(p2.slot))
+	testing.expect_value(t, sv.gather.ssf3.challenger.fighter, net.SSF3_Fighter.Ken)
+	testing.expect_value(t, utils.short_string_text(&sv.gather.ssf3.challenger.name), "P2")
+	testing.expect(t, sv.gather.ssf3.timer > 0 && sv.gather.ssf3.timer <= u16(SSF3_COUNTDOWN_TICKS), "the rated Countdown is running")
+	gtest_pump(sv, live[:], 8)
+	for c in live {
+		testing.expectf(t, !c.ssf3_state.practice && c.ssf3_state.challenger.slot == u8(p2.slot), "%s sees the rated match", c.name)
+		testing.expect_value(t, c.ssf3_frame.fighters[1].slot, u8(p2.slot))
+		testing.expect_value(t, c.ssf3_frame.fighters[1].character, net.SSF3_Fighter.Ken)
+	}
+	// Practice is unavailable during the rated match; the match is still unrated rows.
+	gtest_ssf3_action(p1, .Practice, .Ryu)
+	gtest_pump(sv, live[:], 8)
+	testing.expect(t, !sv.gather.ssf3.practice && sv.gather.ssf3.phase == .Countdown && sv.gather.ssf3.challenger.slot == u8(p2.slot), "practice is unavailable during a rated match")
+	testing.expect(t, gtest_chat_text_has(p1, "Practice is unavailable"), "the champion is told practice is unavailable in a rated match")
+	matches, _, m_ok = gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM ssf3_matches", nil)
+	testing.expect(t, m_ok)
+	testing.expect_value(t, matches, i64(0))
+	ratings, _, r_ok = gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM ssf3_ratings", nil)
+	testing.expect(t, r_ok)
+	testing.expect_value(t, ratings, i64(0))
 }

@@ -24,6 +24,10 @@ import "../../../core/utils"
 //     Dhalsim Back, Down + Heavy     -> Yoga Fire
 //   Secondary power (U, on the ground, 3 s cooldown):
 //     Ryu Shoryuken, Ken Hadouken, Blanka Rolling Attack, Dhalsim Yoga Flame.
+//   Practice: the waiting champion can start a solo practice against an idle Training Dummy
+//   (no rating, continuous: a KO resets both, the clock stays full); a real player joining
+//   ends the practice and starts a rated match. The champion may change fighter during
+//   practice. `Msg_SSF3_State.practice` says which it is.
 
 SSF3_Role :: enum {
 	None,
@@ -183,15 +187,16 @@ ssf3_selected_fighter :: proc(state: ^network.Msg_SSF3_State, known: bool, slot:
 	return ssf3_fighter_pick()
 }
 
-// Whether `slot` may change fighter now: a queue member, the waiting champion and the
-// champion during Match_End can; the two fighters cannot while the match is live. A
-// player not in SSF3 only changes the local pick (nothing is sent).
+// Whether `slot` may change fighter now: a queue member, the waiting champion, the
+// champion during Match_End, and the champion during practice can; the two fighters
+// cannot while a rated match is live. A player not in SSF3 only changes the local pick
+// (nothing is sent).
 ssf3_can_select :: proc(state: ^network.Msg_SSF3_State, known: bool, slot: u8) -> bool {
 	if !known || !state.active do return true
 	role, _ := ssf3_role_of(state, slot)
 	switch role {
 	case .None, .Queued: return true
-	case .Champion:      return state.phase == .Waiting || state.phase == .Match_End
+	case .Champion:      return state.phase == .Waiting || state.phase == .Match_End || state.practice
 	case .Challenger:    return false
 	}
 	return true
@@ -204,6 +209,7 @@ ssf3_can_join :: proc(state: ^network.Msg_SSF3_State, known: bool, slot: u8, sig
 	if state.active {
 		role, _ := ssf3_role_of(state, slot)
 		if role != .None do return false, "You're already in SSF3."
+		if state.practice do return true, "" // a challenger ends the champion's practice
 		if state.phase != .Waiting && int(state.queue_count) >= network.SSF3_QUEUE_MAX {
 			return false, "The challenger queue is full (8)."
 		}
@@ -284,6 +290,9 @@ ssf3_status :: proc(state: ^network.Msg_SSF3_State, frame_known: bool, frame: ^n
 	chall := utils.short_string_text(&state.challenger.name)
 	if chall == "" do chall = "-"
 	chf := ssf3_fighter_name(state.challenger.fighter)
+	if state.practice {
+		return fmt.tprintf("Practice vs Training Dummy · no rating · champion: %s (%s)", champ, cf)
+	}
 	switch state.phase {
 	case .Inactive:
 		return "Idle."
