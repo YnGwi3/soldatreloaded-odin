@@ -708,7 +708,9 @@ func TestRoadmapPageContentAndNav(t *testing.T) {
 		"Playable alone", "last priority", "needs design insights", "leaderboard",
 		"Factions, clans and friends", "Communists", "Fascists", "in-game chat",
 		"Clan gather 3v3", "CLAN GATHER", "clan-vs-clan",
-		"Friend parties in the public gather", "PLAY WITH FRIENDS", "public gather", "at most two friend parties",
+		"Friend parties in the public gather", "public gather", "at most two friend parties",
+		"JOIN FRIEND QUEUE", "JOIN CLAN QUEUE", "JOIN PUBLIC GATHER",
+		"in-game Gather tab under Esc → Settings → Gather", "waiting-room mini-games",
 		"Profile customization", "picture", "hobbies", "gender", "LGBTQIA+ friendly",
 		"Player pause commands", "!p", "!up", "Only the pauser can unpause",
 		"Admin panel", "soldat.c0ns.gripe/adminpanel", "ban players", "administer accounts",
@@ -716,11 +718,17 @@ func TestRoadmapPageContentAndNav(t *testing.T) {
 		"New weapons", "homing missile", "land mines", "community-driven weapons",
 		"Pet mode in the gather queue", "choose a pet", "build it a house", "pet it", "food", "Other players",
 		"Dragonflies mode", "ctf_run", "gostek rides above",
-		"Street Fighter 3 mode", "SSF3", "1v1 fighting mode", "JOIN DEATHMATCH", "combos", "Ryu", "Ken", "Blanka", "Dhalsim", "Soldat gosteks", "leaderboard",
+		"Street Fighter 3 mode", "SSF3", "1v1 waiting-room mini-game", "JOIN DEATHMATCH", "combos", "Ryu", "Ken", "Blanka", "Dhalsim", "Soldat gosteks", "leaderboard",
+		"Soldat movement without jet", "momentum running", "rolls", "cannonballs/inverse cannonballs",
+		"secondary power on <code>U</code>", "2x bigger arena", "drawn over the current Soldat map", "map backdrops",
+		"inside the SSF3 overlay", "four-fighter picker", "secondary to the public gather queue",
+		"2 or more players", "always-visible mini-game bar", "PUBLIC GATHER QUEUE X/6 · N left",
+		"JOIN DEATHMATCH", "JOIN SSF3", "GATHER MENU", "queue strip", "Leave SSF3 is a forfeit during a fight",
+		"Escape menu can leave either mini-game", "mini-game UX",
 		"In-game Social page", "Clan and faction stats", "/clans", "/factions",
 		"In-game voice chat", "lobby", "waiting room", "deathmatch", "team games", "only your teammates",
 		"Push-to-talk", "+voice", "<code>n</code> by default",
-		"Live in v0.37.0", "v0.36.0 clients must update",
+		"Live in v0.37.0", "Live in v0.38.0", "Wire 23: v0.37.x clients must update",
 		"Honour system", "post-gather honour and dishonour", "separate honour score", "Shipped",
 		"Post-gather stats screen", "team and player stats",
 		"MVP selection", "formula", "Live in v0.35.0",
@@ -745,10 +753,18 @@ func TestRoadmapPageContentAndNav(t *testing.T) {
 	for _, want := range []string{
 		"Honour system", "Post-gather stats screen", "MVP selection",
 		"Factions, clans and friends", "Clan gather 3v3", "Friend parties in the public gather",
+		"JOIN FRIEND QUEUE", "JOIN CLAN QUEUE", "JOIN PUBLIC GATHER",
+		"in-game Gather tab under Esc → Settings → Gather", "waiting-room mini-games",
 		"Profile customization", "Player pause commands", "In-game Social page", "Clan and faction stats",
 		"In-game voice chat", "Push-to-talk", "+voice", "only your teammates",
 		"Street Fighter 3 mode", "SSF3", "JOIN DEATHMATCH", "Ryu", "Ken", "Blanka", "Dhalsim", "Soldat gosteks",
-		"Live in v0.37.0",
+		"Soldat movement without jet", "momentum running", "rolls", "cannonballs/inverse cannonballs",
+		"secondary power on <code>U</code>", "2x bigger arena", "drawn over the current Soldat map",
+		"inside the SSF3 overlay", "four-fighter picker", "secondary to the public gather queue",
+		"2 or more players", "always-visible mini-game bar", "PUBLIC GATHER QUEUE X/6 · N left",
+		"JOIN DEATHMATCH", "JOIN SSF3", "GATHER MENU", "queue strip", "Leave SSF3 is a forfeit during a fight",
+		"Escape menu can leave either mini-game",
+		"map backdrops", "Live in v0.37.0", "Live in v0.38.0", "Wire 23: v0.37.x clients must update",
 	} {
 		if !strings.Contains(shipped, want) {
 			t.Errorf("shipped group missing %q", want)
@@ -780,9 +796,99 @@ func TestRoadmapPageContentAndNav(t *testing.T) {
 			t.Errorf("last group still lists shipped item %q", moved)
 		}
 	}
+	for _, stale := range []string{
+		"v0.36.0 clients must update", "FIND GATHER", "FIND PUBLIC GATHER",
+		"PLAY WITH FRIENDS", "QUEUE PANEL", "HIDE QUEUE",
+	} {
+		if strings.Contains(text, stale) {
+			t.Errorf("roadmap still contains stale text %q", stale)
+		}
+	}
 	for _, badge := range []string{"status-next", "status-shipped", "status-planned", "status-insights", "status-last"} {
 		if !strings.Contains(text, badge) {
 			t.Errorf("roadmap has no %s badge", badge)
+		}
+	}
+}
+
+func TestTutorialSSF3Content(t *testing.T) {
+	ts, _, _ := newTestServer(t)
+	client := ts.Client()
+
+	resp := get(t, client, ts.URL+"/tutorial")
+	text := body(t, resp)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("tutorial status: %d", resp.StatusCode)
+	}
+	if strings.Contains(text, "{{") || strings.Contains(text, "%!") {
+		t.Fatal("tutorial page has unfinished template output")
+	}
+	for _, want := range []string{
+		"This release is v0.38.0 and uses wire version 23",
+		"SSF3 fighting in the waiting room",
+		"JOIN PUBLIC GATHER",
+		"JOIN FRIEND QUEUE",
+		"JOIN CLAN QUEUE",
+		"automatically queues the public gather",
+		"Esc → Settings → Gather",
+		"in-game Gather tab",
+		"INVITE FRIENDS · x/3",
+		"INVITE CLAN MEMBERS · x/3",
+		"Mini-games while the queue fills",
+		"secondary to the gather queue",
+		"always-visible mini-game bar",
+		"mini-game bar",
+		"GATHER MENU",
+		"PUBLIC GATHER QUEUE X/6 · N left",
+		"MINI-GAME · WAITING ROOM",
+		"MINI-GAME · DEATHMATCH · &lt;map&gt; · N PLAYERS",
+		"MINI-GAME · PUBLIC GATHER QUEUE 3/6 · 3 left · you're in · gather at 6 ends SSF3",
+		"four-fighter picker",
+		"JOIN DEATHMATCH",
+		"JOIN SSF3",
+		"Leave deathmatch",
+		"Leave SSF3",
+		"Leave SSF3 (forfeit)",
+		"2 or more players",
+		"no player cap",
+		"chat over the overlay",
+		"Soldat movement",
+		"momentum-based",
+		"roll",
+		"cannonball",
+		"inverse cannonball",
+		"INVERSE",
+		"Secondary powers",
+		"<kbd>U</kbd>",
+		"Shoryuken", "Hadouken", "Rolling Attack", "Yoga Flame",
+		"three-second cooldown",
+		"POWER",
+		"0 to 2000",
+		"2x bigger arena",
+		"tinted full-screen backdrop",
+		"with no new assets",
+		"v0.38.0 adds Soldat movement",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("tutorial missing %q", want)
+		}
+	}
+	for _, stale := range []string{
+		"wire version 22",
+		"v0.36.0 clients",
+		"This release is v0.37.0",
+		"Not yet. In-game voice chat",
+		"It needs two players.",
+		"Connect to the gather server from the Gather page in the client.",
+		"FIND GATHER",
+		"FIND PUBLIC GATHER",
+		"PLAY WITH FRIENDS",
+		"QUEUE PANEL",
+		"HIDE QUEUE",
+		"GATHER QUEUE 3/6 · you're in",
+	} {
+		if strings.Contains(text, stale) {
+			t.Errorf("tutorial still contains stale text %q", stale)
 		}
 	}
 }

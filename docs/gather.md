@@ -11,7 +11,7 @@ formats, the post-gather **honour** and **stats** screens, voice chat, and how t
 implements them, the social layer (factions, clans, friends and chat), the parties and
 queues.
 
-This is the **v0.37.0** release and wire **VERSION 22**: v0.36.0 clients are incompatible
+This is the **v0.38.0** release and wire **VERSION 23**: v0.37.x clients are incompatible
 and must update.
 
 The in-game version of this guide, with the map notes and competitive advice, is the
@@ -33,16 +33,32 @@ website's **How to play** page (`platform/internal/web/templates/tutorial.html`)
 
 ### Queue, parties and teams
 
-The gather server hosts **one gather at a time**. While the queue is open, the waiting
-room offers three gather buttons: **FIND PUBLIC GATHER**, **PLAY WITH FRIENDS** and
-**CLAN GATHER**. FIND PUBLIC GATHER joins the public queue, either as a solo player or as
-the leader of a Friends party queueing the whole party. The first six players in the
-public queue form the next gather (solos, friend parties, or a mix of both; at most two
-friend parties can be in the public queue at once). The queue is then closed until the
-gather has finished and its 45-second honour screen and 30-second stats screen have run.
-All six ready on the honour screen ends that wait early. CLAN GATHER runs the clan 3v3
-below. The old exclusive Open, Clan and Friend queue modes are gone: only one waiting
-queue exists at a time, and parties are how players group up.
+The gather server hosts **one gather at a time**. The out-of-game Gather page (account,
+server address and queue) and the in-game **Gather** tab under **Esc → Settings** — a
+clean, dark, semi-transparent page over the game like the other Settings pages, with
+**RETURN TO GAME** — have the same three queue buttons: **JOIN PUBLIC GATHER**, **JOIN
+FRIEND QUEUE** and **JOIN CLAN QUEUE**. **JOIN PUBLIC GATHER** joins
+the public queue, as a solo player or as the leader of a Friends party queueing the whole
+party. Outside a connection it connects to the gather server and, for a signed-in
+player, automatically queues the public gather and takes the player to the waiting room
+(the page notes "Joining the public gather queue..." while the connection and queue
+state come up; a gather under way or a briefly closed queue is waited out, and CANCEL or
+sign-out clears the pending join). Once connected, **JOIN PUBLIC GATHER** joins the
+queue directly; a queued solo player or party leader sees **LEAVE QUEUE**, and a
+non-leader party member sees **IN QUEUE**. The first six players in the public queue
+form the next gather (solos, friend parties, or a mix of both; at most two friend
+parties can be in the public queue at once). The queue is then closed until the gather
+has finished and its 45-second honour screen and 30-second stats screen have run. All
+six ready on the honour screen ends that wait early. **JOIN CLAN QUEUE** opens the clan
+party menu for the clan 3v3 below. The old exclusive Open, Clan and Friend queue modes
+are gone: only one waiting queue exists at a time, and parties are how players group up.
+
+Waiting-room **mini-games** — the deathmatch (2 or more players, free-for-all) and
+**SSF3** (1v1 fighting) — are secondary to the queue: they run while the public gather
+queue fills, the queue keeps filling while they run, and when the sixth player arrives
+the gather starts and the mini-game ends. Playing a mini-game never takes away a queue
+place. They are joined from the in-match mini-game bar or the in-game **Gather** tab,
+not from the out-of-game Gather page; SSF3 fighters are picked inside the SSF3 overlay.
 
 The server splits the six into teams of three by choosing the split whose two MMR sums
 are closest, **keeping every friend party whole on one team**. The highest-MMR player on
@@ -58,15 +74,25 @@ party kind, leader and members, whether the party is queued, the eligible invite
 candidates (up to 8), any incoming invite, and whether a clan party is waiting and which
 clan it is.
 
-**PLAY WITH FRIENDS — friend parties.** A signed-in player with no party starts a Friends
-party and becomes its leader. The leader can invite online friends who are not already
-in a party, queued, in a gather, or holding a pending invite; the candidate list holds up
-to eight. An invitee sees the invitation with ACCEPT and DECLINE; accepting adds them to
-the party, and a full party clears the leader's other pending invites. The leader can
-only invite while the party is not queued. Only the leader can queue or unqueue the
-party:
+The Gather page (out of game and the in-game **Gather** tab) opens the same friend and
+clan invite subviews; each has a **BACK** button, the party's members and leader, any
+invitation with **ACCEPT** / **DECLINE**, invite candidates with **INVITE**, and **LEAVE
+PARTY**. The old transparent in-match queue panel and its inline SSF3 picker are gone:
+the compact mini-game bar shows the queue state and mini-game controls, and the Gather
+tab (or **GATHER MENU** on the bar, the same as Esc → Settings → Gather) handles parties
+and the full queue. There is no SSF3 picker or deathmatch toggle on the Gather pages;
+SSF3 fighters are picked only inside the SSF3 overlay.
 
-- **FIND PUBLIC GATHER** with a Friends party queues the whole party into the public
+**JOIN FRIEND QUEUE — friend parties.** **JOIN FRIEND QUEUE** opens the **FRIEND
+QUEUE** subview and starts a Friends party for a signed-in solo player (or shows the
+existing party; **START FRIEND PARTY** starts it if needed); the player becomes its
+leader. A Friends party holds up to three players (you + two friends). The leader can
+invite online friends who are not already in a party, queued, in a gather, or holding a
+pending invite; the candidate list (`INVITE FRIENDS · x/3`) holds up to eight. Accepting
+adds the invitee to the party, and a full party clears the leader's other pending
+invites. The leader can only invite while the party is not queued:
+
+- **JOIN PUBLIC GATHER** with a Friends party queues the whole party into the public
   queue. It needs room for every member up to six, no clan party waiting, and fewer than
   two friend parties already in the public queue. Solos or another friend party fill the
   remaining places; the MMR split keeps each friend party whole.
@@ -78,12 +104,13 @@ party:
 - A non-leader member cannot start the public queue, and a player who is already queued
   must leave the queue before starting or joining a party.
 
-**CLAN GATHER — clan 3v3.** CLAN GATHER with no party starts a clan party; the player
-must be in a clan. The leader invites online members of the same clan (candidates are
-not already in a party, queued or in a gather), and the party needs all three members
-from the same clan before its leader can enter the clan queue. Only one clan party waits
-at a time; while it waits, its clan name and size are shown. A full clan party from a
-**different** clan that enters CLAN GATHER starts the gather immediately:
+**JOIN CLAN QUEUE — clan 3v3.** **JOIN CLAN QUEUE** opens the **CLAN QUEUE** subview and
+starts a clan party; the player must be in a clan. The leader invites online members of
+the same clan (candidates `INVITE CLAN MEMBERS · x/3`, not already in a party, queued or
+in a gather), and the party needs all three members from the same clan before its
+leader's **CLAN GATHER** enters the clan queue. Only one clan party waits at a time;
+while it waits, its clan name and size are shown. A full clan party from a **different**
+clan that enters CLAN GATHER starts the gather immediately:
 
 - The waiting party is **Alpha** and the newcomer is **Bravo**; there is no MMR balancing
   because the two clans' parties are the teams. The highest-MMR player on each team is
@@ -99,8 +126,6 @@ at a time; while it waits, its clan name and size are shown. A full clan party f
 - If the waiting party's members are no longer all present when a second clan party
   arrives, the stale wait is dropped and the newcomer waits instead.
 
-The in-game Gather page and the in-match queue panel show the same three buttons, the
-party panel with members, invite candidates, invitation ACCEPT/DECLINE, and LEAVE PARTY.
 When a gather starts or the server returns to idle after the stats screen, every party is
 dissolved and the queue resets.
 
@@ -173,14 +198,15 @@ counted toward MMR.
 ### Waiting-room deathmatch
 
 While the gather is idle (the queue is open) and SSF3 is not running, any signed-in
-player connected to the gather server can opt in from the in-game queue panel or the
-Gather page. Opting in does **not** leave the gather queue. SSF3 has priority over the
+player connected to the gather server can opt into the waiting-room **deathmatch**
+from the in-match mini-game bar or the in-game Gather tab under **Esc → Settings →
+Gather**. Opting in does **not** leave the gather queue. SSF3 has priority over the
 deathmatch: joining SSF3 cancels the deathmatch waiting room, and deathmatch joins are
 refused while SSF3 is active (see SSF3 below).
 
 | | |
 |---|---|
-| Players | any signed-in players, at least 2 for the clock to run |
+| Players | 2 or more signed-in players (no player cap); the clock waits below 2 |
 | Teams | none: every soldier is on its own, with friendly fire |
 | Maps | random from **Rok**, **Jungle**, **Arena**, **Arena2**, **Arena3**; no immediate repeat |
 | Map length | 5 minutes |
@@ -189,19 +215,40 @@ refused while SSF3 is active (see SSF3 below).
 | Weapons | all guns, WM-v4 numbers, one grenade at spawn |
 | Saved as | one `deathmatch_rounds` row and one `deathmatch_stats` row per participant |
 
-The round starts paused with nobody opted in and resumes when two players are in. It
-pauses again if the room drops below two. At five minutes the clock's end freezes the
-score, the map is saved, and the next random deathmatch map starts after the scoreboard
-countdown. If a gather's sixth player queues while a deathmatch is running, the
-deathmatch map is saved with reason `gather`, the free-for-all ends, and the six go to
-the gather's team map vote. After the gather the waiting room resets to a paused
-deathmatch map and players opt in again. If a player joins SSF3 instead, the idle
-deathmatch round is cancelled without saving a `deathmatch_rounds` row or any
-`deathmatch_stats`, and the deathmatch waiting room restarts when SSF3 empties.
+The deathmatch is a waiting-room mini-game, secondary to the public gather queue: the
+queue keeps filling during a round, and when the sixth player queues the gather starts
+and the mini-game ends. There is no player cap: any number of signed-in players can
+join an active deathmatch, and the clock runs from two players up. The round starts
+paused with nobody opted in and resumes when two players are in. It pauses again if the
+room drops below two. At five minutes the clock's end freezes the score, the map is
+saved, and the next random deathmatch map starts after the scoreboard countdown. If a
+gather's sixth player queues while a deathmatch is running, the deathmatch map is saved
+with reason `gather`, the free-for-all ends, and the six go to the gather's team map
+vote. After the gather the waiting room resets to a paused deathmatch map and players
+opt in again. If a player joins SSF3 instead, the idle deathmatch round is cancelled
+without saving a `deathmatch_rounds` row or any `deathmatch_stats`, and the deathmatch
+waiting room restarts when SSF3 empties.
 
-The in-game queue panel and the Gather page have the Join/Leave Deathmatch toggle; from
-chat, `/dm` (or `/deathmatch`) toggles it too, including while spectating; the toggle is
-refused while SSF3 is active.
+The in-match waiting room and the mini-games share a compact **mini-game bar** at the
+top of the screen (while the gather is idle): it always shows the public gather queue
+state — `PUBLIC GATHER QUEUE X/6 · N left`, `... · you're in`, `... · gather under
+way`, `... · closed while a clan party waits`, or `PUBLIC GATHER QUEUE 0/6 · 6 left` —
+and the current mini-game and its controls. In the waiting room it reads `MINI-GAME ·
+WAITING ROOM` with **JOIN DEATHMATCH**, **JOIN SSF3** and **GATHER MENU**. During an
+active deathmatch (its round playing or at its end, with two or more players) it reads
+`MINI-GAME · DEATHMATCH · <map> · N PLAYERS` with **LEAVE DEATHMATCH** / **JOIN
+DEATHMATCH**, **LEAVE QUEUE** / **JOIN PUBLIC GATHER**, **JOIN SSF3** and **GATHER
+MENU**. Its note says the mini-game is secondary to the queue ("Mini-game while the
+queue fills · free-for-all 2+ players · gather at 6 ends it") and points to Esc →
+Settings → Gather, and **GATHER MENU** opens the in-game Gather tab directly (the same
+as Esc → Settings → Gather). A pending party invitation still appears below the bar,
+and chat stays available (the bar does not cover the chat console or prompt). The
+Escape menu offers **Leave deathmatch** for players in it. The old transparent queue
+panel is gone; the Gather tab handles parties, invitations and clan queues in game.
+
+The in-match mini-game bar (waiting room and active deathmatch) and the in-game Gather
+tab have the JOIN/LEAVE DEATHMATCH toggle; from chat, `/dm` (or `/deathmatch`) toggles
+it too, including while spectating; the toggle is refused while SSF3 is active.
 
 Deathmatch kills and deaths do **not** affect gather MMR. The website's
 `/leaderboard` page shows the separate **Deathmatch ranking** ordered by total kills,
@@ -212,10 +259,26 @@ profiles include a `deathmatch` career block. The DM map pool lives under
 ### SSF3: waiting-room 1v1 fighting
 
 SSF3 is a Street Fighter 3 style 1v1 fighting minigame on the gather server, available
-to signed-in players while the gather is idle. In the client it sits above **JOIN
-DEATHMATCH** on the Gather page and in the in-match queue panel, and its fighter models
-are Soldat gosteks. The gather server owns the fight (movement, attacks, specials,
-combos, rounds and ratings); the client sends input and draws the frames it receives.
+to signed-in players while the gather is idle. It is one of the two waiting-room
+mini-games and is joined with **JOIN SSF3** on the in-match mini-game bar or in the
+in-game Gather tab; its fighter models are Soldat gosteks. The four-fighter picker lives
+inside the SSF3 overlay itself — there is no fighter picker on the Gather pages: once
+the overlay is up, a queued player, the waiting champion and the champion during the
+result screen can choose or change fighter while not fighting. Fights use Soldat
+movement without jet boots — momentum, variable jumps, rolls and cannonballs — on a 2x
+bigger arena drawn over the current Soldat waiting-room map. The gather server owns the
+fight (movement, attacks, primary and secondary powers, combos, rounds and ratings);
+the client sends input and draws the frames it receives.
+
+SSF3 is a waiting-room mini-game, secondary to the public gather queue: the queue keeps
+filling while a fight runs, and a visible strip on the overlay shows the gather queue
+progress (`MINI-GAME · PUBLIC GATHER QUEUE 3/6 · 3 left · you're in · gather at 6 ends
+SSF3`, or the `0/6 · 6 left`, `gather under way` or `closed while a clan party waits`
+forms). When the sixth player joins, the gather starts and SSF3 ends. Players,
+challengers and spectators can chat over the overlay: `T` for public chat, `Y` for
+team chat and `/` for commands, with recent lines and the prompt drawn over the fight;
+typing pauses the player's fighting input and does not move or attack. The Escape menu
+keeps working and offers **Leave SSF3**.
 
 **Queue and roles.** The first player to join is the waiting champion. The second becomes
 the challenger and starts a match after a 3-second countdown; later joiners wait in the
@@ -226,24 +289,67 @@ during the result screen, the next queued player is promoted. A draw writes no r
 the champion stays and the challenger goes to the back of the queue (or becomes a
 spectator if the queue is full). Fighters are locked during a match; a queued player,
 the waiting champion and the champion during the result screen can change fighter with
-the select action.
+the overlay's fighter picker.
 
-**Controls and specials.** `A`/`D` move (arrow keys also work), `W` jump, `S` crouch,
-`J` light, `K` heavy, `L` block. Fighters face each other automatically; "forward" is
-toward the opponent and "back" is away. Specials are detected by the server from the
-last 25 ticks of facing-relative directions plus the attack press:
+**Controls.** `A`/`D` move (arrow keys also work), `W` jump (hold for a higher jump,
+release early for a short hop), `S` crouch or roll on the ground and cannonball in the
+air, `J` light, `K` heavy, `L` block, `U` secondary power. Fighters face each other
+automatically; "forward" is toward the opponent and "back" is away.
 
-| Fighter | Special | Input | Effect |
+**Soldat movement.** There is no jet: running is momentum-based, with ground
+acceleration, friction and air control, and horizontal momentum carries through jumps
+and landings. Pressing `S` while moving on the ground starts a **roll**: a short,
+crouched speed burst (18 ticks at 1.6× the character's run speed) faster than walking
+that ends on its own or can be jumped out of; `S` while standing still remains a crouch.
+Pressing `W` starts a jump; holding it jumps higher, and releasing early gives a short
+hop (gravity doubles while rising with `W` released).
+
+While airborne, a fresh `S` press starts a **cannonball**: a fast, low horizontal flip
+burst at 2.2× run speed in the held direction (or the facing direction when no direction
+is held), with a small upward pop and gravity applying, no jet. It ends on landing or
+after 50 ticks. While rolling or cannonballing, a fighter cannot attack or block.
+Landing from a cannonball while facing the direction of travel — moving toward the
+opponent — is an **inverse cannonball**: forward momentum is multiplied by 1.07 with a
+5-unit forward step, and the client gets an 18-tick INVERSE flash; landing while moving
+away is a regular cannonball. Momentum persists on landing, so chains (jump → release
+`W` → `S`, again) work.
+
+**Primary specials.** Detected by the server from the last 25 ticks of
+facing-relative directions plus the attack press:
+
+| Fighter | Primary special | Input | Effect |
 |---|---|---|---|
 | Ryu | Hadouken | Down, Forward + Light (J) | projectile |
 | Ken | Shoryuken | Forward, Down + Heavy (K) | close uppercut |
 | Blanka | Electric Thunder | Down, Down + Light (J) | close area attack |
 | Dhalsim | Yoga Fire | Back, Down + Heavy (K) | projectile; longer normal reach |
 
+**Secondary powers.** Every fighter also has a second character power on `U`, with a
+3-second (180-tick) cooldown tracked per fighter and shown in the overlay's POWER
+indicator (and in each frame as `secondary_cd`, 0 when ready). It can only start while
+grounded and free — not while blocking, or during an attack, roll, cannonball, hitstun
+or blockstun — and the cooldown resets to ready at the start of each round.
+
+| Fighter | Secondary (`U`) | Effect |
+|---|---|---|
+| Ryu | Shoryuken | rising uppercut, close range, high damage |
+| Ken | Hadouken | projectile |
+| Blanka | Rolling Attack | quick forward-moving hit |
+| Dhalsim | Yoga Flame | short-range flame burst |
+
 A light hit chains into a heavy if the heavy is pressed as the light recovers, while the
 opponent is still in hitstun; consecutive hits during hitstun raise the combo counter,
 which resets when the hitstun ends. Blocking cuts damage to 20% (at least 1), with
 blockstun and pushback, and resets the combo. Each fighter has 100 health per round.
+
+**Arena and map backdrop.** The combat stage is twice as wide as before: world x runs
+from 0 to 2000, fighters start around 500 and 1500, and jump and cannonball flight fits
+the larger room. The client's arena overlay is larger too: it runs the full width and is
+much taller than the old panel, with the health bars above and the controls overlaid
+along its lower edge. The current Soldat waiting-room map (the idle/deathmatch map: Rok,
+Jungle, Arena, Arena2, Arena3, etc.) is drawn as the full-screen arena backdrop behind
+the fighters, cover-cropped and tinted dark with warm and cool glows for readability; no
+new art assets are added and it follows the current map.
 
 **Rounds and match.** A round is 60 seconds. A KO ends it at once; otherwise the higher
 health at the clock wins, and equal health is a drawn round. The match is best of three
@@ -252,11 +358,13 @@ has two wins, more round wins wins; if round wins are equal, more total health l
 across the rounds wins; if still tied it is a draw. There are 3-second countdowns before
 a round and 2-second pauses after a round.
 
-**Leaving and forfeits.** Leaving (or disconnecting) during the countdown, a fighting
-round or a round's end is a forfeit: the opponent wins the match and the SSF3 rating
-counts. Leaving during the result screen, or as a waiting champion, has no forfeit (the
-champion spot is filled from the queue as above). A spectator or queued player leaving
-simply leaves the system.
+**Leaving and forfeits.** The Escape menu offers **Leave SSF3** while you are the
+champion, the challenger or in the challenger queue, shown as **Leave SSF3 (forfeit)**
+during a countdown, a fighting round or the round end. Leaving (or disconnecting)
+during the countdown, a fighting round or a round's end is a forfeit: the opponent wins
+the match and the SSF3 rating counts. Leaving during the result screen, or as a waiting
+champion, has no forfeit (the champion spot is filled from the queue as above). A
+spectator or queued player leaving simply leaves the system.
 
 **Deathmatch priority and gathers.** SSF3 takes priority over the deathmatch waiting
 room. When SSF3 first becomes active it cancels the deathmatch waiting room, stops the
@@ -338,7 +446,7 @@ keeps nothing.
 - A player only ever receives frames from other joined players; the sender never hears
   their own voice back.
 
-The wire is **VERSION 22** (v0.37.0). v0.36.0 clients are incompatible and must update.
+The wire is **VERSION 23** (v0.38.0). v0.37.x clients are incompatible and must update.
 
 ## Accounts
 
@@ -560,8 +668,8 @@ and Caddy, with SQLite in the shared `sr-data` volume.
 
 ### Compatibility
 
-This release is **v0.37.0** and uses wire **VERSION 22** (`core/network/message.odin`).
-A v0.36.0 client cannot join a v0.37.0 server and must update; the launcher fetches the
+This release is **v0.38.0** and uses wire **VERSION 23** (`core/network/message.odin`).
+A v0.37.x client cannot join a v0.38.0 server and must update; the launcher fetches the
 new release.
 
 ## Player commands and controls
@@ -607,18 +715,38 @@ not connected to a server. `/dm` is still the deathmatch waiting-room toggle (re
 while SSF3 is active).
 
 In SSF3, normal gameplay input is replaced by the fighting controls: `A`/`D` move, `W`
-jump, `S` crouch, `J` light, `K` heavy, `L` block, with the specials above. Voice
-push-to-talk and the Escape menu keep working.
+jump (hold for higher), `S` crouch or roll on the ground and cannonball in the air, `J`
+light, `K` heavy, `L` block, `U` secondary power, with the primary specials above.
+Voice push-to-talk and the Escape menu keep working. Text chat also stays available in
+the waiting-room mini-games: `T` opens public chat, `Y` team chat and `/` commands,
+including over the SSF3 overlay (typing does not move or attack there) and during the
+deathmatch.
 
-Use `Y` for team chat, `V` for radio, `n` (by default) for push-to-talk, `F1` for the
-scoreboard and `Tab` for the weapons menu. See the website's tutorial for the full
-default key list.
+The **Escape menu** works in every mini-game and adds a dynamic button for the one you
+are in: **Leave deathmatch** when you are in the waiting-room deathmatch (it opts you
+out of the deathmatch), or **Leave SSF3** when you are the champion, challenger or in
+the challenger queue — shown as **Leave SSF3 (forfeit)** during a countdown, a fighting
+round or the round end, where leaving counts as a forfeit. It sends the same leave
+action as the mini-game's own leave control.
+
+The in-game **Gather** tab is under **Esc → Settings → Gather**, and **GATHER MENU** on
+the mini-game bar opens it directly. Like the other in-game Settings pages it is dark
+and semi-transparent over the running game, with **RETURN TO GAME**. It shows
+`PUBLIC GATHER QUEUE X/6 · N left` (or
+`you're in`, `gather under way`, `closed while a clan party waits`), **JOIN PUBLIC
+GATHER** / **LEAVE QUEUE**, **JOIN FRIEND QUEUE** / **JOIN CLAN QUEUE**, and in its
+MINI-GAMES section **JOIN/LEAVE DEATHMATCH** and **JOIN/LEAVE SSF3**, plus **RETURN TO
+GAME**. SSF3 fighters are picked only in the SSF3 overlay.
+
+Use `T` for public chat, `Y` for team chat, `/` for commands, `V` for radio, `n` (by
+default) for push-to-talk, `F1` for the scoreboard and `Tab` for the weapons menu. See
+the website's tutorial for the full default key list.
 
 ## Files
 
 | File | Role |
 |---|---|
-| `core/network/message.odin` | wire messages and `VERSION` 22: `Gather_Pool`, `Gather_State`, `Gather_Action`, `Gather_Party`, `Gather_Summary`, `Pause`, `Voice`, `SSF3_Action`, `SSF3_State`, `SSF3_Frame`, `SSF3_Input`, and the account token in `Hello` |
+| `core/network/message.odin` | wire messages and `VERSION` 23: `Gather_Pool`, `Gather_State`, `Gather_Action`, `Gather_Party`, `Gather_Summary`, `Pause`, `Voice`, `SSF3_Action`, `SSF3_State`, `SSF3_Frame`, `SSF3_Input`, and the account token in `Hello` |
 | `core/resources/client_config.odin` | client config, including `Voice_Settings` defaults and the `+voice` key bind |
 | `platform/internal/store/schema.sql` | shared database schema, kept identical to `apps/server/gather_schema.odin` |
 | `platform/internal/store/social.go` | profile, avatar, clan and friend data and queries |
@@ -634,7 +762,7 @@ default key list.
 | `apps/server/gather.odin` | gather queue and party orchestration, team balancing, votes, Bo3/decider, assists, MVP, honour, stats, MMR, database writes, idle deathmatch |
 | `apps/server/party.odin` | friend and clan parties, invites, candidates, the public queue and the clan 3v3 |
 | `apps/server/voice.odin` | voice relay and channel rules (`voice_team_only`, `voice_allowed`) |
-| `apps/server/ssf3.odin` | SSF3 lobby, challenger queue, fight simulation, specials, forfeits and separate MMR writes |
+| `apps/server/ssf3.odin` | SSF3 lobby, challenger queue, Soldat movement (roll/cannonball/inverse), secondary powers, 2x stage simulation, forfeits and separate MMR writes |
 | `apps/server/pause.odin` | `!p`/`!up`, admin pause ownership and pause broadcasts |
 | `apps/server/social.odin` | social chat poll/delivery, `/f`, `/c`, `/faction` and `/w` |
 | `apps/server/gather_db.odin` | direct SQLite helpers and session authentication |
@@ -643,15 +771,18 @@ default key list.
 | `apps/server/gather_social_test.odin` | assists/MVP, pause and social chat tests |
 | `apps/server/gather_party_test.odin` | friend party, public queue, clan 3v3 and party leave-rule tests |
 | `apps/server/voice_test.odin` | real-socket voice relay and channel tests |
-| `apps/server/ssf3_test.odin` | SSF3 simulation, lobby, forfeit, deathmatch priority and MMR tests |
-| `apps/client/menu/account.odin` | account and Gather page: three-button queue, party panel, invites, SSF3 entry and deathmatch toggle |
+| `apps/server/ssf3_test.odin` | SSF3 movement (roll/cannonball/inverse), secondary powers, 2x stage, lobby, forfeit, deathmatch priority and MMR tests |
+| `apps/client/menu/menu.odin` | menu pages and rail, with the Gather tab available in game under Esc → Settings → Gather |
+| `apps/client/menu/account.odin` | account, Gather page and in-game Gather tab: JOIN PUBLIC/FRIEND/CLAN QUEUE, friend and clan invite subviews, mini-game toggles and RETURN TO GAME |
 | `apps/client/menu/social.odin` | social API data and the menu Social page state |
 | `apps/client/menu/social_page.odin` | Faction, Clan and Friends tabs, chat and DM |
 | `apps/client/menu/voice.odin` | Settings Voice tab: mode, devices, gain, volume and help |
-| `apps/client/online/party.odin` | client party/queue rules and UI state shared by the Gather page and queue panel |
-| `apps/client/online/ssf3.odin` | client SSF3 fighter data, roles, status and button state |
-| `apps/client/match/gather.odin` | in-match queue/party panel, vote, honour grid and post-gather stats/MVP overlays |
-| `apps/client/match/ssf3.odin` | SSF3 overlay, controls, fighter picker and spectator/queue UI |
+| `apps/client/online/party.odin` | client party/queue rules, public queue line and UI state shared by the Gather pages and the in-match bar |
+| `apps/client/online/ssf3.odin` | client SSF3 fighter data (including secondary powers), roles, status and button state |
+| `apps/client/match/gather.odin` | in-match mini-game bar (public queue state, waiting-room and deathmatch controls), vote, honour grid and post-gather stats/MVP overlays |
+| `apps/client/match/ssf3.odin` | SSF3 overlay (2x arena, Soldat map backdrop, movement/secondary visuals, fighter picker, gather-queue strip and chat over the fight), controls and spectator/queue UI |
+| `apps/client/hud/menus.odin` | Escape, team, weapons, kick and map menus, including the dynamic Leave deathmatch / Leave SSF3 row |
+| `apps/client/draw/preview.odin` | gostek preview poses, including SSF3's roll and airborne cannonball tumble |
 | `apps/client/match/voice.odin` | per-tick voice capture send and received-frame playback |
 | `apps/client/sound/voice.odin` | miniaudio capture/playback engine, device list and mixing |
 | `apps/client/online/line.odin` | line state: gather, party, SSF3 and voice frames |

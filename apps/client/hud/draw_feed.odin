@@ -88,7 +88,7 @@ draw_kill_feed :: proc(u: ^ui.Ui, art: ^Art, feed: ^Feed, place: res.Kill_Log_Po
 // The console in the top-left corner, or while a line is `typing` the big console in its
 // place, paged `scroll` lines back; faint behind the scoreboard and the menus, a line
 // smaller where it runs past the view.
-draw_console :: proc(u: ^ui.Ui, feed: ^Feed, dim, typing: bool, scroll: int) {
+draw_console :: proc(u: ^ui.Ui, feed: ^Feed, dim, typing: bool, scroll: int, top := f32(1)) {
 	lines: []Console_Line
 	if typing {
 		all := sa.slice(&feed.scrollback)
@@ -103,7 +103,24 @@ draw_console :: proc(u: ^ui.Ui, feed: ^Feed, dim, typing: bool, scroll: int) {
 		text := utils.short_string_text(&line.text)
 		font := SMALLEST_FONT if text_width(u, unmarked(text), SMALL_FONT) > u.width - 10 else SMALL_FONT
 		alpha := 60 if dim else 255
-		write_marked(u, text, {5, 1 + f32(i) * console_row(u)}, font, with_alpha(line.color, alpha), with_alpha(feed.var_color, alpha))
+		write_marked(u, text, {5, top + f32(i) * console_row(u)}, font, with_alpha(line.color, alpha), with_alpha(feed.var_color, alpha))
+	}
+}
+
+// The console's latest lines at a chosen place, over the SSF3 overlay's map: each on a
+// dark plate so it reads, at most `rows` of them, no wider than `max_width`.
+draw_console_over :: proc(u: ^ui.Ui, feed: ^Feed, x, y, max_width: f32, rows: int, dim: bool) {
+	all := sa.slice(&feed.console)
+	lines := all[len(all) - min(len(all), max(feed.console_length, 0)):]
+	if rows > 0 && len(lines) > rows do lines = lines[len(lines) - rows:]
+	row := console_row(u)
+	for &line, i in lines {
+		text := utils.short_string_text(&line.text)
+		font := SMALLEST_FONT if text_width(u, unmarked(text), SMALL_FONT) > max_width else SMALL_FONT
+		w := text_width(u, unmarked(text), font)
+		alpha := 70 if dim else 255
+		ui.rrect(u, x - 4, y + f32(i) * row - 2, w + 8, row + 3, 3, {6, 8, 14, 178})
+		write_marked(u, text, {x, y + f32(i) * row}, font, with_alpha(line.color, alpha), with_alpha(feed.var_color, alpha))
 	}
 }
 

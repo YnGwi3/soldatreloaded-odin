@@ -9,8 +9,8 @@ import "../../../core/utils"
 // the truth (Msg_Gather_Party and Msg_Gather_State); this turns those two into what the
 // three buttons and the party panel offer:
 //
-//   FIND PUBLIC GATHER  solo, or a Friends party's leader, queues for the public gather.
-//   PLAY WITH FRIENDS   starts a Friends party (max 3, kept on one team).
+//   JOIN PUBLIC GATHER  solo, or a Friends party's leader, queues for the public gather.
+//   JOIN FRIEND QUEUE   starts a Friends party (max 3, kept on one team).
 //   CLAN GATHER         starts a clan party, or a full clan party enters the clan queue.
 //
 // It is shared by the Gather page (menu) and the in-match queue panel (match) so both
@@ -65,6 +65,33 @@ Gather_Party_UI :: struct {
 @(private = "file")
 party_size_text :: proc(size: int) -> string {
 	return fmt.tprintf("%d player%s", size, "" if size == 1 else "s")
+}
+
+// How the public gather queue stands, in one line: how many of the six places are
+// taken, how many are left, and whether this player (or their party) is in it.
+Public_Queue_State :: enum {
+	Empty,       // nobody waiting
+	Waiting,     // others waiting, this player not in it
+	In,          // this player (or their party) is in the queue
+	Closed,      // a gather is under way
+	Clan_Waiting, // a clan party is waiting; the public queue is closed until it fights
+}
+
+gather_public_queue_line :: proc(state: ^network.Msg_Gather_State, pui: ^Gather_Party_UI) -> (text: string, kind: Public_Queue_State) {
+	count := int(state.queue_count)
+	left := max(6 - count, 0)
+	switch {
+	case pui.clan_queued || state.queue_kind == .Clan && state.queue_count > 0:
+		return "PUBLIC GATHER QUEUE · closed while a clan party waits", .Clan_Waiting
+	case !pui.actions_open || state.phase != .Idle:
+		return "PUBLIC GATHER QUEUE · gather under way", .Closed
+	case pui.public_queued:
+		return fmt.tprintf("PUBLIC GATHER QUEUE %d/6 · %d left · you're in", count, left), .In
+	case count > 0:
+		return fmt.tprintf("PUBLIC GATHER QUEUE %d/6 · %d left", count, left), .Waiting
+	case:
+		return "PUBLIC GATHER QUEUE 0/6 · 6 left", .Empty
+	}
 }
 
 gather_party_ui :: proc(
@@ -125,24 +152,7 @@ gather_party_ui :: proc(
 	if ui.waiting_size == 0 && state.queue_kind == .Clan do ui.waiting_size = public_count
 
 	// The queue status.
-	switch {
-	case !ui.actions_open:
-		ui.public_status = "Public gather queue: closed while the gather is under way."
-	case ui.clan_queued:
-		ui.public_status = "Public gather queue: closed while a clan party waits."
-	case ui.public_queued:
-		if ui.in_party {
-			ui.public_status = fmt.tprintf("Public gather queue: %d/6 players — your party is in.", public_count)
-		} else {
-			ui.public_status = fmt.tprintf("Public gather queue: %d/6 players — you are in.", public_count)
-		}
-	case state.queue_kind == .Clan && state.queue_count > 0:
-		ui.public_status = "Public gather queue: closed while a clan party waits."
-	case public_count > 0:
-		ui.public_status = fmt.tprintf("Public gather queue: %d/6 players waiting.", public_count)
-	case:
-		ui.public_status = "Public gather queue: empty — six players start a gather."
-	}
+	ui.public_status, _ = gather_public_queue_line(state, &ui)
 
 	if ui.clan_waiting {
 		name := ui.waiting_clan
@@ -154,7 +164,7 @@ gather_party_ui :: proc(
 			else do ui.clan_note = "Waiting in the clan queue for another clan."
 		case ui.in_party && ui.kind == .Clan:
 			if name != "" do ui.clan_note = fmt.tprintf("CLAN GATHER fights the waiting clan: %s%s.", name, suffix)
-			else do ui.clan_note = "A clan party is waiting — enter CLAN GATHER to fight."
+			else do ui.clan_note = "A clan party is waiting · enter CLAN GATHER to fight."
 		case:
 			if name != "" do ui.clan_note = fmt.tprintf("Clan waiting: %s%s.", name, suffix)
 			else do ui.clan_note = "A clan party is waiting in the clan queue."
@@ -166,55 +176,55 @@ gather_party_ui :: proc(
 		ui.leave_party_enabled = false
 	} else {
 		// -------------------------------------------------------------------------
-		// The first button: FIND PUBLIC GATHER, or LEAVE QUEUE when this player may
+		// The first button: JOIN PUBLIC GATHER, or LEAVE QUEUE when this player may
 		// unqueue (a solo player, or a party's leader). Members cannot unqueue.
 		if ui.queued && (ui.is_leader || !ui.in_party) {
 			ui.queue_leave = true
 			ui.queue_enabled = true
 		} else if !signed_in && !ui.in_party {
-			ui.queue_note = "FIND PUBLIC GATHER: sign in on the Gather page to queue."
+			ui.queue_note = "JOIN PUBLIC GATHER: sign in on the Gather page to queue."
 		} else if ui.queued {
-			ui.queue_note = "FIND PUBLIC GATHER: only the party leader can unqueue."
+			ui.queue_note = "JOIN PUBLIC GATHER: only the party leader can unqueue."
 		} else if ui.in_party {
 			switch ui.kind {
 			case .Clan:
-				ui.queue_note = "FIND PUBLIC GATHER: clan parties use CLAN GATHER, not the public queue."
+				ui.queue_note = "JOIN PUBLIC GATHER: clan parties use CLAN GATHER, not the public queue."
 			case .Friends:
 				if !ui.is_leader {
-					ui.queue_note = "FIND PUBLIC GATHER: only the party leader can start the public queue."
+					ui.queue_note = "JOIN PUBLIC GATHER: only the party leader can start the public queue."
 				} else if ui.clan_waiting {
-					ui.queue_note = "FIND PUBLIC GATHER: a clan party is waiting; the public queue is closed until it fights."
+					ui.queue_note = "JOIN PUBLIC GATHER: a clan party is waiting; the public queue is closed until it fights."
 				} else if int(state.queue_count) + ui.member_count > network.GATHER_ROSTER_MAX {
-					ui.queue_note = "FIND PUBLIC GATHER: the public queue doesn't have room for your whole party."
+					ui.queue_note = "JOIN PUBLIC GATHER: the public queue doesn't have room for your whole party."
 				} else if !state.queue_eligible {
-					ui.queue_note = "FIND PUBLIC GATHER: you can't start the public queue right now."
+					ui.queue_note = "JOIN PUBLIC GATHER: you can't start the public queue right now."
 				} else {
 					ui.queue_enabled = true
 				}
 			case .None:
 			}
 		} else if ui.clan_waiting {
-			ui.queue_note = "FIND PUBLIC GATHER: a clan party is waiting; the public queue is closed until it fights."
+			ui.queue_note = "JOIN PUBLIC GATHER: a clan party is waiting; the public queue is closed until it fights."
 		} else if !state.queue_eligible {
-			ui.queue_note = "FIND PUBLIC GATHER: you can't join the public queue right now."
+			ui.queue_note = "JOIN PUBLIC GATHER: you can't join the public queue right now."
 		} else {
 			ui.queue_enabled = true
 		}
 
 		// -------------------------------------------------------------------------
-		// PLAY WITH FRIENDS: start a Friends party, or show it while in one.
+		// JOIN FRIEND QUEUE: start a Friends party, or show it while in one.
 		if ui.in_party {
 			if ui.kind == .Friends {
-				ui.friends_note = "PLAY WITH FRIENDS: you are already in a Friends party."
+				ui.friends_note = "JOIN FRIEND QUEUE: you are already in a Friends party."
 			} else {
-				ui.friends_note = "PLAY WITH FRIENDS: leave your clan party first."
+				ui.friends_note = "JOIN FRIEND QUEUE: leave your clan party first."
 			}
 		} else if ui.queued {
-			ui.friends_note = "PLAY WITH FRIENDS: leave the public queue before starting a Friends party."
+			ui.friends_note = "JOIN FRIEND QUEUE: leave the public queue before starting a Friends party."
 		} else if !signed_in {
-			ui.friends_note = "PLAY WITH FRIENDS: sign in on the Gather page to play with friends."
+			ui.friends_note = "JOIN FRIEND QUEUE: sign in on the Gather page to play with friends."
 		} else if !state.can_friend_queue {
-			ui.friends_note = "PLAY WITH FRIENDS: add friends on the website to play with friends."
+			ui.friends_note = "JOIN FRIEND QUEUE: add friends on the website to play with friends."
 		} else {
 			ui.friends_enabled = true
 		}
@@ -262,11 +272,11 @@ gather_party_ui :: proc(
 		case ui.clan_queued:
 			ui.queued_note = "In the clan queue. Only the leader can unqueue."
 		case ui.public_queued && ui.is_leader:
-			ui.queued_note = "Queued for the public gather — LEAVE QUEUE unqueues; party stays formed."
+			ui.queued_note = "Queued for the public gather · LEAVE QUEUE unqueues; party stays formed."
 		case ui.public_queued:
-			ui.queued_note = "Queued for the public gather — the leader can unqueue."
+			ui.queued_note = "Queued for the public gather · the leader can unqueue."
 		case ui.kind == .Friends && ui.is_leader:
-			ui.queued_note = "Not queued yet. FIND PUBLIC GATHER queues the whole party."
+			ui.queued_note = "Not queued yet. JOIN PUBLIC GATHER queues the whole party."
 		case ui.kind == .Friends:
 			ui.queued_note = "Not queued yet. The leader starts the public queue."
 		case ui.is_leader && ui.member_count >= network.GATHER_PARTY_MAX:
@@ -335,4 +345,21 @@ gather_party_ui :: proc(
 		}
 	}
 	return
+}
+
+// The auto-queue FIND GATHER asked for: join the public gather queue as soon as the line
+// is live and the gather state is known, waiting out a connection or a gather that is
+// under way, and stopping once queued, signed out or disconnected. True while it is
+// still pending; the caller clears its pending flag on false.
+gather_auto_queue_step :: proc(n: ^Line) -> (pending: bool) {
+	if n == nil || n.hello.token.length == 0 do return false
+	if !line_live(n) do return n.state == .Connecting || n.state == .Joining
+	if !n.gather_known do return true
+	state := &n.gather
+	pui := gather_party_ui(state, &n.gather_party, n.gather_party_known, u8(n.slot), true)
+	if pui.queued do return false
+	if state.phase != .Idle do return true // the queue opens when the gather finishes
+	if !pui.queue_enabled do return true // e.g. a clan party is waiting; try again when it opens
+	if line_gather_action(n, .Join_Queue) do return false
+	return true
 }

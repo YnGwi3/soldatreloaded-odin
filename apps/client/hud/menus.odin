@@ -26,6 +26,15 @@ Menu :: enum {
 	Map,  // and a map to vote for, by the arrows through the server's list
 }
 
+// What the escape menu's extra "leave the mini-game" row would leave, if anything: the
+// waiting-room deathmatch, or SSF3 (a forfeit while a round is on).
+Minigame_Leave :: enum {
+	None,
+	Deathmatch,
+	SSF3,
+	SSF3_Forfeit,
+}
+
 Menus :: struct {
 	open:         bit_set[Menu],
 	weapons_back: bool,   // the weapons menu was open as the escape menu opened, and comes back as it closes
@@ -33,6 +42,7 @@ Menus :: struct {
 	width:        f32,    // the view's width, in units
 	by:           f32,    // how much bigger than laid out the menus are drawn, as the HUD's parts (zoom.odin); 0 or 1 scaled
 	online:       bool,   // on a server: the windows and spectating are offered
+	minigame_leave: Minigame_Leave, // what "leave the mini-game" leaves now, if it is offered
 	// what the windows page through, as the match keeps it: who is on (the kick window
 	// passes over empty slots, as GameMenus.pas does), which is me (whom it will not
 	// kick), and how many maps the server offers (0 before it has said)
@@ -55,6 +65,7 @@ Menu_Action :: union {
 	Kick_Player,
 	Vote_Map,
 	Open_Settings,
+	Leave_Minigame,
 	Menu_Changed,
 }
 
@@ -72,6 +83,12 @@ Pick_Secondary :: struct {
 
 // The boots: the match toggles the gear, jets to a rope and back.
 Pick_Gear :: struct {}
+
+// Leave the mini-game the player is in: the waiting-room deathmatch, or SSF3 (a forfeit
+// while a round is being fought).
+Leave_Minigame :: struct {
+	kind: Minigame_Leave,
+}
 
 Pick_Team :: struct {
 	team: res.Team,
@@ -100,6 +117,7 @@ Escape_Choice :: enum {
 	Kick,       // online: the kick window
 	Change_Team,
 	Settings,   // the settings, over the game
+	Leave_Minigame, // the waiting-room deathmatch or SSF3, when in one
 }
 
 // The windows' buttons, by their order.
@@ -110,7 +128,7 @@ Window_Button :: enum {
 	Ban,    // the kick window's, never offered, as the original's
 }
 
-ESCAPE_SIZE :: [2]f32{300, 200}
+ESCAPE_SIZE :: [2]f32{300, 236} // six rows (the last only when in a mini-game) and the footer
 WINDOW_BOX :: rl.Rectangle{125, 355, 370, 90}
 PRIMARIES :: 10 // the weapons menu's first buttons; the secondaries follow
 SECONDARIES :: 5 // USSOCOM, knife, chainsaw, LAW and the shuriken
@@ -285,6 +303,9 @@ choose :: proc(menus: ^Menus, menu: Menu, button: int) -> Menu_Action {
 		case .Settings:
 			menus_close_all(menus)
 			return Open_Settings{}
+		case .Leave_Minigame:
+			menus_close_all(menus)
+			return Leave_Minigame{menus.minigame_leave}
 		}
 	case .Team:
 		menus_show(menus, .Team, false)
@@ -337,8 +358,30 @@ escape_offered :: proc(menus: ^Menus, choice: Escape_Choice) -> bool {
 	switch choice {
 	case .Leave, .Change_Team, .Settings: return true
 	case .Change_Map, .Kick:   return menus.online
+	case .Leave_Minigame:      return menus.minigame_leave != .None
 	}
 	return false
+}
+
+// What an escape menu row says: the fixed choices' captions, and the dynamic last row's,
+// from what there is to leave.
+@(private = "package")
+escape_caption :: proc(menus: ^Menus, choice: Escape_Choice) -> string {
+	switch choice {
+	case .Leave:       return "1 Exit to menu"
+	case .Change_Map:  return "2 Change map"
+	case .Kick:        return "3 Kick player"
+	case .Change_Team: return "4 Change team"
+	case .Settings:    return "5 Settings"
+	case .Leave_Minigame:
+		switch menus.minigame_leave {
+		case .Deathmatch:   return "6 Leave deathmatch"
+		case .SSF3:         return "6 Leave SSF3"
+		case .SSF3_Forfeit: return "6 Leave SSF3 (forfeit)"
+		case .None:
+		}
+	}
+	return ""
 }
 
 // Alpha and bravo, and online spectating: charlie and delta are a four-team game's.

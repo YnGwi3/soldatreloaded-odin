@@ -10,7 +10,7 @@ import "../utils"
 // sent over and over, unreliably, a lost one replaced by the next; news goes once, in
 // order. The two streams' messages are stream.odin's.
 
-VERSION :: 22 // of the wire: a client of another can't join
+VERSION :: 23 // of the wire: a client of another can't join
 DEFAULT_PORT :: 23073
 
 Name :: utils.Short_String(24)     // a player's
@@ -752,6 +752,8 @@ SSF3_Fighter_State :: enum u8 {
 	Block,
 	Hit,
 	KO,
+	Roll,   // a Soldat roll: crouch while moving on the ground
+	Cannon, // an airborne cannonball burst, no jet
 }
 
 SSF3_Attack :: enum u8 {
@@ -759,6 +761,7 @@ SSF3_Attack :: enum u8 {
 	Light,
 	Heavy,
 	Special,
+	Secondary, // the fighter's second power, on a cooldown
 }
 
 SSF3_Action_Kind :: enum u8 {
@@ -847,6 +850,8 @@ SSF3_Fighter_Frame :: struct {
 	hitstun:     u16,
 	blocking:    bool,
 	combo:       u8,
+	secondary_cd: u16, // ticks until the secondary power is ready; 0 ready
+	inverse:     bool, // the last cannonball landed facing forward (inverse bonus)
 }
 
 SSF3_Projectile_Frame :: struct {
@@ -881,6 +886,8 @@ msg_ssf3_frame :: proc(b: ^Buffer, m: ^Msg_SSF3_Frame) {
 		net_u16(b, &f.hitstun)
 		net_bool(b, &f.blocking)
 		net_u8(b, &f.combo)
+		net_u16(b, &f.secondary_cd)
+		net_bool(b, &f.inverse)
 	}
 	for &p in m.projectiles {
 		net_bool(b, &p.active)
@@ -898,6 +905,7 @@ SSF3_INPUT_DOWN :: u8(1 << 3)
 SSF3_INPUT_LIGHT :: u8(1 << 4)
 SSF3_INPUT_HEAVY :: u8(1 << 5)
 SSF3_INPUT_BLOCK :: u8(1 << 6)
+SSF3_INPUT_SECONDARY :: u8(1 << 7)
 
 Msg_SSF3_Input :: struct {
 	dir:     u8, // left/right/up/down bits

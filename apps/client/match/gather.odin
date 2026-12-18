@@ -28,10 +28,14 @@ GATHER_VIEW_Y :: f32(480)
 
 GATHER_BLUE :: rl.Color{84, 150, 255, 255}
 
-GATHER_DM_BUTTON_W :: 136
-
-SSF3_QUEUE_BTN_W :: f32(150)
-SSF3_QUEUE_CHIP_H :: f32(28)
+// The compact mini-game bar over an active deathmatch: its full width, its four buttons'
+// widths and the panel's header button that hides the queue panel again.
+GATHER_DM_BAR_Y :: f32(8)
+GATHER_DM_BAR_H :: f32(72)
+GATHER_DM_BAR_W_MAX :: f32(540)
+GATHER_DM_BAR_GAP :: f32(6)
+GATHER_DM_BAR_BTN_W :: [4]f32{134, 150, 86, 102}
+GATHER_DM_HIDE_W :: f32(96)
 
 HONOUR_MODE_HONOUR_W :: f32(112)
 HONOUR_MODE_DISHONOUR_W :: f32(132)
@@ -153,289 +157,140 @@ gather_text_mid_fit :: proc(u: ^ui.Ui, style: ui.Style, text: string, cx, y, wid
 }
 
 // ---------------------------------------------------------------------------------
-// Geometry, shared by drawing and clicks (all in HUD units). The queue panel changes
-// height with what it has to show (party members, candidates, an invitation), so its
-// layout is built once from the same state, party and party view the drawing uses; the
-// clicks only read the boxes from it.
+// Geometry, shared by drawing and clicks (all in HUD units): a box the mini-game bar
+// and the invitation bar lay their buttons out in.
 
 Gather_Queue_Box :: struct {
 	x, y, w, h: f32,
 }
 
-GATHER_QUEUE_Y :: f32(56)
-GATHER_QUEUE_LINE_H :: f32(16)
-GATHER_QUEUE_NOTE_H :: f32(15)
-GATHER_QUEUE_ROW_H :: f32(18)
-GATHER_QUEUE_CAND_H :: f32(24)
-GATHER_QUEUE_BTN_H :: f32(26)
-GATHER_QUEUE_BTN_GAP :: f32(6)
-GATHER_QUEUE_BTN_W :: [3]f32{146, 142, 108}
-GATHER_QUEUE_INVITE_W :: f32(66)
-GATHER_QUEUE_LEAVE_W :: f32(120)
-
-Gather_Queue_Layout :: struct {
-	x, y, w, h:       f32,
-	inner_x, inner_w: f32,
-	title_y:          f32,
-	status_texts:     [4]string,
-	status_colors:    [4]rl.Color,
-	status_count:     int,
-	status_y:         f32,
-	button_y:         f32,
-	button_rect:      [3]Gather_Queue_Box,
-	button_caption:   [3]string,
-	button_action:    [3]net.Gather_Action,
-	button_enabled:   [3]bool,
-	note_texts:       [3]string,
-	note_count:       int,
-	note_y:           f32,
-	has_invite:       bool,
-	invite_title:     string,
-	invite_note:      string,
-	invite_y:         f32,
-	invite_note_y:    f32,
-	accept_rect:      Gather_Queue_Box,
-	decline_rect:     Gather_Queue_Box,
-	accept_enabled:   bool,
-	has_party:        bool,
-	party_title:      string,
-	party_title_y:    f32,
-	members_y:        f32,
-	member_count:     int,
-	queued_note:      string,
-	queued_note_y:    f32,
-	candidates_title: string,
-	candidates_title_y: f32,
-	candidate_count:  int,
-	candidate_name_x: [net.GATHER_PARTY_CANDIDATES_MAX]f32,
-	candidate_name_y: [net.GATHER_PARTY_CANDIDATES_MAX]f32,
-	candidate_button: [net.GATHER_PARTY_CANDIDATES_MAX]Gather_Queue_Box,
-	candidate_note:   string,
-	candidate_note_y: f32,
-	leave_party_enabled: bool,
-	leave_party_note:    string,
-	leave_party_y:       f32,
-	leave_party_rect:    Gather_Queue_Box,
-	hint:             string,
-	hint_y:           f32,
-	// SSF3, above the deathmatch: the four-fighter picker and JOIN SSF3.
-	ssf3_rule_y:      f32,
-	ssf3_title_y:     f32,
-	ssf3_status:      string,
-	ssf3_status_color: rl.Color,
-	ssf3_chips:       [net.SSF3_FIGHTER_COUNT]Gather_Queue_Box,
-	ssf3_row_y:       f32,
-	ssf3_hint:        string,
-	ssf3_button:      Gather_Queue_Box,
-	ssf3_button_caption: string,
-	ssf3_button_enabled: bool,
-	ssf3_picker_enabled: bool,
-	ssf3_selected:    net.SSF3_Fighter,
-	ssf3_note:        string,
-	ssf3_note_y:      f32,
-	rule_y:           f32,
-	dm_y:             f32,
-	dm_text:          string,
-	dm_button:        Gather_Queue_Box,
+// The mini-game bar's controls, by what they do.
+Gather_Bar_Action :: enum {
+	Join_Queue,
+	Leave_Queue,
+	Join_Deathmatch,
+	Leave_Deathmatch,
+	Join_SSF3,
+	Gather_Menu,
 }
 
-gather_queue_layout :: proc(
-	state: ^net.Msg_Gather_State,
-	party: ^net.Msg_Gather_Party,
-	party_known: bool,
-	pui: online.Gather_Party_UI,
-	view_w: f32,
-	ssf3: ^net.Msg_SSF3_State,
-	ssf3_known: bool,
-	my_slot: u8,
-	signed_in: bool,
-) -> (l: Gather_Queue_Layout) {
-	l.w = clamp(view_w - 140, 440, 500)
-	l.x = (view_w - l.w) / 2
-	l.y = GATHER_QUEUE_Y
-	l.inner_x, l.inner_w = l.x + 14, l.w - 28
-	cur := l.y + 10
-	l.title_y = cur
-	cur += 20
+Gather_Bar_Kind :: enum {
+	Waiting,    // the idle waiting room, neither mini-game on
+	Deathmatch, // a deathmatch round under way
+}
 
-	// What the queue and the waiting clan are doing.
-	l.status_y = cur
-	if pui.public_status != "" {
-		l.status_texts[l.status_count] = pui.public_status
-		l.status_colors[l.status_count] = ui.ACCENT if pui.public_queued || pui.clan_queued else ui.TEXT
-		l.status_count += 1
-	}
-	if pui.clan_note != "" {
-		l.status_texts[l.status_count] = pui.clan_note
-		l.status_colors[l.status_count] = ui.ACCENT if pui.clan_queued else ui.WARN
-		l.status_count += 1
-	}
-	if pui.actions_note != "" {
-		l.status_texts[l.status_count] = pui.actions_note
-		l.status_colors[l.status_count] = ui.WARN
-		l.status_count += 1
-	}
-	cur += f32(l.status_count) * GATHER_QUEUE_LINE_H + 6
+// The compact mini-game bar over the waiting room and the running deathmatch: the public
+// gather queue's state, the mini-game's status, and direct controls. The SSF3 overlay
+// draws its own strip and picker in its place.
+Gather_Bar :: struct {
+	kind:         Gather_Bar_Kind,
+	x, y, w, h:   f32,
+	title:        string,
+	queue_text:   string,
+	queue_color:  rl.Color,
+	note:         string,
+	button_count: int,
+	button:       [4]Gather_Queue_Box,
+	caption:      [4]string,
+	enabled:      [4]bool,
+	primary:      [4]bool,
+	action:       [4]Gather_Bar_Action,
+}
 
-	// The three buttons.
-	l.button_y = cur
-	btn_w := GATHER_QUEUE_BTN_W
-	bx := l.inner_x + (l.inner_w - (btn_w[0] + btn_w[1] + btn_w[2] + GATHER_QUEUE_BTN_GAP * 2)) / 2
-	if bx < l.inner_x do bx = l.inner_x
-	for i in 0 ..< 3 {
-		l.button_rect[i] = {bx, cur, btn_w[i], GATHER_QUEUE_BTN_H}
-		bx += btn_w[i] + GATHER_QUEUE_BTN_GAP
-	}
-	l.button_caption[0] = "LEAVE QUEUE" if pui.queue_leave else "FIND PUBLIC GATHER"
-	l.button_caption[1] = "PLAY WITH FRIENDS"
-	l.button_caption[2] = "CLAN GATHER"
-	l.button_enabled = {pui.queue_enabled, pui.friends_enabled, pui.clan_enabled}
-	l.button_action = {.Leave_Queue if pui.queue_leave else .Join_Queue, .Start_Friend_Party, .Join_Clan_Queue}
-	cur += GATHER_QUEUE_BTN_H
+gather_bar_layout :: proc(match: ^Match, state: ^net.Msg_Gather_State, pui_in: online.Gather_Party_UI, view_w: f32) -> (bar: Gather_Bar) {
+	pui := pui_in
+	bar.kind = .Deathmatch if gather_dm_active(match) else .Waiting
+	bar.w = min(view_w - 24, GATHER_DM_BAR_W_MAX)
+	bar.x = (view_w - bar.w) / 2
+	bar.y = GATHER_DM_BAR_Y
+	bar.h = GATHER_DM_BAR_H
+	qtext, qkind := online.gather_public_queue_line(state, &pui)
+	bar.queue_text = qtext
+	bar.queue_color = ui.ACCENT if qkind == .In else ui.TEXT if qkind == .Waiting else ui.MUTED
 
-	// Why a button can't be pressed, when the waiting room is open.
-	if pui.actions_open {
-		l.note_y = cur + 5
-		if pui.queue_note != "" {
-			l.note_texts[l.note_count] = pui.queue_note
-			l.note_count += 1
-		}
-		if pui.friends_note != "" {
-			l.note_texts[l.note_count] = pui.friends_note
-			l.note_count += 1
-		}
-		if pui.clan_action_note != "" {
-			l.note_texts[l.note_count] = pui.clan_action_note
-			l.note_count += 1
-		}
-		cur = l.note_y + f32(l.note_count) * GATHER_QUEUE_NOTE_H
-	}
-
-	// An invitation to this player.
-	if pui.has_invite {
-		cur += 8
-		l.has_invite = true
-		l.invite_y = cur
-		l.invite_title = pui.invite_title
-		cur += GATHER_QUEUE_LINE_H
-		if pui.accept_note != "" {
-			l.invite_note = pui.accept_note
-			l.invite_note_y = cur
-			cur += 14
-		}
-		l.accept_enabled = pui.accept_enabled
-		l.accept_rect = {l.inner_x, cur + 2, 104, 24}
-		l.decline_rect = {l.inner_x + 112, cur + 2, 108, 24}
-		cur += 26
-	}
-
-	// This player's party: kind, leader, members, queue state, candidates and the way
-	// out. Candidates sit in two columns so even eight fit in the panel.
-	if pui.in_party {
-		cur += 8
-		l.has_party = true
-		l.party_title = fmt.tprintf("%s PARTY · %d/%d", "FRIENDS" if pui.kind == .Friends else "CLAN", pui.member_count, net.GATHER_PARTY_MAX)
-		l.party_title_y = cur
-		cur += 16
-		l.members_y = cur
-		l.member_count = pui.member_count
-		cur += f32(l.member_count) * GATHER_QUEUE_ROW_H
-		l.queued_note = pui.queued_note
-		l.queued_note_y = cur
-		if pui.queued_note != "" do cur += GATHER_QUEUE_LINE_H
-		if pui.show_candidates && party_known {
-			cur += 4
-			l.candidates_title = pui.candidates_title
-			l.candidates_title_y = cur
-			cur += 14
-			count := int(party.candidate_count)
-			if count > net.GATHER_PARTY_CANDIDATES_MAX do count = net.GATHER_PARTY_CANDIDATES_MAX
-			l.candidate_count = count
-			col_gap := f32(8)
-			col_w := (l.inner_w - col_gap) / 2
-			for i in 0 ..< count {
-				col := i %% 2
-				row := i / 2
-				cx := l.inner_x + f32(col) * (col_w + col_gap)
-				cy := cur + f32(row) * GATHER_QUEUE_CAND_H
-				l.candidate_name_x[i] = cx
-				l.candidate_name_y[i] = cy
-				l.candidate_button[i] = {cx + col_w - GATHER_QUEUE_INVITE_W, cy + 1, GATHER_QUEUE_INVITE_W, 22}
-			}
-			cur += f32((count + 1) / 2) * GATHER_QUEUE_CAND_H
-		} else if pui.candidate_note != "" {
-			cur += 4
-			l.candidate_note = pui.candidate_note
-			l.candidate_note_y = cur
-			cur += 14
-		}
-		cur += 4
-		l.leave_party_enabled = pui.leave_party_enabled
-		l.leave_party_note = pui.leave_party_note
-		l.leave_party_y = cur
-		l.leave_party_rect = {l.inner_x, cur + 1, GATHER_QUEUE_LEAVE_W, 22}
-		cur += 28
-	}
-
-	// A first-timer's word on what the two party buttons are, while there is no party
-	// panel to say it.
-	if !pui.in_party {
-		cur += 6
-		l.hint = "Friends parties stay on one team (max 3) · CLAN GATHER is clan-vs-clan 3v3."
-		l.hint_y = cur
-		cur += 14
-	}
-
-	// SSF3, above the waiting-room deathmatch: the 1v1 fighting minigame, its four
-	// fighters and JOIN SSF3. While SSF3 runs the full overlay replaces this panel; here
-	// it is the way in, above JOIN DEATHMATCH as on the Gather page.
-	cur += 5
-	l.ssf3_rule_y = cur
-	cur += 7
-	l.ssf3_title_y = cur
-	if ssf3_known {
-		l.ssf3_status = online.ssf3_status(ssf3, false, nil)
-		l.ssf3_status_color = ui.ACCENT if ssf3.active else ui.MUTED
+	signed_in := match.line.hello.token.length > 0
+	can_ssf3, _ := online.ssf3_can_join(&match.line.ssf3, match.line.ssf3_known, u8(match.me), signed_in)
+	if bar.kind == .Deathmatch {
+		map_name := gather_map_title(utils.short_string_text(&state.dm_map))
+		if map_name == "" do map_name = gather_map_title(utils.short_string_text(&match.line.map_name))
+		title := "MINI-GAME  ·  DEATHMATCH"
+		if map_name != "" do title = fmt.tprintf("%s  ·  %s", title, map_name)
+		bar.title = fmt.tprintf("%s  ·  %d PLAYER%s", title, int(state.dm_count), "" if state.dm_count == 1 else "S")
+		bar.note = "Mini-game while the queue fills · free-for-all 2+ players · gather at 6 ends it · Esc > Settings > Gather"
+		bar.button_count = 4
+		bar.caption[0] = "LEAVE DEATHMATCH" if state.dm_joined else "JOIN DEATHMATCH"
+		bar.enabled[0] = true
+		bar.primary[0] = !state.dm_joined
+		bar.action[0] = .Leave_Deathmatch if state.dm_joined else .Join_Deathmatch
+		bar.caption[1] = "LEAVE QUEUE" if pui.queue_leave else "JOIN PUBLIC GATHER"
+		bar.enabled[1] = pui.queue_enabled
+		bar.primary[1] = pui.queue_enabled && !pui.queue_leave
+		bar.action[1] = .Leave_Queue if pui.queue_leave else .Join_Queue
+		bar.caption[2] = "JOIN SSF3"
+		bar.enabled[2] = can_ssf3
+		bar.primary[2] = can_ssf3
+		bar.action[2] = .Join_SSF3
+		bar.caption[3] = "GATHER MENU"
+		bar.enabled[3] = true
+		bar.primary[3] = false
+		bar.action[3] = .Gather_Menu
 	} else {
-		l.ssf3_status = "Waiting for the SSF3 state..."
-		l.ssf3_status_color = ui.MUTED
+		bar.title = "MINI-GAME  ·  WAITING ROOM"
+		bar.note = "Mini-games while the queue fills · DM 2+ players · SSF3 1v1 · gather at 6 ends them · Esc > Settings > Gather"
+		bar.button_count = 3
+		bar.caption[0] = "JOIN DEATHMATCH"
+		bar.enabled[0] = true
+		bar.primary[0] = true
+		bar.action[0] = .Join_Deathmatch
+		bar.caption[1] = "JOIN SSF3"
+		bar.enabled[1] = can_ssf3
+		bar.primary[1] = can_ssf3
+		bar.action[1] = .Join_SSF3
+		bar.caption[2] = "GATHER MENU"
+		bar.enabled[2] = true
+		bar.primary[2] = false
+		bar.action[2] = .Gather_Menu
 	}
-	cur += 15
-	chip_gap := f32(6)
-	chip_w := (l.inner_w - chip_gap * 3) / 4
-	for i in 0 ..< net.SSF3_FIGHTER_COUNT {
-		l.ssf3_chips[i] = {l.inner_x + f32(i) * (chip_w + chip_gap), cur + 1, chip_w, SSF3_QUEUE_CHIP_H}
+	widths: [4]f32
+	switch bar.kind {
+	case .Deathmatch: widths = {134, 150, 86, 102}
+	case .Waiting:    widths = {150, 96, 112, 0}
 	}
-	cur += SSF3_QUEUE_CHIP_H + 4
-	l.ssf3_row_y = cur
-	l.ssf3_selected = online.ssf3_selected_fighter(ssf3, ssf3_known, my_slot)
-	sel_info := online.ssf3_fighter_info(l.ssf3_selected)
-	l.ssf3_hint = fmt.tprintf("%s: %s — %s", sel_info.name, sel_info.special, sel_info.hint)
-	can_join, join_note := online.ssf3_can_join(ssf3, ssf3_known, my_slot, signed_in)
-	l.ssf3_button_enabled = can_join
-	l.ssf3_picker_enabled = online.ssf3_can_select(ssf3, ssf3_known, my_slot)
-	l.ssf3_button_caption = "JOIN SSF3"
-	l.ssf3_button = {l.x + l.w - 14 - SSF3_QUEUE_BTN_W, cur, SSF3_QUEUE_BTN_W, 24}
-	cur += 24
-	if !l.ssf3_button_enabled && join_note != "" {
-		l.ssf3_note = join_note
-		l.ssf3_note_y = cur + 2
-		cur += 13
+	total := GATHER_DM_BAR_GAP * f32(bar.button_count - 1)
+	for i in 0 ..< bar.button_count do total += widths[i]
+	bx := bar.x + (bar.w - total) / 2
+	for i in 0 ..< bar.button_count {
+		bar.button[i] = {bx, bar.y + 40, widths[i], 24}
+		bx += widths[i] + GATHER_DM_BAR_GAP
 	}
-
-	// The waiting-room deathmatch, below SSF3.
-	cur += 4
-	l.rule_y = cur
-	l.dm_y = cur + 8
-	l.dm_text = gather_dm_status(state)
-	l.dm_button = {l.x + l.w - 14 - GATHER_DM_BUTTON_W, l.dm_y, GATHER_DM_BUTTON_W, 24}
-	l.h = l.dm_y + 24 + 12 - l.y
 	return
+}
+
+// Whether the mini-game bar is on screen for this match: the gather is idle (waiting room
+// or deathmatch) and the SSF3 overlay has not taken the screen.
+gather_bar_shown :: proc(match: ^Match) -> bool {
+	if match.mode != .Online || match.line == nil || !match.line.gather_known do return false
+	if match.line.gather.phase != .Idle || ssf3_overlay_active(match) do return false
+	return true
+}
+
+// Where the HUD's chat console starts while the mini-game bar is up: below the bar and
+// below an invitation bar when one is shown, so the bar never covers chat.
+gather_bar_chat_top :: proc(match: ^Match) -> f32 {
+	if !gather_bar_shown(match) do return 1
+	if .Escape in match.hud.menus.open do return 1
+	top := GATHER_DM_BAR_Y + GATHER_DM_BAR_H + 6
+	if match.line.gather_party_known && match.line.gather_party.invite_count > 0 {
+		pui := online.gather_party_ui(&match.line.gather, &match.line.gather_party, true, u8(match.me), match.line.hello.token.length > 0)
+		il := gather_dm_invite_layout(match.camera.view.x, pui, GATHER_DM_BAR_Y + GATHER_DM_BAR_H + 4)
+		if il.w > 0 do return il.y + il.h + 6
+	}
+	return top
 }
 
 // While a deathmatch round is under way the queue panel is put away, but a party
 // invitation can still come (the waiting room stays idle): show it in a compact bar
-// under the deathmatch hint so it can be accepted or declined without leaving the game.
+// under the mini-game bar so it can be accepted or declined without leaving the game.
 Gather_DM_Invite_Layout :: struct {
 	x, y, w, h:  f32,
 	title:       string,
@@ -447,11 +302,11 @@ Gather_DM_Invite_Layout :: struct {
 	accept_enabled: bool,
 }
 
-gather_dm_invite_layout :: proc(view_w: f32, pui: online.Gather_Party_UI) -> (l: Gather_DM_Invite_Layout) {
+gather_dm_invite_layout :: proc(view_w: f32, pui: online.Gather_Party_UI, top: f32) -> (l: Gather_DM_Invite_Layout) {
 	if !pui.has_invite do return
 	l.w = clamp(view_w - 80, 440, 560)
 	l.x = (view_w - l.w) / 2
-	l.y = 38
+	l.y = top
 	l.title = pui.invite_title
 	l.note = pui.accept_note
 	l.accept_enabled = pui.accept_enabled
@@ -588,6 +443,13 @@ gather_inside :: proc(point: [2]f32, x, y, w, h: f32) -> bool {
 // ---------------------------------------------------------------------------------
 // Clicks
 
+// A click on a panel control is the UI's: it doesn't fire the gun on the same press.
+@(private = "file")
+gather_take_click :: proc(match: ^Match) {
+	match.input.clicked = true
+	match.input.pressed -= {.Fire}
+}
+
 // Called after the frame's keys are gathered; only the queue and map-vote panels have
 // targets. While a map is played the panel is a scoreboard, so it never takes a click.
 gather_panel_input :: proc(match: ^Match) {
@@ -621,85 +483,38 @@ gather_panel_input :: proc(match: ^Match) {
 	view_w := match.camera.view.x
 	switch state.phase {
 	case .Idle:
-		if gather_dm_active(match) {
-			// The big queue panel is put away during the round, but an invitation can
-			// still be accepted from its small bar under the deathmatch hint.
-			if match.line.gather_party_known && match.line.gather_party.invite_count > 0 {
-				pui := online.gather_party_ui(&state, &match.line.gather_party, true, u8(match.me), match.line.hello.token.length > 0)
-				il := gather_dm_invite_layout(view_w, pui)
-				if il.accept_enabled && gather_inside(point, il.accept_rect.x, il.accept_rect.y, il.accept_rect.w, il.accept_rect.h) {
-					online.line_gather_action(match.line, .Party_Accept, target = pui.invite.leader_slot)
-					return
+		// The compact mini-game bar (waiting room or deathmatch): its buttons, and a party
+		// invitation's bar under it. The full queue/party management lives in the Gather
+		// tab of the in-game menu (Esc → Settings → Gather).
+		pui := online.gather_party_ui(&state, &match.line.gather_party, match.line.gather_party_known, u8(match.me), match.line.hello.token.length > 0)
+		bar := gather_bar_layout(match, &state, pui, view_w)
+		for i in 0 ..< bar.button_count {
+			b := bar.button[i]
+			if bar.enabled[i] && gather_inside(point, b.x, b.y, b.w, b.h) {
+				gather_take_click(match)
+				switch bar.action[i] {
+				case .Join_Queue:      online.line_gather_action(match.line, .Join_Queue)
+				case .Leave_Queue:     online.line_gather_action(match.line, .Leave_Queue)
+				case .Join_Deathmatch: online.line_gather_action(match.line, .Join_Deathmatch)
+				case .Leave_Deathmatch: online.line_gather_action(match.line, .Leave_Deathmatch)
+				case .Join_SSF3:       ssf3_join(match, online.ssf3_fighter_pick())
+				case .Gather_Menu:     match.request = Open_Settings{gather = true}
 				}
-				if gather_inside(point, il.decline_rect.x, il.decline_rect.y, il.decline_rect.w, il.decline_rect.h) {
-					online.line_gather_action(match.line, .Party_Decline)
-					return
-				}
-			}
-			return
-		}
-		party := &match.line.gather_party
-		pui := online.gather_party_ui(&state, party, match.line.gather_party_known, u8(match.me), match.line.hello.token.length > 0)
-		ssf3 := &match.line.ssf3
-		ssf3_known := match.line.ssf3_known
-		my_slot := u8(match.me)
-		signed_in := match.line.hello.token.length > 0
-		l := gather_queue_layout(&state, party, match.line.gather_party_known, pui, view_w, ssf3, ssf3_known, my_slot, signed_in)
-		for i in 0 ..< 3 {
-			b := l.button_rect[i]
-			if l.button_enabled[i] && gather_inside(point, b.x, b.y, b.w, b.h) {
-				online.line_gather_action(match.line, l.button_action[i])
 				return
 			}
 		}
-		if l.has_invite {
-			a := l.accept_rect
-			if l.accept_enabled && gather_inside(point, a.x, a.y, a.w, a.h) {
+		if pui.has_invite {
+			il := gather_dm_invite_layout(view_w, pui, GATHER_DM_BAR_Y + GATHER_DM_BAR_H + 4)
+			if il.accept_enabled && gather_inside(point, il.accept_rect.x, il.accept_rect.y, il.accept_rect.w, il.accept_rect.h) {
+				gather_take_click(match)
 				online.line_gather_action(match.line, .Party_Accept, target = pui.invite.leader_slot)
 				return
 			}
-			d := l.decline_rect
-			if gather_inside(point, d.x, d.y, d.w, d.h) {
+			if gather_inside(point, il.decline_rect.x, il.decline_rect.y, il.decline_rect.w, il.decline_rect.h) {
+				gather_take_click(match)
 				online.line_gather_action(match.line, .Party_Decline)
 				return
 			}
-		}
-		if l.has_party {
-			for i in 0 ..< l.candidate_count {
-				b := l.candidate_button[i]
-				if gather_inside(point, b.x, b.y, b.w, b.h) {
-					online.line_gather_action(match.line, .Party_Invite, target = party.candidates[i].slot)
-					return
-				}
-			}
-			b := l.leave_party_rect
-			if l.leave_party_enabled && gather_inside(point, b.x, b.y, b.w, b.h) {
-				online.line_gather_action(match.line, .Party_Leave)
-				return
-			}
-		}
-		// SSF3, above the deathmatch: the fighter picker and JOIN SSF3.
-		for fighter in net.SSF3_Fighter {
-			b := l.ssf3_chips[int(fighter)]
-			if l.ssf3_picker_enabled && gather_inside(point, b.x, b.y, b.w, b.h) {
-				match.input.clicked = true
-				ssf3_pick_fighter(match, fighter)
-				return
-			}
-		}
-		if l.ssf3_button_enabled && gather_inside(point, l.ssf3_button.x, l.ssf3_button.y, l.ssf3_button.w, l.ssf3_button.h) {
-			match.input.clicked = true
-			ssf3_join(match, l.ssf3_selected)
-			return
-		}
-		d := l.dm_button
-		if gather_inside(point, d.x, d.y, d.w, d.h) {
-			if state.dm_joined {
-				online.line_gather_action(match.line, .Leave_Deathmatch)
-			} else {
-				online.line_gather_action(match.line, .Join_Deathmatch)
-			}
-			return
 		}
 	case .Vote:
 		if state.my_team != state.vote_team do return
@@ -772,12 +587,13 @@ gather_panel_draw :: proc(match: ^Match, u: ^ui.Ui) {
 	view_w := u.width
 	switch state.phase {
 	case .Idle:
-		if gather_dm_active(match) {
-			gather_draw_dm_hint(match, u, view_w, &state)
-			gather_draw_dm_invite(match, u, view_w, &state)
-		} else {
-			gather_draw_queue(match, u, view_w)
-		}
+		// The compact mini-game bar always shows the public queue and the mini-game
+		// buttons; the full queue, friends, clan and mini-game management is in the
+		// in-game menu's Gather tab (Esc → Settings → Gather).
+		pui := online.gather_party_ui(&state, &match.line.gather_party, match.line.gather_party_known, u8(match.me), match.line.hello.token.length > 0)
+		bar := gather_bar_layout(match, &state, pui, view_w)
+		gather_draw_bar(u, bar)
+		gather_draw_dm_invite(match, u, view_w, &state)
 	case .Vote:
 		gather_draw_vote(match, u, view_w)
 	case .Playing:
@@ -791,156 +607,28 @@ gather_panel_draw :: proc(match: ^Match, u: ^ui.Ui) {
 	}
 }
 
+// The compact mini-game bar: the mini-game and its map/players, the public queue's
+// state, the note, and its direct buttons.
 @(private = "file")
-gather_dm_status :: proc(state: ^net.Msg_Gather_State) -> string {
-	count := int(state.dm_count)
-	players := fmt.tprintf("%d player%s", count, "" if count == 1 else "s")
-	map_name := gather_map_title(utils.short_string_text(&state.dm_map))
-	if map_name != "" do return fmt.tprintf("Deathmatch: %s · %s", players, map_name)
-	return fmt.tprintf("Deathmatch: %s", players)
+gather_draw_bar :: proc(u: ^ui.Ui, bar: Gather_Bar) {
+	gather_panel_box(u, bar.x, bar.y, bar.w, bar.h)
+	qw := ui.width_of(u, ui.TINY, bar.queue_text)
+	ui.write(u, ui.BOLD, gather_fit(u, ui.BOLD, bar.title, bar.w - 24 - qw - 10), {bar.x + 12, bar.y + 8}, ui.TEXT)
+	ui.write(u, ui.TINY, bar.queue_text, {bar.x + bar.w - 12 - qw, bar.y + 11}, bar.queue_color)
+	ui.write(u, ui.TINY, gather_fit(u, ui.TINY, bar.note, bar.w - 24), {bar.x + 12, bar.y + 25}, ui.MUTED)
+	for i in 0 ..< bar.button_count {
+		b := bar.button[i]
+		gather_button_style(u, b.x, b.y, b.w, b.h, bar.caption[i], bar.primary[i], false, bar.enabled[i])
+	}
 }
 
-@(private = "file")
-gather_draw_queue :: proc(match: ^Match, u: ^ui.Ui, view_w: f32) {
-	state := match.line.gather
-	party := &match.line.gather_party
-	party_known := match.line.gather_party_known
-	my_slot := u8(match.me)
-	pui := online.gather_party_ui(&state, party, party_known, my_slot, match.line.hello.token.length > 0)
-	ssf3 := &match.line.ssf3
-	ssf3_known := match.line.ssf3_known
-	signed_in := match.line.hello.token.length > 0
-	l := gather_queue_layout(&state, party, party_known, pui, view_w, ssf3, ssf3_known, my_slot, signed_in)
-	x, y, w, h := l.x, l.y, l.w, l.h
-	gather_panel_box(u, x, y, w, h)
-	ui.write(u, ui.SECTION, "GATHER QUEUE", {x + 14, l.title_y}, ui.ACCENT)
-
-	// The queue, the waiting clan and why the buttons are all away, if they are.
-	for i in 0 ..< l.status_count {
-		text := gather_fit(u, ui.BODY, l.status_texts[i], l.inner_w)
-		ui.write(u, ui.BODY, text, {x + 14, l.status_y + f32(i) * GATHER_QUEUE_LINE_H}, l.status_colors[i])
-	}
-
-	// FIND PUBLIC GATHER (or LEAVE QUEUE), PLAY WITH FRIENDS, CLAN GATHER.
-	for i in 0 ..< 3 {
-		b := l.button_rect[i]
-		primary := l.button_enabled[i] && l.button_action[i] != .Leave_Queue
-		gather_button_style(u, b.x, b.y, b.w, b.h, l.button_caption[i], primary, false, l.button_enabled[i])
-	}
-	for i in 0 ..< l.note_count {
-		text := gather_fit(u, ui.TINY, l.note_texts[i], l.inner_w)
-		ui.write(u, ui.TINY, text, {x + 14, l.note_y + f32(i) * GATHER_QUEUE_NOTE_H}, ui.WARN)
-	}
-
-	// An invitation to this player.
-	if l.has_invite {
-		ui.write(u, ui.BODY, gather_fit(u, ui.BODY, l.invite_title, l.inner_w), {x + 14, l.invite_y}, ui.ACCENT)
-		if l.invite_note != "" {
-			ui.write(u, ui.TINY, gather_fit(u, ui.TINY, l.invite_note, l.inner_w), {x + 14, l.invite_note_y}, ui.WARN)
-		}
-		a, d := l.accept_rect, l.decline_rect
-		gather_button_style(u, a.x, a.y, a.w, a.h, "ACCEPT", l.accept_enabled, false, l.accept_enabled)
-		gather_button_style(u, d.x, d.y, d.w, d.h, "DECLINE", false, false, true)
-	}
-
-	// This player's party.
-	if l.has_party {
-		ui.write(u, ui.SECTION, l.party_title, {x + 14, l.party_title_y}, ui.ACCENT)
-		col_gap := f32(8)
-		col_w := (l.inner_w - col_gap) / 2
-		for i in 0 ..< l.member_count {
-			member := &party.members[i]
-			row_y := l.members_y + f32(i) * GATHER_QUEUE_ROW_H
-			is_me := member.slot == my_slot
-			name := utils.short_string_text(&member.name)
-			label := fmt.tprintf("%s (you)", name) if is_me else name
-			ui.write(u, ui.BODY, gather_fit(u, ui.BODY, label, l.inner_w - 84), {x + 14, row_y + (GATHER_QUEUE_ROW_H - ui.height_of(u, ui.BODY)) / 2}, ui.ACCENT if is_me else ui.TEXT)
-			role := "LEADER" if member.slot == pui.leader_slot || member.leader else "MEMBER"
-			gather_text_right(u, ui.TINY, role, x + w - 14, row_y + (GATHER_QUEUE_ROW_H - ui.height_of(u, ui.TINY)) / 2, ui.ACCENT if role == "LEADER" else ui.MUTED)
-		}
-		if l.queued_note != "" {
-			ui.write(u, ui.BODY, gather_fit(u, ui.BODY, l.queued_note, l.inner_w), {x + 14, l.queued_note_y}, ui.ACCENT if pui.queued else ui.MUTED)
-		}
-		if l.candidate_count > 0 {
-			ui.write(u, ui.TINY, gather_fit(u, ui.TINY, l.candidates_title, l.inner_w), {x + 14, l.candidates_title_y}, ui.MUTED)
-			for i in 0 ..< l.candidate_count {
-				candidate := &party.candidates[i]
-				ui.write(u, ui.BODY, gather_fit(u, ui.BODY, utils.short_string_text(&candidate.name), col_w - GATHER_QUEUE_INVITE_W - 6), {l.candidate_name_x[i], l.candidate_name_y[i] + (GATHER_QUEUE_CAND_H - ui.height_of(u, ui.BODY)) / 2}, ui.TEXT)
-				b := l.candidate_button[i]
-				gather_button_style(u, b.x, b.y, b.w, b.h, "INVITE", false, false, true)
-			}
-		} else if l.candidate_note != "" {
-			ui.write(u, ui.TINY, gather_fit(u, ui.TINY, l.candidate_note, l.inner_w), {x + 14, l.candidate_note_y}, ui.MUTED)
-		}
-		b := l.leave_party_rect
-		gather_button_style(u, b.x, b.y, b.w, b.h, "LEAVE PARTY", false, false, l.leave_party_enabled)
-		if l.leave_party_note != "" {
-			note_x := b.x + b.w + 8
-			ui.write(u, ui.TINY, gather_fit(u, ui.TINY, l.leave_party_note, l.inner_x + l.inner_w - note_x), {note_x, l.leave_party_y + (22 - ui.height_of(u, ui.TINY)) / 2}, ui.MUTED)
-		}
-	}
-	if l.hint != "" {
-		ui.write(u, ui.TINY, gather_fit(u, ui.TINY, l.hint, l.inner_w), {x + 14, l.hint_y}, ui.MUTED)
-	}
-
-	// SSF3, above the waiting-room deathmatch: the four-fighter picker and JOIN SSF3.
-	ui.rule(u, x + 14, x + w - 14, l.ssf3_rule_y, ui.LINE)
-	ui.write(u, ui.SECTION, "SSF3", {x + 14, l.ssf3_title_y}, ui.ACCENT)
-	ssf3_w := ui.width_of(u, ui.SECTION, "SSF3")
-	ui.write(u, ui.TINY, gather_fit(u, ui.TINY, l.ssf3_status, l.inner_w - ssf3_w - 12), {x + 14 + ssf3_w + 10, l.ssf3_title_y + 3}, l.ssf3_status_color)
-	for fighter in net.SSF3_Fighter {
-		b := l.ssf3_chips[int(fighter)]
-		chosen := l.ssf3_selected == fighter
-		enabled := l.ssf3_picker_enabled
-		fill, border := ui.CONTROL, ui.BORDER_HOT
-		if chosen {
-			fill, border = ui.ACCENT_SOFT, ui.ACCENT
-		}
-		if !enabled do fill, border = ui.DISABLED, ui.DISABLED_EDGE
-		ui.box(u, b.x, b.y, b.w, b.h, fill, border)
-		info := online.ssf3_fighter_info(fighter)
-		col := rl.Color(info.color)
-		if !enabled && !chosen do col = {col.r, col.g, col.b, 120}
-		gather_text_mid_fit(u, ui.BOLD, info.name, b.x + b.w / 2, b.y + 3, b.w - 8, ui.TEXT if enabled || chosen else ui.FAINT)
-		gather_text_mid_fit(u, ui.TINY, info.special, b.x + b.w / 2, b.y + 16, b.w - 8, col)
-	}
-	ui.write(u, ui.TINY, gather_fit(u, ui.TINY, l.ssf3_hint, l.ssf3_button.x - 10 - (x + 14)), {x + 14, l.ssf3_row_y + 8}, ui.MUTED)
-	gather_button_style(u, l.ssf3_button.x, l.ssf3_button.y, l.ssf3_button.w, l.ssf3_button.h, l.ssf3_button_caption, l.ssf3_button_enabled, false, l.ssf3_button_enabled)
-	if l.ssf3_note != "" {
-		ui.write(u, ui.TINY, gather_fit(u, ui.TINY, l.ssf3_note, l.inner_w), {x + 14, l.ssf3_note_y}, ui.WARN)
-	}
-
-	// The waiting-room deathmatch, below the queue: the count and map, and its toggle.
-	ui.rule(u, x + 14, x + w - 14, l.rule_y, ui.LINE)
-	d := l.dm_button
-	ui.write(u, ui.BODY, gather_fit(u, ui.BODY, l.dm_text, d.x - 10 - (x + 14)), {x + 14, d.y + (d.h - ui.height_of(u, ui.BODY)) / 2}, ui.ACCENT if state.dm_joined else ui.TEXT)
-	gather_button_style(u, d.x, d.y, d.w, d.h, "LEAVE DEATHMATCH" if state.dm_joined else "JOIN DEATHMATCH", !state.dm_joined, state.dm_joined, true)
-}
-
-// Small and out of the way while a deathmatch round is played: the HUD is the game's.
-@(private = "file")
-gather_draw_dm_hint :: proc(match: ^Match, u: ^ui.Ui, view_w: f32, state: ^net.Msg_Gather_State) {
-	map_name := gather_map_title(utils.short_string_text(&state.dm_map))
-	if map_name == "" do map_name = gather_map_title(utils.short_string_text(&match.line.map_name))
-	text := "DEATHMATCH"
-	if map_name != "" && state.dm_count > 0 {
-		text = fmt.tprintf("DEATHMATCH  ·  %s  ·  %d PLAYERS", map_name, state.dm_count)
-	} else if map_name != "" {
-		text = fmt.tprintf("DEATHMATCH  ·  %s", map_name)
-	}
-	w := min(max(ui.width_of(u, ui.BOLD, text) + 28, 220), view_w - 40)
-	x, y := (view_w - w) / 2, f32(8)
-	ui.box(u, x, y, w, 24, {10, 13, 21, 205}, ui.BORDER)
-	gather_text_mid(u, ui.BOLD, text, view_w / 2, y + (24 - ui.height_of(u, ui.BOLD)) / 2, ui.TEXT)
-}
-
-// An invitation while a deathmatch round runs: one bar under the deathmatch hint, with
+// An invitation while a deathmatch round runs: one bar under the mini-game bar, with
 // ACCEPT and DECLINE. Only the invitee sees it; the rest of the HUD stays the game's.
 @(private = "file")
 gather_draw_dm_invite :: proc(match: ^Match, u: ^ui.Ui, view_w: f32, state: ^net.Msg_Gather_State) {
 	pui := online.gather_party_ui(state, &match.line.gather_party, match.line.gather_party_known, u8(match.me), match.line.hello.token.length > 0)
 	if !pui.has_invite do return
-	il := gather_dm_invite_layout(view_w, pui)
+	il := gather_dm_invite_layout(view_w, pui, GATHER_DM_BAR_Y + GATHER_DM_BAR_H + 4)
 	gather_panel_box(u, il.x, il.y, il.w, il.h)
 	title_w := il.accept_rect.x - 10 - (il.x + 12)
 	ui.write(u, ui.BODY, gather_fit(u, ui.BODY, il.title, title_w), {il.x + 12, il.title_y}, ui.ACCENT)

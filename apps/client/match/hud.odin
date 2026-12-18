@@ -148,6 +148,7 @@ hud_data :: proc(match: ^Match, config: ^res.Client_Config) -> (data: hud.Hud_Da
 
 	c := &match.chat
 	data.prompt = {mode = c.mode, text = prompt_text(match), cursor = c.cursor, changed_at = c.changed_at, reason = c.reason, scroll = c.big_scroll}
+	data.console_top = gather_bar_chat_top(match)
 	if vote_box_up(match) {
 		vote := &match.line.vote
 		data.vote = {
@@ -245,6 +246,21 @@ menus_follow :: proc(match: ^Match) {
 		menus.map_count = int(match.line.map_reply.count)
 		menus.map_index = clamp(menus.map_index, 0, max(menus.map_count - 1, 0))
 	}
+	// The escape menu's "leave the mini-game" row: what there is to leave, if anything.
+	// SSF3 counts for the champion, the challenger and the challenger queue; while a round
+	// is being fought, leaving is a forfeit.
+	menus.minigame_leave = .None
+	if match.mode == .Online && match.line != nil {
+		n := match.line
+		if n.ssf3_known && n.ssf3.active {
+			if role, _ := online.ssf3_role_of(&n.ssf3, u8(match.me)); role != .None {
+				fighting := role != .Queued && (n.ssf3.phase == .Countdown || n.ssf3.phase == .Fighting || n.ssf3.phase == .Round_End)
+				menus.minigame_leave = .SSF3_Forfeit if fighting else .SSF3
+			}
+		} else if n.gather_known && n.gather.phase == .Idle && n.gather.dm_joined {
+			menus.minigame_leave = .Deathmatch
+		}
+	}
 }
 
 // The keys an open menu took this frame: a click, or a number key. True if what they
@@ -301,6 +317,14 @@ menu_choice :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.So
 		}
 	case hud.Open_Settings:
 		match.settings = true
+	case hud.Leave_Minigame:
+		#partial switch a.kind {
+		case .Deathmatch:
+			online.line_gather_action(match.line, .Leave_Deathmatch)
+		case .SSF3, .SSF3_Forfeit:
+			ssf3_leave(match)
+		case .None:
+		}
 	case hud.Menu_Changed:
 	}
 	return false

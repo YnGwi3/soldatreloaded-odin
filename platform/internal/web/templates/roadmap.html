@@ -76,7 +76,7 @@
           <h3>Clan gather 3v3</h3>
           <span class="status-badge status-shipped">Shipped</span>
         </div>
-        <p>CLAN GATHER: a three-player clan party invites clan members and enters the clan queue. A full party from another clan starts a 3v3 clan-vs-clan gather; a lone clan party waits for an opponent.</p>
+        <p>JOIN CLAN QUEUE: a three-player clan party invites clan members and, with CLAN GATHER, enters the clan queue. A full party from another clan starts a 3v3 clan-vs-clan gather; a lone clan party waits for an opponent.</p>
         <p class="roadmap-note">Live in v0.35.0; rebuilt as clan parties in v0.37.0.</p>
       </article>
       <article class="roadmap-card">
@@ -84,7 +84,7 @@
           <h3>Friend parties in the public gather</h3>
           <span class="status-badge status-shipped">Shipped</span>
         </div>
-        <p>PLAY WITH FRIENDS: a leader invites up to two online friends, then queues the whole party into the public gather. The party stays on one team while solos or another friend party fill the remaining places; at most two friend parties can be in the public queue.</p>
+        <p>JOIN FRIEND QUEUE: a leader invites up to two online friends, then queues the whole party into the public gather with JOIN PUBLIC GATHER. The party stays on one team while solos or another friend party fill the remaining places; at most two friend parties can be in the public queue. JOIN PUBLIC GATHER connects and queues a signed-in player in the public gather automatically, while the waiting-room mini-games run; the same three buttons and invite subviews live in the in-game Gather tab under Esc → Settings → Gather.</p>
         <p class="roadmap-note">Live in v0.35.0; rebuilt as friend parties in v0.37.0.</p>
       </article>
       <article class="roadmap-card">
@@ -125,15 +125,15 @@
           <span class="status-badge status-shipped">Shipped</span>
         </div>
         <p>Native voice chat in the game on public and gather servers. In the lobby, waiting room and deathmatch everyone joined hears you; in team games and active gathers only your teammates do. Push-to-talk (hold the key bound to <code>+voice</code>, <code>n</code> by default) or open mic, with device pickers, mic gain and voice volume.</p>
-        <p class="roadmap-note">Live in v0.37.0; wire 22, so v0.36.0 clients must update.</p>
+        <p class="roadmap-note">Live in v0.37.0.</p>
       </article>
       <article class="roadmap-card">
         <div class="roadmap-head">
           <h3>Street Fighter 3 mode</h3>
           <span class="status-badge status-shipped">Shipped</span>
         </div>
-        <p>SSF3: a 1v1 fighting mode in the gather waiting room, above <code>JOIN DEATHMATCH</code>. Fight with Soldat gosteks as Ryu, Ken, Blanka or Dhalsim in best-of-three 60-second rounds, with combos and specials. The winner stays champion, challengers queue and everyone else spectates, with a separate SSF3 leaderboard.</p>
-        <p class="roadmap-note">Live in v0.37.0 with its own SSF3 MMR at <code>/ssf3</code>.</p>
+        <p>SSF3: a 1v1 waiting-room mini-game, joined with <code>JOIN SSF3</code> on the in-match mini-game bar or in the in-game Gather tab (Esc → Settings → Gather). Its four-fighter picker is inside the SSF3 overlay: fight with Soldat gosteks as Ryu, Ken, Blanka or Dhalsim in best-of-three 60-second rounds, with combos, primary specials and a secondary power on <code>U</code>. It uses Soldat movement without jet — momentum running, variable jumps, rolls and cannonballs/inverse cannonballs — on a 2x bigger arena drawn over the current Soldat map. The winner stays champion, challengers queue and everyone else spectates, with a separate SSF3 leaderboard. The waiting-room mini-games — SSF3 and the deathmatch (2 or more players, any number) — are secondary to the public gather queue: an always-visible mini-game bar shows <code>PUBLIC GATHER QUEUE X/6 · N left</code> with JOIN DEATHMATCH, JOIN SSF3 and GATHER MENU, the SSF3 overlay has its own queue strip and chat (T/Y/<code>/</code>), the Escape menu can leave either mini-game (Leave SSF3 is a forfeit during a fight), and at six the gather starts.</p>
+        <p class="roadmap-note">Live in v0.38.0 with Soldat movement, secondary powers, map backdrops, the 2x arena and the mini-game UX; first shipped in v0.37.0 with its own SSF3 MMR at <code>/ssf3</code>. Wire 23: v0.37.x clients must update.</p>
       </article>
     </div>
   </div>

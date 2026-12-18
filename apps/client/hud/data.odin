@@ -49,6 +49,7 @@ Hud_Data :: struct {
 
 	// the chat, the vote and the radio
 	prompt:       Prompt,
+	console_top:  f32, // where the console's lines begin: the HUD's 1, or below a mini-game bar
 	vote:         Vote_Box,
 	radio:        Radio_Menu,
 	emotes:       Emote_Wheel, // up while its key is held

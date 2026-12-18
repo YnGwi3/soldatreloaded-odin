@@ -14,16 +14,6 @@ import "../ui"
 // the cursor nudged up and to the right. The weapons menu shows each weapon's icon, the
 // ones chosen for my next spawn in green.
 
-// What the escape menu's buttons say, by their Escape_Choice.
-@(private = "file", rodata)
-ESCAPE_CAPTIONS := [Escape_Choice]string {
-	.Leave       = "1 Exit to menu",
-	.Change_Map  = "2 Change map",
-	.Kick        = "3 Kick player",
-	.Change_Team = "4 Change team",
-	.Settings    = "5 Settings",
-}
-
 // And the team menu's, by the team.
 @(private = "file", rodata)
 TEAM_CAPTIONS := #partial [res.Team]string {
@@ -137,7 +127,7 @@ draw_menus :: proc(u: ^ui.Ui, art: ^Art, menus: ^Menus, data: ^Hud_Data, dim: bo
 			if !b.shown do continue
 			h := f32(int(hovered(.Escape, hot_menu, i, hot)))
 			at := [2]f32{b.rect.x + h + 10, b.rect.y - h + (b.rect.height - line_height(u, MENU_FONT)) / 2}
-			write(u, ESCAPE_CAPTIONS[Escape_Choice(i)], at, MENU_FONT, {255, 255, 255, 250})
+			write(u, escape_caption(menus, Escape_Choice(i)), at, MENU_FONT, {255, 255, 255, 250})
 		}
 	}
 

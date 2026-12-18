@@ -57,9 +57,17 @@ ssf3_test_ready_pair :: proc(s: ^SSF3) {
 	s.fighters[1].x = 450.0
 	for i in 0 ..< 2 {
 		f := &s.fighters[i]
+		f.vx = 0.0
 		f.y = 0.0
 		f.vy = 0.0
 		f.grounded = true
+		f.crouching = false
+		f.roll_ticks = 0
+		f.cannon_ticks = 0
+		f.jump_boost = false
+		f.attack_dir = 0.0
+		f.secondary_cd = 0
+		f.inverse_ticks = 0
 		f.health = SSF3_START_HEALTH
 		f.state = .Idle
 		f.attack = .None
@@ -77,6 +85,45 @@ ssf3_test_ready_pair :: proc(s: ^SSF3) {
 	s.projectiles = {}
 }
 
+SSF3_Cannon_Landing :: struct {
+	pre_x, pre_vx:   f32,
+	post_x, post_vx: f32,
+	inverse_ticks:   int,
+	inverse_frame:   bool,
+	landed:          bool,
+}
+
+// Jump, wait 10 short-hop ticks (optionally holding `jump_dir` for air control), press a
+// fresh S (optionally with `dir_held`) to cannonball, then run until the landing tick and
+// report the frame right before and after it.
+ssf3_test_do_cannon :: proc(sv: ^Server, dir_held, jump_dir: u8) -> (res: SSF3_Cannon_Landing) {
+	s := &sv.gather.ssf3
+	ssf3_test_ready_pair(s)
+	s.fighters[0].x = 600.0
+	s.fighters[1].x = 1600.0
+	ssf3_test_step(sv, net.SSF3_INPUT_UP | jump_dir, 0, 0, 0)
+	for _ in 0 ..< 10 do ssf3_test_step(sv, jump_dir, 0, 0, 0)
+	ssf3_test_step(sv, dir_held | net.SSF3_INPUT_DOWN, 0, 0, 0)
+	if s.fighters[0].state != .Cannon do return res
+	for _ in 0 ..< 80 {
+		f := &s.fighters[0]
+		pre_x, pre_vx := f.x, f.vx
+		ssf3_test_step(sv, 0, 0, 0, 0)
+		if f.state != .Cannon {
+			frame := ssf3_frame_of(sv)
+			res = {
+				pre_x = pre_x, pre_vx = pre_vx,
+				post_x = f.x, post_vx = f.vx,
+				inverse_ticks = f.inverse_ticks,
+				inverse_frame = frame.fighters[0].inverse,
+				landed = true,
+			}
+			return
+		}
+	}
+	return
+}
+
 // ── Simulation tests ──────────────────────────────────────────────────────────────
 
 // Movement, jump, crouch, a light hit, block (20% chip, blockstun, pushback), and a
@@ -89,13 +136,13 @@ ssf3_sim_movement_block_attack_combo :: proc(t: ^testing.T) {
 	s := &sv.gather.ssf3
 	testing.expect_value(t, s.phase, net.SSF3_Phase.Fighting)
 	testing.expect_value(t, s.timer, u16(SSF3_ROUND_SECONDS * game.TICK_RATE))
-	testing.expect_value(t, s.fighters[0].x, f32(300.0))
-	testing.expect_value(t, s.fighters[1].x, f32(700.0))
+	testing.expect_value(t, s.fighters[0].x, SSF3_START_X_0)
+	testing.expect_value(t, s.fighters[1].x, SSF3_START_X_1)
 
 	// Walking in either direction moves each fighter.
 	for _ in 0 ..< 5 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, net.SSF3_INPUT_LEFT, 0)
-	testing.expect(t, s.fighters[0].x > 300.0 && s.fighters[0].state == .Walk, "P1 walks right")
-	testing.expect(t, s.fighters[1].x < 700.0 && s.fighters[1].state == .Walk, "P2 walks left")
+	testing.expect(t, s.fighters[0].x > SSF3_START_X_0 && s.fighters[0].state == .Walk, "P1 walks right")
+	testing.expect(t, s.fighters[1].x < SSF3_START_X_1 && s.fighters[1].state == .Walk, "P2 walks left")
 	// Auto-facing: P1 faces right (toward P2), P2 faces left.
 	testing.expect(t, !s.fighters[0].facing_left && s.fighters[1].facing_left, "fighters auto-face each other")
 
@@ -109,8 +156,15 @@ ssf3_sim_movement_block_attack_combo :: proc(t: ^testing.T) {
 		ssf3_test_step(sv, 0, 0, 0, 0)
 	}
 	testing.expect(t, s.fighters[0].grounded && s.fighters[0].y == 0.0, "the jump lands")
+	// A jump keeps horizontal momentum; let friction bring P1 to a stop before crouching
+	// (a fresh S while still sliding would be a roll, tested separately).
+	for _ in 0 ..< 30 {
+		if abs(s.fighters[0].vx) == 0.0 do break
+		ssf3_test_step(sv, 0, 0, 0, 0)
+	}
+	testing.expect_value(t, s.fighters[0].vx, f32(0.0))
 
-	// Crouch: holding down crouches and does not walk.
+	// Crouch: holding down while standing still crouches and does not walk.
 	ssf3_test_step(sv, 0, 0, 0, 0)
 	ssf3_test_step(sv, net.SSF3_INPUT_DOWN, 0, 0, 0)
 	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Crouch)
@@ -195,7 +249,7 @@ ssf3_sim_specials :: proc(t: ^testing.T) {
 	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Special)
 	spawned, hit := false, false
 	projectile_frame_ok := false
-	for _ in 0 ..< 80 {
+	for _ in 0 ..< 180 {
 		ssf3_test_step(sv, 0, 0, 0, 0)
 		if s.projectiles[0].active {
 			spawned = true
@@ -250,7 +304,7 @@ ssf3_sim_specials :: proc(t: ^testing.T) {
 	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Special)
 	spawned = false
 	hit = false
-	for _ in 0 ..< 120 {
+	for _ in 0 ..< 180 {
 		ssf3_test_step(sv, 0, 0, 0, 0)
 		for i in 0 ..< SSF3_PROJECTILES_MAX {
 			if s.projectiles[i].active do spawned = true
@@ -490,6 +544,631 @@ ssf3_sim_queue_cap :: proc(t: ^testing.T) {
 	testing.expect(t, !ssf3_is_participant(s, 10), "the ninth challenger is not in SSF3")
 }
 
+// Soldat movement without a jet: run momentum, friction, air control/drift, jump momentum,
+// hold-W variable jump height, and the 0..2000 stage bounds.
+@(test)
+ssf3_sim_momentum_jump_bounds :: proc(t: ^testing.T) {
+	sv := ssf3_test_server()
+	defer free(sv)
+	s := &sv.gather.ssf3
+	ssf3_test_match(sv, .Ryu, .Ken)
+	ssf3_test_ready_pair(s)
+	s.fighters[1].x = 1500.0
+
+	// Run: acceleration (not an instant step), max run speed, then steady speed.
+	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
+	testing.expect(t, abs(s.fighters[0].vx - SSF3_GROUND_ACCEL) < 0.001, "the first run tick only starts accelerating")
+	testing.expect(t, s.fighters[0].x > 400.0 && s.fighters[0].state == .Walk, "moving with momentum shows Walk")
+	for _ in 0 ..< 4 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
+	testing.expect(t, abs(s.fighters[0].vx - ssf3_speed(.Ryu)) < 0.001, "run speed reaches the character maximum")
+	x_at_run := s.fighters[0].x
+	for _ in 0 ..< 3 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
+	testing.expect(t, abs(s.fighters[0].x - (x_at_run + 3 * ssf3_speed(.Ryu))) < 0.001, "run speed holds steady")
+	// Release: friction decays momentum over several ticks.
+	ssf3_test_step(sv, 0, 0, 0, 0)
+	testing.expect(t, abs(s.fighters[0].vx - (ssf3_speed(.Ryu) - SSF3_GROUND_FRICTION)) < 0.001, "friction starts when input is released")
+	x_after_release := s.fighters[0].x
+	ssf3_test_step(sv, 0, 0, 0, 0)
+	testing.expect(t, s.fighters[0].x > x_after_release, "momentum still slides after releasing the key")
+	for _ in 0 ..< 30 {
+		if s.fighters[0].vx == 0.0 do break
+		ssf3_test_step(sv, 0, 0, 0, 0)
+	}
+	testing.expect_value(t, s.fighters[0].vx, f32(0.0))
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Idle)
+
+	// A jump preserves horizontal momentum.
+	ssf3_test_ready_pair(s)
+	s.fighters[1].x = 1500.0
+	for _ in 0 ..< 5 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
+	ssf3_test_step(sv, net.SSF3_INPUT_UP, 0, 0, 0)
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Jump)
+	testing.expect(t, abs(s.fighters[0].vx - ssf3_speed(.Ryu)) < 0.001, "the jump preserves run momentum")
+	x_jump_start := s.fighters[0].x
+	for _ in 0 ..< 5 do ssf3_test_step(sv, 0, 0, 0, 0)
+	testing.expect(t, s.fighters[0].x > x_jump_start + 15.0, "horizontal momentum carries through the air")
+	testing.expect(t, abs(s.fighters[0].vx - ssf3_speed(.Ryu)) < 0.001, "air momentum is preserved without input")
+
+	// Air control builds horizontal speed in the held direction while airborne.
+	ssf3_test_ready_pair(s)
+	s.fighters[1].x = 1500.0
+	ssf3_test_step(sv, net.SSF3_INPUT_UP, 0, 0, 0)
+	x_air_start := s.fighters[0].x
+	for _ in 0 ..< 8 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
+	testing.expect(t, s.fighters[0].vx > 2.0, "air control accelerates toward the held direction")
+	testing.expect(t, s.fighters[0].x > x_air_start + 5.0, "air drift moves the fighter")
+
+	// Hold W = full jump; release W early = short hop.
+	ssf3_test_ready_pair(s)
+	s.fighters[1].x = 1500.0
+	ssf3_test_step(sv, net.SSF3_INPUT_UP, 0, 0, 0)
+	full_peak := s.fighters[0].y
+	for _ in 0 ..< 100 {
+		if s.fighters[0].grounded do break
+		ssf3_test_step(sv, net.SSF3_INPUT_UP, 0, 0, 0)
+		if s.fighters[0].y > full_peak do full_peak = s.fighters[0].y
+	}
+	testing.expect(t, s.fighters[0].grounded, "the full jump lands")
+	testing.expect(t, full_peak > 100.0, "holding W gives a full-height jump")
+	ssf3_test_ready_pair(s)
+	s.fighters[1].x = 1500.0
+	ssf3_test_step(sv, net.SSF3_INPUT_UP, 0, 0, 0)
+	short_peak := s.fighters[0].y
+	for _ in 0 ..< 100 {
+		if s.fighters[0].grounded do break
+		ssf3_test_step(sv, 0, 0, 0, 0)
+		if s.fighters[0].y > short_peak do short_peak = s.fighters[0].y
+	}
+	testing.expect(t, s.fighters[0].grounded, "the short hop lands")
+	testing.expect(t, short_peak < full_peak * 0.6, "releasing W early gives a short hop")
+
+	// Stage bounds: x is clamped to 0..2000 and the wall stops momentum.
+	ssf3_test_ready_pair(s)
+	s.fighters[0].x = 10.0
+	s.fighters[1].x = 1500.0
+	for _ in 0 ..< 40 do ssf3_test_step(sv, net.SSF3_INPUT_LEFT, 0, 0, 0)
+	testing.expect_value(t, s.fighters[0].x, SSF3_STAGE_MIN)
+	testing.expect_value(t, s.fighters[0].vx, f32(0.0))
+	ssf3_test_ready_pair(s)
+	s.fighters[0].x = 1990.0
+	s.fighters[1].x = 1500.0
+	for _ in 0 ..< 40 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
+	testing.expect_value(t, s.fighters[0].x, SSF3_STAGE_MAX)
+	testing.expect_value(t, s.fighters[0].vx, f32(0.0))
+	testing.expect_value(t, SSF3_STAGE_MAX, f32(2000.0))
+	testing.expect_value(t, SSF3_START_X_0, f32(500.0))
+	testing.expect_value(t, SSF3_START_X_1, f32(1500.0))
+}
+
+// Soldat roll: S while moving on the ground, 18 ticks at 1.6x run speed, no attack/block/
+// secondary during it, jump-out keeps the momentum, hit cancels it; S while standing still
+// stays a crouch.
+@(test)
+ssf3_sim_roll :: proc(t: ^testing.T) {
+	sv := ssf3_test_server()
+	defer free(sv)
+	s := &sv.gather.ssf3
+	ssf3_test_match(sv, .Ryu, .Ken)
+	ssf3_test_ready_pair(s)
+	s.fighters[1].x = 1500.0
+
+	// Standing still with S: crouch, never a roll.
+	ssf3_test_step(sv, net.SSF3_INPUT_DOWN, 0, 0, 0)
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Crouch)
+	testing.expect_value(t, s.fighters[0].roll_ticks, 0)
+	testing.expect_value(t, s.fighters[0].x, f32(400.0))
+	for _ in 0 ..< 4 do ssf3_test_step(sv, net.SSF3_INPUT_DOWN, 0, 0, 0)
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Crouch)
+	testing.expect_value(t, s.fighters[0].roll_ticks, 0)
+	testing.expect_value(t, s.fighters[0].x, f32(400.0))
+	ssf3_test_step(sv, 0, 0, 0, 0)
+
+	// Running and pressing S starts an 18-tick roll at 1.6x run speed.
+	for _ in 0 ..< 3 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
+	testing.expect(t, s.fighters[0].vx > 2.0, "running before the roll")
+	x_before_roll := s.fighters[0].x
+	ssf3_test_step(sv, net.SSF3_INPUT_DOWN, 0, 0, 0)
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Roll)
+	testing.expect_value(t, s.fighters[0].roll_ticks, SSF3_ROLL_TICKS)
+	testing.expect(t, abs(s.fighters[0].vx - ssf3_speed(.Ryu) * SSF3_ROLL_SPEED_MULT) < 0.001, "the roll burst is 1.6x run speed")
+	testing.expect(t, s.fighters[0].crouching && !s.fighters[0].blocking && s.fighters[0].attack == .None, "the roll is crouched, not blocking or attacking")
+	testing.expect_value(t, s.fighters[0].x, x_before_roll) // movement starts on the next tick
+	rf := ssf3_frame_of(sv)
+	testing.expect_value(t, rf.fighters[0].state, net.SSF3_Fighter_State.Roll)
+	testing.expect_value(t, rf.fighters[0].timer, u16(SSF3_ROLL_TICKS))
+	testing.expect_value(t, rf.fighters[0].attack, net.SSF3_Attack.None)
+	for k in 0 ..< 17 {
+		ssf3_test_step(sv, net.SSF3_INPUT_DOWN, 0, 0, 0)
+		testing.expectf(t, s.fighters[0].state == .Roll, "still rolling at tick %d", k)
+	}
+	testing.expect_value(t, s.fighters[0].roll_ticks, 1)
+	testing.expect_value(t, ssf3_frame_of(sv).fighters[0].timer, u16(1))
+	ssf3_test_step(sv, net.SSF3_INPUT_DOWN, 0, 0, 0) // the 18th roll tick ends it
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Idle)
+	testing.expect_value(t, s.fighters[0].roll_ticks, 0)
+	testing.expect(t, abs(s.fighters[0].x - (x_before_roll + f32(SSF3_ROLL_TICKS) * ssf3_speed(.Ryu) * SSF3_ROLL_SPEED_MULT)) < 0.01, "the roll covers 18 bursts")
+	testing.expect(t, abs(s.fighters[0].vx - ssf3_speed(.Ryu)) < 0.001, "the roll ends at run speed")
+
+	// A fresh S while still sliding with no direction held rolls in the momentum direction.
+	ssf3_test_ready_pair(s)
+	s.fighters[1].x = 1500.0
+	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
+	ssf3_test_step(sv, 0, 0, 0, 0) // friction: still sliding above the roll threshold
+	testing.expect(t, s.fighters[0].vx > SSF3_ROLL_MIN_SPEED, "still sliding before the roll")
+	ssf3_test_step(sv, net.SSF3_INPUT_DOWN, 0, 0, 0)
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Roll)
+	testing.expect(t, abs(s.fighters[0].vx - ssf3_speed(.Ryu) * SSF3_ROLL_SPEED_MULT) < 0.001, "the roll follows the residual momentum")
+
+	// During a roll, attack/block/secondary inputs are ignored; UP jumps out keeping the
+	// roll momentum.
+	ssf3_test_ready_pair(s)
+	s.fighters[1].x = 1500.0
+	for _ in 0 ..< 3 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
+	x_roll2_start := s.fighters[0].x
+	ssf3_test_step(sv, net.SSF3_INPUT_DOWN, 0, 0, 0)
+	testing.expect_value(t, s.fighters[0].state, .Roll)
+	for _ in 0 ..< 3 {
+		ssf3_test_step(sv, net.SSF3_INPUT_DOWN, net.SSF3_INPUT_LIGHT | net.SSF3_INPUT_BLOCK | net.SSF3_INPUT_SECONDARY, 0, 0)
+	}
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Roll)
+	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.None)
+	testing.expect_value(t, s.fighters[0].blocking, false)
+	testing.expect_value(t, s.fighters[0].secondary_cd, 0)
+	testing.expect(t, s.fighters[0].x > x_roll2_start + 10.0, "the roll still moved")
+	roll_vx := s.fighters[0].vx
+	ssf3_test_step(sv, net.SSF3_INPUT_UP, 0, 0, 0)
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Jump)
+	testing.expect_value(t, s.fighters[0].roll_ticks, 0)
+	testing.expect(t, !s.fighters[0].grounded && s.fighters[0].y > 0.0, "UP jumps out of the roll")
+	testing.expect(t, abs(s.fighters[0].vx - roll_vx) < 0.001, "the jump out keeps the roll momentum")
+	for _ in 0 ..< 60 {
+		if s.fighters[0].grounded do break
+		ssf3_test_step(sv, 0, 0, 0, 0)
+	}
+	testing.expect(t, s.fighters[0].grounded, "the jump out lands")
+
+	// A roll is not invulnerable: the opponent's light hits and cancels it.
+	ssf3_test_ready_pair(s)
+	s.fighters[0].x = 450.0
+	s.fighters[1].x = 500.0
+	for _ in 0 ..< 3 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
+	ssf3_test_step(sv, net.SSF3_INPUT_DOWN, 0, 0, net.SSF3_INPUT_LIGHT) // P1 rolls, P2 (Ken) lights
+	testing.expect_value(t, s.fighters[0].state, .Roll)
+	for _ in 0 ..< 12 {
+		if s.fighters[0].health < 100 do break
+		ssf3_test_step(sv, net.SSF3_INPUT_DOWN, 0, 0, 0)
+	}
+	testing.expect_value(t, s.fighters[0].health, i32(96)) // Ken's light is 4
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Hit)
+	testing.expect_value(t, s.fighters[0].roll_ticks, 0)
+}
+
+// Cannonball and inverse cannonball: S in the air, regular vs inverse landing bonuses and
+// the inverse flash, no direction = facing direction, chainable landing momentum, and the
+// max-time timeout.
+@(test)
+ssf3_sim_cannonball :: proc(t: ^testing.T) {
+	sv := ssf3_test_server()
+	defer free(sv)
+	s := &sv.gather.ssf3
+
+	// Inverse: moving toward the opponent (Right held) when the fresh S starts the flip.
+	ssf3_test_match(sv, .Ryu, .Ken)
+	land := ssf3_test_do_cannon(sv, net.SSF3_INPUT_RIGHT, net.SSF3_INPUT_RIGHT)
+	testing.expect(t, land.landed, "a fresh S in the air starts a cannonball and lands")
+	testing.expect(t, abs(land.pre_vx - ssf3_speed(.Ryu) * SSF3_CANNON_SPEED_MULT) < 0.001, "the cannonball bursts at 2.2x run speed")
+	testing.expect(t, abs(land.post_vx - land.pre_vx * SSF3_INVERSE_BONUS) < 0.001, "the inverse landing multiplies vx by 1.07")
+	testing.expect(t, abs(land.post_x - (land.pre_x + land.pre_vx + SSF3_INVERSE_STEP)) < 0.01, "the inverse landing adds a 5-unit forward step")
+	testing.expect_value(t, land.inverse_ticks, SSF3_INVERSE_FLASH_TICKS)
+	testing.expect(t, land.inverse_frame, "the landing frame has inverse=true")
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Idle)
+	testing.expect(t, s.fighters[0].x < 1600.0, "still on the near side of the opponent")
+
+	// Momentum persists on landing: an immediate jump keeps it, and another cannonball
+	// chains across the stage.
+	land_x, land_vx := land.post_x, land.post_vx
+	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_UP, 0, 0, 0)
+	testing.expect_value(t, s.fighters[0].state, .Jump)
+	testing.expect(t, abs(s.fighters[0].vx - land_vx) < 0.001, "the jump keeps the inverse landing momentum")
+	for _ in 0 ..< 2 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
+	testing.expect(t, abs(s.fighters[0].vx - land_vx) < 0.001, "air control does not reduce faster momentum")
+	testing.expect(t, s.fighters[0].x > land_x + land_vx, "the carried momentum moves the jumper")
+	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN, 0, 0, 0)
+	testing.expect_value(t, s.fighters[0].state, .Cannon)
+	testing.expect(t, abs(s.fighters[0].vx - ssf3_speed(.Ryu) * SSF3_CANNON_SPEED_MULT) < 0.001, "the second cannonball bursts again at 2.2x run speed")
+	for _ in 0 ..< 80 {
+		if s.fighters[0].state != .Cannon do break
+		ssf3_test_step(sv, 0, 0, 0, 0)
+	}
+	testing.expect(t, s.fighters[0].state != .Cannon, "the second cannonball lands")
+	testing.expect_value(t, s.fighters[0].inverse_ticks, SSF3_INVERSE_FLASH_TICKS)
+	testing.expect(t, s.fighters[0].x > land_x + 100.0, "the chain covers much more ground")
+
+	// The inverse flag flashes for 18 ticks after the landing.
+	ssf3_test_match(sv, .Ryu, .Ken)
+	land = ssf3_test_do_cannon(sv, net.SSF3_INPUT_RIGHT, net.SSF3_INPUT_RIGHT)
+	testing.expect(t, land.landed && land.inverse_ticks == SSF3_INVERSE_FLASH_TICKS, "landed inverse")
+	for k in 0 ..< 17 {
+		ssf3_test_step(sv, 0, 0, 0, 0)
+		testing.expectf(t, ssf3_frame_of(sv).fighters[0].inverse, "inverse should still flash at tick %d", k)
+	}
+	testing.expect_value(t, s.fighters[0].inverse_ticks, 1)
+	ssf3_test_step(sv, 0, 0, 0, 0)
+	testing.expect_value(t, s.fighters[0].inverse_ticks, 0)
+	testing.expect_value(t, ssf3_frame_of(sv).fighters[0].inverse, false)
+
+	// Regular: moving away from the opponent (Left held) gets no bonus and inverse=false.
+	ssf3_test_match(sv, .Ryu, .Ken)
+	land = ssf3_test_do_cannon(sv, net.SSF3_INPUT_LEFT, net.SSF3_INPUT_LEFT)
+	testing.expect(t, land.landed, "the regular cannonball lands")
+	testing.expect(t, abs(land.pre_vx + ssf3_speed(.Ryu) * SSF3_CANNON_SPEED_MULT) < 0.001, "the regular cannonball heads away")
+	testing.expect(t, abs(land.post_vx - land.pre_vx) < 0.001, "the regular landing adds no momentum")
+	testing.expect(t, abs(land.post_x - (land.pre_x + land.pre_vx)) < 0.01, "the regular landing adds no step")
+	testing.expect_value(t, land.inverse_ticks, 0)
+	testing.expect(t, !land.inverse_frame, "a regular cannonball landing has inverse=false")
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Idle)
+
+	// No direction held: the cannonball goes in the facing direction (toward the opponent
+	// here), so it is an inverse.
+	ssf3_test_match(sv, .Ryu, .Ken)
+	land = ssf3_test_do_cannon(sv, 0, 0)
+	testing.expect(t, land.landed, "the facing-direction cannonball lands")
+	testing.expect(t, abs(land.pre_vx - ssf3_speed(.Ryu) * SSF3_CANNON_SPEED_MULT) < 0.001, "no direction uses the facing direction")
+	testing.expect(t, land.inverse_frame && land.inverse_ticks == SSF3_INVERSE_FLASH_TICKS, "facing-direction landing is inverse")
+
+	// No attacks, blocking or secondary while in Cannon.
+	ssf3_test_match(sv, .Ryu, .Ken)
+	ssf3_test_ready_pair(s)
+	s.fighters[0].x = 600.0
+	s.fighters[1].x = 1600.0
+	ssf3_test_step(sv, net.SSF3_INPUT_UP, 0, 0, 0)
+	for _ in 0 ..< 10 do ssf3_test_step(sv, 0, 0, 0, 0)
+	ssf3_test_step(sv, net.SSF3_INPUT_DOWN, 0, 0, 0)
+	testing.expect_value(t, s.fighters[0].state, .Cannon)
+	ssf3_test_step(sv, 0, net.SSF3_INPUT_LIGHT | net.SSF3_INPUT_BLOCK | net.SSF3_INPUT_SECONDARY, 0, 0)
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Cannon)
+	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.None)
+	testing.expect_value(t, s.fighters[0].blocking, false)
+	testing.expect_value(t, s.fighters[0].secondary_cd, 0)
+
+	// A fresh S bit while W is still held also starts a cannonball, and its arc is still
+	// the low pop (vy is replaced by 4.0).
+	ssf3_test_match(sv, .Ryu, .Ken)
+	ssf3_test_ready_pair(s)
+	s.fighters[0].x = 600.0
+	s.fighters[1].x = 1600.0
+	ssf3_test_step(sv, net.SSF3_INPUT_UP, 0, 0, 0)
+	for _ in 0 ..< 5 do ssf3_test_step(sv, net.SSF3_INPUT_UP, 0, 0, 0)
+	ssf3_test_step(sv, net.SSF3_INPUT_UP | net.SSF3_INPUT_DOWN, 0, 0, 0)
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Cannon)
+	testing.expect_value(t, s.fighters[0].vy, f32(SSF3_CANNON_POP))
+
+	// The 50-tick max: the flip ends into a normal fall; that landing is not inverse.
+	ssf3_test_match(sv, .Ryu, .Ken)
+	ssf3_test_ready_pair(s)
+	s.fighters[0].x = 600.0
+	s.fighters[1].x = 1600.0
+	ssf3_test_step(sv, net.SSF3_INPUT_UP, 0, 0, 0)
+	for _ in 0 ..< 10 do ssf3_test_step(sv, 0, 0, 0, 0)
+	ssf3_test_step(sv, net.SSF3_INPUT_DOWN, 0, 0, 0)
+	testing.expect_value(t, s.fighters[0].state, .Cannon)
+	s.fighters[0].cannon_ticks = 1
+	ssf3_test_step(sv, 0, 0, 0, 0)
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Jump)
+	testing.expect(t, !s.fighters[0].grounded, "still falling after the cannonball times out")
+	for _ in 0 ..< 80 {
+		if s.fighters[0].grounded do break
+		ssf3_test_step(sv, 0, 0, 0, 0)
+	}
+	testing.expect(t, s.fighters[0].grounded, "the timed-out fall lands")
+	testing.expect_value(t, s.fighters[0].inverse_ticks, 0)
+	testing.expect_value(t, ssf3_frame_of(sv).fighters[0].inverse, false)
+}
+
+// Regression: Ryu's Down,Forward+Light and Blanka's Down,Down+Light must still come out
+// while running, where the fresh S starts a roll: a fresh light/heavy press matching the
+// primary special cancels the roll into the primary Special (normal attacks/secondary
+// remain ignored during a roll).
+@(test)
+ssf3_sim_special_cancels_roll :: proc(t: ^testing.T) {
+	sv := ssf3_test_server()
+	defer free(sv)
+	s := &sv.gather.ssf3
+
+	// Ryu: run right, S (roll starts from residual momentum), then Forward + Light.
+	ssf3_test_match(sv, .Ryu, .Ken)
+	ssf3_test_ready_pair(s)
+	s.fighters[1].x = 600.0
+	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
+	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
+	testing.expect(t, s.fighters[0].vx > 1.0, "Ryu is running")
+	ssf3_test_step(sv, net.SSF3_INPUT_DOWN, 0, 0, 0) // fresh S while moving -> roll
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Roll)
+	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, net.SSF3_INPUT_LIGHT, 0, 0) // Forward + J cancels the roll
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Attack)
+	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Special)
+	testing.expect_value(t, s.fighters[0].roll_ticks, 0)
+	for _ in 0 ..< 80 {
+		if s.fighters[1].health < 100 do break
+		ssf3_test_step(sv, 0, 0, 0, 0)
+	}
+	testing.expect_value(t, s.fighters[1].health, i32(89)) // Hadouken 11
+
+	// Blanka: run right, S (roll), release and fresh S, then J.
+	ssf3_test_match(sv, .Blanka, .Ryu)
+	ssf3_test_ready_pair(s) // P2 at 450: close enough for Electric Thunder after the roll
+	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
+	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
+	ssf3_test_step(sv, net.SSF3_INPUT_DOWN, 0, 0, 0) // first S -> roll
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Roll)
+	ssf3_test_step(sv, 0, 0, 0, 0) // release S: still rolling
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Roll)
+	ssf3_test_step(sv, net.SSF3_INPUT_DOWN, 0, 0, 0) // second fresh S: still rolling
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Roll)
+	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, net.SSF3_INPUT_LIGHT, 0, 0) // J cancels the roll
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Attack)
+	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Special)
+	testing.expect_value(t, s.fighters[0].roll_ticks, 0)
+	for _ in 0 ..< 25 {
+		if s.fighters[1].health < 100 do break
+		ssf3_test_step(sv, 0, 0, 0, 0)
+	}
+	testing.expect_value(t, s.fighters[1].health, i32(90)) // Electric Thunder 10
+}
+
+// Secondary powers: per-character hit/range/damage, 180-tick cooldown with secondary_cd in
+// the frame, a second press during cooldown refused and ready again at 0, and the cooldown
+// reset by a new round.
+@(test)
+ssf3_sim_secondary :: proc(t: ^testing.T) {
+	sv := ssf3_test_server()
+	defer free(sv)
+	s := &sv.gather.ssf3
+
+	// Ryu: rising Shoryuken, 15 damage, strong hitstun, ~75 close range.
+	ssf3_test_match(sv, .Ryu, .Ken)
+	ssf3_test_ready_pair(s)
+	ssf3_test_step(sv, 0, net.SSF3_INPUT_SECONDARY, 0, 0)
+	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Secondary)
+	testing.expect_value(t, s.fighters[0].secondary_cd, SSF3_SECONDARY_COOLDOWN)
+	testing.expect(t, !s.fighters[0].grounded && s.fighters[0].y > 0.0, "Ryu's Shoryuken hops upward")
+	f := ssf3_frame_of(sv)
+	testing.expect_value(t, f.fighters[0].state, net.SSF3_Fighter_State.Attack)
+	testing.expect_value(t, f.fighters[0].attack, net.SSF3_Attack.Secondary)
+	testing.expect_value(t, f.fighters[0].secondary_cd, u16(SSF3_SECONDARY_COOLDOWN))
+	testing.expect_value(t, f.fighters[0].timer, u16(0))
+	testing.expect_value(t, f.fighters[0].inverse, false)
+	cd_start := s.fighters[0].secondary_cd
+	for _ in 0 ..< 20 {
+		if s.fighters[1].health < 100 do break
+		ssf3_test_step(sv, 0, 0, 0, 0)
+	}
+	testing.expect_value(t, s.fighters[1].health, i32(85)) // 100 - 15
+	testing.expect_value(t, s.fighters[1].hitstun, 32) // strong hitstun at the hit tick
+	testing.expect(t, s.fighters[0].secondary_cd < cd_start && s.fighters[0].secondary_cd > 0, "the cooldown counts down")
+	// Out of its ~75 reach: no damage, but the attempt still spends the cooldown.
+	ssf3_test_match(sv, .Ryu, .Ken)
+	ssf3_test_ready_pair(s)
+	s.fighters[1].x = 500.0 // 100 away from P1 at 400
+	ssf3_test_step(sv, 0, net.SSF3_INPUT_SECONDARY, 0, 0)
+	for _ in 0 ..< 25 do ssf3_test_step(sv, 0, 0, 0, 0)
+	testing.expect_value(t, s.fighters[1].health, i32(100))
+	testing.expect(t, s.fighters[0].secondary_cd > 0, "the missed Shoryuken spent its cooldown")
+
+	// Ken: fast Hadouken projectile, 12 damage, kind = Ken.
+	ssf3_test_match(sv, .Ken, .Ryu)
+	ssf3_test_ready_pair(s)
+	s.fighters[0].x = 400.0
+	s.fighters[1].x = 600.0
+	ssf3_test_step(sv, 0, net.SSF3_INPUT_SECONDARY, 0, 0)
+	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Secondary)
+	testing.expect_value(t, s.fighters[0].secondary_cd, SSF3_SECONDARY_COOLDOWN)
+	kf := ssf3_frame_of(sv)
+	testing.expect_value(t, kf.fighters[0].state, net.SSF3_Fighter_State.Attack)
+	testing.expect_value(t, kf.fighters[0].attack, net.SSF3_Attack.Secondary)
+	proj_seen := false
+	for _ in 0 ..< 40 {
+		ssf3_test_step(sv, 0, 0, 0, 0)
+		pf := ssf3_frame_of(sv)
+		for p in pf.projectiles {
+			if p.active && p.owner == 0 {
+				testing.expect_value(t, p.kind, u8(net.SSF3_Fighter.Ken))
+				proj_seen = true
+			}
+		}
+		if s.fighters[1].health < 100 do break
+	}
+	testing.expect(t, proj_seen, "Ken's second power is a Hadouken projectile")
+	testing.expect_value(t, s.fighters[1].health, i32(88)) // 100 - 12
+
+	// Blanka: Rolling Attack, 13 damage, moves forward into its ~85 range.
+	ssf3_test_match(sv, .Blanka, .Ryu)
+	ssf3_test_ready_pair(s)
+	s.fighters[0].x = 400.0
+	s.fighters[1].x = 500.0
+	ssf3_test_step(sv, 0, net.SSF3_INPUT_SECONDARY, 0, 0)
+	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Secondary)
+	testing.expect_value(t, s.fighters[0].secondary_cd, SSF3_SECONDARY_COOLDOWN)
+	for _ in 0 ..< 25 {
+		if s.fighters[1].health < 100 do break
+		ssf3_test_step(sv, 0, 0, 0, 0)
+	}
+	testing.expect_value(t, s.fighters[1].health, i32(87)) // 100 - 13
+	testing.expect(t, s.fighters[0].x > 410.0, "the Rolling Attack moved forward")
+
+	// Dhalsim: Yoga Flame, 13 damage, ~150 range; missed at 200.
+	ssf3_test_match(sv, .Dhalsim, .Ryu)
+	ssf3_test_ready_pair(s)
+	s.fighters[0].x = 400.0
+	s.fighters[1].x = 540.0
+	ssf3_test_step(sv, 0, net.SSF3_INPUT_SECONDARY, 0, 0)
+	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Secondary)
+	for _ in 0 ..< 25 {
+		if s.fighters[1].health < 100 do break
+		ssf3_test_step(sv, 0, 0, 0, 0)
+	}
+	testing.expect_value(t, s.fighters[1].health, i32(87)) // 100 - 13
+	ssf3_test_match(sv, .Dhalsim, .Ryu)
+	ssf3_test_ready_pair(s)
+	s.fighters[0].x = 400.0
+	s.fighters[1].x = 600.0 // 200 away, beyond ~150
+	ssf3_test_step(sv, 0, net.SSF3_INPUT_SECONDARY, 0, 0)
+	for _ in 0 ..< 25 do ssf3_test_step(sv, 0, 0, 0, 0)
+	testing.expect_value(t, s.fighters[1].health, i32(100))
+	testing.expect(t, s.fighters[0].secondary_cd > 0, "the missed Yoga Flame spent its cooldown")
+
+	// Cooldown: U during the cooldown is refused, the cooldown keeps counting, and the
+	// power is ready again at 0.
+	ssf3_test_match(sv, .Ryu, .Ken)
+	ssf3_test_ready_pair(s)
+	ssf3_test_step(sv, 0, net.SSF3_INPUT_SECONDARY, 0, 0)
+	testing.expect_value(t, s.fighters[0].secondary_cd, SSF3_SECONDARY_COOLDOWN)
+	for _ in 0 ..< 40 {
+		if s.fighters[0].attack == .None do break
+		ssf3_test_step(sv, 0, 0, 0, 0)
+	}
+	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.None)
+	testing.expect(t, s.fighters[0].secondary_cd > 0, "the cooldown is still running after the attack")
+	cd_before := s.fighters[0].secondary_cd
+	ssf3_test_step(sv, 0, net.SSF3_INPUT_SECONDARY, 0, 0)
+	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.None) // refused while cooling down
+	testing.expect_value(t, s.fighters[0].secondary_cd, cd_before - 1)
+	testing.expect_value(t, s.fighters[1].health, i32(85))
+	for _ in 0 ..< 200 {
+		if s.fighters[0].secondary_cd == 0 do break
+		ssf3_test_step(sv, 0, 0, 0, 0)
+	}
+	testing.expect_value(t, s.fighters[0].secondary_cd, 0)
+	testing.expect_value(t, ssf3_frame_of(sv).fighters[0].secondary_cd, u16(0))
+	// Close the distance (the first hit pushed P2 back) and use it again.
+	s.fighters[0].x = 400.0
+	s.fighters[1].x = 450.0
+	ssf3_test_step(sv, 0, net.SSF3_INPUT_SECONDARY, 0, 0)
+	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Secondary)
+	testing.expect_value(t, s.fighters[0].secondary_cd, SSF3_SECONDARY_COOLDOWN)
+	for _ in 0 ..< 20 {
+		if s.fighters[1].health < 85 do break
+		ssf3_test_step(sv, 0, 0, 0, 0)
+	}
+	testing.expect_value(t, s.fighters[1].health, i32(70)) // 85 - 15
+
+	// A new round resets the cooldown to 0.
+	ssf3_test_match(sv, .Ryu, .Ken)
+	ssf3_test_ready_pair(s)
+	ssf3_test_step(sv, 0, net.SSF3_INPUT_SECONDARY, 0, 0)
+	testing.expect_value(t, s.fighters[0].secondary_cd, SSF3_SECONDARY_COOLDOWN)
+	s.fighters[1].health = 0
+	ssf3_tick(sv)
+	testing.expect_value(t, s.phase, net.SSF3_Phase.Round_End)
+	testing.expect_value(t, s.fighters[0].secondary_cd, 0)
+	testing.expect_value(t, ssf3_frame_of(sv).fighters[0].secondary_cd, u16(0))
+	s.timer = 1
+	ssf3_tick(sv) // Round_End -> round 2 Countdown
+	s.timer = 1
+	ssf3_tick(sv) // Countdown -> Fighting
+	testing.expect_value(t, s.phase, net.SSF3_Phase.Fighting)
+	testing.expect_value(t, s.fighters[0].secondary_cd, 0)
+	ssf3_test_ready_pair(s)
+	ssf3_test_step(sv, 0, net.SSF3_INPUT_SECONDARY, 0, 0)
+	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Secondary)
+	testing.expect_value(t, s.fighters[0].secondary_cd, SSF3_SECONDARY_COOLDOWN)
+}
+
+// The secondary power cannot start during an attack, roll, cannonball, hitstun, block or
+// blockstun (and pressing U then does not spend the cooldown).
+@(test)
+ssf3_sim_secondary_locked_states :: proc(t: ^testing.T) {
+	sv := ssf3_test_server()
+	defer free(sv)
+	s := &sv.gather.ssf3
+
+	// During an attack.
+	ssf3_test_match(sv, .Ryu, .Ken)
+	ssf3_test_ready_pair(s)
+	ssf3_test_step(sv, 0, net.SSF3_INPUT_LIGHT, 0, 0)
+	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Light)
+	ssf3_test_step(sv, 0, net.SSF3_INPUT_LIGHT | net.SSF3_INPUT_SECONDARY, 0, 0)
+	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Light)
+	testing.expect_value(t, s.fighters[0].secondary_cd, 0)
+
+	// During a roll.
+	ssf3_test_match(sv, .Ryu, .Ken)
+	ssf3_test_ready_pair(s)
+	s.fighters[1].x = 1500.0
+	for _ in 0 ..< 3 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
+	ssf3_test_step(sv, net.SSF3_INPUT_DOWN, 0, 0, 0)
+	ssf3_test_step(sv, 0, net.SSF3_INPUT_SECONDARY, 0, 0)
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Roll)
+	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.None)
+	testing.expect_value(t, s.fighters[0].secondary_cd, 0)
+
+	// During a cannonball.
+	ssf3_test_match(sv, .Ryu, .Ken)
+	ssf3_test_ready_pair(s)
+	s.fighters[0].x = 600.0
+	s.fighters[1].x = 1600.0
+	ssf3_test_step(sv, net.SSF3_INPUT_UP, 0, 0, 0)
+	for _ in 0 ..< 10 do ssf3_test_step(sv, 0, 0, 0, 0)
+	ssf3_test_step(sv, net.SSF3_INPUT_DOWN, 0, 0, 0)
+	testing.expect_value(t, s.fighters[0].state, .Cannon)
+	ssf3_test_step(sv, 0, net.SSF3_INPUT_SECONDARY, 0, 0)
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Cannon)
+	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.None)
+	testing.expect_value(t, s.fighters[0].secondary_cd, 0)
+
+	// Holding block.
+	ssf3_test_match(sv, .Ryu, .Ken)
+	ssf3_test_ready_pair(s)
+	ssf3_test_step(sv, 0, net.SSF3_INPUT_BLOCK | net.SSF3_INPUT_SECONDARY, 0, 0)
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Block)
+	testing.expect_value(t, s.fighters[0].secondary_cd, 0)
+
+	// During a jump (not grounded).
+	ssf3_test_match(sv, .Ryu, .Ken)
+	ssf3_test_ready_pair(s)
+	s.fighters[1].x = 1500.0
+	ssf3_test_step(sv, net.SSF3_INPUT_UP, 0, 0, 0)
+	ssf3_test_step(sv, 0, net.SSF3_INPUT_SECONDARY, 0, 0)
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Jump)
+	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.None)
+	testing.expect_value(t, s.fighters[0].secondary_cd, 0)
+
+	// During hitstun: P2's light hits P1; P1's fresh U is ignored.
+	ssf3_test_match(sv, .Ryu, .Ken)
+	ssf3_test_ready_pair(s)
+	s.fighters[0].x = 450.0
+	s.fighters[1].x = 400.0
+	ssf3_test_step(sv, 0, 0, 0, net.SSF3_INPUT_LIGHT)
+	for _ in 0 ..< 12 {
+		if s.fighters[0].health < 100 do break
+		ssf3_test_step(sv, 0, 0, 0, 0)
+	}
+	testing.expect_value(t, s.fighters[0].health, i32(96)) // Ken's light
+	testing.expect(t, s.fighters[0].hitstun > 0, "P1 is in hitstun")
+	ssf3_test_step(sv, 0, net.SSF3_INPUT_SECONDARY, 0, 0)
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Hit)
+	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.None)
+	testing.expect_value(t, s.fighters[0].secondary_cd, 0)
+
+	// During blockstun: P1 blocks P2's light, then releases block and presses U while
+	// still in blockstun; the U is ignored.
+	ssf3_test_match(sv, .Ryu, .Ken)
+	ssf3_test_ready_pair(s)
+	s.fighters[0].x = 400.0
+	s.fighters[1].x = 450.0
+	ssf3_test_step(sv, 0, net.SSF3_INPUT_BLOCK, 0, net.SSF3_INPUT_LIGHT)
+	for _ in 0 ..< 12 {
+		if s.fighters[0].blockstun > 0 do break
+		ssf3_test_step(sv, 0, net.SSF3_INPUT_BLOCK, 0, 0)
+	}
+	testing.expect(t, s.fighters[0].blockstun > 0, "P1 is in blockstun")
+	testing.expect_value(t, s.fighters[0].health, i32(99)) // 20% of Ken's 4 -> min 1
+	ssf3_test_step(sv, 0, net.SSF3_INPUT_SECONDARY, 0, 0)
+	testing.expect(t, s.fighters[0].state == .Block && s.fighters[0].blockstun > 0, "still in blockstun")
+	testing.expect_value(t, s.fighters[0].secondary_cd, 0)
+	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.None)
+}
+
 // ── Real-socket helpers ───────────────────────────────────────────────────────────
 
 ssf3_clients_ready :: proc(sv: ^Server, live: []^GTest_Client) -> bool {
@@ -627,7 +1306,23 @@ ssf3_lobby_queue_match_mmr :: proc(t: ^testing.T) {
 		testing.expect_value(t, c.ssf3_frame.fighters[0].health, u16(100))
 		testing.expect_value(t, c.ssf3_frame.fighters[0].x, f32(SSF3_START_X_0))
 		testing.expect_value(t, c.ssf3_frame.fighters[1].x, f32(SSF3_START_X_1))
+		testing.expect_value(t, c.ssf3_frame.fighters[0].secondary_cd, u16(0))
+		testing.expect_value(t, c.ssf3_frame.fighters[0].inverse, false)
 	}
+	// Wire-23 fields round-trip with non-zero values too (Countdown frames read the sim
+	// state directly; cooldown/flash do not count down until Fighting).
+	sv.gather.ssf3.fighters[0].secondary_cd = 42
+	sv.gather.ssf3.fighters[0].inverse_ticks = 5
+	gtest_pump(sv, live[:], 3)
+	for c in live {
+		testing.expect_value(t, c.ssf3_frame.fighters[0].secondary_cd, u16(42))
+		testing.expect_value(t, c.ssf3_frame.fighters[0].inverse, true)
+		testing.expect_value(t, c.ssf3_frame.fighters[1].secondary_cd, u16(0))
+		testing.expect_value(t, c.ssf3_frame.fighters[1].inverse, false)
+	}
+	sv.gather.ssf3.fighters[0].secondary_cd = 0
+	sv.gather.ssf3.fighters[0].inverse_ticks = 0
+	gtest_pump(sv, live[:], 3)
 
 	// A player who connects while the match is already counting down is told the current
 	// state on hello and then receives the frames too.

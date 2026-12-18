@@ -93,6 +93,7 @@ Match :: struct {
 	honour_preview: draw.Preview, // the Honour screen's gosteks, loaded as it is first shown
 	honour_previewed: bool,
 	gather_honour_mode: Gather_Honour_Mode, // which pick the Honour screen is making
+	auto_queue: bool, // JOIN PUBLIC GATHER's public-queue join, carried over from the menu while the line comes up
 	team_asked: Maybe(res.Team), // offline, chosen in the team menu, for the next tick to place me on
 	suicide:    Maybe(bool), // offline, /kill or /brutalkill (true) said: my death, asked of the world at the next tick
 	bots:       ai.Bots,
@@ -134,8 +135,11 @@ Leave :: struct {}
 Quit :: struct {}
 
 // The settings shown over the match, which plays on under them (the main menu's,
-// in_game); my keys are held until they close.
-Open_Settings :: struct {}
+// in_game); my keys are held until they close. `gather` opens on the in-game Gather tab
+// instead of Settings.
+Open_Settings :: struct {
+	gather: bool,
+}
 
 // Off to the server at `address` (host:port), from here.
 Connect :: struct {
@@ -232,6 +236,7 @@ match_end :: proc(match: ^Match) {
 		match.honour_preview = {}
 	}
 	match.gather_honour_mode = .Honour
+	match.auto_queue = false
 	hud.hud_destroy(&match.hud)
 	timezone.region_destroy(match.zone)
 	delete(match.profiles)
@@ -268,6 +273,7 @@ match_update :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.S
 	if match.mode != .Offline {
 		if !online.line_joined(match.line) do return Leave{} // the line is lost, or the demo over
 		if !take(match) do return Leave{} // a map that couldn't be loaded
+		if match.auto_queue do match.auto_queue = online.gather_auto_queue_step(match.line)
 		recording_follow(match)
 	}
 	if held {
@@ -332,7 +338,7 @@ match_draw :: proc(match: ^Match, u: ^ui.Ui, config: ^res.Client_Config) {
 	if overlay {
 		// SSF3 owns the waiting room: its fighting screen replaces the HUD and gather
 		// panel; the Escape menu (leave, settings) still draws over it.
-		ssf3_draw(match, u, config)
+		ssf3_draw(match, u, config, &data)
 		hud.hud_draw_overlay_menus(u, &match.hud, &data)
 	} else {
 		hud.hud_draw(u, &match.hud, &data, &match.minimap)

@@ -13,12 +13,17 @@ import "../../../core/utils"
 // Gather page (menu/account.odin), the in-match queue panel and the SSF3 overlay
 // (match/ssf3.odin). No drawing here, so both the menu and the match can use it.
 //
-//   A/D move, W jump, S crouch, J light, K heavy, L block.
-//   Specials (server-detected, forward = toward the opponent):
+//   A/D move, W jump (hold for higher), S crouch / roll (hold while moving) / in the air
+//   cannonball (jump, release W, press S in a direction), J light, K heavy, L block,
+//   U secondary power (3 s cooldown). Forward means toward the opponent. Landing a
+//   cannonball facing forward is an inverse cannonball: a small momentum bonus.
+//   Primary specials (server-detected):
 //     Ryu     Down, Forward + Light  -> Hadouken
 //     Ken     Forward, Down + Heavy  -> Shoryuken
 //     Blanka  Down, Down + Light     -> Electric Thunder
 //     Dhalsim Back, Down + Heavy     -> Yoga Fire
+//   Secondary power (U, on the ground, 3 s cooldown):
+//     Ryu Shoryuken, Ken Hadouken, Blanka Rolling Attack, Dhalsim Yoga Flame.
 
 SSF3_Role :: enum {
 	None,
@@ -28,17 +33,18 @@ SSF3_Role :: enum {
 }
 
 SSF3_Fighter_Info :: struct {
-	name:    string,
-	special: string,
-	hint:    string, // the special's input, in the fighting keys (J light, K heavy)
-	color:   utils.Rgba,
+	name:      string,
+	special:   string, // the primary special's name
+	hint:      string, // the primary special's input, in the fighting keys (J light, K heavy)
+	secondary: string, // the U power's name
+	color:     utils.Rgba,
 }
 
 SSF3_FIGHTERS :: [network.SSF3_Fighter]SSF3_Fighter_Info {
-	.Ryu     = {"Ryu", "Hadouken", "Down, Forward + J", {120, 170, 255, 255}},
-	.Ken     = {"Ken", "Shoryuken", "Forward, Down + K", {255, 120, 72, 255}},
-	.Blanka  = {"Blanka", "Electric Thunder", "Down, Down + J", {112, 224, 128, 255}},
-	.Dhalsim = {"Dhalsim", "Yoga Fire", "Back, Down + K", {240, 200, 84, 255}},
+	.Ryu     = {"Ryu", "Hadouken", "Down, Forward + J", "Shoryuken", {120, 170, 255, 255}},
+	.Ken     = {"Ken", "Shoryuken", "Forward, Down + K", "Hadouken", {255, 120, 72, 255}},
+	.Blanka  = {"Blanka", "Electric Thunder", "Down, Down + J", "Rolling Attack", {112, 224, 128, 255}},
+	.Dhalsim = {"Dhalsim", "Yoga Fire", "Back, Down + K", "Yoga Flame", {240, 200, 84, 255}},
 }
 
 // The server's tunables, for the one frame before the first frame arrives (the frame
@@ -47,6 +53,7 @@ SSF3_COUNTDOWN_TICKS :: 3 * sim.TICK_RATE
 SSF3_ROUND_TICKS :: 60 * sim.TICK_RATE
 SSF3_ROUND_END_TICKS :: 2 * sim.TICK_RATE
 SSF3_MATCH_END_TICKS :: 4 * sim.TICK_RATE
+SSF3_SECONDARY_COOLDOWN_TICKS :: 3 * sim.TICK_RATE // the server's 3 s power cooldown
 
 // The fighter this client picks when it joins (and the menu's / overlay's picker). Kept
 // for the session so choosing on the Gather page carries into the match.
@@ -84,6 +91,10 @@ ssf3_fighter_hint :: proc(f: network.SSF3_Fighter) -> string {
 	return ssf3_fighter_info(f).hint
 }
 
+ssf3_fighter_secondary :: proc(f: network.SSF3_Fighter) -> string {
+	return ssf3_fighter_info(f).secondary
+}
+
 // The same hint, short enough for a fighter card in the Gather page's four-across row
 // at the narrowest page; the selected fighter's full hint sits under the cards.
 ssf3_fighter_card_hint :: proc(f: network.SSF3_Fighter) -> string {
@@ -100,8 +111,8 @@ ssf3_fighter_color :: proc(f: network.SSF3_Fighter) -> utils.Rgba {
 	return ssf3_fighter_info(f).color
 }
 
-// The fighting input bits from what is held: A/D/W/S and J/K/L.
-ssf3_input_bits :: proc(left, right, up, down, light, heavy, block: bool) -> (dir, buttons: u8) {
+// The fighting input bits from what is held: A/D/W/S, J/K/L and U (secondary power).
+ssf3_input_bits :: proc(left, right, up, down, light, heavy, block, secondary: bool) -> (dir, buttons: u8) {
 	if left do dir |= network.SSF3_INPUT_LEFT
 	if right do dir |= network.SSF3_INPUT_RIGHT
 	if up do dir |= network.SSF3_INPUT_UP
@@ -109,7 +120,24 @@ ssf3_input_bits :: proc(left, right, up, down, light, heavy, block: bool) -> (di
 	if light do buttons |= network.SSF3_INPUT_LIGHT
 	if heavy do buttons |= network.SSF3_INPUT_HEAVY
 	if block do buttons |= network.SSF3_INPUT_BLOCK
+	if secondary do buttons |= network.SSF3_INPUT_SECONDARY
 	return
+}
+
+// The U power's cooldown as the overlay shows it: READY, or the seconds left to one
+// decimal. `secondary_cd` is the server's ticks remaining (0 when ready).
+ssf3_secondary_ready :: proc(cd: u16) -> bool {
+	return cd == 0
+}
+
+ssf3_secondary_text :: proc(cd: u16) -> string {
+	if cd == 0 do return "READY"
+	return fmt.tprintf("%.1fs", f32(cd) / f32(sim.TICK_RATE))
+}
+
+// How far the cooldown bar is filled: 1 when ready, 0 just after the power was used.
+ssf3_secondary_fill :: proc(cd: u16) -> f32 {
+	return 1 - clamp(f32(cd) / f32(SSF3_SECONDARY_COOLDOWN_TICKS), 0, 1)
 }
 
 // My place in SSF3: the waiting/current champion, the current challenger, or the
@@ -244,39 +272,39 @@ ssf3_mmr_text :: proc(state: ^network.Msg_SSF3_State) -> string {
 // The overlay draws its own, fuller, scoreboard; this is the readable summary asked of
 // the menu.
 ssf3_status :: proc(state: ^network.Msg_SSF3_State, frame_known: bool, frame: ^network.Msg_SSF3_Frame) -> string {
-	if !state.active do return "Idle — first in is champion; winner stays; challengers queue."
+	if !state.active do return "Idle · first in is champion; winner stays; challengers queue."
 	champ := utils.short_string_text(&state.champion.name)
-	if champ == "" do champ = "—"
+	if champ == "" do champ = "-"
 	cf := ssf3_fighter_name(state.champion.fighter)
 	chall := utils.short_string_text(&state.challenger.name)
-	if chall == "" do chall = "—"
+	if chall == "" do chall = "-"
 	chf := ssf3_fighter_name(state.challenger.fighter)
 	switch state.phase {
 	case .Inactive:
 		return "Idle."
 	case .Waiting:
-		return fmt.tprintf("Waiting for a challenger — champion: %s (%s)", champ, cf)
+		return fmt.tprintf("Waiting for a challenger · champion: %s (%s)", champ, cf)
 	case .Countdown:
 		n := ssf3_countdown(SSF3_COUNTDOWN_TICKS)
 		if frame != nil && frame_known && frame.phase == .Countdown && frame.timer_ticks > 0 {
 			n = ssf3_countdown(frame.timer_ticks)
 		}
-		return fmt.tprintf("Round %d — countdown %d — %s (%s) vs %s (%s)", state.round, n, champ, cf, chall, chf)
+		return fmt.tprintf("Round %d · countdown %d · %s (%s) vs %s (%s)", state.round, n, champ, cf, chall, chf)
 	case .Fighting:
 		timer := ""
 		if frame != nil && frame_known && frame.phase == .Fighting do timer = fmt.tprintf(" · %s", ssf3_clock(frame.timer_ticks))
-		return fmt.tprintf("Round %d%s — %s (%s) %d - %d %s (%s)", state.round, timer, champ, cf, state.champion_rounds, state.challenger_rounds, chall, chf)
+		return fmt.tprintf("Round %d%s · %s (%s) %d - %d %s (%s)", state.round, timer, champ, cf, state.champion_rounds, state.challenger_rounds, chall, chf)
 	case .Round_End:
-		return fmt.tprintf("Round %d over — %s (%s) %d - %d %s (%s)", state.round, champ, cf, state.champion_rounds, state.challenger_rounds, chall, chf)
+		return fmt.tprintf("Round %d over · %s (%s) %d - %d %s (%s)", state.round, champ, cf, state.champion_rounds, state.challenger_rounds, chall, chf)
 	case .Match_End:
 		if state.winner_slot != network.SSF3_NO_SLOT {
 			w := utils.short_string_text(&state.winner_name)
 			l := utils.short_string_text(&state.loser_name)
 			mmr := ssf3_mmr_text(state)
-			if mmr != "" do return fmt.tprintf("Match over — %s (%s) beat %s (%s) · %s", w, ssf3_fighter_name(state.winner_fighter), l, ssf3_fighter_name(state.loser_fighter), mmr)
-			return fmt.tprintf("Match over — %s (%s) beat %s (%s)", w, ssf3_fighter_name(state.winner_fighter), l, ssf3_fighter_name(state.loser_fighter))
+			if mmr != "" do return fmt.tprintf("Match over · %s (%s) beat %s (%s) · %s", w, ssf3_fighter_name(state.winner_fighter), l, ssf3_fighter_name(state.loser_fighter), mmr)
+			return fmt.tprintf("Match over · %s (%s) beat %s (%s)", w, ssf3_fighter_name(state.winner_fighter), l, ssf3_fighter_name(state.loser_fighter))
 		}
-		return fmt.tprintf("Match over — draw · %s (%s) stays champion", champ, cf)
+		return fmt.tprintf("Match over · draw · %s (%s) stays champion", champ, cf)
 	}
 	return ""
 }

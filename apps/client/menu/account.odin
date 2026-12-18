@@ -24,6 +24,14 @@ import "../ui"
 
 AGENT :: "soldat-reloaded-client"
 
+// The Gather page's invite subviews: the friend and clan party menus, opened by the
+// queue buttons and closed by BACK.
+Gather_Sub :: enum {
+	None,
+	Friends,
+	Clan,
+}
+
 Account_UI :: struct {
 	arena:          virtual.Arena,
 	username:       string, // the field, before signing in; then the signed-in name
@@ -32,6 +40,8 @@ Account_UI :: struct {
 	status_error:   bool,
 	checked:        bool, // the stored token has been asked about once
 	profile_loaded: bool,
+	auto_queue:     bool, // JOIN PUBLIC GATHER asked to join the public queue as soon as the line is live
+	subview:        Gather_Sub, // the friend/clan invite subview open on the Gather page
 	mmr:            i32,
 	mmr_games:      i32,
 	matches:        i32,
@@ -131,6 +141,7 @@ account_platform_url :: proc(menu: ^Menu) -> string {
 @(private = "file")
 account_clear_session :: proc(menu: ^Menu) {
 	menu.config.account.token = ""
+	menu.account.auto_queue = false
 	menu.account.profile_loaded = false
 	menu.account.mmr, menu.account.mmr_games = 0, 0
 	menu.account.matches, menu.account.wins, menu.account.draws, menu.account.losses = 0, 0, 0, 0
@@ -269,6 +280,15 @@ account_sign_out :: proc(menu: ^Menu) {
 	account_status(menu, "Signed out. You can still play public servers as a guest.", false)
 }
 
+// FIND GATHER's auto-queue: once the connection is live and the gather state is known,
+// join the public queue; wait through a gather under way; clear on CANCEL, sign-out or a
+// failed connection.
+account_auto_queue_tick :: proc(menu: ^Menu) {
+	a := &menu.account
+	if !a.auto_queue do return
+	a.auto_queue = online.gather_auto_queue_step(menu.line)
+}
+
 account_refresh :: proc(menu: ^Menu) {
 	menu.account.checked = true
 	if account_fetch_profile(menu) do account_status(menu, "Profile refreshed.", false)
@@ -286,11 +306,98 @@ account_small_note :: proc(menu: ^Menu, text: string, color: rl.Color) {
 	if r.shown do ui.text_fit(&menu.kit, ui.TINY, text, r.x + 10, r.y + 9, r.w - 20, color)
 }
 
-// The three gather buttons: FIND PUBLIC GATHER (or LEAVE QUEUE), PLAY WITH FRIENDS and
-// CLAN GATHER, centred together. They keep their natural widths so no caption is cut or
-// cramped at the narrowest page.
+// ---------------------------------------------------------------------------------
+// The Gather page: account, queue, friend/clan invite subviews and (in game) mini-games
+
+Gather_Public_Kind :: enum {
+	None,
+	Connect, // JOIN PUBLIC GATHER on the main page, not connected: connect and auto-queue
+	Cancel,  // connecting: give the connection up
+	Join,    // connected: join the public queue
+	Leave,   // connected and queued: leave the queue
+}
+
+Gather_Public_Button :: struct {
+	caption: string,
+	enabled: bool,
+	primary: bool,
+	kind:    Gather_Public_Kind,
+	note:    string,
+}
+
+// The connection and queue state both Gather pages read.
+account_gather_live :: proc(menu: ^Menu) -> (live, known, signed_in: bool, pui: online.Gather_Party_UI) {
+	live = online.line_live(menu.line)
+	known = live && menu.line.gather_known
+	signed_in = account_signed_in(menu)
+	if known do pui = online.gather_party_ui(&menu.line.gather, &menu.line.gather_party, menu.line.gather_party_known, u8(menu.line.slot), signed_in)
+	return
+}
+
+// What the public-queue button says and does now: connect+auto-queue when off the server,
+// CANCEL while connecting, LEAVE QUEUE when this player may unqueue, otherwise JOIN
+// PUBLIC GATHER when the queue is open.
+account_public_button :: proc(menu: ^Menu, in_game, live, known, signed_in: bool, pui: online.Gather_Party_UI) -> (b: Gather_Public_Button) {
+	b.caption = "JOIN PUBLIC GATHER"
+	if !live {
+		if menu.line.state != .Off {
+			b.caption, b.enabled, b.kind = "CANCEL", true, .Cancel
+			return
+		}
+		if in_game {
+			b.note = "Not connected to a gather server."
+			return
+		}
+		if !signed_in {
+			b.note = "Sign in or create an account to queue."
+			return
+		}
+		b.enabled, b.primary, b.kind = true, true, .Connect
+		return
+	}
+	if !known {
+		b.note = "Waiting for the gather server's state..."
+		return
+	}
+	if pui.queue_leave {
+		b.caption, b.enabled, b.kind = "LEAVE QUEUE", true, .Leave
+		return
+	}
+	if pui.queued {
+		b.caption = "IN QUEUE"
+		b.note = pui.queue_note if pui.queue_note != "" else "Only the party leader can unqueue."
+		return
+	}
+	if pui.queue_enabled {
+		b.enabled, b.primary, b.kind = true, true, .Join
+		return
+	}
+	b.note = pui.queue_note if pui.queue_note != "" else pui.actions_note
+	return
+}
+
 @(private = "file")
-account_queue_buttons :: proc(menu: ^Menu, captions: [3]string, enabled, primary: [3]bool, actions: [3]network.Gather_Action) {
+account_click_public :: proc(menu: ^Menu, b: Gather_Public_Button) {
+	switch b.kind {
+	case .Connect:
+		menu.account.auto_queue = true
+		menu.request = Connect{strings.clone(strings.trim_space(menu.config.network.gather), account_allocator(menu))}
+	case .Cancel:
+		menu.account.auto_queue = false
+		menu.request = Disconnect{}
+	case .Join:
+		online.line_gather_action(menu.line, .Join_Queue)
+	case .Leave:
+		online.line_gather_action(menu.line, .Leave_Queue)
+	case .None:
+	}
+}
+
+// The three queue buttons: JOIN PUBLIC GATHER (or LEAVE QUEUE / CANCEL), JOIN FRIEND
+// QUEUE and JOIN CLAN QUEUE, centred together when they fit and stacked otherwise. They
+// keep their natural widths so no caption is cut at the narrowest page.
+@(private = "file")
+account_queue_buttons :: proc(menu: ^Menu, captions: [3]string, enabled, primary: [3]bool) -> (clicked: [3]bool) {
 	k := &menu.kit
 	gap := f32(6)
 	widths: [3]f32
@@ -301,13 +408,11 @@ account_queue_buttons :: proc(menu: ^Menu, captions: [3]string, enabled, primary
 	}
 	total += gap * 2
 	if k.w - 16 < total {
-		// Too narrow for all three side by side: stack them at full width instead of
-		// letting a caption run out of the panel.
 		for i in 0 ..< 3 {
 			r := ui.row(k, ui.CTRL_H + 6, false)
 			if !r.shown do continue
-			if ui.button_at(k, r.x + 8, r.y + 3, r.w - 16, ui.CTRL_H, captions[i], primary[i], !enabled[i]) {
-				if enabled[i] do online.line_gather_action(menu.line, actions[i])
+			if ui.button_at(k, r.x + 8, r.y + 3, r.w - 16, ui.CTRL_H, captions[i], primary[i], !enabled[i]) && enabled[i] {
+				clicked[i] = true
 			}
 		}
 		return
@@ -317,154 +422,342 @@ account_queue_buttons :: proc(menu: ^Menu, captions: [3]string, enabled, primary
 	x := r.x + (r.w - total) / 2
 	if x < r.x + 8 do x = r.x + 8
 	for i in 0 ..< 3 {
-		if ui.button_at(k, x, r.y + 5, widths[i], ui.CTRL_H, captions[i], primary[i], !enabled[i]) {
-			if enabled[i] do online.line_gather_action(menu.line, actions[i])
+		if ui.button_at(k, x, r.y + 5, widths[i], ui.CTRL_H, captions[i], primary[i], !enabled[i]) && enabled[i] {
+			clicked[i] = true
 		}
 		x += widths[i] + gap
 	}
+	return
 }
 
-// One fighter of the SSF3 picker on the Gather page: a card with the name, the special
-// and its keys, its fighter colour at the left. True when clicked (or Enter on it).
+// An invitation to this player, wherever the Gather page or a subview shows it: the
+// title, any reason it cannot be accepted yet, and ACCEPT / DECLINE.
 @(private = "file")
-account_ssf3_card :: proc(menu: ^Menu, x, y, w, h: f32, fighter: network.SSF3_Fighter, chosen, enabled: bool) -> (clicked: bool) {
+account_invite_block :: proc(menu: ^Menu, pui: online.Gather_Party_UI) {
 	k := &menu.kit
-	u := k.ui
-	id := ui.nav_next(k)
-	focused := ui.nav_focused(k, id, y, h)
-	hot := enabled && ui.over(k, x, y, w, h)
-	ui.focus_ring(k, focused, x, y, w, h, ui.RADIUS)
-	fill, border := ui.CONTROL, ui.BORDER_HOT
-	if chosen {
-		fill, border = ui.ACCENT_SOFT, ui.ACCENT
-	} else if hot {
-		fill, border = ui.CONTROL_HOT, ui.BORDER_HOT
+	if !pui.has_invite do return
+	account_note(menu, pui.invite_title, ui.ACCENT)
+	if pui.accept_note != "" do account_small_note(menu, pui.accept_note, ui.WARN)
+	ir := ui.row(k, ui.CTRL_H + 8, false)
+	if !ir.shown do return
+	aw := max(ui.button_w(k, "ACCEPT"), 104)
+	dw := max(ui.button_w(k, "DECLINE"), 104)
+	if ui.button_at(k, ir.x + 10, ir.y + 4, aw, ui.CTRL_H, "ACCEPT", true, !pui.accept_enabled) && pui.accept_enabled {
+		online.line_gather_action(menu.line, .Party_Accept, target = pui.invite.leader_slot)
 	}
-	if !enabled do fill, border = ui.DISABLED, ui.DISABLED_EDGE
-	ui.box(u, x, y, w, h, fill, border)
-	info := online.ssf3_fighter_info(fighter)
-	col := rl.Color(info.color)
-	if !enabled && !chosen do col = {col.r, col.g, col.b, 120}
-	ui.rrect(u, x + 7, y + 8, 3, h - 16, 1.5, col)
-	tx, tw := x + 15, w - 23
-	ui.write(u, ui.BOLD, ui.fit(k, ui.BOLD, info.name, tw), {tx, y + 5}, ui.TEXT if enabled || chosen else ui.FAINT)
-	ui.write(u, ui.TINY, ui.fit(k, ui.TINY, info.special, tw), {tx, y + 20}, col)
-	ui.write(u, ui.TINY, ui.fit(k, ui.TINY, online.ssf3_fighter_card_hint(fighter), tw), {tx, y + 32}, ui.MUTED if enabled || chosen else ui.FAINT)
-	clicked = ui.take(k, id, x, y, w, h) || ui.take_enter(k, focused)
-	return clicked && enabled
+	if ui.button_at(k, ir.x + 10 + aw + 8, ir.y + 4, dw, ui.CTRL_H, "DECLINE", false, false) {
+		online.line_gather_action(menu.line, .Party_Decline)
+	}
 }
 
-// SSF3 on the Gather page, above the waiting-room deathmatch: its live status, the four
-// fighters with their specials, and JOIN SSF3 / JOIN CHALLENGER QUEUE / LEAVE SSF3.
+// Opening a friend/clan invite subview; starting the party when this player is solo,
+// connected and able (the subview shows why not otherwise).
 @(private = "file")
-account_ssf3_section :: proc(menu: ^Menu) {
+account_open_sub :: proc(menu: ^Menu, sub: Gather_Sub, live, known: bool, pui: online.Gather_Party_UI) {
+	menu.account.subview = sub
+	if !live || !known || pui.in_party || pui.queued || !pui.actions_open do return
+	if sub == .Friends {
+		if pui.friends_enabled do online.line_gather_action(menu.line, .Start_Friend_Party)
+	} else if sub == .Clan {
+		if pui.clan_enabled do online.line_gather_action(menu.line, .Join_Clan_Queue)
+	}
+}
+
+// The queue status, the invitation, the three queue buttons and the notes that explain
+// them; shared by the main Gather page and the in-game Gather tab.
+@(private = "file")
+account_queue_block :: proc(menu: ^Menu, in_game, live, known, signed_in: bool, pui_in: online.Gather_Party_UI) {
+	pui := pui_in
+	public := account_public_button(menu, in_game, live, known, signed_in, pui)
+	if live && known {
+		line, kind := online.gather_public_queue_line(&menu.line.gather, &pui)
+		account_note(menu, line, ui.ACCENT if kind == .In else ui.TEXT if kind == .Waiting else ui.MUTED)
+		if pui.actions_note != "" do account_small_note(menu, pui.actions_note, ui.WARN)
+	} else if live {
+		account_note(menu, "Waiting for the gather server's state...", ui.MUTED)
+	} else if menu.line.state != .Off {
+		account_note(menu, "Connecting to the gather server...", ui.MUTED)
+	} else if in_game {
+		account_note(menu, "Not connected to a gather server.", ui.MUTED)
+	} else {
+		account_note(menu, "Not connected. JOIN PUBLIC GATHER connects and queues you.", ui.MUTED)
+	}
+	if menu.account.auto_queue do account_small_note(menu, "Joining the public gather queue...", ui.ACCENT)
+	if known && pui.has_invite do account_invite_block(menu, pui)
+
+	captions := [3]string{public.caption, "JOIN FRIEND QUEUE", "JOIN CLAN QUEUE"}
+	enabled := [3]bool{public.enabled, true, true}
+	primary := [3]bool{public.primary, false, false}
+	clicked := account_queue_buttons(menu, captions, enabled, primary)
+	if clicked[0] && public.enabled do account_click_public(menu, public)
+	if clicked[1] do account_open_sub(menu, .Friends, live, known, pui)
+	if clicked[2] do account_open_sub(menu, .Clan, live, known, pui)
+
+	if public.note != "" do account_small_note(menu, public.note, ui.WARN)
+	if known {
+		if pui.in_party && pui.queued_note != "" do account_small_note(menu, pui.queued_note, ui.ACCENT if pui.queued else ui.MUTED)
+		if pui.queued && !pui.in_party do account_small_note(menu, "You are in the public queue; play a mini-game while it fills.", ui.ACCENT)
+		if pui.in_party && pui.kind == .Friends && !pui.queued do account_small_note(menu, "Friends party open: JOIN FRIEND QUEUE invites friends and starts the queue.", ui.MUTED)
+		if pui.in_party && pui.kind == .Clan && !pui.queued do account_small_note(menu, "Clan party open: JOIN CLAN QUEUE invites clanmates and enters the clan queue.", ui.MUTED)
+	}
+}
+
+// The friend or clan invite subview: BACK, the invitation, the party's members and
+// leader, the leader's queue action, INVITE candidates and LEAVE PARTY. Both Gather pages
+// show the same subview.
+@(private = "file")
+account_invite_subview :: proc(menu: ^Menu, in_game: bool) {
 	k := &menu.kit
-	ui.section(k, "SSF3")
-	live := online.line_live(menu.line)
-	ssf3_known := live && menu.line.ssf3_known
-	gather_known := live && menu.line.gather_known
-	gather_idle := gather_known && menu.line.gather.phase == .Idle
-	my_slot := u8(menu.line.slot)
-	account_signed := account_signed_in(menu)
-	server_signed := live && menu.line.hello.token.length > 0
-	state := &menu.line.ssf3
-
-	role: online.SSF3_Role = .None
-	qidx := -1
-	if ssf3_known do role, qidx = online.ssf3_role_of(state, my_slot)
-
-	// What SSF3 is doing: the menu's readable status of the waiting room and the match.
-	if !ssf3_known {
-		switch {
-		case !live && menu.line.state != .Off: account_note(menu, "Connecting to the gather server...", ui.MUTED)
-		case !live: account_note(menu, "Connect to the gather server first: use FIND GATHER below.", ui.MUTED)
-		case: account_note(menu, "Waiting for the SSF3 state...", ui.MUTED)
+	a := &menu.account
+	friends := a.subview == .Friends
+	live, known, _, pui := account_gather_live(menu)
+	back := ui.row(k, ui.CTRL_H + 8, false)
+	if back.shown {
+		bw := max(ui.button_w(k, "BACK"), 78)
+		if ui.button_at(k, back.x + 10, back.y + 4, bw, ui.CTRL_H, "BACK", false, false) {
+			a.subview = .None
+			return
 		}
-	} else if state.active {
-		account_note(menu, "SSF3 ACTIVE", ui.ACCENT)
-		status := online.ssf3_status(state, menu.line.ssf3_frame_known, &menu.line.ssf3_frame)
-		account_note(menu, status, ui.TEXT)
-		account_note(menu, online.ssf3_queue_text(state), ui.ACCENT if state.queue_count > 0 else ui.MUTED)
-		switch role {
-		case .Champion:   account_note(menu, "You are the champion.", ui.ACCENT)
-		case .Challenger: account_note(menu, "You are the challenger.", ui.ACCENT)
-		case .Queued:     account_note(menu, fmt.tprintf("You are in the challenger queue (#%d).", qidx + 1), ui.ACCENT)
-		case .None:
+	}
+	ui.section(k, "FRIEND QUEUE" if friends else "CLAN QUEUE")
+	if friends {
+		account_note(menu, "Friends party: up to 3 players (you + 2 friends).", ui.TEXT)
+		account_note(menu, "The leader starts the public gather; the whole party joins on one team.", ui.MUTED)
+	} else {
+		account_note(menu, "Clan party: 3 clan members (you + 2 clanmates).", ui.TEXT)
+		account_note(menu, "With 3 in the party, the leader enters the clan queue to fight another clan's 3.", ui.MUTED)
+	}
+	if !live {
+		switch {
+		case menu.line.state != .Off: account_note(menu, "Connecting to the gather server...", ui.MUTED)
+		case in_game: account_note(menu, "Not connected to a gather server.", ui.MUTED)
+		case: account_note(menu, "Connect first: JOIN PUBLIC GATHER on the Gather page.", ui.MUTED)
+		}
+		return
+	}
+	if !known {
+		account_note(menu, "Waiting for the gather server's state...", ui.MUTED)
+		return
+	}
+	if pui.has_invite do account_invite_block(menu, pui)
+	if pui.clan_note != "" do account_small_note(menu, pui.clan_note, ui.MUTED)
+	if pui.in_party && (pui.kind == .Friends if friends else pui.kind == .Clan) {
+		kind_name := "FRIENDS PARTY" if friends else "CLAN PARTY"
+		ui.section(k, fmt.tprintf("%s · %d/%d", kind_name, pui.member_count, network.GATHER_PARTY_MAX))
+		account_small_note(menu, fmt.tprintf("Leader: %s", pui.leader_name), ui.MUTED)
+		my_slot := u8(menu.line.slot)
+		for i in 0 ..< pui.member_count {
+			member := &menu.line.gather_party.members[i]
+			row := ui.row(k, 22, false)
+			if !row.shown do continue
+			name := utils.short_string_text(&member.name)
+			is_me := member.slot == my_slot
+			label := fmt.tprintf("%s (you)", name) if is_me else name
+			ui.text_fit(k, ui.BODY, label, row.x + 12, row.y + row.h / 2, row.w - 120, ui.ACCENT if is_me else ui.TEXT)
+			role := "LEADER" if member.slot == pui.leader_slot || member.leader else "MEMBER"
+			rw := ui.width_of(k.ui, ui.TINY, role)
+			ui.text_mid(k, ui.TINY, role, row.x + row.w - 10 - rw, row.y + row.h / 2, ui.ACCENT if role == "LEADER" else ui.MUTED)
+		}
+		if pui.queued_note != "" do account_small_note(menu, pui.queued_note, ui.ACCENT if pui.queued else ui.MUTED)
+
+		// The leader's queue action: the public queue for a Friends party, CLAN GATHER
+		// for a clan party; LEAVE QUEUE once queued.
+		if pui.is_leader || pui.queue_leave {
+			caption, note: string
+			enabled_bool, is_leave := false, pui.queue_leave
+			if friends {
+				caption = "LEAVE QUEUE" if pui.queue_leave else "JOIN PUBLIC GATHER"
+				enabled_bool = pui.queue_enabled
+				note = pui.queue_note
+			} else {
+				caption = "LEAVE QUEUE" if pui.queue_leave else "CLAN GATHER"
+				enabled_bool = pui.queue_enabled if pui.queue_leave else pui.clan_enabled
+				note = pui.queue_note if pui.queue_leave else pui.clan_action_note
+			}
+			qr := ui.row(k, ui.CTRL_H + 8, false)
+			if qr.shown {
+				bw := max(ui.button_w(k, caption), 140)
+				if ui.button_at(k, qr.x + 10, qr.y + 4, bw, ui.CTRL_H, caption, enabled_bool && !is_leave, !enabled_bool) && enabled_bool {
+					if is_leave {
+						online.line_gather_action(menu.line, .Leave_Queue)
+					} else if friends {
+						online.line_gather_action(menu.line, .Join_Queue)
+					} else {
+						online.line_gather_action(menu.line, .Join_Clan_Queue)
+					}
+				}
+			}
+			if !enabled_bool && note != "" do account_small_note(menu, note, ui.WARN)
+		}
+
+		// Candidates: only the leader, while the party is not queued.
+		if pui.show_candidates {
+			account_small_note(menu, pui.candidates_title, ui.MUTED)
+			for i in 0 ..< int(menu.line.gather_party.candidate_count) {
+				candidate := &menu.line.gather_party.candidates[i]
+				row := ui.row(k, 26, false)
+				if !row.shown do continue
+				bw := max(ui.button_w(k, "INVITE"), 76)
+				ui.text_fit(k, ui.BODY, utils.short_string_text(&candidate.name), row.x + 12, row.y + row.h / 2, row.w - bw - 32, ui.TEXT)
+				if ui.button_at(k, row.x + row.w - 10 - bw, row.y + 2, bw, ui.CTRL_H, "INVITE", false, false) {
+					online.line_gather_action(menu.line, .Party_Invite, target = candidate.slot)
+				}
+			}
+		} else if pui.candidate_note != "" {
+			account_small_note(menu, pui.candidate_note, ui.MUTED)
+		} else if !pui.is_leader && !pui.queued && pui.actions_open {
+			account_small_note(menu, "Only the party leader can invite.", ui.MUTED)
+		}
+
+		lr := ui.row(k, ui.CTRL_H + 8, false)
+		if lr.shown {
+			bw := max(ui.button_w(k, "LEAVE PARTY"), 124)
+			if ui.button_at(k, lr.x + 10, lr.y + 4, bw, ui.CTRL_H, "LEAVE PARTY", false, !pui.leave_party_enabled) && pui.leave_party_enabled {
+				online.line_gather_action(menu.line, .Party_Leave)
+			}
+			if pui.leave_party_note != "" {
+				ui.text_fit(k, ui.TINY, pui.leave_party_note, lr.x + 10 + bw + 10, lr.y + lr.h / 2, lr.w - bw - 32, ui.MUTED)
+			}
+		}
+	} else if pui.in_party {
+		if pui.kind == .Clan {
+			account_note(menu, "You are in a Clan party. Leave it before starting a Friends party.", ui.WARN)
+		} else {
+			account_note(menu, "You are in a Friends party. Leave it before starting a clan party.", ui.WARN)
+		}
+		lr := ui.row(k, ui.CTRL_H + 8, false)
+		if lr.shown {
+			bw := max(ui.button_w(k, "LEAVE PARTY"), 124)
+			if ui.button_at(k, lr.x + 10, lr.y + 4, bw, ui.CTRL_H, "LEAVE PARTY", false, !pui.leave_party_enabled) && pui.leave_party_enabled {
+				online.line_gather_action(menu.line, .Party_Leave)
+			}
+			if pui.leave_party_note != "" {
+				ui.text_fit(k, ui.TINY, pui.leave_party_note, lr.x + 10 + bw + 10, lr.y + lr.h / 2, lr.w - bw - 32, ui.MUTED)
+			}
 		}
 	} else {
-		account_note(menu, "1v1 in the waiting room: first in is champion; winner stays.", ui.TEXT)
-		account_note(menu, "Joining leaves the deathmatch. Deathmatch closes while SSF3 runs.", ui.MUTED)
+		if !pui.actions_open {
+			if pui.actions_note != "" do account_small_note(menu, pui.actions_note, ui.WARN)
+			return
+		}
+		caption := "START FRIEND PARTY" if friends else "CLAN GATHER"
+		enabled_bool := pui.friends_enabled if friends else pui.clan_enabled
+		note := pui.friends_note if friends else pui.clan_action_note
+		r := ui.row(k, ui.CTRL_H + 8, false)
+		if r.shown {
+			bw := max(ui.button_w(k, caption), 140)
+			if ui.button_at(k, r.x + 10, r.y + 4, bw, ui.CTRL_H, caption, enabled_bool, !enabled_bool) && enabled_bool {
+				online.line_gather_action(menu.line, .Start_Friend_Party if friends else .Join_Clan_Queue)
+			}
+		}
+		if !enabled_bool && note != "" do account_small_note(menu, note, ui.WARN)
+		if pui.queued && pui.queued_note != "" do account_small_note(menu, pui.queued_note, ui.MUTED)
 	}
+}
 
-	// The four fighters, with their specials and keys; the chosen one is highlighted.
-	picker_enabled := !ssf3_known || online.ssf3_can_select(state, ssf3_known, my_slot)
-	selected := online.ssf3_selected_fighter(state, ssf3_known, my_slot)
-	cr := ui.row(k, 54, false)
-	if cr.shown {
-		gap := f32(8)
-		cw := (cr.w - 20 - gap * 3) / 4
-		for fighter in network.SSF3_Fighter {
-			cx := cr.x + 10 + f32(int(fighter)) * (cw + gap)
-			if account_ssf3_card(menu, cx, cr.y + 3, cw, 48, fighter, selected == fighter, picker_enabled) {
-				online.ssf3_fighter_set(fighter)
-				if role != .None && online.ssf3_can_select(state, ssf3_known, my_slot) {
-					online.line_ssf3_action(menu.line, .Select_Fighter, fighter)
-				}
+// The in-game Gather tab's mini-game controls: JOIN/LEAVE DEATHMATCH and JOIN/LEAVE SSF3,
+// always available while connected and the gather is idle; SSF3's fighter picker is in
+// the SSF3 overlay itself.
+@(private = "file")
+account_minigame_block :: proc(menu: ^Menu) {
+	k := &menu.kit
+	ui.section(k, "MINI-GAMES")
+	account_note(menu, "Deathmatch (2+ players) and SSF3 (1v1) are mini-games while the queue fills.", ui.MUTED)
+	account_note(menu, "A gather at 6 starts and ends them. SSF3 fighters are picked inside SSF3.", ui.MUTED)
+	live, known, signed_in, pui := account_gather_live(menu)
+	_ = pui
+	if !live || !known {
+		if !live && menu.line.state != .Off {
+			account_small_note(menu, "Connecting to the gather server...", ui.MUTED)
+		} else if !live {
+			account_small_note(menu, "Not connected to a gather server.", ui.MUTED)
+		} else {
+			account_small_note(menu, "Waiting for the gather server's state...", ui.MUTED)
+		}
+		return
+	}
+	state := &menu.line.gather
+	ssf3 := &menu.line.ssf3
+	ssf3_known := menu.line.ssf3_known
+	my_slot := u8(menu.line.slot)
+	role: online.SSF3_Role = .None
+	if ssf3_known do role, _ = online.ssf3_role_of(ssf3, my_slot)
+	can_join, join_note := online.ssf3_can_join(ssf3, ssf3_known, my_slot, signed_in)
+	ssf3_on := ssf3_known && ssf3.active
+	gather_idle := state.phase == .Idle
+	dm_open := gather_idle && !ssf3_on
+	dm_joined := state.dm_joined
+	row := ui.row(k, ui.CTRL_H + 8, false)
+	if row.shown {
+		bw := (row.w - 28) / 2
+		dm_caption := "LEAVE DEATHMATCH" if dm_joined else "JOIN DEATHMATCH"
+		dm_enabled := dm_joined || dm_open
+		if ui.button_at(k, row.x + 10, row.y + 4, bw, ui.CTRL_H, dm_caption, !dm_joined, !dm_enabled) && dm_enabled {
+			online.line_gather_action(menu.line, .Leave_Deathmatch if dm_joined else .Join_Deathmatch)
+		}
+		if role != .None {
+			if ui.button_at(k, row.x + 10 + bw + 8, row.y + 4, bw, ui.CTRL_H, "LEAVE SSF3", false, false) {
+				online.line_ssf3_action(menu.line, .Leave, online.ssf3_fighter_pick())
+			}
+		} else {
+			ssf3_enabled := gather_idle && can_join
+			if ui.button_at(k, row.x + 10 + bw + 8, row.y + 4, bw, ui.CTRL_H, "JOIN SSF3", ssf3_enabled, !ssf3_enabled) && ssf3_enabled {
+				online.line_ssf3_action(menu.line, .Join, online.ssf3_fighter_pick())
 			}
 		}
 	}
-	sel_info := online.ssf3_fighter_info(selected)
-	account_small_note(menu, fmt.tprintf("%s — %s: %s. Forward = toward the opponent.", sel_info.name, sel_info.special, sel_info.hint), ui.MUTED)
-	account_small_note(menu, "Fight keys: A/D move · W jump · S crouch · J light · K heavy · L block.", ui.MUTED)
-	if role != .None && !picker_enabled do account_small_note(menu, "Fighter locked during the fight.", ui.WARN)
-
-	// JOIN SSF3 (or JOIN CHALLENGER QUEUE while a match runs) and LEAVE SSF3.
-	join_caption := "JOIN CHALLENGER QUEUE" if ssf3_known && state.active else "JOIN SSF3"
-	join_ok, join_note := online.ssf3_can_join(state, ssf3_known, my_slot, server_signed)
-	join_enabled := live && ssf3_known && gather_known && gather_idle && join_ok
-	leave_ok, _ := online.ssf3_can_leave(state, ssf3_known, my_slot)
-	leave_enabled := live && ssf3_known && gather_known && gather_idle && leave_ok
-	br := ui.row(k, ui.CTRL_H + 8, false)
-	if br.shown {
-		x := br.x + 10
-		jw := max(ui.button_w(k, join_caption), 120)
-		lw := max(ui.button_w(k, "LEAVE SSF3"), 104)
-		if ui.button_at(k, x, br.y + 4, jw, ui.CTRL_H, join_caption, join_enabled && role == .None, !join_enabled) {
-			if join_enabled && role == .None {
-				online.ssf3_fighter_set(selected)
-				online.line_ssf3_action(menu.line, .Join, selected)
-			}
-		}
-		if ssf3_known && state.active {
-			if ui.button_at(k, x + jw + 8, br.y + 4, lw, ui.CTRL_H, "LEAVE SSF3", leave_enabled && role != .None, !leave_enabled) {
-				if leave_enabled && role != .None {
-					online.line_ssf3_action(menu.line, .Leave, selected)
-				}
-			}
-		}
-	}
-	note := ""
 	switch {
-	case !ssf3_known:
-	case !live:
-		note = "Connect to the gather server first: use FIND GATHER below."
-	case !gather_known:
-		note = "Waiting for the gather server's state..."
 	case !gather_idle:
-		note = "SSF3 opens while the gather is idle."
-	case !account_signed:
-		note = "Sign in on the Gather page to join SSF3."
-	case !server_signed:
-		note = "Reconnect to the gather server so it knows your account."
-	case role == .None && !join_ok:
-		note = join_note
+		account_small_note(menu, "A gather is under way; the mini-games open when it ends.", ui.MUTED)
+	case ssf3_on && role == .None:
+		account_small_note(menu, "SSF3 mini-game is on; the deathmatch is closed while it runs.", ui.MUTED)
+	case dm_joined:
+		account_small_note(menu, "You are in the deathmatch; leave it here or with Esc > Leave deathmatch.", ui.ACCENT)
 	}
-	if note != "" do account_small_note(menu, note, ui.WARN)
+	if role != .None {
+		account_small_note(menu, "You are in SSF3; leave it here or with Esc > Leave SSF3.", ui.ACCENT)
+	} else if !ssf3_known {
+		account_small_note(menu, "Waiting for the SSF3 state...", ui.MUTED)
+	} else if !can_join && join_note != "" && gather_idle {
+		account_small_note(menu, join_note, ui.WARN)
+	}
+}
+
+@(private = "file")
+page_gather_ingame :: proc(menu: ^Menu) {
+	k := &menu.kit
+	a := &menu.account
+	if a.subview != .None {
+		account_invite_subview(menu, true)
+		return
+	}
+	account_ensure_profile(menu)
+	live, known, signed_in, pui := account_gather_live(menu)
+	ui.section(k, "PUBLIC GATHER")
+	account_note(menu, "The public gather starts at 6 signed-in players; the queue is open while idle.", ui.MUTED)
+	account_queue_block(menu, true, live, known, signed_in, pui)
+	account_note(menu, "Friends: up to 3 (you + 2). Clan: your 3 vs another clan's 3.", ui.MUTED)
+	account_minigame_block(menu)
+	r := ui.row(k, ui.CTRL_H + 12, false)
+	if r.shown {
+		bw := max(ui.button_w(k, "RETURN TO GAME"), 150)
+		if ui.button_at(k, r.x + 10, r.y + 6, bw, ui.CTRL_H, "RETURN TO GAME", false, false) {
+			menu.request = Back{}
+		}
+	}
 }
 
 page_gather :: proc(menu: ^Menu) {
 	k := &menu.kit
 	a := &menu.account
+	if menu.in_game {
+		page_gather_ingame(menu)
+		return
+	}
+	if a.subview != .None {
+		account_invite_subview(menu, false)
+		return
+	}
 	account_ensure_profile(menu)
 	ui.section(k, "ACCOUNT")
 	if !account_signed_in(menu) {
@@ -489,7 +782,7 @@ page_gather :: proc(menu: ^Menu) {
 			dm_record := fmt.tprintf("Deathmatch: %d rounds · %d kills · K/D %.2f", a.dm_rounds, a.dm_kills, a.dm_kd)
 			account_note(menu, dm_record, ui.MUTED)
 		} else {
-			account_note(menu, "Deathmatch: no rounds yet — join the waiting room below.", ui.MUTED)
+			account_note(menu, "Deathmatch: no rounds yet · the mini-game is played in-game.", ui.MUTED)
 		}
 		r2 := ui.row(k, ui.CTRL_H + 8, false)
 		if r2.shown {
@@ -505,192 +798,26 @@ page_gather :: proc(menu: ^Menu) {
 	ui.section(k, "GATHER SERVER")
 	ui.text_row(k, "Address", &menu.config.network.gather, 63, "soldat.c0ns.gripe:23074", config_allocator(menu))
 	ui.text_row(k, "Account website", &menu.config.network.platform, 95, "https://soldat.c0ns.gripe", config_allocator(menu))
-	account_note(menu, "Six signed-in players form a gather; Friends parties stay on one team.", ui.MUTED)
+	account_note(menu, "Six signed-in players form a public gather; parties stay on one team.", ui.MUTED)
 	account_note(menu, "The captain picks, the team votes on the map for one minute.", ui.MUTED)
 	account_note(menu, "Three maps at most, 10 minutes and 10 captures each.", ui.MUTED)
 
-	// The queue and parties, from the live line: the server's Gather_State says how the
-	// queues stand, and Gather_Party says who is in this player's party, who may be
-	// invited and whether an invitation has come. The three buttons are always here; the
-	// notes under them say why one is unavailable.
-	live := online.line_live(menu.line)
-	known := live && menu.line.gather_known
 	ui.section(k, "QUEUE")
-	party_known := known && menu.line.gather_party_known
-	pui: online.Gather_Party_UI
-	captions: [3]string
-	enabled: [3]bool
-	primary: [3]bool
-	actions: [3]network.Gather_Action
-	if !known {
-		switch {
-		case !live && menu.line.state != .Off:
-			account_note(menu, "Connecting to the gather server...", ui.MUTED)
-		case !live:
-			account_note(menu, "Connect to the gather server first: use FIND GATHER below.", ui.MUTED)
-		case:
-			account_note(menu, "Waiting for the gather server's state...", ui.MUTED)
-		}
-		captions = {"FIND PUBLIC GATHER", "PLAY WITH FRIENDS", "CLAN GATHER"}
-	} else {
-		pui = online.gather_party_ui(&menu.line.gather, &menu.line.gather_party, party_known, u8(menu.line.slot), account_signed_in(menu))
-		account_note(menu, pui.public_status, ui.ACCENT if pui.public_queued || pui.clan_queued else ui.TEXT)
-		if pui.clan_note != "" {
-			account_note(menu, pui.clan_note, ui.ACCENT if pui.clan_queued else ui.WARN)
-		}
-		if pui.actions_note != "" do account_note(menu, pui.actions_note, ui.WARN)
+	live, known, signed_in, pui := account_gather_live(menu)
+	account_queue_block(menu, false, live, known, signed_in, pui)
+	account_note(menu, "JOIN PUBLIC GATHER connects, queues you and takes you to the waiting room.", ui.MUTED)
+	account_note(menu, "Friends: up to 3 players (you + 2). Clan: your clan's 3 vs another clan's 3.", ui.MUTED)
+	account_note(menu, "In-game, play a mini-game while the queue fills: deathmatch (2+) or SSF3 (1v1).", ui.MUTED)
+	account_note(menu, "At 6 the gather starts. In-game, Esc > Settings > Gather manages the queue.", ui.MUTED)
 
-		// An invitation, before the three buttons: it is this player's to accept or
-		// decline while it lasts.
-		if pui.has_invite {
-			account_note(menu, pui.invite_title, ui.ACCENT)
-			if pui.accept_note != "" do account_small_note(menu, pui.accept_note, ui.WARN)
-			ir := ui.row(k, ui.CTRL_H + 8, false)
-			if ir.shown {
-				aw := max(ui.button_w(k, "ACCEPT"), 104)
-				dw := max(ui.button_w(k, "DECLINE"), 104)
-				if ui.button_at(k, ir.x + 10, ir.y + 4, aw, ui.CTRL_H, "ACCEPT", true, !pui.accept_enabled) {
-					if pui.accept_enabled do online.line_gather_action(menu.line, .Party_Accept, target = pui.invite.leader_slot)
-				}
-				if ui.button_at(k, ir.x + 10 + aw + 8, ir.y + 4, dw, ui.CTRL_H, "DECLINE", false, false) {
-					online.line_gather_action(menu.line, .Party_Decline)
-				}
-			}
-		}
-
-		captions[0] = "LEAVE QUEUE" if pui.queue_leave else "FIND PUBLIC GATHER"
-		captions[1] = "PLAY WITH FRIENDS"
-		captions[2] = "CLAN GATHER"
-		enabled = {pui.queue_enabled, pui.friends_enabled, pui.clan_enabled}
-		primary = {pui.queue_enabled && !pui.queue_leave, pui.friends_enabled, pui.clan_enabled}
-		actions = {.Leave_Queue if pui.queue_leave else .Join_Queue, .Start_Friend_Party, .Join_Clan_Queue}
+	// The footer: where the connection stands.
+	footer := ""
+	if menu.line.state != .Off && !online.line_live(menu.line) {
+		footer = line_status(menu)
+	} else if menu.line.state == .Off && !signed_in {
+		footer = "Sign in or create an account to queue. Guests can still join public servers."
+	} else if menu.line.state == .Off {
+		footer = "Signed in. JOIN PUBLIC GATHER connects and queues you; at 6 the gather starts."
 	}
-	account_queue_buttons(menu, captions, enabled, primary, actions)
-	if known && pui.actions_open {
-		if pui.queue_note != "" do account_small_note(menu, pui.queue_note, ui.WARN)
-		if pui.friends_note != "" do account_small_note(menu, pui.friends_note, ui.WARN)
-		if pui.clan_action_note != "" do account_small_note(menu, pui.clan_action_note, ui.WARN)
-	}
-
-	if known && pui.in_party {
-		kind_name := "FRIENDS PARTY" if pui.kind == .Friends else "CLAN PARTY"
-		ui.section(k, fmt.tprintf("%s · %d/%d", kind_name, pui.member_count, network.GATHER_PARTY_MAX))
-		account_small_note(menu, fmt.tprintf("Leader: %s", pui.leader_name), ui.MUTED)
-		my_slot := u8(menu.line.slot)
-		for i in 0 ..< pui.member_count {
-			member := &menu.line.gather_party.members[i]
-			r := ui.row(k, 22, false)
-			if !r.shown do continue
-			name := utils.short_string_text(&member.name)
-			is_me := member.slot == my_slot
-			label := fmt.tprintf("%s (you)", name) if is_me else name
-			ui.text_fit(k, ui.BODY, label, r.x + 12, r.y + r.h / 2, r.w - 120, ui.ACCENT if is_me else ui.TEXT)
-			role := "LEADER" if member.slot == pui.leader_slot || member.leader else "MEMBER"
-			rw := ui.width_of(k.ui, ui.TINY, role)
-			ui.text_mid(k, ui.TINY, role, r.x + r.w - 10 - rw, r.y + r.h / 2, ui.ACCENT if role == "LEADER" else ui.MUTED)
-		}
-		account_note(menu, pui.queued_note, ui.ACCENT if pui.queued else ui.MUTED)
-
-		if pui.show_candidates {
-			account_small_note(menu, pui.candidates_title, ui.MUTED)
-			for i in 0 ..< int(menu.line.gather_party.candidate_count) {
-				candidate := &menu.line.gather_party.candidates[i]
-				r := ui.row(k, 26, false)
-				if !r.shown do continue
-				bw := max(ui.button_w(k, "INVITE"), 76)
-				ui.text_fit(k, ui.BODY, utils.short_string_text(&candidate.name), r.x + 12, r.y + r.h / 2, r.w - bw - 32, ui.TEXT)
-				if ui.button_at(k, r.x + r.w - 10 - bw, r.y + 2, bw, ui.CTRL_H, "INVITE", false, false) {
-					online.line_gather_action(menu.line, .Party_Invite, target = candidate.slot)
-				}
-			}
-		} else if pui.candidate_note != "" {
-			account_small_note(menu, pui.candidate_note, ui.MUTED)
-		}
-
-		lr := ui.row(k, ui.CTRL_H + 8, false)
-		if lr.shown {
-			bw := max(ui.button_w(k, "LEAVE PARTY"), 124)
-			if ui.button_at(k, lr.x + 10, lr.y + 4, bw, ui.CTRL_H, "LEAVE PARTY", false, !pui.leave_party_enabled) {
-				if pui.leave_party_enabled do online.line_gather_action(menu.line, .Party_Leave)
-			}
-			if pui.leave_party_note != "" {
-				ui.text_fit(k, ui.TINY, pui.leave_party_note, lr.x + 10 + bw + 10, lr.y + lr.h / 2, lr.w - bw - 32, ui.MUTED)
-			}
-		}
-	}
-
-	account_note(menu, "PLAY WITH FRIENDS: max 3 players; your party stays on one team.", ui.MUTED)
-	account_note(menu, "CLAN GATHER: 3 clan members vs another clan's 3.", ui.MUTED)
-	account_note(menu, "Friends chat: /f <message>   ·   Clan chat: /c <message>", ui.MUTED)
-	account_note(menu, "Profile, clan and friends are managed on the website: soldat.c0ns.gripe/social", ui.MUTED)
-
-	// The waiting-room deathmatch: its toggle, and how it stands, from the live line.
-	// It can only be toggled once the gather server is connected and has said its state.
-	account_ssf3_section(menu)
-
-	ui.section(k, "DEATHMATCH")
-	dm_state := &menu.line.gather
-	ssf3_running := known && menu.line.ssf3_known && menu.line.ssf3.active
-	dm_open := known && dm_state.phase == .Idle && !ssf3_running // the waiting room runs while the gather is idle, not while SSF3 does
-	dm_joined := dm_open && dm_state.dm_joined
-	switch {
-	case !live && menu.line.state != .Off:
-		account_note(menu, "Connecting to the gather server...", ui.MUTED)
-	case !live:
-		account_note(menu, "Connect to the gather server first: use FIND GATHER below.", ui.MUTED)
-	case !known:
-		account_note(menu, "Waiting for the gather server's state...", ui.MUTED)
-	case ssf3_running:
-		account_note(menu, "SSF3 ACTIVE — the deathmatch is closed while the fight is on.", ui.WARN)
-	case !dm_open:
-		account_note(menu, "A gather is under way. The deathmatch opens while the gather is idle.", ui.MUTED)
-	case:
-		map_name := utils.short_string_text(&dm_state.dm_map)
-		if strings.has_prefix(map_name, "ctf_") do map_name = map_name[4:]
-		count := int(dm_state.dm_count)
-		status: string
-		if map_name != "" {
-			status = fmt.tprintf("Deathmatch: %d player%s · %s", count, "" if count == 1 else "s", map_name)
-		} else {
-			status = fmt.tprintf("Deathmatch: %d player%s", count, "" if count == 1 else "s")
-		}
-		account_note(menu, status, ui.ACCENT if dm_joined else ui.TEXT)
-		if dm_joined {
-			account_note(menu, "You are in. Close this menu to play; your gather queue place is kept.", ui.MUTED)
-		} else {
-			account_note(menu, "Five minutes, free-for-all. Your gather queue place is kept; a gather forming ends it.", ui.MUTED)
-		}
-	}
-	dm_row := ui.row(k, ui.CTRL_H + 8, false)
-	if dm_row.shown {
-		caption := "LEAVE DEATHMATCH" if dm_joined else "JOIN DEATHMATCH"
-		bw := max(ui.button_w(k, caption), 160)
-		if ui.button_at(k, dm_row.x + 10, dm_row.y + 4, bw, ui.CTRL_H, caption, !dm_joined, !dm_open) {
-			if dm_joined {
-				online.line_gather_action(menu.line, .Leave_Deathmatch)
-			} else {
-				online.line_gather_action(menu.line, .Join_Deathmatch)
-			}
-		}
-	}
-
-	signed_in := account_signed_in(menu)
-	joining := menu.line.state != .Off
-	pressed, bx := big_button(menu, k.x + k.w, "CANCEL" if joining else "FIND GATHER", true, !signed_in && !joining)
-	if pressed {
-		if joining {
-			menu.request = Disconnect{}
-		} else if signed_in {
-			menu.request = Connect{strings.clone(strings.trim_space(menu.config.network.gather), account_allocator(menu))}
-		}
-	}
-	tw := bx - k.x - 16
-	switch {
-	case joining:
-		footer_text(menu, k.x, tw, line_status(menu), ui.MUTED)
-	case !signed_in:
-		footer_text(menu, k.x, tw, "Sign in or create an account to queue. Guests can still join public servers.", ui.MUTED)
-	case:
-		footer_text(menu, k.x, tw, "Signed in. The queue opens as soon as the previous gather finishes.", ui.MUTED)
-	}
+	if footer != "" do footer_text(menu, k.x, k.w, footer, ui.MUTED)
 }

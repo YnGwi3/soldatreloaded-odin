@@ -22,32 +22,51 @@ import "../ui"
 // SSF3, the gather waiting room's 1v1 fighting minigame, on the client:
 //
 //   - The full-screen fighting overlay, drawn instead of the HUD and the gather panel
-//     while the server says SSF3 is active: the two fighters' gosteks on a stage (from
-//     Msg_SSF3_Frame's positions), health bars, round wins, names, fighter names, round
-//     timer and countdown, combo counter, projectiles, hit/block flashes, round and match
-//     results with MMR, the challenger queue, and the fighter picker and JOIN CHALLENGER
-//     QUEUE / LEAVE SSF3 buttons.
+//     while the server says SSF3 is active. The current Soldat map (as the minimap
+//     renders its sky and polygons) fills the screen behind the fight, tinted dark with
+//     warm/cool glows; the stage is the whole width (server x 0..2000, heights up to 800)
+//     with the ground near the bottom and the controls overlaid on the lower edge.
+//   - The two fighters' gosteks on that stage (from Msg_SSF3_Frame's positions): Soldat
+//     movement (run, hold-W jump, crouch, roll, air cannonball with an inverse landing),
+//     the U secondary power, hit/block flashes, projectiles, power cooldown, health and
+//     round wins, names and fighter names, timer/countdown, combo counter, round and
+//     match results with MMR, the challenger queue, the fighter picker and the JOIN
+//     CHALLENGER QUEUE / LEAVE SSF3 buttons.
 //   - While SSF3 is active the ordinary Soldat gameplay input is gated: keys go to the
-//     fight (A/D move, W jump, S crouch, J light, K heavy, L block; sent every tick as
-//     Msg_SSF3_Input to the server, never positions), and nothing shoots, votes or opens
-//     chat. The Escape menu and voice push-to-talk keep working (voice is read from its
-//     own key by voice_tick, which still runs; the Escape/leave/settings menu stays).
+//     fight (A/D move, W jump, S crouch/roll/cannonball, J light, K heavy, L block,
+//     U secondary; sent every tick as Msg_SSF3_Input to the server, never positions), and
+//     nothing shoots or votes. Chat still works over the overlay (T public, Y team,
+//     / command; the prompt has the keys and the fight input goes neutral while typing),
+//     and the Escape menu and voice push-to-talk keep working.
+//   - A gather-queue strip under the top HUD says where the public queue stands (the
+//     mini-game ends when a gather starts at 6); recent chat lines and the prompt draw
+//     over the arena and controls.
 //   - The SSF3 block above the deathmatch in the idle queue panel, and the same
 //     picker/join used on the Gather page, come from online/ssf3.odin's helpers.
 
-SSF3_MARGIN :: f32(24)
-SSF3_GROUND_Y :: f32(318)
-SSF3_FIGHTER_SCALE :: f32(3.05) // gostek ~26 world units tall -> ~79 units on the stage
-SSF3_CHIP_H :: f32(46)
-SSF3_CHIP_GAP :: f32(8)
-SSF3_NOTE_MAX :: 66
+SSF3_MARGIN :: f32(12)          // top and controls margins
+SSF3_STAGE_MARGIN :: f32(8)     // stage x 0..2000 runs edge to edge, this much in
+SSF3_STAGE_MAX_X :: f32(2000)   // the server's stage: x 0..2000, start 500 / 1500
+SSF3_STAGE_MAX_Y :: f32(800)    // the client clamps heights here
+SSF3_GROUND_Y :: f32(380)       // the fighters' floor: near the bottom of the screen
+SSF3_STRIP_Y :: f32(98)         // the gather-queue strip, under the top HUD's rule
+SSF3_STRIP_H :: f32(16)
+SSF3_ARENA_TOP :: f32(114)      // under the strip, the health bars, queue and status
+SSF3_CONTROLS_Y :: f32(382)     // the controls panel overlays the arena's lower edge
+SSF3_FIGHTER_SCALE :: f32(3.35) // gostek ~26 world units tall -> ~87 units on the stage
+SSF3_CHIP_H :: f32(34)
+SSF3_CHIP_GAP :: f32(4)
+SSF3_POWER_W :: f32(98)
+SSF3_POWER_H :: f32(19)
 
 // The overlay's own lettering, on top of the ui's styles.
-SSF3_TITLE :: ui.Style{.Display, 17, 0.03}
-SSF3_TIMER :: ui.Style{.Bold, 24, 0.02}
-SSF3_BIG :: ui.Style{.Bold, 36, 0.04}
-SSF3_NAME :: ui.Style{.Bold, 13, 0.01}
-SSF3_CHIP_NAME :: ui.Style{.Bold, 11.5, 0.01}
+SSF3_TITLE :: ui.Style{.Display, 16, 0.03}
+SSF3_TIMER :: ui.Style{.Bold, 23, 0.02}
+SSF3_BIG :: ui.Style{.Bold, 34, 0.04}
+SSF3_NAME :: ui.Style{.Bold, 12.5, 0.01}
+SSF3_CHIP_NAME :: ui.Style{.Bold, 10.5, 0.01}
+SSF3_HELP :: ui.Style{.Regular, 8.6, 0} // the five help lines under the controls
+SSF3_CHIP_LINE :: ui.Style{.Regular, 8.0, 0} // a fighter chip's primary and secondary names
 
 SSF3_BG_TOP :: rl.Color{26, 21, 40, 255}
 SSF3_BG_BOTTOM :: rl.Color{8, 9, 15, 255}
@@ -60,6 +79,9 @@ SSF3_HP_WARN :: rl.Color{236, 192, 84, 255}
 SSF3_HP_LOW :: rl.Color{232, 85, 74, 255}
 SSF3_PIP_ON :: rl.Color{246, 208, 96, 255}
 SSF3_PIP_OFF :: rl.Color{46, 42, 58, 255}
+SSF3_POWER_READY :: rl.Color{250, 212, 112, 255}
+SSF3_POWER_CHARGING :: rl.Color{156, 120, 68, 255}
+SSF3_INVERSE :: rl.Color{255, 216, 104, 255}
 
 // A box in the overlay's layout (view units).
 Ssf3_Box :: struct {
@@ -104,8 +126,9 @@ ssf3_leave :: proc(match: ^Match) {
 // ---------------------------------------------------------------------------------
 // Input
 
-// The fighting keys held this tick: A/D/W/S move, jump, crouch; J light, K heavy, L
-// block. Arrow keys work as movement too, for players who use them in Soldat.
+// The fighting keys held this tick: A/D/W/S move, jump, crouch/roll/cannonball; J light,
+// K heavy, L block, U secondary power. Arrow keys work as movement too, for players who
+// use them in Soldat.
 ssf3_read_keys :: proc() -> (dir, buttons: u8) {
 	left := rl.IsKeyDown(.A) || rl.IsKeyDown(.LEFT)
 	right := rl.IsKeyDown(.D) || rl.IsKeyDown(.RIGHT)
@@ -114,7 +137,8 @@ ssf3_read_keys :: proc() -> (dir, buttons: u8) {
 	light := rl.IsKeyDown(.J)
 	heavy := rl.IsKeyDown(.K)
 	block := rl.IsKeyDown(.L)
-	return online.ssf3_input_bits(left, right, up, down, light, heavy, block)
+	secondary := rl.IsKeyDown(.U)
+	return online.ssf3_input_bits(left, right, up, down, light, heavy, block, secondary)
 }
 
 // Each tick: while a match is being fought and I am one of its two fighters, send the
@@ -134,18 +158,18 @@ ssf3_tick :: proc(match: ^Match) {
 	slot := u8(match.me)
 	if slot != n.ssf3.champion.slot && slot != n.ssf3.challenger.slot do return
 	dir, buttons: u8
-	if !match.in_settings && .Escape not_in match.hud.menus.open {
+	if !match.in_settings && .Escape not_in match.hud.menus.open && !prompt_up(match) {
 		dir, buttons = ssf3_read_keys()
 	}
 	online.line_ssf3_input(n, dir, buttons)
 }
 
-// The keys read while SSF3 owns the screen: only the Escape menu's own key and the open
-// menu's keys. Nothing shoots, moves, votes or opens chat; the mouse still moves the
-// cursor for the overlay's buttons and the Escape menu. Voice push-to-talk is read from
-// its key by voice_tick, which is untouched.
+// The keys read while SSF3 owns the screen: the chat prompt's while a line is typed, the
+// Escape menu's own key and the open menu's keys, and the chat/quick-say bindings (T, Y,
+// `/`, Alt+letter). Nothing shoots or moves; the mouse still moves the cursor for the
+// overlay's buttons and the Escape menu. Voice push-to-talk is read from its key by
+// voice_tick, which is untouched.
 ssf3_keys :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.Sound) {
-	if prompt_up(match) do prompt_close(match)
 	if match.radio.open do match.radio = {cooldown = match.radio.cooldown}
 	menus := &match.hud.menus
 	if .Weapons in menus.open do hud.menus_show(menus, .Weapons, false)
@@ -153,14 +177,21 @@ ssf3_keys :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.Soun
 	if .Kick in menus.open do hud.menus_show(menus, .Kick, false)
 	if .Map in menus.open do hud.menus_show(menus, .Map, false)
 	menu := hud.menus_any_open(menus)
-	actions := input.input_poll(&match.input, config, match.camera.view, menu, 0, false, false)
+	typing := prompt_up(match)
+	if typing do typing = chat_keys(match, config) // false once a click closed it, which the overlay takes
+	actions := input.input_poll(&match.input, config, match.camera.view, menu, 0, typing, false)
 	menus_follow(match)
-	for action in sa.slice(&actions) {
-		rest := action
-		for rest != "" {
-			part, _, after := strings.partition(rest, ";")
-			if strings.trim_space(part) == "escmenu" do command_run(match, "escmenu")
-			rest = after
+	if !typing {
+		for action in sa.slice(&actions) {
+			rest := action
+			for rest != "" {
+				part, _, after := strings.partition(rest, ";")
+				switch strings.trim_space(part) {
+				case "escmenu", "chat", "teamchat", "cmd", "say", "say_team":
+					command_run(match, strings.trim_space(part))
+				}
+				rest = after
+			}
 		}
 	}
 	if menu {
@@ -181,7 +212,7 @@ SSF3_Layout :: struct {
 	stage_x0:        f32,
 	stage_x1:        f32,
 	ground_y:        f32,
-	k:               f32, // stage x (0..1000) -> view x
+	k:               f32, // stage x (0..2000) -> view x
 	y_scale:         f32, // stage y (height above the ground) -> view y
 	fig_scale:       f32, // world units -> view units for the gostek preview
 	fig_h:           f32,
@@ -197,7 +228,6 @@ SSF3_Layout :: struct {
 	signed_in:       bool,
 	actions_open:    bool,
 	role_note:       string,
-	note:            string,
 	note_warn:       bool,
 }
 
@@ -209,24 +239,27 @@ ssf3_overlay_layout :: proc(match: ^Match, view_w: f32) -> (l: SSF3_Layout) {
 	actions_open := !n.gather_known || n.gather.phase == .Idle
 	l.w, l.h = view_w, ui.VIEW_HEIGHT
 	l.cx = view_w / 2
-	l.stage_x0 = SSF3_MARGIN + 10
-	l.stage_x1 = view_w - SSF3_MARGIN - 10
+	l.stage_x0 = SSF3_STAGE_MARGIN
+	l.stage_x1 = view_w - SSF3_STAGE_MARGIN
 	l.ground_y = SSF3_GROUND_Y
-	l.k = (l.stage_x1 - l.stage_x0) / 1000
-	l.y_scale = l.k * 1.15
+	l.k = (l.stage_x1 - l.stage_x0) / SSF3_STAGE_MAX_X
+	l.y_scale = (l.ground_y - (SSF3_ARENA_TOP + 4)) / SSF3_STAGE_MAX_Y
 	l.fig_scale = SSF3_FIGHTER_SCALE
 	l.fig_h = 26 * l.fig_scale
 	l.signed_in = signed_in
 	l.actions_open = actions_open
 
-	inner_w := view_w - 2 * SSF3_MARGIN
-	chip_w := (inner_w - SSF3_CHIP_GAP * 3) / 4
+	// The bottom row: four fighter chips on the left, JOIN CHALLENGER QUEUE and LEAVE
+	// SSF3 on the right, all inside the controls panel over the arena's lower edge.
+	join_w, leave_w := f32(146), f32(82)
+	l.leave = {view_w - SSF3_MARGIN - leave_w, 390, leave_w, 24}
+	l.join = {l.leave.x - 6 - join_w, 390, join_w, 24}
+	chips_x0 := SSF3_MARGIN
+	chips_x1 := l.join.x - 8
+	chip_w := (chips_x1 - chips_x0 - SSF3_CHIP_GAP * 3) / 4
 	for i in 0 ..< net.SSF3_FIGHTER_COUNT {
-		l.chips[i] = {SSF3_MARGIN + f32(i) * (chip_w + SSF3_CHIP_GAP), 344, chip_w, SSF3_CHIP_H}
+		l.chips[i] = {chips_x0 + f32(i) * (chip_w + SSF3_CHIP_GAP), 385, chip_w, SSF3_CHIP_H}
 	}
-	join_w, leave_w := f32(178), f32(116)
-	l.leave = {view_w - SSF3_MARGIN - leave_w, 396, leave_w, 26}
-	l.join = {l.leave.x - 8 - join_w, 396, join_w, 26}
 
 	l.role, l.queue_index = online.ssf3_role_of(state, slot)
 	l.selected = online.ssf3_selected_fighter(state, n.ssf3_known, slot)
@@ -240,32 +273,34 @@ ssf3_overlay_layout :: proc(match: ^Match, view_w: f32) -> (l: SSF3_Layout) {
 	case .Champion:
 		switch state.phase {
 		case .Waiting:
-			l.role_note = "You are the champion — waiting for a challenger. You can change fighter."
+			l.role_note = "Champion · waiting for a challenger; you can change fighter."
 		case .Match_End:
-			l.role_note = "You are the champion — change fighter or wait for the next challenger."
+			l.role_note = "Champion · change fighter or wait for the next challenger."
 		case .Inactive:
-			l.role_note = "You are the champion."
+			l.role_note = "Champion."
 		case .Countdown, .Fighting, .Round_End:
-			l.role_note = "You are the champion — fighter locked during the fight."
-			l.note, l.note_warn = "Leaving during a fight forfeits the match — the opponent wins and MMR counts.", true
+			l.role_note = "Champion · fighter locked; leaving forfeits the match (MMR counts)."
+			l.note_warn = true
 		}
 	case .Challenger:
-		l.role_note = "You are the challenger — fighter locked during the fight."
-		l.note, l.note_warn = "Leaving during a fight forfeits the match — the opponent wins and MMR counts.", true
+		l.role_note = "Challenger · fighter locked; leaving forfeits the match (MMR counts)."
+		l.note_warn = true
 	case .Queued:
-		l.role_note = fmt.tprintf("You are in the challenger queue (#%d) — you can change fighter.", l.queue_index + 1)
+		l.role_note = fmt.tprintf("Queued #%d · you can change fighter.", l.queue_index + 1)
 	case .None:
 		if signed_in && can_join {
-			l.role_note = "You're spectating — join the challenger queue to fight the champion."
+			l.role_note = "Spectating · join the challenger queue to fight the champion."
 		} else {
-			l.role_note = "You're spectating."
+			l.role_note = "Spectating."
 			if join_note != "" {
-				l.note, l.note_warn = join_note, true
+				l.role_note = join_note
+				l.note_warn = true
 			}
 		}
 	}
 	if !actions_open {
-		l.note, l.note_warn = "SSF3 closes when a gather starts.", true
+		l.role_note = "SSF3 closes when a gather starts."
+		l.note_warn = true
 	}
 	return
 }
@@ -286,11 +321,11 @@ ssf3_view_frame :: proc(n: ^online.Line) -> (frame: net.Msg_SSF3_Frame, timer: u
 	frame.phase = state.phase
 	frame.round = state.round
 	frame.fighters[0] = {
-		slot = state.champion.slot, character = state.champion.fighter, x = 300, y = 0,
+		slot = state.champion.slot, character = state.champion.fighter, x = 500, y = 0,
 		facing_left = false, health = 100, state = .Idle,
 	}
 	frame.fighters[1] = {
-		slot = state.challenger.slot, character = state.challenger.fighter, x = 700, y = 0,
+		slot = state.challenger.slot, character = state.challenger.fighter, x = 1500, y = 0,
 		facing_left = true, health = 100, state = .Idle,
 	}
 	return
@@ -453,7 +488,24 @@ ssf3_pose_of :: proc(f: ^net.SSF3_Fighter_Frame, seconds: f32) -> (pose: draw.Fi
 		return .Hit, i32(1 + clamp(22 - min(int(f.timer), 22), 0, 20))
 	}
 	#partial switch f.state {
+	case .Roll:
+		// `timer` is the roll's ticks left (18 at the start): the tumble plays through.
+		return .Roll, i32(1 + clamp(18 - int(f.timer), 0, 18))
+	case .Cannon:
+		// Airborne tumble: a fast roll cycle, the caller adds the flip's spin.
+		return .Cannon, i32(1 + int(seconds * 44) % 20)
 	case .Attack:
+		if f.attack == .Secondary {
+			switch f.character {
+			case .Ryu, .Dhalsim:
+				return .Attack_Heavy, i32(1 + clamp(int(f.timer), 0, 20))
+			case .Ken:
+				return .Attack_Light, i32(1 + clamp(int(f.timer), 0, 17))
+			case .Blanka:
+				// Rolling Attack: Blanka's own tumble, spun by the draw
+				return .Roll, i32(1 + int(seconds * 44) % 20)
+			}
+		}
 		heavy := f.attack == .Heavy || (f.attack == .Special && (f.character == .Ken || f.character == .Blanka))
 		if heavy do return .Attack_Heavy, i32(1 + clamp(int(f.timer), 0, 20))
 		return .Attack_Light, i32(1 + clamp(int(f.timer), 0, 17))
@@ -474,12 +526,27 @@ ssf3_pose_of :: proc(f: ^net.SSF3_Fighter_Frame, seconds: f32) -> (pose: draw.Fi
 @(private = "file")
 ssf3_projectile_color :: proc(kind: u8) -> rl.Color {
 	switch kind {
-	case 0: return {120, 180, 255, 255} // Ryu's Hadouken
-	case 1: return {255, 130, 70, 255}
-	case 2: return {112, 224, 128, 255} // Blanka's Electric Thunder
-	case 3: return {240, 200, 84, 255} // Dhalsim's Yoga Fire
+	case 0: return {120, 180, 255, 255} // Ryu's primary Hadouken
+	case 1: return {255, 120, 78, 255} // Ken's secondary Hadouken
+	case 2: return {112, 224, 128, 255}
+	case 3: return {240, 200, 84, 255} // Dhalsim's primary Yoga Fire
 	}
 	return {236, 239, 244, 255}
+}
+
+// The U power's cooldown chip under a fighter's health bar: POWER, READY or the seconds
+// left (from `secondary_cd`), and a bar filling as it comes back.
+@(private = "file")
+ssf3_draw_power :: proc(u: ^ui.Ui, x, y, w, h: f32, cd: u16) {
+	ready := online.ssf3_secondary_ready(cd)
+	border := rl.Color{250, 212, 112, 170} if ready else ui.BORDER_HOT
+	ui.box(u, x, y, w, h, {12, 13, 21, 228}, border)
+	ui.write(u, ui.TINY, "POWER", {x + 6, y + 2}, ui.FAINT)
+	ssf3_text_right(u, ui.TINY, online.ssf3_secondary_text(cd), x + w - 6, y + 2, SSF3_POWER_READY if ready else ui.MUTED)
+	bar_x, bar_y, bar_w, bar_h := x + 5, y + 15, w - 10, f32(3)
+	ui.rrect(u, bar_x, bar_y, bar_w, bar_h, 1.5, {38, 36, 50, 255})
+	fill := online.ssf3_secondary_fill(cd)
+	if fill > 0 do ui.rrect(u, bar_x, bar_y, bar_w * fill, bar_h, 1.5, SSF3_POWER_READY if ready else SSF3_POWER_CHARGING)
 }
 
 @(private = "file")
@@ -515,43 +582,81 @@ ssf3_draw_button :: proc(u: ^ui.Ui, b: Ssf3_Box, label: string, primary, enabled
 	ssf3_text_mid(u, ui.BOLD, label, b.x + b.w / 2, b.y + (b.h - ui.height_of(u, ui.BOLD)) / 2, ui.TEXT if primary else text)
 }
 
-// One fighter on the stage: shadow, gostek in its pose, and the hit or block reaction.
-// The server owns positions; the small lunge/recoil offset is only the animation.
+// One fighter on the stage: shadow and trails, the gostek in its pose, the hit or block
+// reaction, the U power's effect and the inverse cannonball's gold flash. The server
+// owns positions; the lunge, lift and spin are only the animation.
 @(private = "file")
 ssf3_draw_fighter :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, ff: ^net.SSF3_Fighter_Frame, seconds: f32) {
 	dir := f32(-1) if ff.facing_left else f32(1)
-	lunge := f32(0)
+	lunge, lift, spin := f32(0), f32(0), f32(0)
+	secondary := ff.state == .Attack && ff.attack == .Secondary
 	if ff.state == .Attack {
 		switch ff.attack {
-		case .Light:   lunge = 6
-		case .Heavy:   lunge = 12
-		case .Special: lunge = 10
+		case .Light:   lunge = 7
+		case .Heavy:   lunge = 14
+		case .Special: lunge = 12
+		case .Secondary:
+			switch ff.character {
+			case .Ryu:
+				lunge = 4
+				lift = -min(f32(ff.timer), 8) * 2.4 // the uppercut's small rise, as animation
+			case .Ken:     lunge = 8
+			case .Blanka:  lunge, spin = 16, dir * (1 + seconds * 22)
+			case .Dhalsim: lunge = 6
+			}
 		case .None:
 		}
+	} else if ff.state == .Roll {
+		lunge = 4
+	} else if ff.state == .Cannon {
+		spin = dir * (1.2 + seconds * 20) // the cannonball's air flip
 	} else if ff.state == .Hit || ff.hitstun > 0 {
-		lunge = -5
+		lunge = -6
 	}
-	sx := l.stage_x0 + clamp(ff.x, 0, 1000) * l.k + dir * lunge
-	sy := l.ground_y - clamp(ff.y, 0, 400) * l.y_scale
+	sx := l.stage_x0 + clamp(ff.x, 0, SSF3_STAGE_MAX_X) * l.k + dir * lunge
+	sy := l.ground_y - clamp(ff.y, 0, SSF3_STAGE_MAX_Y) * l.y_scale + lift
 
 	// Shadow, smaller and fainter as it leaves the ground.
-	air := clamp(clamp(ff.y, 0, 400) / 260, 0, 1)
-	sh := 1 - air * 0.6
-	ui.rrect(u, sx - 22 * sh, l.ground_y - 4, 44 * sh, 8, 4, {0, 0, 0, u8(115 * sh)})
+	air := clamp(clamp(ff.y, 0, SSF3_STAGE_MAX_Y) / 460, 0, 1)
+	sh := 1 - air * 0.65
+	ui.rrect(u, sx - 24 * sh, l.ground_y - 4, 48 * sh, 8, 4, {0, 0, 0, u8(120 * sh)})
 
 	hit := ff.state == .Hit || ff.hitstun > 0
 	guard := ff.state == .Block || ff.blocking
+
+	// Soldat's movement: the roll's low speed lines and dust, the cannonball's air trail.
+	if ff.state == .Roll {
+		for i in 0 ..< 3 {
+			yy := sy - 12 - f32(i) * 9
+			xi := sx - dir * (28 + f32(i) * 14) - 20
+			ui.rrect(u, xi, yy, 20, 2, 1, {214, 232, 255, u8(96 - i * 26)})
+		}
+		ui.rrect(u, sx - dir * 34 - 8, l.ground_y - 7, 16, 6, 3, {210, 206, 200, 80})
+	} else if ff.state == .Cannon {
+		for i in 0 ..< 4 {
+			yy := sy - l.fig_h * 0.52 + f32(i - 1) * 5
+			xi := sx - dir * (22 + f32(i) * 12)
+			ui.line(u, {xi, yy}, {xi - dir * 16, yy}, 2.6, {196, 224, 255, u8(124 - i * 28)})
+		}
+		ui.glow(u, sx - dir * 12, sy - l.fig_h * 0.5, 38, {150, 200, 255, 74})
+	}
+
+	if ff.inverse {
+		// The inverse cannonball's landing flash: gold light behind the fighter.
+		pulse := f32(0.7 + 0.3 * abs(math.sin(seconds * 22)))
+		ui.glow(u, sx, sy - l.fig_h * 0.5, 54, {255, 210, 90, u8(116 * pulse)})
+	}
 	if hit {
-		ui.glow(u, sx, sy - l.fig_h * 0.5, 40, {255, 96, 64, 100})
+		ui.glow(u, sx, sy - l.fig_h * 0.5, 44, {255, 96, 64, 105})
 	} else if guard {
-		ui.glow(u, sx + dir * 16, sy - l.fig_h * 0.55, 34, {88, 162, 255, 90})
+		ui.glow(u, sx + dir * 16, sy - l.fig_h * 0.55, 36, {88, 162, 255, 95})
 	}
 
 	pose, frame := ssf3_pose_of(ff, seconds)
 	if match.honour_previewed && match.honour_preview.animations != nil {
 		at := [2]f32{u.origin.x + sx * u.scale, u.origin.y + sy * u.scale}
 		rlgl.PushMatrix()
-		draw.draw_fighter_preview(&match.honour_preview, ssf3_dress(match, ff.slot), at, l.fig_scale * u.scale, ff.facing_left, pose, frame)
+		draw.draw_fighter_preview(&match.honour_preview, ssf3_dress(match, ff.slot), at, l.fig_scale * u.scale, ff.facing_left, pose, frame, spin)
 		rlgl.PopMatrix()
 		rlgl.DisableBackfaceCulling() // the overlay's shapes are wound either way
 	}
@@ -559,35 +664,98 @@ ssf3_draw_fighter :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, ff: ^net.SS
 	if hit {
 		// a white-hot flash on the body while the hitstun lasts
 		flash := f32(0.45 + 0.35 * abs(math.sin(rl.GetTime() * 26)))
-		ui.rrect(u, sx - 17, sy - l.fig_h * 0.92, 34, l.fig_h * 0.9, 6, {255, 210, 190, u8(90 * flash)})
+		ui.rrect(u, sx - 18, sy - l.fig_h * 0.92, 36, l.fig_h * 0.9, 6, {255, 210, 190, u8(90 * flash)})
 	} else if guard {
-		fx := sx + dir * 20
+		fx := sx + dir * 22
 		ui.rrect(u, fx - 5, sy - l.fig_h * 0.8, 10, l.fig_h * 0.64, 5, {104, 176, 255, 150})
 		ui.rrect(u, fx - 2, sy - l.fig_h * 0.74, 4, l.fig_h * 0.52, 2, {222, 242, 255, 205})
+	}
+
+	// The U power, per fighter: Shoryuken's rising flame, Hadouken's charge (its orb is
+	// a projectile in the frame), Rolling Attack's electric spin, Yoga Flame's short cone.
+	if secondary {
+		switch ff.character {
+		case .Ryu:
+			fx := sx + dir * 20
+			ui.glow(u, fx, sy - l.fig_h * 0.62, 42, {255, 160, 60, 112})
+			ui.rrect(u, fx - 5, sy - l.fig_h * 1.0, 10, l.fig_h * 0.8, 5, {255, 190, 90, 155})
+			ui.rrect(u, fx - 2.5, sy - l.fig_h * 0.9, 5, l.fig_h * 0.58, 2.5, {255, 236, 184, 205})
+			ui.rrect(u, fx - 10, sy - l.fig_h * 1.08, 20, 7, 3.5, {255, 240, 200, 195})
+		case .Ken:
+			charge := clamp(1 - f32(ff.timer) / 10, 0, 1)
+			if charge > 0 {
+				fx := sx + dir * 26
+				cy := sy - l.fig_h * 0.5
+				ui.glow(u, fx, cy, 24 + 10 * charge, {255, 130, 80, u8(120 * charge)})
+				ui.circle(u, fx, cy, 6 + 4 * charge, {255, 150, 100, u8(210 * charge)})
+				ui.circle(u, fx, cy, 3, {255, 236, 212, 235})
+			}
+		case .Blanka:
+			cy := sy - l.fig_h * 0.48
+			ui.glow(u, sx, cy, 48, {112, 224, 128, 105})
+			ui.circle(u, sx, cy, 29, {112, 224, 128, 46})
+			for k in 0 ..< 5 {
+				a := seconds * 14 + f32(k) * (2 * math.PI / 5)
+				bx := sx + math.cos(a) * (25 + 4 * math.sin(seconds * 30 + f32(k)))
+				by := cy + math.sin(a) * (21 + 4 * math.cos(seconds * 24 + f32(k)))
+				ui.circle(u, bx, by, 3.2, {214, 255, 204, 225})
+			}
+			ui.rrect(u, sx - 32, cy - 3, 64, 6, 3, {150, 240, 150, 95})
+		case .Dhalsim:
+			cy := sy - l.fig_h * 0.55
+			x0 := sx + dir * 14
+			ln := f32(64)
+			pulse := f32(0.85 + 0.15 * abs(math.sin(seconds * 26)))
+			bx := x0 - ln if dir < 0 else x0
+			ui.rrect(u, bx, cy - 13 * pulse, ln, 26 * pulse, 13, {255, 120, 40, 150})
+			bw := ln * 0.78
+			bx2 := x0 - bw if dir < 0 else x0
+			ui.rrect(u, bx2, cy - 9 * pulse, bw, 18 * pulse, 9, {255, 180, 60, 180})
+			bw3 := ln * 0.5
+			bx3 := x0 - bw3 if dir < 0 else x0
+			ui.rrect(u, bx3, cy - 5 * pulse, bw3, 10 * pulse, 5, {255, 238, 170, 210})
+			ui.glow(u, x0 + dir * ln * 0.4, cy, 34, {255, 140, 50, 100})
+		}
+	}
+
+	// The inverse cannonball's gold sparks and its word over the fighter.
+	if ff.inverse {
+		pulse := f32(0.65 + 0.35 * abs(math.sin(seconds * 18)))
+		cy := sy - l.fig_h * 0.5
+		for k in 0 ..< 8 {
+			a := f32(k) * (2 * math.PI / 8) + seconds * 2.4
+			r0, r1 := 30 + 6 * pulse, 44 + 10 * pulse
+			ui.line(u, {sx + math.cos(a) * r0, cy + math.sin(a) * r0}, {sx + math.cos(a) * r1, cy + math.sin(a) * r1}, 2.4, {255, 220, 110, u8(215 * pulse)})
+		}
+		label := "INVERSE CANNONBALL!"
+		tw := ui.width_of(u, SSF3_CHIP_NAME, label) + 14
+		ly := max(sy - l.fig_h - 24, SSF3_ARENA_TOP + 6)
+		ui.rrect(u, sx - tw / 2, ly - 2, tw, 15, 4, {34, 24, 10, 232})
+		ssf3_text_mid(u, SSF3_CHIP_NAME, label, sx, ly, SSF3_INVERSE)
 	}
 }
 
 @(private = "file")
 ssf3_draw_top :: proc(u: ^ui.Ui, l: ^SSF3_Layout, state: ^net.Msg_SSF3_State, frame: ^net.Msg_SSF3_Frame, timer: u16) {
 	view_w := l.w
-	ui.write(u, SSF3_TITLE, "SSF3", {SSF3_MARGIN, 4}, ui.ACCENT)
+	cx := l.cx
+	ui.write(u, SSF3_TITLE, "SSF3", {SSF3_MARGIN, 3}, ui.ACCENT)
 	title_w := ui.width_of(u, SSF3_TITLE, "SSF3")
-	ui.write(u, ui.TINY, "1v1 FIGHTING · WAITING ROOM", {SSF3_MARGIN + title_w + 10, 13}, ui.MUTED)
+	ui.write(u, ui.TINY, "1v1 FIGHTING · WAITING ROOM", {SSF3_MARGIN + title_w + 10, 11}, ui.MUTED)
 
 	phase := online.ssf3_phase_text(state.phase)
 	if state.phase == .Countdown || state.phase == .Fighting || state.phase == .Round_End {
 		phase = fmt.tprintf("ROUND %d / 3  ·  %s", state.round, phase)
 	}
-	ssf3_text_right(u, ui.BOLD, phase, view_w - SSF3_MARGIN, 9, ui.TEXT)
+	ssf3_text_right(u, ui.BOLD, phase, view_w - SSF3_MARGIN, 8, ui.TEXT)
 
 	show_bars := state.phase != .Waiting && state.phase != .Inactive
-	cx := l.cx
+	left_x1 := cx - 40
+	right_x0 := cx + 40
 	if show_bars {
-		left_x1 := cx - 44
-		right_x0 := cx + 44
-		ssf3_draw_hp_bar(u, SSF3_MARGIN, 32, left_x1 - SSF3_MARGIN, 16, int(frame.fighters[0].health), false)
-		ssf3_draw_hp_bar(u, right_x0, 32, view_w - SSF3_MARGIN - right_x0, 16, int(frame.fighters[1].health), true)
-		ui.box(u, cx - 36, 25, 72, 49, {12, 15, 24, 245}, ui.BORDER_HOT)
+		ssf3_draw_hp_bar(u, SSF3_MARGIN, 28, left_x1 - SSF3_MARGIN, 15, int(frame.fighters[0].health), false)
+		ssf3_draw_hp_bar(u, right_x0, 28, view_w - SSF3_MARGIN - right_x0, 15, int(frame.fighters[1].health), true)
+		ui.box(u, cx - 34, 22, 68, 46, {12, 15, 24, 245}, ui.BORDER_HOT)
 		big, small: string
 		switch state.phase {
 		case .Countdown:
@@ -606,21 +774,18 @@ ssf3_draw_top :: proc(u: ^ui.Ui, l: ^SSF3_Layout, state: ^net.Msg_SSF3_State, fr
 		case .Inactive, .Waiting:
 		}
 		big_col := ui.ACCENT if state.phase == .Countdown || state.phase == .Round_End else ui.TEXT
-		ssf3_text_mid(u, SSF3_TIMER, big, cx, 29, big_col)
-		ssf3_text_mid(u, ui.TINY, small, cx, 60, ui.MUTED)
+		ssf3_text_mid(u, SSF3_TIMER, big, cx, 25, big_col)
+		ssf3_text_mid(u, ui.TINY, small, cx, 54, ui.MUTED)
 	} else {
-		ssf3_text_mid(u, SSF3_NAME, "VS", cx, 42, ui.MUTED)
+		ssf3_text_mid(u, SSF3_NAME, "VS", cx, 40, ui.MUTED)
 	}
 
+	// Round pips and role at the outer ends, the U power's cooldown at the inner ends.
 	for side in 0 ..< 2 {
 		f := &frame.fighters[side]
 		champ := ssf3_side_is_champion(state, f)
-		name := ssf3_side_name(state, f)
-		waiting_slot := side == 1 && state.phase == .Waiting
-		if waiting_slot do name = "Waiting for a challenger"
-		info := online.ssf3_fighter_info(f.character)
 		rounds := ssf3_side_rounds(state, f)
-		pip_y := f32(51)
+		pip_y := f32(50)
 		for p in 0 ..< 2 {
 			on := int(rounds) > p
 			px := SSF3_MARGIN + f32(p) * 11 if side == 0 else view_w - SSF3_MARGIN - 8 - f32(1 - p) * 11
@@ -630,15 +795,23 @@ ssf3_draw_top :: proc(u: ^ui.Ui, l: ^SSF3_Layout, state: ^net.Msg_SSF3_State, fr
 		role_col := ui.ACCENT if champ else ui.MUTED
 		if side == 0 {
 			ui.write(u, ui.TINY, role, {SSF3_MARGIN + 28, pip_y - 1}, role_col)
+			ssf3_draw_power(u, left_x1 - SSF3_POWER_W, 46, SSF3_POWER_W, SSF3_POWER_H, f.secondary_cd)
 		} else {
 			ssf3_text_right(u, ui.TINY, role, view_w - SSF3_MARGIN - 28, pip_y - 1, role_col)
+			ssf3_draw_power(u, right_x0, 46, SSF3_POWER_W, SSF3_POWER_H, f.secondary_cd)
 		}
-		avail := (cx - 44) - SSF3_MARGIN
+
+		// Names: the player, then the fighter's name in its colour.
+		name := ssf3_side_name(state, f)
+		waiting_slot := side == 1 && state.phase == .Waiting
+		if waiting_slot do name = "Waiting for a challenger"
+		info := online.ssf3_fighter_info(f.character)
+		avail := (cx - 40) - SSF3_MARGIN
 		if waiting_slot {
 			if side == 0 {
-				ui.write(u, SSF3_NAME, ssf3_fit(u, SSF3_NAME, name, avail), {SSF3_MARGIN, 64}, ui.TEXT)
+				ui.write(u, SSF3_NAME, ssf3_fit(u, SSF3_NAME, name, avail), {SSF3_MARGIN, 66}, ui.TEXT)
 			} else {
-				ssf3_text_right(u, SSF3_NAME, ssf3_fit(u, SSF3_NAME, name, avail), view_w - SSF3_MARGIN, 64, ui.MUTED)
+				ssf3_text_right(u, SSF3_NAME, ssf3_fit(u, SSF3_NAME, name, avail), view_w - SSF3_MARGIN, 66, ui.MUTED)
 			}
 			continue
 		}
@@ -648,18 +821,24 @@ ssf3_draw_top :: proc(u: ^ui.Ui, l: ^SSF3_Layout, state: ^net.Msg_SSF3_State, fr
 		name_fit := ssf3_fit(u, SSF3_NAME, name, avail - tag_w)
 		nw := ui.width_of(u, SSF3_NAME, name_fit)
 		if side == 0 {
-			ui.write(u, SSF3_NAME, name_fit, {SSF3_MARGIN, 64}, ui.TEXT)
-			ui.write(u, SSF3_NAME, tag, {SSF3_MARGIN + nw, 64}, tag_col)
+			ui.write(u, SSF3_NAME, name_fit, {SSF3_MARGIN, 66}, ui.TEXT)
+			ui.write(u, SSF3_NAME, tag, {SSF3_MARGIN + nw, 66}, tag_col)
 		} else {
 			right := view_w - SSF3_MARGIN
-			ui.write(u, SSF3_NAME, name_fit, {right - tag_w - nw, 64}, ui.TEXT)
-			ui.write(u, SSF3_NAME, tag, {right - tag_w, 64}, tag_col)
+			ui.write(u, SSF3_NAME, name_fit, {right - tag_w - nw, 66}, ui.TEXT)
+			ui.write(u, SSF3_NAME, tag, {right - tag_w, 66}, tag_col)
 		}
 	}
 
-	qcol := ui.ACCENT if state.queue_count > 0 else ui.MUTED
-	ui.write(u, ui.TINY, ssf3_fit(u, ui.TINY, online.ssf3_queue_text(state), view_w - 2 * SSF3_MARGIN), {SSF3_MARGIN, 85}, qcol)
-	ui.rule(u, SSF3_MARGIN, view_w - SSF3_MARGIN, 97, ui.LINE)
+	// The challenger queue on the left, what I am in SSF3 (and any warning) on the right.
+	avail := view_w - 2 * SSF3_MARGIN
+	qtxt := ssf3_fit(u, ui.TINY, online.ssf3_queue_text(state), avail * 0.42)
+	qw := ui.width_of(u, ui.TINY, qtxt)
+	ui.write(u, ui.TINY, qtxt, {SSF3_MARGIN, 83}, ui.ACCENT if state.queue_count > 0 else ui.MUTED)
+	scol := ui.ACCENT if l.role != .None else ui.MUTED
+	if l.note_warn do scol = ui.WARN
+	ssf3_text_right(u, ui.TINY, ssf3_fit(u, ui.TINY, l.role_note, avail - qw - 14), view_w - SSF3_MARGIN, 83, scol)
+	ui.rule(u, SSF3_MARGIN, view_w - SSF3_MARGIN, 96, ui.LINE)
 }
 
 @(private = "file")
@@ -676,7 +855,7 @@ ssf3_draw_stage :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, state: ^net.M
 			champ := net.SSF3_Fighter_Frame{
 				slot        = state.champion.slot,
 				character   = state.champion.fighter,
-				x           = 300,
+				x           = 500,
 				y           = 0,
 				facing_left = false,
 				health      = 100,
@@ -684,13 +863,13 @@ ssf3_draw_stage :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, state: ^net.M
 			}
 			ssf3_draw_fighter(match, u, l, &champ, seconds)
 		}
-		// the challenger's empty place on the other side
-		px := l.stage_x0 + 700 * l.k
+		// the challenger's empty place on the other side of the wide stage
+		px := l.stage_x0 + 1500 * l.k
 		ui.box(u, px - 26, l.ground_y - l.fig_h, 52, l.fig_h, {16, 15, 26, 170}, {255, 255, 255, 30})
 		ssf3_text_mid(u, SSF3_BIG, "?", px, l.ground_y - l.fig_h * 0.74, {255, 255, 255, 58})
 
-		ssf3_text_mid(u, SSF3_NAME, "WAITING FOR A CHALLENGER", cx, 136, ui.ACCENT)
-		ssf3_text_mid_fit(u, ui.BODY, "First to join challenges the champion. Winner stays; the loser may re-queue.", cx, 158, view_w - 2 * SSF3_MARGIN, ui.MUTED)
+		ssf3_text_mid(u, SSF3_NAME, "WAITING FOR A CHALLENGER", cx, 142, ui.ACCENT)
+		ssf3_text_mid_fit(u, ui.BODY, "First to join challenges the champion. Winner stays; the loser may re-queue.", cx, 164, view_w - 2 * SSF3_MARGIN - 40, ui.MUTED)
 		return
 	}
 
@@ -702,8 +881,8 @@ ssf3_draw_stage :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, state: ^net.M
 
 	for &p in frame.projectiles {
 		if !p.active do continue
-		sx := l.stage_x0 + clamp(p.x, -80, 1080) * l.k
-		sy := l.ground_y - clamp(p.y, 0, 400) * l.y_scale
+		sx := l.stage_x0 + clamp(p.x, -80, SSF3_STAGE_MAX_X + 80) * l.k
+		sy := l.ground_y - clamp(p.y, 0, SSF3_STAGE_MAX_Y) * l.y_scale
 		owner := clamp(int(p.owner), 0, 1)
 		dir := f32(-1) if frame.fighters[owner].facing_left else f32(1)
 		col := ssf3_projectile_color(p.kind)
@@ -720,9 +899,9 @@ ssf3_draw_stage :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, state: ^net.M
 		side := 0 if frame.fighters[0].state == .Attack || frame.fighters[1].state != .Attack else 1
 		ff := &frame.fighters[side]
 		dir := f32(-1) if ff.facing_left else f32(1)
-		px := l.stage_x0 + clamp(ff.x, 0, 1000) * l.k + dir * 10
-		py := l.ground_y - clamp(ff.y, 0, 400) * l.y_scale - l.fig_h - 28
-		py = max(py, 112)
+		px := l.stage_x0 + clamp(ff.x, 0, SSF3_STAGE_MAX_X) * l.k + dir * 10
+		py := l.ground_y - clamp(ff.y, 0, SSF3_STAGE_MAX_Y) * l.y_scale - l.fig_h - 28
+		py = max(py, SSF3_ARENA_TOP + 8)
 		text := fmt.tprintf("%d HIT COMBO", combo)
 		tw := ui.width_of(u, SSF3_NAME, text) + 20
 		ui.rrect(u, px - tw / 2, py - 2, tw, 21, 5, {20, 14, 24, 225})
@@ -732,20 +911,20 @@ ssf3_draw_stage :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, state: ^net.M
 	switch state.phase {
 	case .Countdown:
 		bw := f32(250)
-		ui.box(u, cx - bw / 2, 130, bw, 94, {8, 10, 17, 210}, ui.ACCENT)
-		ssf3_text_mid(u, SSF3_BIG, fmt.tprintf("%d", online.ssf3_countdown(timer)), cx, 136, ui.ACCENT)
-		ssf3_text_mid(u, SSF3_NAME, fmt.tprintf("ROUND %d  ·  GET READY", state.round), cx, 197, ui.TEXT)
+		ui.box(u, cx - bw / 2, 124, bw, 94, {8, 10, 17, 214}, ui.ACCENT)
+		ssf3_text_mid(u, SSF3_BIG, fmt.tprintf("%d", online.ssf3_countdown(timer)), cx, 130, ui.ACCENT)
+		ssf3_text_mid(u, SSF3_NAME, fmt.tprintf("ROUND %d  ·  GET READY", state.round), cx, 191, ui.TEXT)
 	case .Fighting:
 		if timer + 45 > online.SSF3_ROUND_TICKS {
-			ui.rrect(u, cx - 70, 128, 140, 38, 8, {8, 10, 17, 190})
-			ssf3_text_mid(u, SSF3_BIG, "FIGHT!", cx, 130, ui.ACCENT)
+			ui.rrect(u, cx - 70, 122, 140, 38, 8, {8, 10, 17, 195})
+			ssf3_text_mid(u, SSF3_BIG, "FIGHT!", cx, 124, ui.ACCENT)
 		}
 	case .Round_End:
 		h0, h1 := int(frame.fighters[0].health), int(frame.fighters[1].health)
 		ko := frame.fighters[0].state == .KO || frame.fighters[1].state == .KO || h0 == 0 || h1 == 0
 		bw := f32(370)
-		by := f32(128)
-		ui.box(u, cx - bw / 2, by, bw, 84, {8, 10, 17, 222}, ui.ACCENT)
+		by := f32(124)
+		ui.box(u, cx - bw / 2, by, bw, 84, {8, 10, 17, 226}, ui.ACCENT)
 		ssf3_text_mid(u, ui.SECTION, fmt.tprintf("ROUND %d  ·  %s", state.round, "KO!" if ko else "TIME!"), cx, by + 9, ui.WARN if ko else ui.MUTED)
 		headline := "DRAW ROUND"
 		if h0 > h1 {
@@ -757,13 +936,13 @@ ssf3_draw_stage :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, state: ^net.M
 		decided := state.champion_rounds >= 2 || state.challenger_rounds >= 2 || state.round >= 3
 		ssf3_text_mid(u, ui.TINY, "Match result coming up..." if decided else "Next round starting...", cx, by + 59, ui.MUTED)
 	case .Match_End:
-		pw := min(f32(440), view_w - 2 * SSF3_MARGIN)
+		pw := min(f32(440), view_w - 2 * SSF3_MARGIN - 24)
 		px := cx - pw / 2
 		py := f32(118)
 		ph := f32(158)
-		ui.box(u, px, py, pw, ph, {8, 10, 17, 240}, ui.ACCENT)
+		ui.box(u, px, py, pw, ph, {8, 10, 17, 242}, ui.ACCENT)
 		ssf3_text_mid(u, ui.SECTION, "MATCH RESULT", cx, py + 9, ui.ACCENT)
-		if state.winner_slot != net.SSF3_NO_SLOT {
+		if state.winner_slot != net.SSF3_NO_SLOT && state.winner_name.length > 0 {
 			wname := utils.short_string_text(&state.winner_name)
 			lname := utils.short_string_text(&state.loser_name)
 			wf := online.ssf3_fighter_name(state.winner_fighter)
@@ -775,13 +954,13 @@ ssf3_draw_stage :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, state: ^net.M
 				sign := "+" if state.winner_gain >= 0 else ""
 				ssf3_text_mid_fit(u, ui.BOLD, fmt.tprintf("WINNER MMR  %d  (%s%d)   ·   LOSER MMR  %d", state.winner_mmr, sign, state.winner_gain, state.loser_mmr), cx, py + 88, pw - 24, ui.GOOD)
 			} else {
-				ssf3_text_mid(u, ui.BODY, "Unrated match — no MMR recorded", cx, py + 88, ui.MUTED)
+				ssf3_text_mid(u, ui.BODY, "Unrated match · no MMR recorded", cx, py + 88, ui.MUTED)
 			}
 		} else {
 			cname := utils.short_string_text(&state.champion.name)
 			cf := online.ssf3_fighter_name(state.champion.fighter)
 			ssf3_text_mid(u, SSF3_NAME, "DRAW", cx, py + 30, ui.TEXT)
-			ssf3_text_mid_fit(u, ui.BODY, fmt.tprintf("No rating change — %s (%s) stays champion", cname, cf), cx, py + 54, pw - 24, ui.MUTED)
+			ssf3_text_mid_fit(u, ui.BODY, fmt.tprintf("No rating change · %s (%s) stays champion", cname, cf), cx, py + 54, pw - 24, ui.MUTED)
 		}
 		next_text := "Waiting for a challenger..."
 		if state.queue_count > 0 do next_text = fmt.tprintf("Next challenger steps up in %ds", online.ssf3_countdown(timer))
@@ -796,15 +975,12 @@ ssf3_draw_controls :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, state: ^ne
 	interactive := !hud.menus_any_open(&match.hud.menus) && !match.in_settings
 	point := match.input.cursor
 
-	// What I am in SSF3, and what the picker does.
-	ui.write(u, ui.TINY, "YOUR FIGHTER", {SSF3_MARGIN, 332}, ui.FAINT)
-	label_w := ui.width_of(u, ui.TINY, "YOUR FIGHTER")
-	note_max := view_w - 2 * SSF3_MARGIN - label_w - 16
-	role_col := ui.ACCENT if l.role != .None else ui.MUTED
-	if l.role == .None && l.note_warn do role_col = ui.WARN
-	ssf3_text_right(u, ui.BODY, ssf3_fit(u, ui.BODY, l.role_note, note_max), view_w - SSF3_MARGIN, 328, role_col)
+	// The controls sit in a dark strip over the arena's lower edge: the picker chips and
+	// join/leave on the first row, the picked fighter's two powers below, then the help.
+	ui.rect(u, 0, SSF3_CONTROLS_Y, view_w, ui.VIEW_HEIGHT, {7, 9, 16, 216})
+	ui.rule(u, 0, view_w, SSF3_CONTROLS_Y, ui.LINE)
 
-	// The four fighters: name, special, and its keys. Locked during a fight.
+	// The four fighters: name and primary special. Locked during a fight.
 	for fighter in net.SSF3_Fighter {
 		i := int(fighter)
 		b := l.chips[i]
@@ -822,38 +998,109 @@ ssf3_draw_controls :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout, state: ^ne
 		info := online.ssf3_fighter_info(fighter)
 		col := rl.Color(info.color)
 		if !enabled && !chosen do col = {col.r, col.g, col.b, 120}
-		ui.rrect(u, b.x + 6, b.y + 7, 3, b.h - 14, 1.5, col)
-		tx, tw := b.x + 14, b.w - 22
-		ui.write(u, SSF3_CHIP_NAME, ssf3_fit(u, SSF3_CHIP_NAME, info.name, tw), {tx, b.y + 4}, ui.TEXT if enabled || chosen else ui.FAINT)
-		ui.write(u, ui.TINY, ssf3_fit(u, ui.TINY, info.special, tw), {tx, b.y + 18}, col)
-		ui.write(u, ui.TINY, ssf3_fit(u, ui.TINY, info.hint, tw), {tx, b.y + 30}, ui.MUTED if enabled || chosen else ui.FAINT)
+		ui.rrect(u, b.x + 5, b.y + 6, 3, b.h - 12, 1.5, col)
+		tx, tw := b.x + 11, b.w - 15
+		ui.write(u, SSF3_CHIP_NAME, ssf3_fit(u, SSF3_CHIP_NAME, info.name, tw), {tx, b.y + 2}, ui.TEXT if enabled || chosen else ui.FAINT)
+		ui.write(u, SSF3_CHIP_LINE, ssf3_fit(u, SSF3_CHIP_LINE, fmt.tprintf("P: %s", info.special), tw), {tx, b.y + 14}, col)
+		sec := SSF3_POWER_READY
+		if !enabled && !chosen do sec = {sec.r, sec.g, sec.b, 120}
+		ui.write(u, SSF3_CHIP_LINE, ssf3_fit(u, SSF3_CHIP_LINE, fmt.tprintf("U: %s", info.secondary), tw), {tx, b.y + 23}, sec)
 	}
-
-	// The picked fighter's special, in full, beside the buttons.
-	sel := online.ssf3_fighter_info(l.selected)
-	hint := fmt.tprintf("%s: %s — %s", sel.name, sel.special, sel.hint)
-	ui.write(u, ui.BODY, ssf3_fit(u, ui.BODY, hint, l.join.x - 12 - SSF3_MARGIN), {SSF3_MARGIN, 400}, ui.TEXT)
 
 	join_hot := interactive && l.join_enabled && ssf3_inside(point, l.join.x, l.join.y, l.join.w, l.join.h)
 	leave_hot := interactive && l.leave_enabled && ssf3_inside(point, l.leave.x, l.leave.y, l.leave.w, l.leave.h)
 	ssf3_draw_button(u, l.join, "JOIN CHALLENGER QUEUE", l.join_enabled, l.join_enabled, join_hot)
 	ssf3_draw_button(u, l.leave, "LEAVE SSF3", l.leave_enabled && !l.join_enabled, l.leave_enabled, leave_hot)
 
-	if l.note != "" {
-		ui.write(u, ui.TINY, ssf3_fit(u, ui.TINY, l.note, view_w - 2 * SSF3_MARGIN), {SSF3_MARGIN, 426}, ui.WARN if l.note_warn else ui.MUTED)
+	// The picked fighter's primary and secondary, with their keys.
+	sel := online.ssf3_fighter_info(l.selected)
+	hint := fmt.tprintf("%s · P: %s (%s) · U: %s (3s cooldown)", sel.name, sel.special, sel.hint, sel.secondary)
+	ui.write(u, ui.BODY, ssf3_fit(u, ui.BODY, hint, view_w - 2 * SSF3_MARGIN), {SSF3_MARGIN, 421}, ui.TEXT)
+
+	// The movement, chat and gather help, in four compact lines; each fighter's primary
+	// and secondary names are on its card above, and its keys on the selected line.
+	help1 := "A/D move · W jump (hold higher) · S crouch / roll · S in air cannonball · J light · K heavy · L block · U secondary · Esc menu · Forward = toward opponent"
+	help2 := "Roll: hold S while moving · Cannonball: jump, release W, press S in the air in a direction · Inverse: land facing your opponent = momentum bonus"
+	help3 := "Chat: T public · Y team · / command · Enter sends · Esc closes the prompt · chat pauses the fight while typing"
+	help4 := "Mini-game while the public gather queue fills · pick a fighter above · a gather at 6 ends SSF3"
+	for line, i in ([4]string{help1, help2, help3, help4}) {
+		ui.write(u, SSF3_HELP, ssf3_fit(u, SSF3_HELP, line, view_w - 2 * SSF3_MARGIN), {SSF3_MARGIN, 437 + f32(i) * 10}, ui.MUTED if i < 2 else ui.FAINT)
+	}
+}
+
+// The backdrop: the current Soldat map (its sky and polygons as the minimap renders them,
+// rebuilt by minimap_fit when the map changes) cover-cropped across the screen and
+// tinted back, with warm/cool arena glows, dark bands under the top HUD and the controls,
+// and the arena floor line. Falls back to the night gradient when no map picture is in
+// hand.
+@(private = "file")
+ssf3_draw_backdrop :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout) {
+	view_w := l.w
+	view_h := f32(ui.VIEW_HEIGHT)
+	// The current Soldat map: the minimap picture (its sky and polygons, rebuilt by
+	// minimap_fit when the map changes) cover-cropped across the whole screen. It goes
+	// out in a flush of its own, before the overlay's shapes. Without one (no map yet),
+	// the night gradient stands in for it.
+	mm := &match.minimap
+	has_map := mm.target.id != 0 && mm.size.x > 0 && mm.size.y > 0
+	if has_map {
+		img_aspect := mm.size.x / mm.size.y
+		view_aspect := view_w / view_h
+		dw, dh := view_w, view_h
+		if view_aspect > img_aspect {
+			dh = view_w / img_aspect
+		} else {
+			dw = view_h * img_aspect
+		}
+		x0 := (view_w - dw) / 2
+		y0 := (view_h - dh) / 2
+		corners := [4][2]f32{{x0, y0}, {x0 + dw, y0}, {x0 + dw, y0 + dh}, {x0, y0 + dh}}
+		for &c in corners do c *= u.scale
+		tint := utils.Rgba{210, 210, 228, 255}
+		rlgl.DrawRenderBatchActive() // whatever the world left, before the map's own flush
+		rl.BeginBlendMode(.ALPHA_PREMULTIPLY)
+		draw.draw_quad(mm.image, corners, {{0, 0}, {1, 0}, {1, 1}, {0, 1}}, {tint, tint, tint, tint})
+		rlgl.DrawRenderBatchActive()
+		rl.EndBlendMode()
+	} else {
+		ui.rect(u, 0, 0, view_w, view_h, SSF3_BG_BOTTOM)
+		ui.shade(u, 0, 0, view_w, view_h, SSF3_BG_TOP, SSF3_BG_BOTTOM, false)
 	}
 
-	ui.rule(u, SSF3_MARGIN, view_w - SSF3_MARGIN, 438, ui.LINE)
-	help1 := "CONTROLS  A/D move · W jump · S crouch · J light · K heavy · L block · Forward = toward opponent · Esc menu"
-	help2 := "SPECIALS  Ryu Down,Forward+J Hadouken · Ken Forward,Down+K Shoryuken"
-	help3 := "Blanka Down,Down+J Electric Thunder · Dhalsim Back,Down+K Yoga Fire"
-	ui.write(u, ui.TINY, ssf3_fit(u, ui.TINY, help1, view_w - 2 * SSF3_MARGIN), {SSF3_MARGIN, 442}, ui.MUTED)
-	ui.write(u, ui.TINY, ssf3_fit(u, ui.TINY, help2, view_w - 2 * SSF3_MARGIN), {SSF3_MARGIN, 453}, ui.FAINT)
-	ui.write(u, ui.TINY, ssf3_fit(u, ui.TINY, help3, view_w - 2 * SSF3_MARGIN), {SSF3_MARGIN, 464}, ui.FAINT)
+	// Tint the map back so the fight reads over it; the glows give the arena its warm and
+	// cool sides, and the bands keep the top HUD and the controls' text clear.
+	ui.rect(u, 0, 0, view_w, view_h, {7, 8, 15, 88})
+	ui.glow(u, view_w * 0.16, l.ground_y, 270, {255, 104, 40, 58})
+	ui.glow(u, view_w * 0.84, l.ground_y, 270, {70, 150, 255, 56})
+	ui.rect(u, 0, 0, view_w, 96, {6, 8, 14, 190})
+	ui.rect(u, 0, 340, view_w, view_h, {6, 8, 14, 132})
+
+	// The arena floor and its edges: the stage is the whole width, x 0..2000.
+	ui.rect(u, 0, l.ground_y, view_w, l.ground_y + 2, {255, 255, 255, 46})
+	ui.rect(u, l.stage_x0, SSF3_ARENA_TOP, l.stage_x0 + 2, l.ground_y, {255, 255, 255, 24})
+	ui.rect(u, l.stage_x1 - 2, SSF3_ARENA_TOP, l.stage_x1, l.ground_y, {255, 255, 255, 24})
+}
+
+// The gather-queue strip: a mini-game sits above the public gather queue, and a gather
+// starting at 6 ends it. The queue's state is the same the Gather page and DM bar show.
+@(private = "file")
+ssf3_draw_strip :: proc(match: ^Match, u: ^ui.Ui, l: ^SSF3_Layout) {
+	view_w := l.w
+	ui.rect(u, 0, SSF3_STRIP_Y, view_w, SSF3_STRIP_Y + SSF3_STRIP_H, {6, 8, 14, 214})
+	ui.rule(u, SSF3_MARGIN, view_w - SSF3_MARGIN, SSF3_STRIP_Y + SSF3_STRIP_H, ui.LINE)
+	text := "MINI-GAME  ·  GATHER QUEUE  ·  waiting for the server"
+	color := ui.MUTED
+	if n := match.line; n != nil && n.gather_known {
+		pui := online.gather_party_ui(&n.gather, &n.gather_party, n.gather_party_known, u8(match.me), n.hello.token.length > 0)
+		line, kind := online.gather_public_queue_line(&n.gather, &pui)
+		color = ui.ACCENT if kind == .In else ui.TEXT if kind == .Waiting else ui.MUTED
+		text = fmt.tprintf("MINI-GAME  ·  %s  ·  gather at 6 ends SSF3", line)
+	}
+	ssf3_text_mid_fit(u, ui.TINY, text, l.cx, SSF3_STRIP_Y + (SSF3_STRIP_H - 11.4) / 2, view_w - 2 * SSF3_MARGIN, color)
 }
 
 // The full-screen SSF3 overlay: replaces the HUD and the gather panel while active.
-ssf3_draw :: proc(match: ^Match, u: ^ui.Ui, config: ^res.Client_Config) {
+ssf3_draw :: proc(match: ^Match, u: ^ui.Ui, config: ^res.Client_Config, data: ^hud.Hud_Data) {
 	n := match.line
 	if n == nil do return
 	view_w := u.width
@@ -866,20 +1113,19 @@ ssf3_draw :: proc(match: ^Match, u: ^ui.Ui, config: ^res.Client_Config) {
 	// caller flushes the batch before turning it back on (match_draw).
 	rlgl.DisableBackfaceCulling()
 
-	// The room: night, two warm/cool glows and the stage's floor, over everything.
-	ui.rect(u, 0, 0, view_w, ui.VIEW_HEIGHT, SSF3_BG_BOTTOM)
-	ui.shade(u, 0, 0, view_w, ui.VIEW_HEIGHT, SSF3_BG_TOP, SSF3_BG_BOTTOM, false)
-	ui.glow(u, view_w * 0.18, SSF3_GROUND_Y, 240, {255, 104, 40, 34})
-	ui.glow(u, view_w * 0.82, SSF3_GROUND_Y, 240, {79, 163, 255, 32})
-	ui.rrect(u, l.stage_x0 - 12, 100, l.stage_x1 - l.stage_x0 + 24, l.ground_y - 100, 8, SSF3_ARENA_BACK)
-	ui.rect(u, l.stage_x0 - 12, 100, 2, l.ground_y - 100, {255, 255, 255, 24})
-	ui.rect(u, l.stage_x1 + 10, 100, 2, l.ground_y - 100, {255, 255, 255, 24})
-	ui.rect(u, l.stage_x0 - 12, l.ground_y, l.stage_x1 - l.stage_x0 + 24, 2, {255, 255, 255, 38})
-	ui.shade(u, 0, l.ground_y + 2, view_w, ui.VIEW_HEIGHT, SSF3_FLOOR_TOP, SSF3_FLOOR_BOTTOM, false)
-
+	ssf3_draw_backdrop(match, u, &l)
+	ssf3_draw_strip(match, u, &l)
 	ssf3_draw_top(u, &l, state, &frame, timer)
 	ssf3_draw_stage(match, u, &l, state, &frame, timer, seconds)
 	ssf3_draw_controls(match, u, &l, state)
+
+	// The chat over the fighting screen: the recent lines on dark plates over the arena's
+	// upper-left, and the prompt on a dark bar above the help while a line is typed.
+	hud.draw_console_over(u, &match.hud.feed, SSF3_MARGIN + 2, SSF3_ARENA_TOP + 8, view_w - 2 * SSF3_MARGIN - 8, 6, false)
+	if prompt_up(match) {
+		ui.rect(u, 0, 404, view_w, 426, {6, 8, 14, 228})
+		hud.draw_prompt(u, data)
+	}
 
 	// The cursor over the overlay's buttons; when the Escape menu is up, the HUD's own
 	// menu drawing puts its pointer on top instead.

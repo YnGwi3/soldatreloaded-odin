@@ -152,7 +152,7 @@ hud_draw :: proc(u: ^ui.Ui, hud: ^Hud, data: ^Hud_Data, minimap: ^draw.Minimap) 
 	if hud.scoreboard do draw_scoreboard(u, data, board_bottom)
 	zoom_end(z)
 	z = zoom_around(u, {}, by)
-	draw_console(u, feed, hud.scoreboard || hud.stats || team || (typing && .Weapons in menus.open), typing, data.prompt.scroll)
+	draw_console(u, feed, hud.scoreboard || hud.stats || team || (typing && .Weapons in menus.open), typing, data.prompt.scroll, data.console_top)
 	zoom_end(z)
 	if playing {
 		z = zoom_around(u, {180 * wide(u), 0}, by)

@@ -13,8 +13,10 @@ import net "../../core/network"
 //   - Join puts a signed-in player in the system. The first is the waiting champion; the
 //     second joins as challenger and a best-of-three match starts after a 3-second
 //     Countdown; later joiners wait in the challenger queue (max 8). Everyone else watches.
-//   - A round is 60 seconds, 100 health each, with light/heavy attacks, block, walk, jump,
-//     crouch and four character specials; the first to two round wins takes the match.
+//   - A round is 60 seconds, 100 health each, on a 0..2000 stage, with Soldat-style
+//     momentum movement (run, variable jump, roll, cannonball/inverse cannonball), block,
+//     light/heavy attacks, four character specials and a cooldown secondary power; the
+//     first to two round wins takes the match.
 //     A round on time goes to the higher health, equal health is a drawn round; after
 //     three rounds the tie-break is round wins, then total health left across the rounds.
 //   - The winner stays champion and the loser leaves the system (may rejoin the queue);
@@ -50,13 +52,29 @@ SSF3_ROUND_WINS :: 2
 SSF3_START_HEALTH :: 100
 SSF3_ELO_K :: 32.0
 SSF3_STAGE_MIN :: f32(0.0)
-SSF3_STAGE_MAX :: f32(1000.0)
-SSF3_START_X_0 :: f32(300.0)
-SSF3_START_X_1 :: f32(700.0)
+SSF3_STAGE_MAX :: f32(2000.0)
+SSF3_START_X_0 :: f32(500.0)
+SSF3_START_X_1 :: f32(1500.0)
 SSF3_GRAVITY :: f32(0.9)
 SSF3_BLOCK_DAMAGE_PERCENT :: i32(20)
 SSF3_PROJECTILE_Y :: f32(45.0)
 SSF3_PROJECTILE_HALF_WIDTH :: f32(40.0)
+
+// Soldat movement and secondary power tunables.
+SSF3_GROUND_ACCEL :: f32(0.8)              // run acceleration, units/tick²
+SSF3_GROUND_FRICTION :: f32(0.55)          // grounded deceleration without input, units/tick²
+SSF3_AIR_CONTROL :: f32(0.4)               // air acceleration toward held direction, units/tick²
+SSF3_SHORT_HOP_GRAVITY_MULT :: f32(2.0)    // gravity while rising with W not held
+SSF3_ROLL_TICKS :: 18                      // a roll lasts 18 ticks
+SSF3_ROLL_SPEED_MULT :: f32(1.6)           // roll burst = 1.6 × character run speed
+SSF3_ROLL_MIN_SPEED :: f32(0.2)            // grounded |vx| that still counts as moving for a roll
+SSF3_CANNON_SPEED_MULT :: f32(2.2)         // cannonball burst = 2.2 × character run speed
+SSF3_CANNON_POP :: f32(4.0)                // minimum upward velocity at the start of a cannonball
+SSF3_CANNON_MAX_TICKS :: 50                // a cannonball times out after 50 ticks in the air
+SSF3_INVERSE_BONUS :: f32(1.07)            // inverse landing: forward momentum × 1.07
+SSF3_INVERSE_STEP :: f32(5.0)              // inverse landing: extra forward step, stage units
+SSF3_INVERSE_FLASH_TICKS :: 18             // `inverse` stays true this many ticks after landing
+SSF3_SECONDARY_COOLDOWN :: 180             // 3 seconds at 60 ticks/s
 
 SSF3_QUEUE_MAX :: net.SSF3_QUEUE_MAX
 SSF3_PROJECTILES_MAX :: net.SSF3_PROJECTILES_MAX
@@ -85,6 +103,7 @@ SSF3_Fighter_Sim :: struct {
 	name:           net.Name,
 	character:      net.SSF3_Fighter,
 	x, y:           f32,
+	vx:             f32, // horizontal momentum (run, roll, cannonball, pushback)
 	vy:             f32,
 	facing_left:    bool,
 	health:         i32,
@@ -98,6 +117,12 @@ SSF3_Fighter_Sim :: struct {
 	blocking:       bool,
 	grounded:       bool,
 	crouching:      bool,
+	roll_ticks:     int, // ticks left in a roll; state .Roll while > 0
+	cannon_ticks:   int, // ticks left in a cannonball; state .Cannon while > 0
+	jump_boost:     bool, // this airborne arc is a real jump (W-held variable height applies)
+	attack_dir:     f32, // facing direction when the attack started (+1 right, -1 left)
+	secondary_cd:   int, // ticks until the secondary power is ready; 0 ready
+	inverse_ticks:  int, // ticks left on the `inverse` landing flash
 	combo:          u8, // current combo count of the exchange (on both frames)
 	input:          net.Msg_SSF3_Input,
 	prev_input:     net.Msg_SSF3_Input,
@@ -268,6 +293,8 @@ ssf3_frame_timer :: proc(f: ^SSF3_Fighter_Sim) -> u16 {
 	case .Attack: return u16(clamp(f.attack_frame, 0, 65535))
 	case .Hit:    return u16(clamp(f.hitstun, 0, 65535))
 	case .Block:  return u16(clamp(f.blockstun, 0, 65535))
+	case .Roll:   return u16(clamp(f.roll_ticks, 0, 65535))
+	case .Cannon: return u16(clamp(f.cannon_ticks, 0, 65535))
 	case .Idle, .Walk, .Jump, .Crouch, .KO:
 	}
 	return 0
@@ -294,6 +321,8 @@ ssf3_frame_of :: proc(sv: ^Server) -> net.Msg_SSF3_Frame {
 		e.hitstun = u16(clamp(f.hitstun, 0, 65535))
 		e.blocking = f.blocking
 		e.combo = f.combo
+		e.secondary_cd = u16(clamp(f.secondary_cd, 0, 65535))
+		e.inverse = f.inverse_ticks > 0
 	}
 	for i in 0 ..< SSF3_PROJECTILES_MAX {
 		p := &s.projectiles[i]
@@ -345,12 +374,12 @@ ssf3_speed :: proc(c: net.SSF3_Fighter) -> f32 {
 
 ssf3_jump_speed :: proc(c: net.SSF3_Fighter) -> f32 {
 	switch c {
-	case .Ryu:     return 15.0
-	case .Ken:     return 15.5
-	case .Blanka:  return 16.0
-	case .Dhalsim: return 13.5
+	case .Ryu:     return 16.0
+	case .Ken:     return 16.5
+	case .Blanka:  return 17.5
+	case .Dhalsim: return 14.0
 	}
-	return 15.0
+	return 16.0
 }
 
 ssf3_reach :: proc(c: net.SSF3_Fighter) -> f32 {
@@ -394,6 +423,9 @@ SSF3_Attack_Def :: struct {
 	pushback:       f32,
 	projectile:     bool,
 	projectile_speed: f32,
+	step:           f32, // forward x step applied when the attack starts
+	hop_vy:         f32, // upward velocity applied when the attack starts (airborne uppercut)
+	advance:        f32, // forward x movement per tick during startup+active (rolling attack)
 }
 
 // The frame data of one attack for one character. Tuned so a light hit's recovery leaves
@@ -422,6 +454,17 @@ ssf3_attack_def :: proc(character: net.SSF3_Fighter, attack: net.SSF3_Attack) ->
 			return {startup = 5, active = 8, recovery = 16, damage = 10, range = 68.0, hitstun = 22, blockstun = 14, pushback = 12.0}
 		case .Dhalsim: // Yoga Fire
 			return {startup = 9, active = 2, recovery = 20, damage = 12, hitstun = 22, blockstun = 12, pushback = 14.0, projectile = true, projectile_speed = 8.0}
+		}
+	case .Secondary:
+		switch character {
+		case .Ryu: // Shoryuken: close rising uppercut, high damage and strong hitstun.
+			return {startup = 4, active = 7, recovery = 20, damage = 15, range = 75.0, hitstun = 32, blockstun = 18, pushback = 20.0, hop_vy = 7.0}
+		case .Ken: // Hadouken: fast projectile.
+			return {startup = 7, active = 2, recovery = 16, damage = 12, hitstun = 22, blockstun = 12, pushback = 14.0, projectile = true, projectile_speed = 10.0}
+		case .Blanka: // Rolling Attack: quick forward-moving hit/ball.
+			return {startup = 4, active = 6, recovery = 14, damage = 13, range = 85.0, hitstun = 26, blockstun = 14, pushback = 16.0, advance = 4.0}
+		case .Dhalsim: // Yoga Flame: short-range flame burst with long reach.
+			return {startup = 6, active = 6, recovery = 20, damage = 13, range = 150.0, hitstun = 26, blockstun = 14, pushback = 16.0}
 		}
 	case .None:
 	}
@@ -556,6 +599,69 @@ ssf3_clamp_x :: proc(f: ^SSF3_Fighter_Sim) {
 	f.x = clamp(f.x, SSF3_STAGE_MIN, SSF3_STAGE_MAX)
 }
 
+// Move by the current horizontal momentum; hitting a stage wall stops the momentum.
+ssf3_integrate_x :: proc(f: ^SSF3_Fighter_Sim) -> bool {
+	f.x += f.vx
+	if f.x < SSF3_STAGE_MIN {
+		f.x = SSF3_STAGE_MIN
+		f.vx = 0
+		return true
+	}
+	if f.x > SSF3_STAGE_MAX {
+		f.x = SSF3_STAGE_MAX
+		f.vx = 0
+		return true
+	}
+	return false
+}
+
+// Horizontal friction toward a stop (no input / blocking / crouching / stunned).
+ssf3_apply_ground_friction :: proc(f: ^SSF3_Fighter_Sim) {
+	if abs(f.vx) <= SSF3_GROUND_FRICTION {
+		f.vx = 0
+		return
+	}
+	if f.vx > 0 {
+		f.vx -= SSF3_GROUND_FRICTION
+	} else {
+		f.vx += SSF3_GROUND_FRICTION
+	}
+}
+
+// One grounded running tick: accelerate toward the held direction up to the character's
+// run speed; keep faster roll/cannon momentum while holding that same direction; brake
+// faster when turning around; apply friction without input. True when moving (Walk).
+ssf3_ground_move :: proc(f: ^SSF3_Fighter_Sim, dir: f32, speed: f32) -> bool {
+	if dir != 0 {
+		target := dir * speed
+		if f.vx * dir < 0 {
+			// Turning around: brake harder, then accelerate the other way.
+			f.vx += dir * (SSF3_GROUND_ACCEL + SSF3_GROUND_FRICTION)
+			if f.vx * dir > speed do f.vx = target
+		} else if abs(f.vx) < speed {
+			f.vx += dir * SSF3_GROUND_ACCEL
+			if abs(f.vx) > speed do f.vx = target
+		}
+		// Same direction and at/above run speed: preserve the burst momentum.
+	} else {
+		ssf3_apply_ground_friction(f)
+	}
+	ssf3_integrate_x(f)
+	return dir != 0 || abs(f.vx) > 0.05
+}
+
+// Air control nudges vx toward the held direction's run speed without reducing faster
+// momentum; with no input the air momentum is preserved.
+ssf3_air_control :: proc(f: ^SSF3_Fighter_Sim, dir: f32, speed: f32) {
+	if dir == 0 do return
+	target := dir * speed
+	if dir > 0 {
+		if f.vx < target do f.vx = min(f.vx + SSF3_AIR_CONTROL, target)
+	} else {
+		if f.vx > target do f.vx = max(f.vx - SSF3_AIR_CONTROL, target)
+	}
+}
+
 ssf3_apply_gravity :: proc(f: ^SSF3_Fighter_Sim) {
 	if f.grounded && f.y <= 0.0 do return
 	f.vy -= SSF3_GRAVITY
@@ -565,6 +671,70 @@ ssf3_apply_gravity :: proc(f: ^SSF3_Fighter_Sim) {
 		f.vy = 0.0
 		f.grounded = true
 		if f.state == .Jump do f.state = .Idle
+	}
+}
+
+// Gravity for a real jump: full height while W is held, a short hop after releasing it.
+ssf3_apply_jump_gravity :: proc(f: ^SSF3_Fighter_Sim, up_held: bool) {
+	if f.grounded && f.y <= 0.0 do return
+	mult := f32(1.0)
+	if f.jump_boost && f.vy > 0.0 && !up_held do mult = SSF3_SHORT_HOP_GRAVITY_MULT
+	f.vy -= SSF3_GRAVITY * mult
+	f.y += f.vy
+	if f.y <= 0.0 {
+		f.y = 0.0
+		f.vy = 0.0
+		f.grounded = true
+		f.jump_boost = false
+		if f.state == .Jump do f.state = .Idle
+	}
+}
+
+// A cannonball landed: facing the direction of travel (toward the opponent) is an inverse
+// cannonball (7% forward momentum plus a 5-unit step and an 18-tick `inverse` flash);
+// landing while moving away from the opponent is a regular cannonball.
+ssf3_cannon_land :: proc(f: ^SSF3_Fighter_Sim) {
+	forward := (f.vx > 0.0 && !f.facing_left) || (f.vx < 0.0 && f.facing_left)
+	if forward {
+		f.vx *= SSF3_INVERSE_BONUS
+		if f.vx > 0.0 {
+			f.x = clamp(f.x + SSF3_INVERSE_STEP, SSF3_STAGE_MIN, SSF3_STAGE_MAX)
+		} else {
+			f.x = clamp(f.x - SSF3_INVERSE_STEP, SSF3_STAGE_MIN, SSF3_STAGE_MAX)
+		}
+		f.inverse_ticks = SSF3_INVERSE_FLASH_TICKS
+	} else {
+		f.inverse_ticks = 0
+	}
+	f.cannon_ticks = 0
+	f.roll_ticks = 0
+	f.jump_boost = false
+}
+
+// Start one attack: locks movement, applies any forward step / upward hop and starts the
+// secondary cooldown.
+ssf3_begin_attack :: proc(f: ^SSF3_Fighter_Sim, attack: net.SSF3_Attack) {
+	def := ssf3_attack_def(f.character, attack)
+	f.attack = attack
+	f.attack_frame = 0
+	f.attack_hit = false
+	f.attack_spawned = false
+	f.state = .Attack
+	f.attack_dir = f32(-1.0) if f.facing_left else f32(1.0)
+	f.vx = 0.0
+	f.roll_ticks = 0
+	f.cannon_ticks = 0
+	f.jump_boost = false
+	if attack == .Secondary {
+		f.secondary_cd = SSF3_SECONDARY_COOLDOWN
+	}
+	if def.step != 0.0 {
+		f.x = clamp(f.x + f.attack_dir * def.step, SSF3_STAGE_MIN, SSF3_STAGE_MAX)
+	}
+	if def.hop_vy > 0.0 {
+		f.vy = def.hop_vy
+		f.y = max(f.y, 0.01)
+		f.grounded = false
 	}
 }
 
@@ -606,6 +776,12 @@ ssf3_apply_hit :: proc(s: ^SSF3, attacker, target: int, damage: i32, hitstun, bl
 		tgt.attack_frame = 0
 		tgt.attack_hit = false
 		tgt.attack_spawned = false
+		tgt.attack_dir = 0
+		tgt.vx = 0
+		tgt.roll_ticks = 0
+		tgt.cannon_ticks = 0
+		tgt.jump_boost = false
+		tgt.crouching = false
 		tgt.x = clamp(tgt.x + away * pushback * 0.6, SSF3_STAGE_MIN, SSF3_STAGE_MAX)
 		att.combo = 0
 		tgt.combo = 0
@@ -625,6 +801,12 @@ ssf3_apply_hit :: proc(s: ^SSF3, attacker, target: int, damage: i32, hitstun, bl
 	tgt.attack_frame = 0
 	tgt.attack_hit = false
 	tgt.attack_spawned = false
+	tgt.attack_dir = 0
+	tgt.vx = 0
+	tgt.roll_ticks = 0
+	tgt.cannon_ticks = 0
+	tgt.jump_boost = false
+	tgt.crouching = false
 	tgt.state = .Hit
 	tgt.x = clamp(tgt.x + away * pushback, SSF3_STAGE_MIN, SSF3_STAGE_MAX)
 	if tgt.health <= 0 do tgt.state = .KO
@@ -658,6 +840,7 @@ ssf3_reset_round_state :: proc(s: ^SSF3) {
 		f := &s.fighters[i]
 		f.x = SSF3_START_X_0 if i == 0 else SSF3_START_X_1
 		f.y = 0.0
+		f.vx = 0.0
 		f.vy = 0.0
 		f.facing_left = i == 1 // champion faces right, challenger faces the champion
 		f.health = SSF3_START_HEALTH
@@ -671,6 +854,12 @@ ssf3_reset_round_state :: proc(s: ^SSF3) {
 		f.blocking = false
 		f.grounded = true
 		f.crouching = false
+		f.roll_ticks = 0
+		f.cannon_ticks = 0
+		f.jump_boost = false
+		f.attack_dir = 0.0
+		f.secondary_cd = 0
+		f.inverse_ticks = 0
 		f.combo = 0
 		f.input = {}
 		f.prev_input = {}
@@ -755,9 +944,17 @@ ssf3_finish_round :: proc(s: ^SSF3, winner: int) {
 		f.blockstun = 0
 		f.blocking = false
 		f.combo = 0
+		f.vx = 0.0
 		f.vy = 0.0
 		f.y = 0.0
 		f.grounded = true
+		f.crouching = false
+		f.roll_ticks = 0
+		f.cannon_ticks = 0
+		f.jump_boost = false
+		f.attack_dir = 0.0
+		f.secondary_cd = 0 // the secondary power is ready again next round
+		f.inverse_ticks = 0
 		f.input = {}
 		f.prev_input = {}
 		f.hist_len = 0
@@ -1345,9 +1542,12 @@ ssf3_step_fighting :: proc(sv: ^Server) {
 	// Round clock.
 	if s.timer > 0 do s.timer -= 1
 
-	// Stuns count down; a hitstun ending resets the combo on both frames.
+	// Stuns, the secondary cooldown and the inverse flash count down; a hitstun ending
+	// resets the combo on both frames.
 	for i in 0 ..< 2 {
 		f := &s.fighters[i]
+		if f.secondary_cd > 0 do f.secondary_cd -= 1
+		if f.inverse_ticks > 0 do f.inverse_ticks -= 1
 		if f.hitstun > 0 {
 			f.hitstun -= 1
 			if f.hitstun == 0 {
@@ -1382,20 +1582,46 @@ ssf3_step_fighting :: proc(sv: ^Server) {
 		ssf3_push_input(f, sym)
 		f.blocking = false
 
+		// New presses this tick, and the held directions.
+		new_light := (input.buttons & net.SSF3_INPUT_LIGHT) != 0 && (f.prev_input.buttons & net.SSF3_INPUT_LIGHT) == 0
+		new_heavy := (input.buttons & net.SSF3_INPUT_HEAVY) != 0 && (f.prev_input.buttons & net.SSF3_INPUT_HEAVY) == 0
+		new_secondary := (input.buttons & net.SSF3_INPUT_SECONDARY) != 0 && (f.prev_input.buttons & net.SSF3_INPUT_SECONDARY) == 0
+		up_held := (input.dir & net.SSF3_INPUT_UP) != 0
+		down_held := (input.dir & net.SSF3_INPUT_DOWN) != 0 && !up_held
+		new_up := up_held && (f.prev_input.dir & net.SSF3_INPUT_UP) == 0
+		new_down := down_held && (f.prev_input.dir & net.SSF3_INPUT_DOWN) == 0
+		new_down_bit := (input.dir & net.SSF3_INPUT_DOWN) != 0 && (f.prev_input.dir & net.SSF3_INPUT_DOWN) == 0
+		dir_x: f32 = 0.0
+		if (input.dir & net.SSF3_INPUT_LEFT) != 0 && (input.dir & net.SSF3_INPUT_RIGHT) == 0 {
+			dir_x = -1.0
+		} else if (input.dir & net.SSF3_INPUT_RIGHT) != 0 && (input.dir & net.SSF3_INPUT_LEFT) == 0 {
+			dir_x = 1.0
+		}
+
 		if f.state == .KO {
 			f.prev_input = input
 			continue
 		}
 		if f.hitstun > 0 {
 			f.state = .Hit
-			if !f.grounded || f.y > 0.0 do ssf3_apply_gravity(f)
+			if !f.grounded || f.y > 0.0 {
+				ssf3_apply_gravity(f)
+			} else {
+				ssf3_apply_ground_friction(f)
+				ssf3_integrate_x(f)
+			}
 			f.prev_input = input
 			continue
 		}
 		if f.blockstun > 0 {
 			f.state = .Block
 			f.blocking = true
-			if !f.grounded || f.y > 0.0 do ssf3_apply_gravity(f)
+			if !f.grounded || f.y > 0.0 {
+				ssf3_apply_gravity(f)
+			} else {
+				ssf3_apply_ground_friction(f)
+				ssf3_integrate_x(f)
+			}
 			f.prev_input = input
 			continue
 		}
@@ -1410,90 +1636,197 @@ ssf3_step_fighting :: proc(sv: ^Server) {
 				f.attack_frame = 0
 				f.attack_hit = false
 				f.attack_spawned = false
+				f.attack_dir = 0.0
 				f.state = .Idle
 				f.prev_input = input
 				continue
 			}
+			// A forward-moving attack (Blanka's Rolling Attack) advances along the direction
+			// it started in while it is in startup/active, not recovery.
+			if def.advance != 0.0 && f.attack_frame < def.startup + def.active {
+				f.x = clamp(f.x + f.attack_dir * def.advance, SSF3_STAGE_MIN, SSF3_STAGE_MAX)
+			}
+			if !f.grounded || f.y > 0.0 do ssf3_apply_gravity(f)
 			f.state = .Attack
 			f.prev_input = input
 			continue
 		}
 
-		// Airborne: drift and fall; no attacks and no blocking in the air.
-		if !f.grounded || f.y > 0.0 {
-			spd := ssf3_speed(f.character) * 0.8
-			if (input.dir & net.SSF3_INPUT_LEFT) != 0 && (input.dir & net.SSF3_INPUT_RIGHT) == 0 {
-				f.x -= spd
-			} else if (input.dir & net.SSF3_INPUT_RIGHT) != 0 && (input.dir & net.SSF3_INPUT_LEFT) == 0 {
-				f.x += spd
-			}
-			ssf3_clamp_x(f)
-			f.state = .Jump
-			ssf3_apply_gravity(f)
-			f.prev_input = input
-			continue
-		}
-
-		// Grounded and free: block first (hold), then new attack presses, jump, crouch, walk.
-		if (input.buttons & net.SSF3_INPUT_BLOCK) != 0 {
-			f.blocking = true
-			f.state = .Block
-			f.prev_input = input
-			continue
-		}
-		new_light := (input.buttons & net.SSF3_INPUT_LIGHT) != 0 && (f.prev_input.buttons & net.SSF3_INPUT_LIGHT) == 0
-		new_heavy := (input.buttons & net.SSF3_INPUT_HEAVY) != 0 && (f.prev_input.buttons & net.SSF3_INPUT_HEAVY) == 0
-		new_up := (input.dir & net.SSF3_INPUT_UP) != 0 && (f.prev_input.dir & net.SSF3_INPUT_UP) == 0
-		down := (input.dir & net.SSF3_INPUT_DOWN) != 0 && (input.dir & net.SSF3_INPUT_UP) == 0
-
-		if new_light || new_heavy {
-			attack := net.SSF3_Attack.None
+		// Roll in progress: a crouched burst that cannot attack, block or use the
+		// secondary; a fresh jump cancels it into a jump that keeps the roll momentum.
+		// A fresh light/heavy press that matches the character's primary special cancels
+		// the roll into that Special (Ryu's Down,Forward+Light and Blanka's Down,Down+Light
+		// must keep working while running, where the first S starts the roll). Normal
+		// attacks and the secondary stay ignored during a roll.
+		if f.roll_ticks > 0 || f.state == .Roll {
+			special_cancel := net.SSF3_Attack.None
 			if new_light && ssf3_special_match(f, .Light) {
-				attack = .Special
+				special_cancel = .Special
 			} else if new_heavy && ssf3_special_match(f, .Heavy) {
-				attack = .Special
-			} else if new_heavy {
-				attack = .Heavy
-			} else if new_light {
-				attack = .Light
+				special_cancel = .Special
 			}
-			if attack != .None {
-				f.attack = attack
-				f.attack_frame = 0
-				f.attack_hit = false
-				f.attack_spawned = false
-				f.state = .Attack
-				f.crouching = down
+			if special_cancel != .None {
+				ssf3_begin_attack(f, special_cancel)
+				f.crouching = down_held
+				f.blocking = false
 				f.prev_input = input
 				continue
 			}
+			if new_up {
+				f.roll_ticks = 0
+				f.crouching = false
+				f.vy = ssf3_jump_speed(f.character)
+				f.y = 0.01
+				f.grounded = false
+				f.state = .Jump
+				f.jump_boost = true
+				f.prev_input = input
+				continue
+			}
+			f.state = .Roll
+			f.crouching = true
+			f.blocking = false
+			hit_wall := ssf3_integrate_x(f)
+			f.roll_ticks -= 1
+			if hit_wall || f.roll_ticks <= 0 {
+				// The burst ends: end into run speed (friction follows) or at the wall.
+				f.roll_ticks = 0
+				f.state = .Idle
+				f.crouching = false
+				spd := ssf3_speed(f.character)
+				f.vx = clamp(f.vx, -spd, spd)
+			}
+			f.prev_input = input
+			continue
 		}
-		if new_up && !down {
+
+		// Airborne: a fresh S press starts a cannonball; otherwise drift and fall.
+		if !f.grounded || f.y > 0.0 {
+			if new_down_bit && f.state != .Cannon {
+				cannon_dir := dir_x
+				if cannon_dir == 0.0 do cannon_dir = f32(-1.0) if f.facing_left else f32(1.0)
+				f.vx = cannon_dir * ssf3_speed(f.character) * SSF3_CANNON_SPEED_MULT
+				// A low arc: the jump's vertical speed is replaced by the small pop.
+				f.vy = SSF3_CANNON_POP
+				f.cannon_ticks = SSF3_CANNON_MAX_TICKS
+				f.roll_ticks = 0
+				f.jump_boost = false
+				f.crouching = false
+				f.blocking = false
+				f.inverse_ticks = 0
+				f.state = .Cannon
+				f.prev_input = input
+				continue
+			}
+			if f.state == .Cannon {
+				ssf3_integrate_x(f)
+				ssf3_apply_gravity(f) // normal gravity, low arc
+				if f.grounded {
+					ssf3_cannon_land(f)
+					if down_held {
+						f.state = .Crouch
+						f.crouching = true
+					} else {
+						f.state = .Idle
+						f.crouching = false
+					}
+				} else {
+					if f.cannon_ticks > 0 do f.cannon_ticks -= 1
+					if f.cannon_ticks == 0 {
+						// Max time: fall normally; this landing is not a cannonball landing.
+						f.state = .Jump
+						f.jump_boost = false
+					}
+				}
+				f.prev_input = input
+				continue
+			}
+			ssf3_air_control(f, dir_x, ssf3_speed(f.character))
+			ssf3_integrate_x(f)
+			f.state = .Jump
+			ssf3_apply_jump_gravity(f, up_held)
+			if f.grounded {
+				f.state = .Idle
+				f.jump_boost = false
+			}
+			f.prev_input = input
+			continue
+		}
+
+		// Grounded and free: block first (hold), then attacks/secondary, jump, roll, crouch, run.
+		if (input.buttons & net.SSF3_INPUT_BLOCK) != 0 {
+			f.blocking = true
+			f.state = .Block
+			f.crouching = false
+			ssf3_apply_ground_friction(f)
+			ssf3_integrate_x(f)
+			f.prev_input = input
+			continue
+		}
+
+		// Primary specials take priority, then the secondary on a ready cooldown, then
+		// basic light/heavy. The secondary cannot start while cooling down.
+		attack := net.SSF3_Attack.None
+		if new_light && ssf3_special_match(f, .Light) {
+			attack = .Special
+		} else if new_heavy && ssf3_special_match(f, .Heavy) {
+			attack = .Special
+		} else if new_secondary && f.secondary_cd == 0 {
+			attack = .Secondary
+		} else if new_heavy {
+			attack = .Heavy
+		} else if new_light {
+			attack = .Light
+		}
+		if attack != .None {
+			ssf3_begin_attack(f, attack)
+			f.crouching = down_held
+			f.blocking = false
+			f.prev_input = input
+			continue
+		}
+
+		// Jump: preserves horizontal momentum; W held gives the full jump.
+		if new_up && !down_held {
 			f.vy = ssf3_jump_speed(f.character)
 			f.y = 0.01
 			f.grounded = false
 			f.state = .Jump
 			f.crouching = false
+			f.jump_boost = true
 			f.prev_input = input
 			continue
 		}
-		if down {
+
+		// Soldat roll: a fresh S press while moving on the ground. Standing still with S
+		// held stays a crouch. An attack/secondary press suppresses the roll that tick, so
+		// quarter-circle specials still start while running.
+		moving_on_ground := dir_x != 0.0 || abs(f.vx) >= SSF3_ROLL_MIN_SPEED
+		if new_down && moving_on_ground && !new_secondary {
+			roll_dir := dir_x
+			if roll_dir == 0.0 do roll_dir = f32(1.0) if f.vx > 0.0 else f32(-1.0)
+			f.roll_ticks = SSF3_ROLL_TICKS
+			f.vx = roll_dir * ssf3_speed(f.character) * SSF3_ROLL_SPEED_MULT
+			f.crouching = true
+			f.state = .Roll
+			f.blocking = false
+			f.jump_boost = false
+			f.prev_input = input
+			continue
+		}
+
+		if down_held {
 			f.crouching = true
 			f.state = .Crouch
+			ssf3_apply_ground_friction(f)
+			ssf3_integrate_x(f)
 			f.prev_input = input
 			continue
 		}
+
+		// Run/walk with momentum.
 		f.crouching = false
-		moving := false
-		spd := ssf3_speed(f.character)
-		if (input.dir & net.SSF3_INPUT_LEFT) != 0 && (input.dir & net.SSF3_INPUT_RIGHT) == 0 {
-			f.x -= spd
-			moving = true
-		} else if (input.dir & net.SSF3_INPUT_RIGHT) != 0 && (input.dir & net.SSF3_INPUT_LEFT) == 0 {
-			f.x += spd
-			moving = true
-		}
-		ssf3_clamp_x(f)
+		moving := ssf3_ground_move(f, dir_x, ssf3_speed(f.character))
 		f.state = .Walk if moving else .Idle
 		f.prev_input = input
 	}

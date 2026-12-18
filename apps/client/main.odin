@@ -233,6 +233,10 @@ update :: proc(client: ^Client, dt: f32) {
 		if _, still := client.screen.(^menu.Menu); still && online.line_live(&client.line) && online.line_has_map(&client.line) {
 			playing := new(match.Match)
 			if match.match_join(playing, &client.line, client.config, client.mod, &client.sound) {
+				// FIND GATHER's auto-queue may still be waiting for the gather state:
+				// carry it into the match so a Map that arrived first doesn't lose it.
+				playing.auto_queue = screen.account.auto_queue
+				screen.account.auto_queue = false
 				screen_switch(client, playing)
 			} else {
 				free(playing)
@@ -247,7 +251,7 @@ update :: proc(client: ^Client, dt: f32) {
 		ticks := ticks_owed(client, dt * f32(match.match_pace(screen)))
 		switch request in match.match_update(screen, client.config, &client.sound, ticks, tick_fraction(client), dt, held) {
 		case match.Open_Settings:
-			settings_open(client)
+			settings_open(client, .Gather if request.gather else .Settings)
 		case match.Leave:
 			leave(client)
 		case match.Quit:
@@ -278,10 +282,10 @@ draw :: proc(client: ^Client) {
 
 // The settings over the match (the main menu's own pages, in_game), from its escape
 // menu: the mouse let go for them, as the main menu has it.
-settings_open :: proc(client: ^Client) {
+settings_open :: proc(client: ^Client, page := menu.Page.Settings) {
 	if client.settings != nil do return
 	client.settings = new(menu.Menu)
-	menu.menu_init(client.settings, client.config, client.mod, client.last_map, &client.line, &client.browser, &client.catalog, in_game = true)
+	menu.menu_init(client.settings, client.config, client.mod, client.last_map, &client.line, &client.browser, &client.catalog, in_game = true, page = page)
 	cursor_follow(client.settings)
 }
 

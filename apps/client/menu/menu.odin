@@ -94,10 +94,11 @@ Menu :: struct {
 	in_game:      bool, // over a game: its settings alone (IN_GAME_PAGES), and Back to game
 }
 
-// The pages the menu shows over a game: the settings that take effect while it plays.
-// The player's name and look are said to a server as it is joined, and a mod is loaded
-// with the game, so neither is among them.
-IN_GAME_PAGES :: bit_set[Page]{.Controls, .Settings, .Taunts}
+// The pages the menu shows over a game: the settings that take effect while it plays, and
+// the Gather tab (the public queue, its friend/clan invites and the mini-games). The
+// player's name and look are said to a server as it is joined, and a mod is loaded with
+// the game, so neither is among them.
+IN_GAME_PAGES :: bit_set[Page]{.Gather, .Controls, .Settings, .Taunts}
 
 // What the menu asks of the client.
 Request :: union {
@@ -154,7 +155,7 @@ FIRST_MAP :: "ctf_Ash"
 // it asks for anew as it opens, as the C client's does. The Mods page lists, and
 // installs from, the mods' `catalog`. `in_game`, it is the settings over a game, on its
 // Settings page.
-menu_init :: proc(menu: ^Menu, config: ^res.Client_Config, mod: res.Mod, last_map: string, n: ^online.Line, browser: ^online.Browser, catalog: ^online.Catalog, in_game := false, page := Page.Gather) {
+menu_init :: proc(menu: ^Menu, config: ^res.Client_Config, mod: res.Mod, last_map: string, n: ^online.Line, browser: ^online.Browser, catalog: ^online.Catalog, in_game := false, page := Page.Settings) {
 	menu.config = config
 	menu.line = n
 	menu.browser = browser
@@ -170,7 +171,7 @@ menu_init :: proc(menu: ^Menu, config: ^res.Client_Config, mod: res.Mod, last_ma
 	social_init(&menu.social)
 	menu.taunts.slot = -1
 	menu.taunts.modifier = taunts_modifier(menu.config) // the one the taunts are already on
-	go_page(menu, .Settings if in_game else page)
+	go_page(menu, page)
 }
 
 // The page a `-page:<name>` argument asks the client to open on (the launcher passes
@@ -225,6 +226,9 @@ menu_update :: proc(menu: ^Menu) -> Request {
 	ui.kit_input(&menu.kit)
 	request := menu.request
 	menu.request = nil
+	// FIND GATHER's auto-queue runs once the connection request has gone out and the line
+	// has had a frame to come up; the request itself is handled after this.
+	if request == nil do account_auto_queue_tick(menu)
 	return request
 }
 
@@ -357,6 +361,7 @@ RAIL_GROUPS := [?]Rail_Group{
 // And over a game, which saves the config as it is gone back to.
 @(rodata)
 IN_GAME_NOTES := #partial [Page]string {
+	.Gather   = "Mini-games run while the public queue fills; at 6 the gather starts.",
 	.Taunts   = "Saved in client.config.mjson as you go back to the game.",
 	.Controls = "Changes take effect at once, and are saved in client.config.mjson as you go back to the game.",
 	.Settings = "Changes take effect at once, and are saved in client.config.mjson as you go back to the game.",
@@ -394,6 +399,7 @@ set_text :: proc(s: ^string, text: string) {
 
 go_page :: proc(menu: ^Menu, page: Page) {
 	if menu.page == .Social && page != .Social do social_leave(&menu.social)
+	if page != .Gather do menu.account.subview = .None
 	if page == .Demos && menu.page != .Demos do menu.demos.listed = false // demos/ as it is now
 	if page == .Mods && menu.page != .Mods do menu.mods.listed = false // mods/ as it is now
 	menu.page = page
@@ -573,6 +579,7 @@ header :: proc(menu: ^Menu, x, w: f32) {
 	ui.text_at(k, ui.TITLE, PAGE_NAMES[menu.page], x, y, ui.TEXT)
 	y += ui.height_of(k.ui, ui.TITLE) + 4
 	line, color := PAGE_LINES[menu.page], ui.MUTED
+	if menu.in_game && menu.page == .Gather do line = "The public gather queue, invites and the mini-games while it fills."
 	if problem := menu.config.problem; problem != "" do line, color = problem, ui.WARN
 	ui.text_fit(k, ui.SUBTITLE, line, x, y + ui.height_of(k.ui, ui.SUBTITLE) / 2, w, color)
 	ui.rule(k.ui, x, x + w, PANEL_TOP + HEADER_H, ui.LINE)
