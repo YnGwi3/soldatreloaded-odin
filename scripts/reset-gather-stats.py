@@ -13,9 +13,9 @@ consistent snapshot even while committed pages still sit in gather.db-wal and ha
 been checkpointed into gather.db.
 
 WHAT IS RESET
-    accounts              mmr = 1000, mmr_games = 0 (the only gather fields the accounts
-                          table has; every other career number is derived from the
-                          history tables below and disappears with them)
+    accounts              mmr = 1000, mmr_games = 0, TrueSkill mu = 25 and sigma = 25/3
+                          (every other career number is derived from the history tables
+                          below and disappears with them)
     matches               all rows (gathers, live or completed)
     match_players         all rows
     match_maps            all rows
@@ -23,15 +23,16 @@ WHAT IS RESET
     gather_honours        all rows (so honour/dishonour totals read 0 again)
     deathmatch_rounds     all rows
     deathmatch_stats      all rows
+    deathmatch_ratings    all rows (the separate free-for-all TrueSkill rating resets)
     ssf3_ratings          all rows (the mini-game rating returns to its 1000 default)
     ssf3_matches          all rows
     sqlite_sequence       the AUTOINCREMENT counters of matches, deathmatch_rounds and
                           ssf3_matches, so a fresh history starts from id 1 again
 
-SSF3 is reset together with the gather stats: it is a waiting-room mini-game whose last
-data was test data too, its rating lives in the same database, and it is kept apart from
-the accounts (no account is touched). Its leaderboard and profile block return to the
-1000 MMR / 0 games defaults.
+SSF3 and deathmatch are reset together with the gather stats: they are waiting-room
+mini-games whose ratings live in the same database, kept apart from the accounts (no
+account identity is touched). Their leaderboards and profile blocks return to the
+1000 MMR / 0 games (or rounds) defaults.
 
 WHAT IS KEPT (verified unchanged by a SHA-256 fingerprint of the rows)
     accounts              id, username, password_hash, created_at (and last_seen_at
@@ -60,8 +61,9 @@ SAFETY
     4. The reset is one BEGIN IMMEDIATE ... COMMIT transaction: either every delete and
        the accounts update land, or none do. --apply can be run again safely.
     5. After the commit the script verifies: every reset table is empty, every account
-       is at mmr 1000 / mmr_games 0, the accounts and preserved tables are byte-for-byte
-       unchanged (fingerprint), and integrity_check/foreign_key_check are clean again.
+       is at mmr 1000 / mmr_games 0 with default TrueSkill values, the accounts and
+       preserved tables are byte-for-byte unchanged (fingerprint), and
+       integrity_check/foreign_key_check are clean again.
     6. No account, profile, clan, friend, session or chat row is deleted or updated, so
        existing logins keep working and /api/social, /clans, /factions, /social stay as
        they are (their statistical columns now read zero).
@@ -113,6 +115,7 @@ RESET_TABLES = (
     "matches",
     "deathmatch_stats",
     "deathmatch_rounds",
+    "deathmatch_ratings",
     "ssf3_matches",
     "ssf3_ratings",
 )
@@ -141,6 +144,8 @@ ACCOUNT_COLUMNS = (
     "created_at",
     "mmr",
     "mmr_games",
+    "mmr_mu",
+    "mmr_sigma",
     "last_seen_at",
 )
 
@@ -362,7 +367,8 @@ def apply_reset(conn: sqlite3.Connection) -> dict:
             cursor = conn.execute("DELETE FROM " + qident(table))
             deleted[table] = int(cursor.rowcount if cursor.rowcount >= 0 else 0)
         cursor = conn.execute(
-            "UPDATE accounts SET mmr = ?, mmr_games = 0", (DEFAULT_MMR,)
+            "UPDATE accounts SET mmr = ?, mmr_games = 0, mmr_mu = ?, mmr_sigma = ?",
+            (DEFAULT_MMR, 25.0, 25.0 / 3.0),
         )
         accounts_updated = int(cursor.rowcount if cursor.rowcount >= 0 else 0)
         sequence_deleted = 0
@@ -637,13 +643,13 @@ def main(argv: list[str] | None = None) -> int:
         print("  backup: " + backup_path)
         print(
             "  cleared: gather history (matches, match_players, match_maps, "
-            "player_map_stats, gather_honours), deathmatch (rounds, stats) and SSF3 "
-            "(ratings, matches)"
+            "player_map_stats, gather_honours), deathmatch (rounds, stats, ratings) and "
+            "SSF3 (ratings, matches)"
         )
         print(
             "  accounts: mmr="
             + str(DEFAULT_MMR)
-            + ", mmr_games=0; "
+            + ", mmr_games=0, TrueSkill defaults; "
             + str(after["accounts"])
             + " account(s) kept with their ids, usernames, password hashes and "
             "created_at (last_seen_at untouched)"

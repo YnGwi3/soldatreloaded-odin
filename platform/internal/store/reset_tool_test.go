@@ -229,7 +229,7 @@ func seedResetScenario(t *testing.T, st *Store) (alice, bob, carol Account, clan
 
 var resetTablesForTest = []string{
 	"matches", "match_players", "match_maps", "player_map_stats", "gather_honours",
-	"deathmatch_rounds", "deathmatch_stats", "ssf3_ratings", "ssf3_matches",
+	"deathmatch_rounds", "deathmatch_stats", "deathmatch_ratings", "ssf3_ratings", "ssf3_matches",
 }
 
 var keepTablesForTest = []string{

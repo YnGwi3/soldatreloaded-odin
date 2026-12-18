@@ -3,7 +3,7 @@
   <div class="wrap">
     <p class="eyebrow">The ladder</p>
     <h1>Gather leaderboard</h1>
-    <p class="lede">Every completed gather moves MMR. Players are ordered by MMR, then by the number of rated games. A draw moves both teams halfway. The waiting-room deathmatch ranking is below, and clan and faction records are on the <a href="/clans">Clans</a> and <a href="/factions">Factions</a> pages.</p>
+    <p class="lede">Every completed gather updates TrueSkill, the 3v3 team rating shown here as MMR. Players are ordered by MMR, then by the number of rated games. A draw gives a small TrueSkill update instead of half a win, and an upset moves ratings more than an expected result. The waiting-room deathmatch ranking is below, and clan and faction records are on the <a href="/clans">Clans</a> and <a href="/factions">Factions</a> pages.</p>
   </div>
 </section>
 <section class="section section-tight">
@@ -16,15 +16,24 @@
             <th>#</th>
             <th>Player</th>
             <th class="num">MMR</th>
-            <th class="num">Honour</th>
             <th class="num">Gathers</th>
             <th class="num">W–D–L</th>
             <th class="num">Win%</th>
+            <th class="num">K</th>
+            <th class="num">D</th>
+            <th class="num">A</th>
             <th class="num">K/D</th>
-            <th class="num">Damage ratio</th>
-            <th class="num">Caps / map</th>
-            <th class="num">Kills</th>
-            <th class="num">Deaths</th>
+            <th class="num">Dealt</th>
+            <th class="num">Taken</th>
+            <th class="num">Caps</th>
+            <th class="num">Grabs</th>
+            <th class="num">Returns</th>
+            <th class="num">Drops</th>
+            <th class="num">Throws</th>
+            <th class="num">HS%</th>
+            <th class="num">Acc</th>
+            <th class="num">Hon/Dish</th>
+            <th class="num">Honour</th>
           </tr>
         </thead>
         <tbody>
@@ -33,21 +42,30 @@
             <td class="rank">{{add $i 1}}</td>
             <td><a class="player-cell" href="/player/{{$e.Account.Username}}"><span class="avatar">{{initial $e.Account.Username}}</span>{{$e.Account.Username}}</a></td>
             <td class="num strong">{{$e.Account.MMR}}</td>
-            <td class="num">{{$e.Account.HonourScore}}</td>
             <td class="num">{{$e.Stats.Matches}}</td>
             <td class="num"><span class="wdl"><b>{{$e.Stats.MatchWins}}</b>–{{$e.Stats.MatchDraws}}–<span>{{$e.Stats.MatchLosses}}</span></span></td>
             <td class="num">{{pct $e.Stats.WinRate}}</td>
-            <td class="num">{{ratio $e.Stats.KDRatio}}</td>
-            <td class="num">{{ratio $e.Stats.DamageRatio}}</td>
-            <td class="num">{{ratio $e.Stats.CapsPerMap}}</td>
             <td class="num">{{$e.Stats.Kills}}</td>
             <td class="num">{{$e.Stats.Deaths}}</td>
+            <td class="num">{{$e.Stats.Assists}}</td>
+            <td class="num">{{ratio $e.Stats.KDRatio}}</td>
+            <td class="num">{{$e.Stats.DamageDealt}}</td>
+            <td class="num">{{$e.Stats.DamageTaken}}</td>
+            <td class="num">{{$e.Stats.Captures}}</td>
+            <td class="num">{{$e.Stats.FlagGrabs}}</td>
+            <td class="num">{{$e.Stats.FlagReturns}}</td>
+            <td class="num">{{$e.Stats.FlagDrops}}</td>
+            <td class="num">{{$e.Stats.FlagThrows}}</td>
+            <td class="num">{{pct $e.Stats.HeadshotRatio}}</td>
+            <td class="num">{{pct $e.Stats.Accuracy}}</td>
+            <td class="num">{{$e.Account.Honour}}/{{$e.Account.Dishonour}}</td>
+            <td class="num">{{$e.Account.HonourScore}}</td>
           </tr>
           {{end}}
         </tbody>
       </table>
     </div>
-    <p class="table-note">Ratios: K/D = kills ÷ deaths, win% = match wins ÷ matches, damage ratio = damage dealt ÷ damage taken, caps/map = captures ÷ maps played. A zero denominator shows the numerator for kills/caps and 0 for the rest. Honour = honours received − dishonours received from post-gather votes; the gather table stays ordered by MMR.</p>
+    <p class="table-note">Career totals from completed gathers, matching the post-gather stats screen: K/D/A = kills, deaths and assists; Dealt/Taken = effective damage; Caps = flag captures; Grabs/Returns/Drops/Throws = flag actions; HS% = headshot hits ÷ all damaging hits; Acc = shots hit ÷ shots fired. Win% = match wins ÷ matches, K/D = kills ÷ deaths (a zero denominator shows kills); Hon/Dish = honours and dishonours received, Honour = Hon/Dish net score. The gather table stays ordered by MMR.</p>
     {{else}}
     <div class="empty-state">
       <h2>No rated gathers yet.</h2>
@@ -64,7 +82,7 @@
         <p class="eyebrow">Waiting-room deathmatch</p>
         <h2>Deathmatch ranking</h2>
       </div>
-      <p class="section-lede">Free-for-all rounds played while the gather queue fills. Players are ordered by total kills, then by fewer deaths.</p>
+      <p class="section-lede">Free-for-all rounds played while the gather queue fills. The player with the most kills wins each map; players are ordered by rounds won, then total kills and fewer deaths.</p>
     </div>
     {{if .Deathmatch}}
     <div class="table-wrap">
@@ -73,10 +91,13 @@
           <tr>
             <th>#</th>
             <th>Player</th>
+            <th class="num">MMR</th>
+            <th class="num">Wins</th>
+            <th class="num">Rounds</th>
+            <th class="num">Win%</th>
             <th class="num">Kills</th>
             <th class="num">Deaths</th>
             <th class="num">K/D</th>
-            <th class="num">Maps</th>
           </tr>
         </thead>
         <tbody>
@@ -84,16 +105,19 @@
           <tr>
             <td class="rank">{{add $i 1}}</td>
             <td><a class="player-cell" href="/player/{{$e.Account.Username}}"><span class="avatar">{{initial $e.Account.Username}}</span>{{$e.Account.Username}}</a></td>
+            <td class="num strong">{{$e.MMR}}</td>
+            <td class="num strong">{{$e.Wins}}</td>
+            <td class="num">{{$e.Rounds}}</td>
+            <td class="num">{{pct $e.WinRate}}</td>
             <td class="num strong">{{$e.Kills}}</td>
             <td class="num">{{$e.Deaths}}</td>
             <td class="num">{{ratio $e.KDRatio}}</td>
-            <td class="num">{{$e.Rounds}}</td>
           </tr>
           {{end}}
         </tbody>
       </table>
     </div>
-    <p class="table-note">Kills and deaths are summed over every deathmatch round. K/D = kills ÷ deaths, and maps is the number of deathmatch rounds played.</p>
+    <p class="table-note">Each deathmatch round is a map: the player with the most kills at its end wins it (ties share the win). MMR is the separate free-for-all TrueSkill rating (it does not move the 3v3 gather MMR), ordered here first; wins and rounds are counted from saved maps; kills and deaths are summed over those rounds, K/D = kills ÷ deaths and Win% = wins ÷ rounds played.</p>
     {{else}}
     <div class="empty-state">
       <h2>No deathmatch rounds yet.</h2>

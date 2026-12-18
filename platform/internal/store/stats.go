@@ -9,48 +9,54 @@ import (
 // Stats is a player's career across completed matches. Ratios are derived in Go from
 // the raw counters so the database keeps only facts.
 type Stats struct {
-	Matches     int     `json:"matches"`
-	MatchWins   int     `json:"match_wins"`
-	MatchLosses int     `json:"match_losses"`
-	MatchDraws  int     `json:"match_draws"`
-	MapsPlayed  int     `json:"maps_played"`
-	MapWins     int     `json:"map_wins"`
-	MapLosses   int     `json:"map_losses"`
-	MapDraws    int     `json:"map_draws"`
-	Kills       int     `json:"kills"`
-	Deaths      int     `json:"deaths"`
-	DamageDealt int     `json:"damage_dealt"`
-	DamageTaken int     `json:"damage_taken"`
-	Captures    int     `json:"captures"`
-	FlagGrabs   int     `json:"flag_grabs"`
-	FlagReturns int     `json:"flag_returns"`
-	FlagDrops   int     `json:"flag_drops"`
-	FlagThrows  int     `json:"flag_throws"`
-	Headshots   int     `json:"headshots"`
-	ShotsFired  int     `json:"shots_fired"`
-	ShotsHit    int     `json:"shots_hit"`
-	KDRatio     float64 `json:"kd_ratio"`
-	WinRate     float64 `json:"win_rate"`
-	DamageRatio float64 `json:"damage_ratio"`
-	CapsPerMap  float64 `json:"caps_per_map"`
-	Accuracy    float64 `json:"accuracy"`
+	Matches       int     `json:"matches"`
+	MatchWins     int     `json:"match_wins"`
+	MatchLosses   int     `json:"match_losses"`
+	MatchDraws    int     `json:"match_draws"`
+	MapsPlayed    int     `json:"maps_played"`
+	MapWins       int     `json:"map_wins"`
+	MapLosses     int     `json:"map_losses"`
+	MapDraws      int     `json:"map_draws"`
+	Kills         int     `json:"kills"`
+	Deaths        int     `json:"deaths"`
+	Assists       int     `json:"assists"`
+	DamageDealt   int     `json:"damage_dealt"`
+	DamageTaken   int     `json:"damage_taken"`
+	Captures      int     `json:"captures"`
+	FlagGrabs     int     `json:"flag_grabs"`
+	FlagReturns   int     `json:"flag_returns"`
+	FlagDrops     int     `json:"flag_drops"`
+	FlagThrows    int     `json:"flag_throws"`
+	Headshots     int     `json:"headshots"`
+	ShotsFired    int     `json:"shots_fired"`
+	ShotsHit      int     `json:"shots_hit"`
+	KDRatio       float64 `json:"kd_ratio"`
+	WinRate       float64 `json:"win_rate"`
+	DamageRatio   float64 `json:"damage_ratio"`
+	HeadshotRatio float64 `json:"headshot_ratio"`
+	CapsPerMap    float64 `json:"caps_per_map"`
+	Accuracy      float64 `json:"accuracy"`
 }
 
 // DeathmatchStats is a player's career across waiting-room deathmatch rounds. Rounds are
 // counted distinctly: deathmatch_stats has one row per player per round. Ratios are
 // derived in Go from the raw counters, like Stats.
 type DeathmatchStats struct {
-	Rounds      int     `json:"rounds"`
-	Kills       int     `json:"kills"`
-	Deaths      int     `json:"deaths"`
-	DamageDealt int     `json:"damage_dealt"`
-	DamageTaken int     `json:"damage_taken"`
-	Headshots   int     `json:"headshots"`
-	ShotsFired  int     `json:"shots_fired"`
-	ShotsHit    int     `json:"shots_hit"`
-	KDRatio     float64 `json:"kd_ratio"`
-	DamageRatio float64 `json:"damage_ratio"`
-	Accuracy    float64 `json:"accuracy"`
+	Rounds        int     `json:"rounds"`
+	Kills         int     `json:"kills"`
+	Deaths        int     `json:"deaths"`
+	Wins          int     `json:"wins"`
+	DamageDealt   int     `json:"damage_dealt"`
+	DamageTaken   int     `json:"damage_taken"`
+	Headshots     int     `json:"headshots"`
+	ShotsFired    int     `json:"shots_fired"`
+	ShotsHit      int     `json:"shots_hit"`
+	KDRatio       float64 `json:"kd_ratio"`
+	WinRate       float64 `json:"win_rate"`
+	DamageRatio   float64 `json:"damage_ratio"`
+	Accuracy      float64 `json:"accuracy"`
+	HeadshotRatio float64 `json:"headshot_ratio"`
+	MMR           int     `json:"mmr"`
 }
 
 // RecentMap is one map in a player's recent match.
@@ -124,6 +130,7 @@ func (s *Store) StatsFor(ctx context.Context, accountID int64) (Stats, error) {
 	if err := s.db.QueryRowContext(ctx, `
 		SELECT COUNT(*),
 		       COALESCE(SUM(pms.kills), 0), COALESCE(SUM(pms.deaths), 0),
+		       COALESCE(SUM(pms.assists), 0),
 		       COALESCE(SUM(pms.damage_dealt), 0), COALESCE(SUM(pms.damage_taken), 0),
 		       COALESCE(SUM(pms.captures), 0),
 		       COALESCE(SUM(pms.flag_grabs), 0), COALESCE(SUM(pms.flag_returns), 0),
@@ -137,7 +144,7 @@ func (s *Store) StatsFor(ctx context.Context, accountID int64) (Stats, error) {
 		JOIN matches m ON m.id = pms.match_id AND m.status = 'completed'
 		JOIN match_maps mm ON mm.match_id = pms.match_id AND mm.map_number = pms.map_number
 		WHERE pms.account_id = ?`, accountID).Scan(
-		&st.MapsPlayed, &st.Kills, &st.Deaths, &st.DamageDealt, &st.DamageTaken,
+		&st.MapsPlayed, &st.Kills, &st.Deaths, &st.Assists, &st.DamageDealt, &st.DamageTaken,
 		&st.Captures, &st.FlagGrabs, &st.FlagReturns, &st.FlagDrops, &st.FlagThrows,
 		&st.Headshots, &st.ShotsFired, &st.ShotsHit,
 		&st.MapWins, &st.MapLosses, &st.MapDraws,
@@ -157,8 +164,12 @@ func (s *Store) StatsFor(ctx context.Context, accountID int64) (Stats, error) {
 	st.KDRatio = ratio(st.Kills, st.Deaths)
 	st.WinRate = ratio(st.MatchWins, st.Matches)
 	st.DamageRatio = ratio(st.DamageDealt, st.DamageTaken)
+	st.HeadshotRatio = ratio(st.Headshots, st.ShotsHit)
 	st.CapsPerMap = ratio(st.Captures, st.MapsPlayed)
 	st.Accuracy = ratio(st.ShotsHit, st.ShotsFired)
+	if st.Accuracy > 1 {
+		st.Accuracy = 1
+	}
 	return st, nil
 }
 
@@ -169,19 +180,32 @@ func (s *Store) DeathmatchStatsFor(ctx context.Context, accountID int64) (Deathm
 	if err := s.db.QueryRowContext(ctx, `
 		SELECT COUNT(DISTINCT round_id),
 		       COALESCE(SUM(kills), 0), COALESCE(SUM(deaths), 0),
+		       COALESCE(SUM(won), 0),
 		       COALESCE(SUM(damage_dealt), 0), COALESCE(SUM(damage_taken), 0),
 		       COALESCE(SUM(headshots), 0),
 		       COALESCE(SUM(shots_fired), 0), COALESCE(SUM(shots_hit), 0)
 		FROM deathmatch_stats
 		WHERE account_id = ?`, accountID).Scan(
-		&st.Rounds, &st.Kills, &st.Deaths, &st.DamageDealt, &st.DamageTaken,
+		&st.Rounds, &st.Kills, &st.Deaths, &st.Wins, &st.DamageDealt, &st.DamageTaken,
 		&st.Headshots, &st.ShotsFired, &st.ShotsHit,
 	); err != nil {
 		return DeathmatchStats{}, err
 	}
 	st.KDRatio = ratio(st.Kills, st.Deaths)
+	st.WinRate = ratio(st.Wins, st.Rounds)
 	st.DamageRatio = ratio(st.DamageDealt, st.DamageTaken)
 	st.Accuracy = ratio(st.ShotsHit, st.ShotsFired)
+	if st.Accuracy > 1 {
+		st.Accuracy = 1
+	}
+	st.HeadshotRatio = ratio(st.Headshots, st.ShotsHit)
+	if st.Rounds > 0 {
+		if err := s.db.QueryRowContext(ctx, `
+			SELECT COALESCE((SELECT mmr FROM deathmatch_ratings WHERE account_id = ?), 1000)`,
+			accountID).Scan(&st.MMR); err != nil {
+			return DeathmatchStats{}, err
+		}
+	}
 	return st, nil
 }
 

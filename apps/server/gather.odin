@@ -3,7 +3,6 @@ package server
 import sa "core:container/small_array"
 import "core:fmt"
 import "core:log"
-import "core:math"
 import "core:strings"
 import "core:time"
 
@@ -34,9 +33,9 @@ GATHER_BETWEEN_SECONDS :: 6
 GATHER_MAP_START_SECONDS :: 10 // ready-up hold before a gather map starts playing
 GATHER_HONOUR_SECONDS :: 45
 GATHER_STATS_SECONDS :: 30
-GATHER_ELO_K :: 32.0
 GATHER_DM_POOL_MAX :: 6
 GATHER_ASSIST_TICKS :: 5 * game.TICK_RATE // a teammate's damage counts for an assist this long
+GATHER_HEAD_PART :: 12 // Hit.part for the head (skeleton labels are stored 1-based)
 
 // The pool, by the .pms stems under data/maps; the same list the website shows
 // (platform/internal/web/view.go) and gathers use.
@@ -1290,6 +1289,7 @@ gather_observe_tick :: proc(sv: ^Server) {
 			g.stats[r.attacker].damage_dealt += f64(counted)
 			g.stats[r.target].damage_taken += f64(counted)
 			g.stats[r.attacker].shots_hit += 1
+			if r.part == GATHER_HEAD_PART do g.stats[r.attacker].headshots += 1
 			gather_assist_damage(sv, r.attacker, r.target)
 		case game.Kill:
 			if !gather_slot_in_match(sv, r.target) do continue
@@ -1297,7 +1297,6 @@ gather_observe_tick :: proc(sv: ^Server) {
 			killer_valid := false
 			if r.killer != r.target && gather_slot_in_match(sv, r.killer) {
 				g.stats[r.killer].kills += 1
-				if r.part == 0 do g.stats[r.killer].headshots += 1
 				killer_valid = true
 			}
 			if killer_valid do gather_assist_kill(sv, r.killer, r.target)
@@ -1387,6 +1386,7 @@ gather_dm_observe_tick :: proc(sv: ^Server) {
 			attacker.damage_dealt += f64(counted)
 			target.damage_taken += f64(counted)
 			attacker.shots_hit += 1
+			if r.part == GATHER_HEAD_PART do attacker.headshots += 1
 		case game.Kill:
 			target := gather_dm_participant(sv, r.target)
 			if target == nil do continue
@@ -1394,7 +1394,6 @@ gather_dm_observe_tick :: proc(sv: ^Server) {
 			if r.killer != r.target {
 				if killer := gather_dm_participant(sv, r.killer); killer != nil {
 					killer.kills += 1
-					if r.part == 0 do killer.headshots += 1
 				}
 			}
 		}
@@ -1820,9 +1819,9 @@ gather_db_map_finished :: proc(g: ^Gather, sv: ^Server, map_number: int, winner:
 			st := &g.stats[slot]
 			stmt, prepared := gdb_prepare(g.db.conn, `
 				INSERT INTO player_map_stats (match_id, map_number, account_id, team,
-					kills, deaths, damage_dealt, damage_taken, captures, flag_grabs, flag_returns,
+					kills, deaths, assists, damage_dealt, damage_taken, captures, flag_grabs, flag_returns,
 					flag_drops, flag_throws, headshots, shots_fired, shots_hit)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 			if !prepared { ok = false; break }
 			good := gdb_bind_i64(stmt, 1, g.match_id) &&
 				gdb_bind_i64(stmt, 2, i64(map_number)) &&
@@ -1830,16 +1829,17 @@ gather_db_map_finished :: proc(g: ^Gather, sv: ^Server, map_number: int, winner:
 				gdb_bind_text(stmt, 4, gather_team_string(gather_side_of_team(player.team))) &&
 				gdb_bind_i64(stmt, 5, st.kills) &&
 				gdb_bind_i64(stmt, 6, st.deaths) &&
-				gdb_bind_i64(stmt, 7, i64(st.damage_dealt + 0.5)) &&
-				gdb_bind_i64(stmt, 8, i64(st.damage_taken + 0.5)) &&
-				gdb_bind_i64(stmt, 9, st.captures) &&
-				gdb_bind_i64(stmt, 10, st.grabs) &&
-				gdb_bind_i64(stmt, 11, st.returns) &&
-				gdb_bind_i64(stmt, 12, st.drops) &&
-				gdb_bind_i64(stmt, 13, st.throws) &&
-				gdb_bind_i64(stmt, 14, st.headshots) &&
-				gdb_bind_i64(stmt, 15, st.shots_fired) &&
-				gdb_bind_i64(stmt, 16, st.shots_hit)
+				gdb_bind_i64(stmt, 7, st.assists) &&
+				gdb_bind_i64(stmt, 8, i64(st.damage_dealt + 0.5)) &&
+				gdb_bind_i64(stmt, 9, i64(st.damage_taken + 0.5)) &&
+				gdb_bind_i64(stmt, 10, st.captures) &&
+				gdb_bind_i64(stmt, 11, st.grabs) &&
+				gdb_bind_i64(stmt, 12, st.returns) &&
+				gdb_bind_i64(stmt, 13, st.drops) &&
+				gdb_bind_i64(stmt, 14, st.throws) &&
+				gdb_bind_i64(stmt, 15, st.headshots) &&
+				gdb_bind_i64(stmt, 16, st.shots_fired) &&
+				gdb_bind_i64(stmt, 17, st.shots_hit)
 			if good do _, good = gdb_step(stmt)
 			gdb_finalize(stmt)
 			if !good { ok = false; break }
@@ -1868,31 +1868,29 @@ gather_db_map_finished :: proc(g: ^Gather, sv: ^Server, map_number: int, winner:
 
 @(private = "file")
 gather_db_finish_match :: proc(g: ^Gather, sv: ^Server, winner: net.Gather_Side) -> bool {
-	// Elo on the six players' pre-match MMR: the team average decides the expectation,
-	// the match result is 1, 0.5 or 0, and every player on a side moves by the same K.
-	alpha_sum, bravo_sum: f64
+	// TrueSkill on the six players' pre-match ratings. Each player's stored mean and
+	// uncertainty move, not one shared team delta; the displayed MMR is derived from the
+	// new mean. A draw uses TrueSkill's draw margin rather than half a win for both sides.
+	alpha, bravo: [GATHER_QUEUE_SIZE]TrueSkill_Rating
 	alpha_n, bravo_n := 0, 0
 	for i in 0 ..< g.roster_count {
 		slot := g.roster[i]
-		if sv.players[slot].team == .Alpha {
-			alpha_sum += f64(g.mmr_before[slot])
+		player := &sv.players[slot]
+		if player.team == .Alpha {
+			alpha[alpha_n] = {player.mmr_mu, player.mmr_sigma}
 			alpha_n += 1
-		} else if sv.players[slot].team == .Bravo {
-			bravo_sum += f64(g.mmr_before[slot])
+		} else if player.team == .Bravo {
+			bravo[bravo_n] = {player.mmr_mu, player.mmr_sigma}
 			bravo_n += 1
 		}
 	}
-	avg_alpha, avg_bravo := 0.0, 0.0
-	if alpha_n > 0 do avg_alpha = alpha_sum / f64(alpha_n)
-	if bravo_n > 0 do avg_bravo = bravo_sum / f64(bravo_n)
-	expected := 1.0 / (1.0 + math.pow(10.0, (avg_bravo - avg_alpha) / 400.0))
-	actual := 0.5
+	outcome: TrueSkill_Outcome = .Draw
 	switch winner {
-	case .Alpha: actual = 1.0
-	case .Bravo: actual = 0.0
-	case .None, .Draw: actual = 0.5
+	case .Alpha: outcome = .Alpha
+	case .Bravo: outcome = .Bravo
+	case .None, .Draw: outcome = .Draw
 	}
-	delta := GATHER_ELO_K * (actual - expected)
+	if !trueskill_update(alpha[:alpha_n], bravo[:bravo_n], outcome) do return false
 	if !gather_db_begin(&g.db) do return false
 	ok := true
 	now := i64(time.to_unix_seconds(time.now()))
@@ -1915,15 +1913,30 @@ gather_db_finish_match :: proc(g: ^Gather, sv: ^Server, winner: net.Gather_Side)
 		}
 	}
 	if ok {
+		alpha_i, bravo_i := 0, 0
 		for i in 0 ..< g.roster_count {
 			slot := g.roster[i]
 			player := &sv.players[slot]
-			new_mmr := i32(math.round(f64(g.mmr_before[slot]) + delta))
-			if player.team == .Bravo do new_mmr = i32(math.round(f64(g.mmr_before[slot]) - delta))
+			rating: TrueSkill_Rating
+			if player.team == .Alpha {
+				rating = alpha[alpha_i]
+				alpha_i += 1
+			} else if player.team == .Bravo {
+				rating = bravo[bravo_i]
+				bravo_i += 1
+			} else {
+				continue
+			}
+			new_mmr := trueskill_mmr(rating.mu)
 			if new_mmr < 0 do new_mmr = 0
-			upd, prepared := gdb_prepare(g.db.conn, `UPDATE accounts SET mmr = ?, mmr_games = mmr_games + 1 WHERE id = ?`)
+			upd, prepared := gdb_prepare(g.db.conn, `
+				UPDATE accounts SET mmr = ?, mmr_mu = ?, mmr_sigma = ?, mmr_games = mmr_games + 1
+				WHERE id = ?`)
 			if !prepared { ok = false; break }
-			good := gdb_bind_i64(upd, 1, i64(new_mmr)) && gdb_bind_i64(upd, 2, player.account_id)
+			good := gdb_bind_i64(upd, 1, i64(new_mmr)) &&
+				gdb_bind_f64(upd, 2, rating.mu) &&
+				gdb_bind_f64(upd, 3, rating.sigma) &&
+				gdb_bind_i64(upd, 4, player.account_id)
 			if good do _, good = gdb_step(upd)
 			gdb_finalize(upd)
 			if !good { ok = false; break }
@@ -1934,6 +1947,8 @@ gather_db_finish_match :: proc(g: ^Gather, sv: ^Server, winner: net.Gather_Side)
 			gdb_finalize(rated)
 			if !good { ok = false; break }
 			player.mmr = new_mmr
+			player.mmr_mu = rating.mu
+			player.mmr_sigma = rating.sigma
 		}
 	}
 	if ok do ok = gather_db_commit(&g.db)
@@ -1992,28 +2007,53 @@ gather_db_record_dm :: proc(g: ^Gather, sv: ^Server, reason: string) -> bool {
 		}
 	}
 	round_id := gdb_last_id(g.db.conn)
+	max_kills: i64
 	if ok {
+		for i in 0 ..< g.dm_player_count {
+			p := &g.dm_players[i]
+			if p.account_id != 0 && p.kills > max_kills do max_kills = p.kills
+		}
 		for i in 0 ..< g.dm_player_count {
 			p := &g.dm_players[i]
 			if p.account_id == 0 do continue
 			stmt, prepared := gdb_prepare(g.db.conn, `
 				INSERT INTO deathmatch_stats (round_id, account_id, username,
-					kills, deaths, damage_dealt, damage_taken, headshots, shots_fired, shots_hit)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+					kills, deaths, won, damage_dealt, damage_taken, headshots, shots_fired, shots_hit)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 			if !prepared { ok = false; break }
 			good := gdb_bind_i64(stmt, 1, round_id) &&
 				gdb_bind_i64(stmt, 2, p.account_id) &&
 				gdb_bind_text(stmt, 3, utils.short_string_text(&p.name)) &&
 				gdb_bind_i64(stmt, 4, p.kills) &&
 				gdb_bind_i64(stmt, 5, p.deaths) &&
-				gdb_bind_i64(stmt, 6, i64(p.damage_dealt + 0.5)) &&
-				gdb_bind_i64(stmt, 7, i64(p.damage_taken + 0.5)) &&
-				gdb_bind_i64(stmt, 8, p.headshots) &&
-				gdb_bind_i64(stmt, 9, p.shots_fired) &&
-				gdb_bind_i64(stmt, 10, p.shots_hit)
+				gdb_bind_i64(stmt, 6, 1 if max_kills > 0 && p.kills == max_kills else 0) &&
+				gdb_bind_i64(stmt, 7, i64(p.damage_dealt + 0.5)) &&
+				gdb_bind_i64(stmt, 8, i64(p.damage_taken + 0.5)) &&
+				gdb_bind_i64(stmt, 9, p.headshots) &&
+				gdb_bind_i64(stmt, 10, p.shots_fired) &&
+				gdb_bind_i64(stmt, 11, p.shots_hit)
 			if good do _, good = gdb_step(stmt)
 			gdb_finalize(stmt)
 			if !good { ok = false; break }
+		}
+	}
+	if ok && max_kills > 0 {
+		participants: [MAX_PLAYERS]i64
+		kills: [MAX_PLAYERS]i64
+		count := 0
+		for i in 0 ..< g.dm_player_count {
+			p := &g.dm_players[i]
+			if p.account_id == 0 do continue
+			if count >= MAX_PLAYERS {
+				ok = false
+				break
+			}
+			participants[count] = p.account_id
+			kills[count] = p.kills
+			count += 1
+		}
+		if ok && !gather_db_update_deathmatch_ratings(g.db.conn, participants[:count], kills[:count], now) {
+			ok = false
 		}
 	}
 	if ok do ok = gather_db_commit(&g.db)

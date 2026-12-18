@@ -1087,7 +1087,7 @@ gather_draw_stats_values :: proc(u: ^ui.Ui, cols: Stats_Cols, y: f32, style: ui.
 	gather_text_right(u, style, fmt.tprintf("%d", s.taken), cols.taken, y, color)
 	gather_text_right(u, style, fmt.tprintf("%d", s.cap), cols.cap, y, color)
 	gather_text_right(u, style, fmt.tprintf("%d/%d", s.grab, s.ret), cols.grab, y, color)
-	gather_text_right(u, style, fmt.tprintf("%d", s.hs), cols.hs, y, color)
+	gather_text_right(u, style, gather_acc_text(s.hs, s.hit), cols.hs, y, color)
 	gather_text_right(u, style, gather_acc_text(s.hit, s.fired), cols.acc, y, color)
 	gather_text_right(u, style, fmt.tprintf("%d/%d", s.hon, s.dis), cols.hon, y, color)
 }
@@ -1130,7 +1130,7 @@ gather_draw_stats_panel :: proc(
 	gather_text_right(u, ui.TINY, "TAKEN", cols.taken, hy, ui.FAINT)
 	gather_text_right(u, ui.TINY, "CAP", cols.cap, hy, ui.FAINT)
 	gather_text_right(u, ui.TINY, "GRAB/RET", cols.grab, hy, ui.FAINT)
-	gather_text_right(u, ui.TINY, "HS", cols.hs, hy, ui.FAINT)
+	gather_text_right(u, ui.TINY, "HS%", cols.hs, hy, ui.FAINT)
 	gather_text_right(u, ui.TINY, "ACC", cols.acc, hy, ui.FAINT)
 	gather_text_right(u, ui.TINY, "HON/DIS", cols.hon, hy, ui.FAINT)
 	ui.rule(u, x + 10, x + w - 10, y + 42, ui.LINE)
@@ -1230,7 +1230,7 @@ gather_draw_stats :: proc(match: ^Match, u: ^ui.Ui, state: ^net.Msg_Gather_State
 		gather_draw_stats_panel(u, state, summary, .Bravo, m, 226, view_w - 2 * m, panel_h, u8(match.me))
 	}
 	gather_text_mid(u, ui.BODY, fmt.tprintf("Queue reopens in %d seconds.", state.vote_seconds), view_w / 2, 400, ui.MUTED)
-	legend := "A assists  ·  DEALT/TAKEN damage  ·  GRAB/RET flag grabs/returns  ·  ACC shots hit/fired  ·  HON/DIS honour/dishonour"
+	legend := "A assists  ·  DEALT/TAKEN damage  ·  GRAB/RET flag grabs/returns  ·  HS% headshot hits/hits  ·  ACC shots hit/fired  ·  HON/DIS honour/dishonour"
 	gather_text_mid_fit(u, ui.TINY, legend, view_w / 2, 428, view_w - 2 * m, ui.FAINT)
 	rlgl.EnableBackfaceCulling()
 }

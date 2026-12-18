@@ -23,6 +23,8 @@ Gather_Account :: struct {
 	username: string,
 	clan_tag: string, // the account's clan tag, or "" when not in a clan
 	mmr:      i32,
+	mmr_mu:    f64,
+	mmr_sigma: f64,
 }
 
 gather_db_open :: proc(path: string) -> (db: Gather_DB, ok: bool) {
@@ -43,9 +45,192 @@ gather_db_open :: proc(path: string) -> (db: Gather_DB, ok: bool) {
 		sqlite3_close_v2(conn)
 		return
 	}
+	if !gather_db_migrate_schema(conn) {
+		log.errorf("gather database %s: the new columns couldn't be made", path)
+		sqlite3_close_v2(conn)
+		return
+	}
+	if !gather_db_backfill_deathmatch_ratings(conn) {
+		log.errorf("gather database %s: the deathmatch ratings couldn't be seeded", path)
+		sqlite3_close_v2(conn)
+		return
+	}
 	db = {conn = conn, path = strings.clone(path)}
 	ok = true
 	return
+}
+
+// Existing databases were created before TrueSkill. Add the two rating columns and
+// preserve each account's displayed MMR by deriving its initial mean. Fresh databases
+// already have both columns from GATHER_SCHEMA, so this is a no-op there.
+@(private = "file")
+gather_db_table_has_column :: proc(conn: ^Sqlite, pragma, column: string) -> bool {
+	stmt, prepared := gdb_prepare(conn, pragma)
+	if !prepared || stmt == nil do return false
+	defer gdb_finalize(stmt)
+	for {
+		row, ok := gdb_step(stmt)
+		if !ok || !row do break
+		if gdb_col_text(stmt, 1) == column do return true
+	}
+	return false
+}
+
+@(private = "file")
+gather_db_migrate_schema :: proc(conn: ^Sqlite) -> bool {
+	added_mu := false
+	if !gather_db_table_has_column(conn, "PRAGMA table_info(accounts)", "mmr_mu") {
+		if !gdb_exec(conn, "ALTER TABLE accounts ADD COLUMN mmr_mu REAL NOT NULL DEFAULT 25.0;") do return false
+		added_mu = true
+	}
+	if !gather_db_table_has_column(conn, "PRAGMA table_info(accounts)", "mmr_sigma") {
+		if !gdb_exec(conn, "ALTER TABLE accounts ADD COLUMN mmr_sigma REAL NOT NULL DEFAULT 8.333333333333334;") do return false
+	}
+	if !gather_db_table_has_column(conn, "PRAGMA table_info(player_map_stats)", "assists") {
+		if !gdb_exec(conn, "ALTER TABLE player_map_stats ADD COLUMN assists INTEGER NOT NULL DEFAULT 0;") do return false
+	}
+	if !gather_db_table_has_column(conn, "PRAGMA table_info(deathmatch_stats)", "won") {
+		if !gdb_exec(conn, "ALTER TABLE deathmatch_stats ADD COLUMN won INTEGER NOT NULL DEFAULT 0;") do return false
+		if !gdb_exec(conn, "UPDATE deathmatch_stats SET won = 1 WHERE kills > 0 AND kills = (SELECT MAX(other.kills) FROM deathmatch_stats other WHERE other.round_id = deathmatch_stats.round_id);") do return false
+	}
+	if added_mu {
+		if !gdb_exec(conn, "UPDATE accounts SET mmr_mu = 25.0 + (mmr - 1000) / 8.0;") do return false
+	}
+	return true
+}
+
+@(private = "file")
+gather_db_save_deathmatch_rating :: proc(conn: ^Sqlite, account_id: i64, rating: TrueSkill_Rating, now: i64) -> bool {
+	stmt, prepared := gdb_prepare(conn, `
+		INSERT INTO deathmatch_ratings (account_id, mmr, mu, sigma, updated_at)
+		VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT(account_id) DO UPDATE SET
+			mmr = excluded.mmr, mu = excluded.mu, sigma = excluded.sigma, updated_at = excluded.updated_at`)
+	if !prepared || stmt == nil do return false
+	defer gdb_finalize(stmt)
+	good := gdb_bind_i64(stmt, 1, account_id) &&
+		gdb_bind_i64(stmt, 2, i64(trueskill_mmr(rating.mu))) &&
+		gdb_bind_f64(stmt, 3, rating.mu) &&
+		gdb_bind_f64(stmt, 4, rating.sigma) &&
+		gdb_bind_i64(stmt, 5, now)
+	if good do _, good = gdb_step(stmt)
+	return good
+}
+
+// Read the stored rating of one participant, or the defaults for a new one; does not
+// write a default row unless the round is actually rated.
+@(private = "file")
+gather_db_deathmatch_rating :: proc(conn: ^Sqlite, account_id: i64) -> (rating: TrueSkill_Rating, ok: bool) {
+	rating = {TRUESKILL_MU, TRUESKILL_SIGMA}
+	stmt, prepared := gdb_prepare(conn, `SELECT mu, sigma FROM deathmatch_ratings WHERE account_id = ?`)
+	if !prepared || stmt == nil do return {}, false
+	defer gdb_finalize(stmt)
+	if !gdb_bind_i64(stmt, 1, account_id) do return {}, false
+	row, step_ok := gdb_step(stmt)
+	if !step_ok do return {}, false
+	if row {
+		rating.mu = gdb_col_f64(stmt, 0)
+		rating.sigma = gdb_col_f64(stmt, 1)
+	}
+	return rating, true
+}
+
+// Update the separate deathmatch TrueSkill ratings of one saved round. The caller owns
+// the transaction. A round with no kill has no winner, so it is not rated.
+gather_db_update_deathmatch_ratings :: proc(
+	conn: ^Sqlite,
+	accounts: []i64,
+	kills: []i64,
+	now: i64,
+) -> bool {
+	if len(accounts) != len(kills) || len(accounts) > MAX_PLAYERS do return false
+	max_kills: i64
+	for k in kills do if k > max_kills do max_kills = k
+	if max_kills <= 0 do return true
+	ratings: [MAX_PLAYERS]TrueSkill_Rating
+	for account_id, i in accounts {
+		rating, ok := gather_db_deathmatch_rating(conn, account_id)
+		if !ok do return false
+		ratings[i] = rating
+	}
+	if !trueskill_ffa_update(ratings[:len(accounts)], kills) do return false
+	for account_id, i in accounts {
+		if !gather_db_save_deathmatch_rating(conn, account_id, ratings[i], now) do return false
+	}
+	return true
+}
+
+// Existing databases predate the separate deathmatch rating. Replay their saved rounds
+// once, in time order, so the first deathmatch ladder already reflects old wins and
+// losses. New databases have no rounds and nothing to replay.
+@(private = "file")
+gather_db_backfill_deathmatch_ratings :: proc(conn: ^Sqlite) -> bool {
+	{
+		stmt, prepared := gdb_prepare(conn, `SELECT COUNT(*) FROM deathmatch_ratings`)
+		if !prepared || stmt == nil do return false
+		defer gdb_finalize(stmt)
+		row, ok := gdb_step(stmt)
+		if !ok || !row || gdb_col_i64(stmt, 0) > 0 do return ok && row
+	}
+	{
+		stmt, prepared := gdb_prepare(conn, `SELECT COUNT(*) FROM deathmatch_stats`)
+		if !prepared || stmt == nil do return false
+		defer gdb_finalize(stmt)
+		row, ok := gdb_step(stmt)
+		if !ok || !row do return false
+		if gdb_col_i64(stmt, 0) == 0 do return true
+	}
+	if !gdb_exec(conn, "BEGIN IMMEDIATE;") do return false
+	ok := true
+	stmt, prepared := gdb_prepare(conn, `SELECT id, ended_at FROM deathmatch_rounds ORDER BY ended_at, id`)
+	if !prepared || stmt == nil {
+		ok = false
+	} else {
+		for {
+			row, step_ok := gdb_step(stmt)
+			if !step_ok || !row do break
+			round_id := gdb_col_i64(stmt, 0)
+			ended_at := gdb_col_i64(stmt, 1)
+			participants: [MAX_PLAYERS]i64
+			kills: [MAX_PLAYERS]i64
+			count := 0
+			pstmt, pprepared := gdb_prepare(conn, `
+				SELECT account_id, kills FROM deathmatch_stats WHERE round_id = ? ORDER BY account_id`)
+			if !pprepared || pstmt == nil {
+				ok = false
+				break
+			}
+			if !gdb_bind_i64(pstmt, 1, round_id) {
+				ok = false
+				gdb_finalize(pstmt)
+				break
+			}
+			for {
+				prow, pok := gdb_step(pstmt)
+				if !pok || !prow do break
+				if count >= MAX_PLAYERS {
+					ok = false
+					break
+				}
+				participants[count] = gdb_col_i64(pstmt, 0)
+				kills[count] = gdb_col_i64(pstmt, 1)
+				count += 1
+			}
+			gdb_finalize(pstmt)
+			if !ok do break
+			if !gather_db_update_deathmatch_ratings(conn, participants[:count], kills[:count], ended_at) {
+				ok = false
+				break
+			}
+		}
+		gdb_finalize(stmt)
+	}
+	if ok {
+		ok = gdb_exec(conn, "COMMIT;")
+	} else {
+		gdb_exec(conn, "ROLLBACK;")
+	}
+	return ok
 }
 
 gather_db_close :: proc(db: ^Gather_DB) {
@@ -103,6 +288,10 @@ gdb_bind_i64 :: proc(stmt: ^Sqlite_Stmt, index: c.int, value: i64) -> bool {
 	return sqlite3_bind_int64(stmt, index, value) == SQLITE_OK
 }
 
+gdb_bind_f64 :: proc(stmt: ^Sqlite_Stmt, index: c.int, value: f64) -> bool {
+	return sqlite3_bind_double(stmt, index, value) == SQLITE_OK
+}
+
 gdb_bind_text :: proc(stmt: ^Sqlite_Stmt, index: c.int, value: string) -> bool {
 	text := strings.clone_to_cstring(value, context.temp_allocator)
 	return sqlite3_bind_text(stmt, index, ([^]u8)(text), c.int(len(value)), SQLITE_TRANSIENT) == SQLITE_OK
@@ -119,6 +308,10 @@ gdb_bind_null :: proc(stmt: ^Sqlite_Stmt, index: c.int) -> bool {
 
 gdb_col_i64 :: proc(stmt: ^Sqlite_Stmt, column: c.int) -> i64 {
 	return sqlite3_column_int64(stmt, column)
+}
+
+gdb_col_f64 :: proc(stmt: ^Sqlite_Stmt, column: c.int) -> f64 {
+	return sqlite3_column_double(stmt, column)
 }
 
 gdb_col_text :: proc(stmt: ^Sqlite_Stmt, column: c.int) -> string {
@@ -143,7 +336,7 @@ gather_db_authenticate :: proc(db: ^Gather_DB, token: string) -> (account: Gathe
 	sha2.update(&ctx, transmute([]u8)token)
 	sha2.final(&ctx, hash[:])
 	stmt := gdb_prepare(db.conn, `
-		SELECT a.id, a.username, a.mmr, COALESCE(c.tag, '')
+		SELECT a.id, a.username, a.mmr, a.mmr_mu, a.mmr_sigma, COALESCE(c.tag, '')
 		FROM sessions s
 		JOIN accounts a ON a.id = s.account_id
 		LEFT JOIN clan_members cm ON cm.account_id = a.id
@@ -155,10 +348,12 @@ gather_db_authenticate :: proc(db: ^Gather_DB, token: string) -> (account: Gathe
 	row, good := gdb_step(stmt)
 	if !good || !row do return
 	account = {
-		id       = gdb_col_i64(stmt, 0),
-		username = gdb_col_text(stmt, 1),
-		mmr      = i32(gdb_col_i64(stmt, 2)),
-		clan_tag = gdb_col_text(stmt, 3),
+		id        = gdb_col_i64(stmt, 0),
+		username  = gdb_col_text(stmt, 1),
+		mmr       = i32(gdb_col_i64(stmt, 2)),
+		mmr_mu    = gdb_col_f64(stmt, 3),
+		mmr_sigma = gdb_col_f64(stmt, 4),
+		clan_tag  = gdb_col_text(stmt, 5),
 	}
 	return account, true
 }

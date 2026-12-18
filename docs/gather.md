@@ -11,15 +11,21 @@ formats, the post-gather **honour** and **stats** screens, voice chat, and how t
 implements them, the social layer (factions, clans, friends and chat), the parties and
 queues.
 
-This is **v0.44.0** and uses wire **VERSION 27** (unchanged since v0.43.0, so v0.43.0
-clients and servers can still connect; v0.42.0 and older cannot). v0.44.0 brings SSF3's
-final tuning: 2x horizontal motion, 6x gravity, jump force 2.88675, 4x side-jump lift
-and an 18.214 horizontal burst on the normal Soldat jet/backflip move (Roll_Back); the
-invented air cannonball burst is gone. Attacks keep the gostek's current pose and
-projectiles spawn from its hands; special input is more forgiving with visible Ken/Blanka
-special effects; the SSF3 message log is timed player chat only; the SELECT FIGHTER
-heading is removed; offline SSF3 training is in the main menu under TRAINING below
-Customize. v0.43.0 tuned
+This is **v0.45.0** and uses wire **VERSION 27** (unchanged since v0.43.0, so v0.43.0
+clients and servers can still connect; v0.42.0 and older cannot). v0.45.0 moves the 3v3
+gather ladder to **TrueSkill** (stored per-account mean and uncertainty, displayed on the
+existing 1000 MMR scale), gives the waiting-room deathmatch a separate free-for-all
+TrueSkill MMR with each round's top killer winning the map and rounds won recorded, saves
+assists, and expands the leaderboard/profiles to the full end-of-round stat set. Headshots
+now count real head hits and show as HS% of hits; accuracy is capped at 100%.
+
+v0.44.0 brought SSF3's final tuning: 2x horizontal motion, 6x gravity, jump force
+2.88675, 4x side-jump lift and an 18.214 horizontal burst on the normal Soldat
+jet/backflip move (Roll_Back); the invented air cannonball burst is gone. Attacks keep the
+gostek's current pose and projectiles spawn from its hands; special input is more
+forgiving with visible Ken/Blanka special effects; the SSF3 message log is timed player
+chat only; the SELECT FIGHTER heading is removed; offline SSF3 training is in the main
+menu under TRAINING below Customize. v0.43.0 tuned
 SSF3 to 3x faster movement and 3x gravity with a stronger jump, made the jet a no-fuel
 movement trigger with no fuel bar, let punches and powers combine with
 running/rolling/prone/air, spawned projectiles at hand height, lowered the background
@@ -242,8 +248,9 @@ leaderboard order.
 
 The **stats screen** follows for 30 seconds. It shows the series result and maps, each
 team's totals, and every player's series totals for kills, deaths, assists, K/D, damage
-dealt/taken, captures, flag grabs and returns, headshots, accuracy and the honour and
-dishonour they received. The numbers are every map's stats added up, sent to the
+dealt/taken, captures, flag grabs and returns, headshot percentage (head hits divided by
+all hits), accuracy (shots hit divided by shots fired, capped at 100%) and the honour
+and dishonour they received. The numbers are every map's stats added up, sent to the
 clients in a `Gather_Summary` message, together with the selected **MVP**. When the
 stats screen ends the queue reopens, and the waiting room returns to a paused
 deathmatch map.
@@ -257,8 +264,8 @@ player with the highest score over all six players:
 
 Ties break by more kills, more assists, more captures, more damage dealt, fewer
 deaths, then lower slot. The stats screen marks the MVP with a banner and highlights
-the row. The MVP and assists are per gather; they are not stored on the profile or
-counted toward MMR.
+the row. Assists are also saved in `player_map_stats`, so the profile and leaderboard
+show career assists alongside kills and deaths; they do not themselves move MMR.
 
 ### Waiting-room deathmatch
 
@@ -278,6 +285,8 @@ refused while SSF3 is active (see SSF3 below).
 | Kill limit | none: the map always runs the full five minutes |
 | Respawns | the gather server's 3 to 5 second waves |
 | Weapons | all guns, WM-v4 numbers, one grenade at spawn |
+| Winner | the player with the most kills at the five-minute end; ties share the map win (`won` on each `deathmatch_stats` row) |
+| Rating | a separate free-for-all TrueSkill MMR (`deathmatch_ratings`), never the 3v3 gather MMR |
 | Saved as | one `deathmatch_rounds` row and one `deathmatch_stats` row per participant |
 
 The deathmatch is a waiting-room mini-game, secondary to the public gather queue: the
@@ -315,10 +324,16 @@ The in-match mini-game bar (waiting room and active deathmatch) and the in-game 
 tab have the JOIN/LEAVE DEATHMATCH toggle; from chat, `/dm` (or `/deathmatch`) toggles
 it too, including while spectating; the toggle is refused while SSF3 is active.
 
-Deathmatch kills and deaths do **not** affect gather MMR. The website's
-`/leaderboard` page shows the separate **Deathmatch ranking** ordered by total kills,
-then fewer deaths; `/api/deathmatch` exposes the same list, and `/api/me` and player
-profiles include a `deathmatch` career block. The DM map pool lives under
+Each deathmatch round is a map: at the end (the five-minute clock, or one ending for a
+gather or server stop) the player with the most kills wins it; equal top kills share the
+win. The win is stored on the players' `deathmatch_stats.won` rows. The separate
+**deathmatch ranking** is ordered by the free-for-all TrueSkill MMR, then rounds won,
+kills and fewer deaths; `DEATHMATCH` MMR is recalculated for all participants from the
+round's kill order, pairwise against every other participant (ties are draws), and never
+moves gather MMR. Deathmatch kills and deaths do **not** affect gather MMR. The website's
+`/leaderboard` page shows the Deathmatch ranking, `/api/deathmatch` exposes the same
+list, and `/api/me` and player profiles include a `deathmatch` career block with its
+MMR, rounds, wins, win rate and headshot rate. The DM map pool lives under
 `assets/data/maps` and is separate from the ten-map gather pool.
 
 ### SSF3: waiting-room 1v1 fighting
@@ -698,11 +713,12 @@ to `player_map_stats`:
 | Column | What it is |
 |---|---|
 | `kills`, `deaths` | kills (suicides don't count as kills) and deaths |
+| `assists` | kills credited to the most recent teammate who damaged the victim within five seconds |
 | `damage_dealt`, `damage_taken` | effective damage exchanged with another player: each hit counts at most the victim's health before it (no overkill), rounded; self-damage is ignored |
 | `captures` | flags captured |
 | `flag_grabs`, `flag_returns`, `flag_drops`, `flag_throws` | flag plays |
-| `headshots` | kills whose killing blow hit the head |
-| `shots_fired`, `shots_hit` | trigger pulls of guns/projectiles, and damaging hits |
+| `headshots` | damaging hits that struck the head; shown as HS% = headshots ÷ shots_hit |
+| `shots_fired`, `shots_hit` | trigger pulls/projectiles fired, and damaging hits |
 
 From those rows and the completed `match_players` / `match_maps` rows, the website
 derives:
@@ -711,9 +727,10 @@ derives:
 - **Win rate** = completed gathers won ÷ completed gathers played.
 - **Damage ratio** = damage dealt ÷ damage taken.
 - **Caps per map** = captures ÷ maps played.
-- **Hit rate** = damaging hits ÷ shots fired. This is an indicator, not a precision
-  percentage: a single shotgun blast can register several hits, and an explosion can hit
-  several players.
+- **Headshot rate (HS%)** = headshot hits ÷ all damaging hits.
+- **Accuracy** = damaging hits ÷ shots fired, capped at 100%. This is an indicator, not
+  a precision percentage: a single shotgun blast can register several hits, and an
+  explosion can hit several players, so the raw count can exceed the shots fired.
 
 Zero denominators show the numerator for kills and captures and 0 for the others, so a
 profile never divides by zero. The profile also lists raw totals, gather and map records
@@ -721,10 +738,12 @@ and the last eight gathers with per-map lines.
 
 The waiting-room deathmatch records its own round and player rows:
 `deathmatch_rounds` (map, start, end, duration, reason: `time`, `gather` or `server`) and
-`deathmatch_stats` (kills, deaths, damage dealt/taken, headshots, shots fired/hit per
-account and round). The DM ranking and profile block sum those rows; no gather queries or
-MMR touch them. DM damage dealt/taken is effective damage too (no overkill). An idle
-deathmatch round cancelled by SSF3 writes neither table.
+`deathmatch_stats` (kills, deaths, `won`, damage dealt/taken, headshot hits, shots
+fired/hit per account and round), plus the separate free-for-all TrueSkill rows in
+`deathmatch_ratings`. The DM ranking and profile block sum the saved rounds and show
+their MMR; no gather query or gather/SSF3 MMR touches them. DM damage dealt/taken is
+effective damage too (no overkill). An idle deathmatch round cancelled by SSF3 writes
+neither table.
 
 SSF3 records its own rating: `ssf3_ratings` holds one row per account that has played
 (SSF3 MMR, games, wins, losses, update time) and `ssf3_matches` holds one row per
@@ -743,14 +762,20 @@ profile.
 
 ### MMR
 
-Every account starts at **1000 MMR**. After a completed gather:
+Every account starts at **1000 MMR** and is rated with **TrueSkill** for the 3v3
+gather (Elo is still used only for the 1v1 SSF3 rating). Each account stores its
+TrueSkill mean `mu` and uncertainty `sigma` in `accounts.mmr_mu` and
+`accounts.mmr_sigma`; the displayed `accounts.mmr` is `round(1000 + (mu - 25) × 8)`.
+New accounts start at `mu = 25`, `sigma = 25/3` (1000 MMR). Existing MMRs are preserved
+when the columns are first added: `mmr_mu = 25 + (mmr - 1000) / 8`.
 
-1. Each team's average MMR before the match sets the expected result:
-   `expected = 1 / (1 + 10 ^ ((avg_bravo - avg_alpha) / 400))`.
-2. The actual result is 1 for Alpha's win, 0 for Bravo's and 0.5 for a draw.
-3. Every player on a side moves by `32 × (actual - expected)` in that side's direction.
-4. The new MMR is rounded, written to `accounts`, and recorded on the match row. A
-   completed match adds one to the account's rated-games count.
+After a completed gather the two teams are updated together from their six individual
+means and uncertainties. TrueSkill's team-performance noise, per-player `beta = 25/6`,
+per-match dynamics `tau = 25/300` and truncated-Gaussian update move each player by
+their own `sigma²`; a draw uses a standardized draw margin. The updated `mmr_mu`,
+`mmr_sigma`, new displayed MMR and one extra rated game are written to `accounts`, and
+the new MMR is recorded on the match row. The match is one transaction, so a failed
+write leaves both the ratings and the match untouched.
 
 The gather server reads the session's account at Hello. Because only one gather can run
 and the queue is closed during it, no other match can move a player's MMR between the
@@ -760,23 +785,34 @@ SSF3 uses its own separate Elo rating (initial 1000, K = 32) in `ssf3_ratings` a
 `ssf3_matches`. It never changes gather MMR and does not appear on the gather
 leaderboard; see SSF3 above.
 
+Deathmatch uses its own separate free-for-all TrueSkill rating in `deathmatch_ratings`
+(initial `mu = 25`, `sigma = 25/3`, 1000 MMR). Each saved round with at least one kill
+compares every participant's kills with every other participant's (ties are draws) and
+averages the pairwise TrueSkill updates; a round win over stronger players moves a
+player more. Deathmatch MMR never appears on the gather ladder and never changes gather
+or SSF3 MMR.
+
 ## The schema
 
 `platform/internal/store/schema.sql` is the single source of truth and the Go platform
 creates it on startup. `apps/server/gather_schema.odin` is a copy the Odin server runs
 with `CREATE TABLE IF NOT EXISTS` so it can also start alone. Keep the two in step.
 
-- `accounts` — username, password hash, MMR, rated games, timestamps.
+- `accounts` — username, password hash, displayed MMR, rated games, TrueSkill `mu` and
+  `sigma`, timestamps.
 - `sessions` — token hash, account, expiry.
 - `matches` — start/end, status (`live`, `completed`, `aborted`), map picks, score and
   winner.
 - `match_players` — the six players, team, captain, MMR before and after.
 - `match_maps` — each map played, who picked it, caps, winner and duration.
-- `player_map_stats` — one row per player per map.
+- `player_map_stats` — one row per player per map, including kills, deaths, assists and
+  the other per-map counters.
 - `deathmatch_rounds` — one row per waiting-room deathmatch map, with its map, start/end,
   duration and why it ended.
 - `deathmatch_stats` — one row per player per deathmatch round, with kills, deaths,
-  damage, headshots and shots.
+  `won`, damage, headshot hits and shots.
+- `deathmatch_ratings` — the separate free-for-all TrueSkill MMR (`mmr`, `mu`, `sigma`,
+  update time) for accounts that have played a rated deathmatch round.
 - `ssf3_ratings` — one row per account that has played SSF3: SSF3 MMR (default 1000),
   games, wins, losses and update time. Separate from `accounts.mmr`.
 - `ssf3_matches` — one row per decisive SSF3 match: winner and loser accounts, their
@@ -830,10 +866,10 @@ and Caddy, with SQLite in the shared `sr-data` volume.
 
 ### Compatibility
 
-This release is **v0.44.0** and uses wire **VERSION 27** (`core/network/message.odin`),
-the same wire as v0.43.0 (so v0.43.0 clients remain compatible); v0.42.0 and older
-clients (wire 26 and below) cannot join and must update; the launcher fetches the new
-release. Wire 27 widened `network.Name` to 32 bytes so a gather name can carry a clan tag
+This release is **v0.45.0** and uses wire **VERSION 27** (`core/network/message.odin`),
+the same wire as v0.44.0/v0.43.0 (so v0.44.0 and v0.43.0 clients remain compatible);
+v0.42.0 and older clients (wire 26 and below) cannot join and must update; the launcher
+fetches the new release. Wire 27 widened `network.Name` to 32 bytes so a gather name can carry a clan tag
 plus the account name. Wire 26's SSF3 frame `fuel` and Soldat
 animation fields stay, as do wire 25's `SSF3_Fighter_State.Prone`, the
 `extra` byte in `Msg_SSF3_Input` with `SSF3_INPUT_JET` and `SSF3_INPUT_PRONE`, and
@@ -851,9 +887,10 @@ rows — so no new reset is needed unless real data has accumulated). It is dry-
 verifies the result. Stop the gather server first so no result is written while it
 runs. It clears the gather history and ratings — `matches`,
 `match_players`, `match_maps`, `player_map_stats`, `gather_honours`,
-`deathmatch_rounds`, `deathmatch_stats`, `ssf3_ratings` and `ssf3_matches` — and resets
-every account's gather fields (MMR back to 1000, rated games to 0; wins/draws/losses and
-career totals derive from the cleared history and return to zero). Accounts,
+`deathmatch_rounds`, `deathmatch_stats`, `deathmatch_ratings`, `ssf3_ratings` and `ssf3_matches` — and resets
+every account's gather fields (MMR back to 1000, rated games to 0 and TrueSkill back to
+`mu = 25` / `sigma = 25/3`; wins/draws/losses and career totals derive from the cleared
+history and return to zero). Accounts,
 sessions, profiles, avatars, clans, friends and social chat are kept unchanged, and
 existing logins keep working. It refuses to run until the current schema exists (start
 the current platform once first); see `scripts/reset-gather-stats.sh --help`.

@@ -35,7 +35,94 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("create schema: %w", err)
 	}
+	if err := migrateSchema(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate schema: %w", err)
+	}
 	return &Store{db: db}, nil
+}
+
+func columnExists(db *sql.DB, table, column string) (bool, error) {
+	rows, err := db.Query(`PRAGMA table_info(` + table + `)`)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid, notNull, pk int
+		var name, kind string
+		var defaultValue sql.NullString
+		if err := rows.Scan(&cid, &name, &kind, &notNull, &defaultValue, &pk); err != nil {
+			return false, err
+		}
+		if name == column {
+			return true, nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	return false, nil
+}
+
+// migrateSchema adds columns introduced after a database was first created. Existing
+// displayed gather MMRs are preserved by deriving their initial TrueSkill mean. Fresh
+// databases already have every column from schema.sql.
+func migrateSchema(db *sql.DB) error {
+	hasMu, err := columnExists(db, "accounts", "mmr_mu")
+	if err != nil {
+		return err
+	}
+	hasSigma, err := columnExists(db, "accounts", "mmr_sigma")
+	if err != nil {
+		return err
+	}
+	hasAssists, err := columnExists(db, "player_map_stats", "assists")
+	if err != nil {
+		return err
+	}
+	hasDeathmatchWins, err := columnExists(db, "deathmatch_stats", "won")
+	if err != nil {
+		return err
+	}
+
+	addedMu := false
+	if !hasMu {
+		if _, err := db.Exec(`ALTER TABLE accounts ADD COLUMN mmr_mu REAL NOT NULL DEFAULT 25.0`); err != nil {
+			return err
+		}
+		addedMu = true
+	}
+	if !hasSigma {
+		if _, err := db.Exec(`ALTER TABLE accounts ADD COLUMN mmr_sigma REAL NOT NULL DEFAULT 8.333333333333334`); err != nil {
+			return err
+		}
+	}
+	if !hasAssists {
+		if _, err := db.Exec(`ALTER TABLE player_map_stats ADD COLUMN assists INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return err
+		}
+	}
+	if !hasDeathmatchWins {
+		if _, err := db.Exec(`ALTER TABLE deathmatch_stats ADD COLUMN won INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return err
+		}
+		// Old rounds did not store a winner: the most kills won the map (ties shared it).
+		if _, err := db.Exec(`
+			UPDATE deathmatch_stats SET won = 1
+			WHERE kills > 0 AND kills = (
+				SELECT MAX(other.kills) FROM deathmatch_stats other
+				WHERE other.round_id = deathmatch_stats.round_id
+			)`); err != nil {
+			return err
+		}
+	}
+	if addedMu {
+		if _, err := db.Exec(`UPDATE accounts SET mmr_mu = 25.0 + (mmr - 1000) / 8.0`); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -166,28 +253,32 @@ type DeathmatchEntry struct {
 	Deaths  int     `json:"deaths"`
 	Rounds  int     `json:"rounds"`
 	KDRatio float64 `json:"kd_ratio"`
+	Wins    int     `json:"wins"`
+	WinRate float64 `json:"win_rate"`
+	MMR     int     `json:"mmr"`
 }
 
 // DeathmatchLeaderboard ranks accounts that have played at least one deathmatch round by
-// total kills, then by fewer deaths, then case-insensitively by username. Accounts with
-// no deathmatch rows are left out.
+// rounds won, then total kills, then fewer deaths, then case-insensitively by username.
+// Accounts with no deathmatch rows are left out.
 func (s *Store) DeathmatchLeaderboard(ctx context.Context, limit int) ([]DeathmatchEntry, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT `+accountColumns+`,
-		       totals.kills, totals.deaths, totals.rounds
+		       totals.kills, totals.deaths, totals.rounds, totals.wins, COALESCE(dr.mmr, 1000)
 		FROM (
 			SELECT account_id,
 			       SUM(kills) AS kills, SUM(deaths) AS deaths,
-			       COUNT(DISTINCT round_id) AS rounds
+			       COUNT(DISTINCT round_id) AS rounds, SUM(won) AS wins
 			FROM deathmatch_stats
 			GROUP BY account_id
 		) totals
 		JOIN accounts a ON a.id = totals.account_id
+		LEFT JOIN deathmatch_ratings dr ON dr.account_id = totals.account_id
 		`+accountHonourJoin+`
-		ORDER BY totals.kills DESC, totals.deaths ASC, a.username COLLATE NOCASE
+		ORDER BY COALESCE(dr.mmr, 1000) DESC, totals.wins DESC, totals.kills DESC, totals.deaths ASC, a.username COLLATE NOCASE
 		LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
@@ -196,11 +287,12 @@ func (s *Store) DeathmatchLeaderboard(ctx context.Context, limit int) ([]Deathma
 	out := make([]DeathmatchEntry, 0)
 	for rows.Next() {
 		var e DeathmatchEntry
-		if err := rows.Scan(accountScanTargets(&e.Account, &e.Kills, &e.Deaths, &e.Rounds)...); err != nil {
+		if err := rows.Scan(accountScanTargets(&e.Account, &e.Kills, &e.Deaths, &e.Rounds, &e.Wins, &e.MMR)...); err != nil {
 			return nil, err
 		}
 		e.Account.HonourScore = e.Account.Honour - e.Account.Dishonour
 		e.KDRatio = ratio(e.Kills, e.Deaths)
+		e.WinRate = ratio(e.Wins, e.Rounds)
 		out = append(out, e)
 	}
 	return out, rows.Err()

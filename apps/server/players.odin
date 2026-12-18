@@ -44,6 +44,8 @@ Player :: struct {
 	hwid:           net.Hwid, // its machine's hardware ID, as its Hello said it; empty for none
 	account_id:     i64,      // its platform account; 0 for a guest on a public server
 	mmr:            i32,      // the account's MMR, as the gather balances and updates it
+	mmr_mu:         f64,      // the account's TrueSkill mean (gather rating)
+	mmr_sigma:      f64,      // the account's TrueSkill uncertainty
 	gather_queued:  bool,     // in the gather queue
 	gather_in_match: bool,    // one of the six in the gather being played (or just finished)
 	gather_captain: bool,     // its team's captain for this gather
@@ -292,6 +294,8 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 	if sv.gather.enabled {
 		player.account_id = account.id
 		player.mmr = account.mmr
+		player.mmr_mu = account.mmr_mu
+		player.mmr_sigma = account.mmr_sigma
 		name = utils.short_string(net.NAME_LEN, gather_display_name(account))
 	}
 	player.name = unique_name(sv, slot, name)

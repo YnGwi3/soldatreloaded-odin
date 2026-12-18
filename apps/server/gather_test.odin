@@ -207,9 +207,15 @@ gtest_skip_map_start :: proc(sv: ^Server, clients: []^GTest_Client) {
 }
 
 gtest_seed_account :: proc(db: ^Gather_DB, username, token: string, mmr: i32, now: i64) -> i64 {
-	stmt, prepared := gdb_prepare(db.conn, `INSERT INTO accounts (username, password_hash, created_at, mmr) VALUES (?, 'x', ?, ?)`)
+	stmt, prepared := gdb_prepare(db.conn, `
+		INSERT INTO accounts (username, password_hash, created_at, mmr, mmr_mu, mmr_sigma)
+		VALUES (?, 'x', ?, ?, ?, ?)`)
 	if !prepared || stmt == nil do return 0
-	ok := gdb_bind_text(stmt, 1, username) && gdb_bind_i64(stmt, 2, now) && gdb_bind_i64(stmt, 3, i64(mmr))
+	ok := gdb_bind_text(stmt, 1, username) &&
+		gdb_bind_i64(stmt, 2, now) &&
+		gdb_bind_i64(stmt, 3, i64(mmr)) &&
+		gdb_bind_f64(stmt, 4, trueskill_mu_from_mmr(mmr)) &&
+		gdb_bind_f64(stmt, 5, TRUESKILL_SIGMA)
 	if ok do _, ok = gdb_step(stmt)
 	gdb_finalize(stmt)
 	if !ok do return 0
@@ -375,7 +381,7 @@ gather_flow :: proc(t: ^testing.T) {
 	sa.push_back(&sv.game.output.events, game.Fired{soldier = alpha0, weapon = .AK74})
 	sa.push_back(&sv.game.output.events, game.Flag_Drop{soldier = bravo0})
 	sa.push_back(&sv.game.output.rulings, game.Damage{attacker = alpha1, target = bravo0, weapon = .AK74, amount = 10, part = 1, health_before = 100})
-	sa.push_back(&sv.game.output.rulings, game.Damage{attacker = alpha0, target = bravo0, weapon = .AK74, amount = 70, part = 1, health_before = 100})
+	sa.push_back(&sv.game.output.rulings, game.Damage{attacker = alpha0, target = bravo0, weapon = .AK74, amount = 70, part = GATHER_HEAD_PART, health_before = 100})
 	sa.push_back(&sv.game.output.rulings, game.Kill{killer = alpha0, target = bravo0, weapon = .AK74, part = 0})
 	sa.push_back(&sv.game.output.rulings, game.Flag_Grab{soldier = alpha0})
 	sa.push_back(&sv.game.output.rulings, game.Flag_Capture{soldier = alpha0})
@@ -384,6 +390,7 @@ gather_flow :: proc(t: ^testing.T) {
 	testing.expect_value(t, sv.gather.stats[alpha0].kills, i64(1))
 	testing.expect_value(t, sv.gather.stats[alpha0].assists, i64(0))
 	testing.expect_value(t, sv.gather.stats[alpha0].damage_dealt, f64(70))
+	testing.expect_value(t, sv.gather.stats[alpha0].headshots, i64(1))
 	testing.expect_value(t, sv.gather.stats[alpha0].captures, i64(1))
 	testing.expect_value(t, sv.gather.stats[alpha1].assists, i64(1))
 	testing.expect_value(t, sv.gather.stats[alpha1].damage_dealt, f64(10))
@@ -494,6 +501,18 @@ gather_flow :: proc(t: ^testing.T) {
 	bravo0_after, _, bravo0_after_ok := gtest_scalar(&sv.gather.db, "SELECT mmr FROM accounts WHERE id = ?", {bravo0_account})
 	testing.expect(t, bravo0_after_ok)
 	testing.expect(t, bravo0_after < i64(mmrs[3]), "the losing account lost MMR")
+	alpha0_mu_up, _, alpha0_mu_ok := gtest_scalar(&sv.gather.db, "SELECT mmr_mu > 25.0 FROM accounts WHERE id = ?", {alpha0_account})
+	testing.expect(t, alpha0_mu_ok)
+	testing.expect_value(t, alpha0_mu_up, i64(1))
+	alpha0_sigma_down, _, alpha0_sigma_ok := gtest_scalar(&sv.gather.db, "SELECT mmr_sigma < 8.333333333333334 FROM accounts WHERE id = ?", {alpha0_account})
+	testing.expect(t, alpha0_sigma_ok)
+	testing.expect_value(t, alpha0_sigma_down, i64(1))
+	alpha1_account := sv.players[alpha1].account_id
+	stored_assists, _, stored_assists_ok := gtest_scalar(&sv.gather.db, `
+		SELECT assists FROM player_map_stats
+		WHERE match_id = ? AND map_number = 1 AND account_id = ?`, {match_id, alpha1_account})
+	testing.expect(t, stored_assists_ok)
+	testing.expect_value(t, stored_assists, i64(1))
 	rated, _, rated_ok := gtest_scalar(&sv.gather.db, `
 		SELECT COUNT(*) FROM match_players
 		WHERE match_id = ? AND mmr_after IS NOT NULL`, {match_id})
@@ -934,6 +953,21 @@ gather_deathmatch_waiting_room :: proc(t: ^testing.T) {
 	stat_rows, _, stat_rows_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM deathmatch_stats", nil)
 	testing.expect(t, stat_rows_ok)
 	testing.expect_value(t, stat_rows, i64(2))
+	a_won, _, a_won_ok := gtest_scalar(&sv.gather.db, "SELECT won FROM deathmatch_stats WHERE account_id = ?", {a_account})
+	testing.expect(t, a_won_ok)
+	testing.expect_value(t, a_won, i64(1))
+	b_won, _, b_won_ok := gtest_scalar(&sv.gather.db, "SELECT won FROM deathmatch_stats WHERE account_id = ?", {b_account})
+	testing.expect(t, b_won_ok)
+	testing.expect_value(t, b_won, i64(0))
+	dm_ratings, _, dm_ratings_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM deathmatch_ratings", nil)
+	testing.expect(t, dm_ratings_ok)
+	testing.expect_value(t, dm_ratings, i64(2))
+	a_mmr, _, a_mmr_ok := gtest_scalar(&sv.gather.db, "SELECT mmr FROM deathmatch_ratings WHERE account_id = ?", {a_account})
+	testing.expect(t, a_mmr_ok)
+	testing.expect(t, a_mmr > 1000, "the deathmatch winner gained deathmatch MMR")
+	b_mmr, _, b_mmr_ok := gtest_scalar(&sv.gather.db, "SELECT mmr FROM deathmatch_ratings WHERE account_id = ?", {b_account})
+	testing.expect(t, b_mmr_ok)
+	testing.expect(t, b_mmr < 1000, "the deathmatch loser lost deathmatch MMR")
 	db_kills, _, db_kills_ok := gtest_scalar(&sv.gather.db, "SELECT kills FROM deathmatch_stats WHERE account_id = ?", {a_account})
 	testing.expect(t, db_kills_ok)
 	testing.expect_value(t, db_kills, i64(1))

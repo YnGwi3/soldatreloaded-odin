@@ -20,10 +20,11 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
 - **The dedicated server** hosts games over the network, with bots, votes, admin
   commands, bans and mutes, a listing in the server browser and Lua scripts. Its
   **gather mode** (`-gather`) hosts one account-only 3v3 best-of-three at a time, with
-  MMR-balanced teams, one-minute team map votes, a random decider and full per-map
+  MMR-balanced teams (TrueSkill for 3v3), one-minute team map votes, a random decider and full per-map
   stats in SQLite. While the queue is open, signed-in players can also opt into the
   waiting-room deathmatch: random five-minute maps (Rok, Jungle, Arena, Arena2, Arena3,
-  Ash), no kill limit, teamless, and saved to a separate deathmatch ranking. Each gather
+  Ash), no kill limit, teamless, with the top killer winning each map, rounds won, and a
+  separate deathmatch TrueSkill MMR; each gather
   map starts with a 10-second `MAP STARTS IN N` countdown; weapon damage is unchanged
   (M79/LAW still one-shot a 150-health soldier), and gather and waiting-room deathmatch
   damage stats count effective damage (each hit counts at most the victim's health before
@@ -117,7 +118,8 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
 - **The platform** (`platform/`) is the website and account API: registration and login
   with salted password hashes and bearer sessions, MMR profiles and ratios, the
   tutorial, the roadmap, the leaderboard (gather MMR with an Honour column, plus a
-  separate kills-ranked deathmatch ladder and the separate SSF3 MMR ladder at `/ssf3`),
+  separate deathmatch ladder ordered by its own TrueSkill MMR and rounds won, and the
+  separate SSF3 MMR ladder at `/ssf3`),
   downloads and the server-list lobby. It also has profile settings (faction, gender,
   hobbies and a picture), a `/social` page for clans and friends, public clan and faction
   stats at `/clans` and `/factions`, and the unified social chat API. Profiles carry the
@@ -166,6 +168,15 @@ the lobby, waiting room and deathmatch, while in team games and active gathers o
 teammates do. Normal game sound still uses the system default output, and voice is live
 only. Gathers use the **WM-v4** weapon mod (`docs/wm-v4.weapons.ini`; the active numbers
 are `res.GATHER_WEAPONS` and `assets/weapons.ini`).
+
+In v0.45.0 (wire **VERSION 27**, unchanged since v0.44.0/v0.43.0 so those clients remain
+compatible), the 3v3 gather ladder uses **TrueSkill** (per-account mean and uncertainty,
+displayed on the existing 1000 MMR scale). The waiting-room deathmatch gets a separate
+free-for-all **TrueSkill MMR**, with the top killer winning each map and rounds won
+recorded. The leaderboard and profiles show the full end-of-round stats: K/D/A, effective
+damage dealt/taken, captures, flag grabs/returns/drops/throws, headshot % (head hits over
+all hits), accuracy (capped at 100%), win rate and honours. Assists are now persisted.
+Headshots use real head hits, fixing the old blast-part check.
 
 In v0.44.0 (wire **VERSION 27**, unchanged since v0.43.0 so v0.43.0 clients remain
 compatible), SSF3 uses its final tuning: 2x horizontal motion, 6x gravity, jump force
@@ -236,7 +247,7 @@ stats now count effective damage — each hit counts at most the victim's health
 — so overkill is not recorded. The v0.39.0 release also reset the gather ladder after
 the test gather: gather MMR returns to 1000 and rated games to 0, and all
 gather/deathmatch/SSF3 history and ratings are cleared while accounts, sessions,
-profiles, clans, friends and chat are kept; v0.39.1, v0.40.0, v0.41.0, v0.42.0, v0.43.0 and v0.44.0 need
+profiles, clans, friends and chat are kept; v0.39.1, v0.40.0, v0.41.0, v0.42.0, v0.43.0, v0.44.0 and v0.45.0 need
 no new reset unless real data has accumulated.
 
 ## Running it
@@ -318,7 +329,7 @@ shown whole and bottom-aligned to the floor. The v0.39.0 ladder reset was
 `scripts/reset-gather-stats.sh`: dry-run by default; `--apply` takes a timestamped
 backup, clears gather/deathmatch/SSF3 history and ratings, resets MMR/rated games, and
 keeps accounts, sessions, profiles, clans, friends and chat. v0.39.1, v0.40.0, v0.41.0,
-v0.42.0, v0.43.0 and v0.44.0 need no new reset unless real data has accumulated.
+v0.42.0, v0.43.0, v0.44.0 and v0.45.0 need no new reset unless real data has accumulated.
 
 Profile settings are at `https://soldat.c0ns.gripe/settings/profile`; clans, friends and
 your faction are managed at `https://soldat.c0ns.gripe/social`, with clan and faction

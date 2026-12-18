@@ -15,6 +15,8 @@ CREATE TABLE IF NOT EXISTS accounts (
 	created_at    INTEGER NOT NULL,
 	mmr           INTEGER NOT NULL DEFAULT 1000,
 	mmr_games     INTEGER NOT NULL DEFAULT 0,
+	mmr_mu        REAL NOT NULL DEFAULT 25.0,
+	mmr_sigma     REAL NOT NULL DEFAULT 8.333333333333334,
 	last_seen_at  INTEGER NOT NULL DEFAULT 0
 );
 
@@ -89,6 +91,7 @@ CREATE TABLE IF NOT EXISTS player_map_stats (
 	team          TEXT NOT NULL CHECK (team IN ('alpha', 'bravo')),
 	kills         INTEGER NOT NULL DEFAULT 0,
 	deaths        INTEGER NOT NULL DEFAULT 0,
+	assists       INTEGER NOT NULL DEFAULT 0,
 	damage_dealt  INTEGER NOT NULL DEFAULT 0,
 	damage_taken  INTEGER NOT NULL DEFAULT 0,
 	captures      INTEGER NOT NULL DEFAULT 0,
@@ -127,6 +130,7 @@ CREATE TABLE IF NOT EXISTS deathmatch_stats (
 	username      TEXT NOT NULL,
 	kills         INTEGER NOT NULL DEFAULT 0,
 	deaths        INTEGER NOT NULL DEFAULT 0,
+	won           INTEGER NOT NULL DEFAULT 0,
 	damage_dealt  INTEGER NOT NULL DEFAULT 0,
 	damage_taken  INTEGER NOT NULL DEFAULT 0,
 	headshots     INTEGER NOT NULL DEFAULT 0,
@@ -136,6 +140,19 @@ CREATE TABLE IF NOT EXISTS deathmatch_stats (
 );
 
 CREATE INDEX IF NOT EXISTS deathmatch_stats_account ON deathmatch_stats(account_id);
+
+-- Separate TrueSkill rating for the waiting-room deathmatch (free-for-all). The
+-- displayed MMR is derived from mu exactly like gather MMR; rounds and wins are derived
+-- from deathmatch_stats.
+CREATE TABLE IF NOT EXISTS deathmatch_ratings (
+	account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+	mmr        INTEGER NOT NULL DEFAULT 1000,
+	mu         REAL NOT NULL DEFAULT 25.0,
+	sigma      REAL NOT NULL DEFAULT 8.333333333333334,
+	updated_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS deathmatch_ratings_mmr ON deathmatch_ratings(mmr DESC);
 
 -- Honour votes cast at the end of a completed gather. Each voter can pick one player to
 -- honour and one to dishonour; the primary key allows at most one vote of each kind per

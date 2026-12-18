@@ -101,7 +101,7 @@ func (s *Server) pageLeaderboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.render(w, r, "leaderboard", http.StatusOK, leaderboardData{
-		Base:       s.baseFor(w, r, "Leaderboard — Soldat Reloaded", "The Soldat Reloaded gather ladder, ordered by MMR, and the waiting-room deathmatch ranking by kills, deaths and K/D."),
+		Base:       s.baseFor(w, r, "Leaderboard — Soldat Reloaded", "The Soldat Reloaded gather ladder, ordered by MMR, and the waiting-room deathmatch ranking by rounds won, kills, deaths and K/D."),
 		Entries:    entries,
 		Deathmatch: deathmatch,
 	})
