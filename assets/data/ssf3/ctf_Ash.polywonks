@@ -1,0 +1,297 @@
+<map text="ctf_Ash" description="ctf_Ash by chakapoko maker" color-top="#c5b158" color-bottom="#070914" jet="190" grenades="4" medikits="4" weather="none" steps="hard-ground">
+  <resources id="resources#0" text="Resources">
+    <texture id="texture#0" text="riverbed.png" src="/library/171/textures/riverbed.png" export-name="riverbed.bmp" color-key="#00ff00" width="128" height="128"/>
+    <image id="image#0" text="col.png" src="/library/171/scenery-gfx/col.png" export-name="col.bmp" color-key="#00ff00" width="50" height="11"/>
+    <image id="image#1" text="obstacle2.png" src="/library/171/scenery-gfx/obstacle2.png" export-name="obstacle2.bmp" color-key="#00ff00" width="18" height="15"/>
+    <image id="image#2" text="col4.png" src="/library/171/scenery-gfx/col4.png" export-name="col4.bmp" color-key="#00ff00" width="40" height="10"/>
+    <image id="image#3" text="sandbags3.png" src="/library/171/scenery-gfx/sandbags3.png" export-name="sandbags3.bmp" color-key="#00ff00" width="15" height="11"/>
+    <image id="image#4" text="sandbags5.png" src="/library/171/scenery-gfx/sandbags5.png" export-name="sandbags5.bmp" color-key="#00ff00" width="17" height="10"/>
+    <image id="image#5" text="rubble.png" src="/library/171/scenery-gfx/rubble.png" export-name="rubble.bmp" color-key="#00ff00" width="50" height="11"/>
+    <image id="image#6" text="crater.png" src="/library/171/scenery-gfx/crater.png" export-name="crater.bmp" color-key="#00ff00" width="30" height="19"/>
+    <image id="image#7" text="bigcrate.png" src="/library/171/scenery-gfx/bigcrate.png" export-name="bigcrate.bmp" color-key="#00ff00" width="10" height="10"/>
+    <image id="image#8" text="crate2.png" src="/library/171/scenery-gfx/crate2.png" export-name="crate2.bmp" color-key="#00ff00" width="12" height="12"/>
+    <image id="image#9" text="cratebox.png" src="/library/171/scenery-gfx/cratebox.png" export-name="cratebox.bmp" color-key="#00ff00" width="17" height="9"/>
+    <image id="image#10" text="crate.png" src="/library/171/scenery-gfx/crate.png" export-name="crate.bmp" color-key="#00ff00" width="10" height="10"/>
+    <image id="image#11" text="crate4.png" src="/library/171/scenery-gfx/crate4.png" export-name="crate4.bmp" color-key="#00ff00" width="11" height="11"/>
+    <image id="image#12" text="branches.png" src="/library/171/scenery-gfx/branches.png" export-name="branches.bmp" color-key="#00ff00" width="33" height="23"/>
+    <image id="image#13" text="barrel.png" src="/library/171/scenery-gfx/barrel.png" export-name="barrel.bmp" color-key="#00ff00" width="10" height="10"/>
+    <image id="image#14" text="grass.png" src="/library/171/scenery-gfx/grass.png" export-name="grass.bmp" color-key="#00ff00" width="100" height="10"/>
+    <image id="image#15" text="grass3.png" src="/library/171/scenery-gfx/grass3.png" export-name="grass3.bmp" color-key="#00ff00" width="50" height="25"/>
+    <image id="image#16" text="foliage.png" src="/library/171/scenery-gfx/foliage.png" export-name="foliage.bmp" color-key="#00ff00" width="33" height="18"/>
+    <image id="image#17" text="bush4.png" src="/library/171/scenery-gfx/bush4.png" export-name="bush4.bmp" color-key="#00ff00" width="22" height="22"/>
+    <image id="image#18" text="bridge.png" src="/library/171/scenery-gfx/bridge.png" export-name="bridge.bmp" color-key="#00ff00" width="47" height="10"/>
+    <image id="image#19" text="barrel3.png" src="/library/171/scenery-gfx/barrel3.png" export-name="barrel3.bmp" color-key="#00ff00" width="10" height="12"/>
+    <image id="image#20" text="roots.png" src="/library/171/scenery-gfx/roots.png" export-name="roots.bmp" color-key="#00ff00" width="55" height="54"/>
+    <image id="image#21" text="bush7.png" src="/library/171/scenery-gfx/bush7.png" export-name="bush7.bmp" color-key="#00ff00" width="15" height="15"/>
+    <image id="image#22" text="col3.png" src="/library/171/scenery-gfx/col3.png" export-name="col3.bmp" color-key="#00ff00" width="50" height="6"/>
+    <image id="image#23" text="camonet.png" src="/library/171/scenery-gfx/camonet.png" export-name="camonet.bmp" color-key="#00ff00" width="32" height="32"/>
+    <image id="image#24" text="fence.png" src="/library/171/scenery-gfx/fence.png" export-name="fence.bmp" color-key="#00ff00" width="100" height="10"/>
+    <image id="image#25" text="tree4.png" src="/library/171/scenery-gfx/tree4.png" export-name="tree4.bmp" color-key="#00ff00" width="30" height="33"/>
+  </resources>
+  <layer id="layer#0" text="Background Polygons" type="polygons-back"/>
+  <layer id="layer#1" text="Background Scenery" type="scenery-back"/>
+  <layer id="layer#2" text="Middle Scenery" type="scenery-middle">
+    <scenery id="scenery#41" text="" image="image#2" x="-321.2172546386719" y="769.9824829101562" width="40.000003814697266" height="9.999980926513672" rotation="90°" color="#ffffff">
+      <pivot id="pivot#41" text="" offset-x="0" offset-y="0"/>
+    </scenery>
+    <scenery id="scenery#46" text="" image="image#2" x="-16.217300415039062" y="771.9824829101562" width="40.000003814697266" height="9.999982833862305" rotation="-269.3634033203125°" color="#ffffff">
+      <pivot id="pivot#46" text="" offset-x="0" offset-y="0"/>
+    </scenery>
+    <scenery id="scenery#53" text="" image="image#7" x="-337.21728515625" y="753.9824829101562" width="14.000004768371582" height="13.999996185302734" rotation="-90°" color="#f3e7cf">
+      <pivot id="pivot#53" text="" offset-x="0" offset-y="0"/>
+    </scenery>
+    <scenery id="scenery#54" text="" image="image#9" x="-339.2172546386719" y="767.9824829101562" width="17" height="8.999999046325684" rotation="-177.27369689941406°" color="#f3e7cf">
+      <pivot id="pivot#54" text="" offset-x="0" offset-y="0"/>
+    </scenery>
+    <scenery id="scenery#55" text="" image="image#8" x="14.782684326171875" y="752.9824829101562" width="15.000003814697266" height="14.999996185302734" rotation="0°" color="#e6d8a8">
+      <pivot id="pivot#55" text="" offset-x="0" offset-y="0"/>
+    </scenery>
+    <scenery id="scenery#56" text="" image="image#10" x="22.782745361328125" y="768.9824829101562" width="11.000004768371582" height="10.999994277954102" rotation="90°" color="#f8f3e7">
+      <pivot id="pivot#56" text="" offset-x="0" offset-y="0"/>
+    </scenery>
+    <scenery id="scenery#78" text="" image="image#14" x="-296.21728515625" y="759.9824829101562" width="100" height="9.999967575073242" rotation="-4.647970676422119°" color="#ffff00.a0">
+      <pivot id="pivot#78" text="" offset-x="0" offset-y="0"/>
+    </scenery>
+    <scenery id="scenery#79" text="" image="image#14" x="-193.21728515625" y="759.9824829101562" width="97.08243560791016" height="9.999959945678711" rotation="-2.361374616622925°" color="#ffff00.a0">
+      <pivot id="pivot#79" text="" offset-x="0" offset-y="0"/>
+    </scenery>
+  </layer>
+  <layer id="layer#3" text="Front Polygons" type="polygons-front">
+    <triangle id="triangle#0" text="" poly-type="normal" bounciness="0" texture="texture#0">
+      <vertex id="vertex#0" text="" x="-308.72265625" y="735.8235473632812" u="-1.1211357116699219" v="-2.6809287071228027" color="#8b8b8d"/>
+      <vertex id="vertex#1" text="" x="-326.72265625" y="736.8235473632812" u="-1.2617607116699219" v="-2.6731162071228027" color="#897a8d"/>
+      <vertex id="vertex#2" text="" x="-325.72265625" y="710.8235473632812" u="-1.2539483308792114" v="-2.8762412071228027" color="#897a8d"/>
+    </triangle>
+    <triangle id="triangle#1" text="" poly-type="no-collide" bounciness="0" texture="texture#0">
+      <vertex id="vertex#3" text="" x="-309.72265625" y="677.8235473632812" u="-1.1289483308792114" v="-3.1340537071228027" color="#ffffff"/>
+      <vertex id="vertex#4" text="" x="-308.72265625" y="735.8235473632812" u="-1.1211357116699219" v="-2.6809287071228027" color="#8b8b8d"/>
+      <vertex id="vertex#5" text="" x="-358.72265625" y="700.8235473632812" u="-1.5117608308792114" v="-2.9543662071228027" color="#897a8d"/>
+    </triangle>
+    <triangle id="triangle#2" text="" poly-type="normal" bounciness="0" texture="texture#0">
+      <vertex id="vertex#6" text="" x="-4.025177001953125" y="738.1873168945312" u="1.2593133449554443" v="-2.6624631881713867" color="#897a8d"/>
+      <vertex id="vertex#7" text="" x="-22.025253295898438" y="737.1870727539062" u="1.1186877489089966" v="-2.670276165008545" color="#8b8b8d"/>
+      <vertex id="vertex#8" text="" x="-5.025115966796875" y="712.1870727539062" u="1.2515013217926025" v="-2.865588665008545" color="#897a8d"/>
+    </triangle>
+    <triangle id="triangle#3" text="" poly-type="no-collide" bounciness="0" texture="texture#0">
+      <vertex id="vertex#9" text="" x="-22.025253295898438" y="737.1870727539062" u="1.1186877489089966" v="-2.670276165008545" color="#8b8b8d"/>
+      <vertex id="vertex#10" text="" x="-21.025238037109375" y="679.1870727539062" u="1.1265003681182861" v="-3.123401165008545" color="#ffffff"/>
+      <vertex id="vertex#11" text="" x="27.974838256835938" y="702.1870727539062" u="1.5093134641647339" v="-2.943713665008545" color="#897a8d"/>
+    </triangle>
+    <triangle id="triangle#4" text="" poly-type="no-collide" bounciness="0" texture="texture#0">
+      <vertex id="vertex#12" text="" x="-21.025238037109375" y="679.1870727539062" u="1.1265003681182861" v="-3.123401165008545" color="#ffffff"/>
+      <vertex id="vertex#13" text="" x="43.974884033203125" y="676.1870727539062" u="1.6343138217926025" v="-3.146838665008545" color="#897a8d"/>
+      <vertex id="vertex#14" text="" x="35.974822998046875" y="709.1870727539062" u="1.5718133449554443" v="-2.889026165008545" color="#897a8d"/>
+    </triangle>
+    <triangle id="triangle#5" text="" poly-type="no-collide" bounciness="0" texture="texture#0">
+      <vertex id="vertex#15" text="" x="33.96485900878906" y="854.8235473632812" u="1.5561105012893677" v="-1.7512412071228027" color="#b5b5b5"/>
+      <vertex id="vertex#17" text="" x="-22.0906982421875" y="853.9441528320312" u="1.1181764602661133" v="-1.7581124305725098" color="#ffffff"/>
+    </triangle>
+    <triangle id="triangle#6" text="" poly-type="no-collide" bounciness="0" texture="texture#0">
+      <vertex id="vertex#20" text="" x="-22.0906982421875" y="853.9441528320312" u="1.1181764602661133" v="-1.7581124305725098" color="#ffffff"/>
+    </triangle>
+    <triangle id="triangle#7" text="" poly-type="no-collide" bounciness="0" texture="texture#0">
+      <vertex id="vertex#23" text="" x="-307.43212890625" y="852.7346801757812" u="-1.1110535860061646" v="-1.7675604820251465" color="#ffffff"/>
+    </triangle>
+    <triangle id="triangle#8" text="" poly-type="no-collide" bounciness="0" texture="texture#0">
+      <vertex id="vertex#25" text="" x="-363.662109375" y="853.0081176757812" u="-1.5503501892089844" v="-1.7654242515563965" color="#b5b5b5"/>
+      <vertex id="vertex#26" text="" x="-307.43212890625" y="852.7346801757812" u="-1.1110535860061646" v="-1.7675604820251465" color="#ffffff"/>
+    </triangle>
+    <triangle id="triangle#33" text="" poly-type="no-collide" bounciness="0" texture="texture#0">
+      <vertex id="vertex#99" text="" x="-210.72264099121094" y="811.8235473632812" u="-0.3555106520652771" v="-2.0871787071228027" color="#7e7a7e"/>
+    </triangle>
+    <triangle id="triangle#34" text="" poly-type="no-collide" bounciness="0" texture="texture#0">
+      <vertex id="vertex#102" text="" x="-113.72266387939453" y="810.8235473632812" u="0.40230172872543335" v="-2.0949912071228027" color="#7e7a7e"/>
+      <vertex id="vertex#104" text="" x="-210.72264099121094" y="811.8235473632812" u="-0.3555106520652771" v="-2.0871787071228027" color="#7e7a7e"/>
+    </triangle>
+    <triangle id="triangle#35" text="" poly-type="no-collide" bounciness="0" texture="texture#0">
+      <vertex id="vertex#106" text="" x="-262.72265625" y="788.8235473632812" u="-0.7617607712745667" v="-2.2668662071228027" color="#6b5c6f"/>
+    </triangle>
+    <triangle id="triangle#36" text="" poly-type="no-collide" bounciness="0" texture="texture#0">
+      <vertex id="vertex#108" text="" x="-263.7226257324219" y="792.8235473632812" u="-0.7695730924606323" v="-2.2356162071228027" color="#6b5c6f"/>
+      <vertex id="vertex#109" text="" x="-206.72265625" y="788.8235473632812" u="-0.3242607116699219" v="-2.2668662071228027" color="#7e7a7e"/>
+    </triangle>
+    <triangle id="triangle#37" text="" poly-type="no-collide" bounciness="0" texture="texture#0">
+      <vertex id="vertex#111" text="" x="-123.7226791381836" y="789.8235473632812" u="0.3241765797138214" v="-2.2590537071228027" color="#7e7a7e"/>
+      <vertex id="vertex#112" text="" x="-66.72262573242188" y="792.8235473632812" u="0.7694895267486572" v="-2.2356162071228027" color="#6b5c6f"/>
+    </triangle>
+    <triangle id="triangle#38" text="" poly-type="no-collide" bounciness="0" texture="texture#0">
+      <vertex id="vertex#114" text="" x="-66.72262573242188" y="791.8235473632812" u="0.7694895267486572" v="-2.2434287071228027" color="#6b5c6f"/>
+    </triangle>
+    <triangle id="triangle#58" text="" poly-type="no-collide" bounciness="0" texture="texture#0">
+      <vertex id="vertex#174" text="" x="-199.66014099121094" y="775.7610473632812" u="-0.2690848112106323" v="-2.3689169883728027" color="#aa9cb4"/>
+      <vertex id="vertex#175" text="" x="-196.86680603027344" y="757.5903930664062" u="-0.2472618818283081" v="-2.5108752250671387" color="#ffffff"/>
+      <vertex id="vertex#176" text="" x="-133.66018676757812" y="757.4485473632812" u="0.24653980135917664" v="-2.5119833946228027" color="#ffffff"/>
+    </triangle>
+    <triangle id="triangle#59" text="" poly-type="no-collide" bounciness="0" texture="texture#0">
+      <vertex id="vertex#177" text="" x="-199.66014099121094" y="775.7610473632812" u="-0.2690848112106323" v="-2.3689169883728027" color="#aaa7b4"/>
+      <vertex id="vertex#178" text="" x="-133.66018676757812" y="757.4485473632812" u="0.24653980135917664" v="-2.5119833946228027" color="#ffffff"/>
+      <vertex id="vertex#179" text="" x="-130.46530151367188" y="776.1721801757812" u="0.2714998126029968" v="-2.365705966949463" color="#aa9cb4"/>
+    </triangle>
+    <triangle id="triangle#63" text="" poly-type="no-collide" bounciness="0" texture="texture#0">
+      <vertex id="vertex#189" text="" x="-374.72265625" y="674.8235473632812" u="-1.6367608308792114" v="-3.1574912071228027" color="#897a8d"/>
+      <vertex id="vertex#190" text="" x="-309.72265625" y="677.8235473632812" u="-1.1289483308792114" v="-3.1340537071228027" color="#ffffff"/>
+      <vertex id="vertex#191" text="" x="-366.72265625" y="707.8235473632812" u="-1.5742607116699219" v="-2.8996787071228027" color="#897a8d"/>
+    </triangle>
+    <triangle id="triangle#71" text="" poly-type="normal" bounciness="0" texture="texture#0">
+      <vertex id="vertex#215" text="" x="-336.4775390625" y="835.0606079101562" u="-1.3379707336425781" v="-1.9056391716003418" color="#897a8d"/>
+    </triangle>
+    <triangle id="triangle#96" text="" poly-type="normal" bounciness="0" texture="texture#0">
+      <vertex id="vertex#290" text="" x="13.378173828125" y="837.1873168945312" u="1.3952770233154297" v="-1.889024257659912" color="#897a8d"/>
+    </triangle>
+    <triangle id="triangle#97" text="" poly-type="normal" bounciness="0" texture="texture#0">
+      <vertex id="vertex#291" text="" x="33.974853515625" y="767.1873168945312" u="1.5561885833740234" v="-2.4359002113342285" color="#c1bec1"/>
+      <vertex id="vertex#293" text="" x="13.378173828125" y="837.1873168945312" u="1.3952770233154297" v="-1.889024257659912" color="#897a8d"/>
+    </triangle>
+    <triangle id="triangle#100" text="" poly-type="no-collide" bounciness="0" texture="texture#0">
+      <vertex id="vertex#300" text="" x="38.037353515625" y="579.6248168945312" u="1.5879268646240234" v="-3.9012327194213867" color="#ffffff"/>
+    </triangle>
+    <triangle id="triangle#101" text="" poly-type="no-collide" bounciness="0" texture="texture#0">
+      <vertex id="vertex#303" text="" x="38.037353515625" y="579.6248168945312" u="1.5879268646240234" v="-3.9012327194213867" color="#ffffff"/>
+      <vertex id="vertex#305" text="" x="35.974822998046875" y="709.1870727539062" u="1.5718133449554443" v="-2.889026165008545" color="#897a8d"/>
+    </triangle>
+    <triangle id="triangle#110" text="" poly-type="normal" bounciness="0" texture="texture#0"/>
+    <triangle id="triangle#113" text="" poly-type="normal" bounciness="0" texture="texture#0"/>
+    <triangle id="triangle#118" text="" poly-type="normal" bounciness="0" texture="texture#0">
+      <vertex id="vertex#354" text="" x="-196.86680603027344" y="757.5903930664062" u="-0.2472618818283081" v="-2.5108752250671387" color="#ff0000.00"/>
+      <vertex id="vertex#355" text="" x="-133.66018676757812" y="757.4485473632812" u="0.24653980135917664" v="-2.5119833946228027" color="#ff0000.00"/>
+    </triangle>
+    <triangle id="triangle#119" text="" poly-type="normal" bounciness="0" texture="texture#0">
+      <vertex id="vertex#357" text="" x="-133.66018676757812" y="757.4485473632812" u="0.24653980135917664" v="-2.5119833946228027" color="#ff0000.00"/>
+    </triangle>
+    <triangle id="triangle#120" text="" poly-type="only-players-collide" bounciness="0" texture="texture#0">
+      <vertex id="vertex#362" text="" x="-69.4527359008789" y="794.8779907226562" u="0.7481605410575867" v="-2.21956729888916" color="#10ff10.00"/>
+    </triangle>
+    <triangle id="triangle#121" text="" poly-type="only-players-collide" bounciness="0" texture="texture#0">
+      <vertex id="vertex#363" text="" x="-66.45276641845703" y="808.8779907226562" u="0.7715978026390076" v="-2.11019229888916" color="#10ff10.00"/>
+      <vertex id="vertex#365" text="" x="-69.4527359008789" y="794.8779907226562" u="0.7481605410575867" v="-2.21956729888916" color="#10ff10.00"/>
+    </triangle>
+    <triangle id="triangle#122" text="" poly-type="only-players-collide" bounciness="0" texture="texture#0">
+      <vertex id="vertex#366" text="" x="-263.9818115234375" y="809.8779907226562" u="-0.7715978622436523" v="-2.10237979888916" color="#10ff10.00"/>
+      <vertex id="vertex#367" text="" x="-260.98187255859375" y="795.8779907226562" u="-0.7481608390808105" v="-2.21175479888916" color="#10ff10.00"/>
+    </triangle>
+    <triangle id="triangle#123" text="" poly-type="only-players-collide" bounciness="0" texture="texture#0">
+      <vertex id="vertex#370" text="" x="-260.98187255859375" y="795.8779907226562" u="-0.7481608390808105" v="-2.21175479888916" color="#10ff10.00"/>
+    </triangle>
+    <triangle id="triangle#153" text="" poly-type="normal" bounciness="0" texture="texture#0">
+      <vertex id="vertex#460" text="" x="35.974822998046875" y="709.1870727539062" u="1.5718133449554443" v="-2.889026165008545" color="#ff0000.00"/>
+    </triangle>
+    <triangle id="triangle#154" text="" poly-type="normal" bounciness="0" texture="texture#0">
+      <vertex id="vertex#462" text="" x="38.297332763671875" y="595.7454223632812" u="1.5899579524993896" v="-3.7752890586853027" color="#ff0000.00"/>
+      <vertex id="vertex#463" text="" x="38.037353515625" y="579.6248168945312" u="1.5879268646240234" v="-3.9012327194213867" color="#ff0000.00"/>
+    </triangle>
+    <triangle id="triangle#157" text="" poly-type="normal" bounciness="0" texture="texture#0">
+      <vertex id="vertex#471" text="" x="35.974822998046875" y="709.1870727539062" u="1.5718133449554443" v="-2.889026165008545" color="#ff0000.00"/>
+      <vertex id="vertex#472" text="" x="38.28271484375" y="583.9824829101562" u="1.58984375" v="-3.8671875" color="#ff0000.00"/>
+    </triangle>
+    <triangle id="triangle#162" text="" poly-type="normal" bounciness="0" texture="texture#0">
+      <vertex id="vertex#487" text="" x="-363.0442810058594" y="765.5440063476562" u="-1.5455235242843628" v="-2.4487390518188477" color="#c1bec1"/>
+      <vertex id="vertex#488" text="" x="-336.4775390625" y="835.0606079101562" u="-1.3379707336425781" v="-1.9056391716003418" color="#897a8d"/>
+    </triangle>
+    <triangle id="triangle#163" text="" poly-type="normal" bounciness="0" texture="texture#0">
+      <vertex id="vertex#489" text="" x="-363.5185546875" y="792.7988891601562" u="-1.5492286682128906" v="-2.235809326171875" color="#ff0000.00"/>
+    </triangle>
+    <triangle id="triangle#164" text="" poly-type="normal" bounciness="0" texture="texture#0">
+      <vertex id="vertex#494" text="" x="-304.21728515625" y="799.9824829101562" u="-1.0859375" v="-2.1796875" color="#ff0000.00"/>
+    </triangle>
+    <triangle id="triangle#165" text="" poly-type="normal" bounciness="0" texture="texture#0">
+      <vertex id="vertex#497" text="" x="34.14599609375" y="789.6895141601562" u="1.557525634765625" v="-2.260101318359375" color="#ff0000.00"/>
+    </triangle>
+    <triangle id="triangle#166" text="" poly-type="normal" bounciness="0" texture="texture#0">
+      <vertex id="vertex#499" text="" x="-25.21728515625" y="779.9824829101562" u="1.09375" v="-2.3359375" color="#ff0000.00"/>
+    </triangle>
+    <triangle id="triangle#174" text="" poly-type="normal" bounciness="0" texture="texture#0">
+      <vertex id="vertex#522" text="" x="33.96485900878906" y="854.8235473632812" u="1.5561105012893677" v="-1.7512412071228027" color="#9b9b9b.00"/>
+      <vertex id="vertex#523" text="" x="-183.72264099121094" y="852.8235473632812" u="-0.14457310736179352" v="-1.7668662071228027" color="#44ddd6.00"/>
+      <vertex id="vertex#524" text="" x="-173.72265625" y="767.8235473632812" u="-0.06644826382398605" v="-2.4309287071228027" color="#897a8d.00"/>
+    </triangle>
+    <triangle id="triangle#175" text="" poly-type="normal" bounciness="0" texture="texture#0">
+      <vertex id="vertex#525" text="" x="-363.662109375" y="853.0081176757812" u="-1.5503501892089844" v="-1.7654242515563965" color="#ffffff.00"/>
+      <vertex id="vertex#526" text="" x="-163.72268676757812" y="767.8235473632812" u="0.011676589958369732" v="-2.4309287071228027" color="#897a8d.00"/>
+      <vertex id="vertex#527" text="" x="-156.6725616455078" y="852.8577270507812" u="0.06675557792186737" v="-1.766599178314209" color="#42ddd6.00"/>
+    </triangle>
+    <triangle id="triangle#176" text="" poly-type="normal" bounciness="0" texture="texture#0">
+      <vertex id="vertex#528" text="" x="33.974853515625" y="767.1873168945312" u="1.5561885833740234" v="-2.4359002113342285" color="#b5b5b5.00"/>
+      <vertex id="vertex#529" text="" x="33.96485900878906" y="854.8235473632812" u="1.5561105012893677" v="-1.7512412071228027" color="#ffffff.00"/>
+      <vertex id="vertex#530" text="" x="-173.72265625" y="767.8235473632812" u="-0.06644826382398605" v="-2.4309287071228027" color="#897a8d.00"/>
+    </triangle>
+    <triangle id="triangle#177" text="" poly-type="normal" bounciness="0" texture="texture#0">
+      <vertex id="vertex#531" text="" x="-363.662109375" y="853.0081176757812" u="-1.5503501892089844" v="-1.7654242515563965" color="#897a8d.00"/>
+      <vertex id="vertex#532" text="" x="-363.0442810058594" y="765.5440063476562" u="-1.5455235242843628" v="-2.4487390518188477" color="#b5b5b5.00"/>
+      <vertex id="vertex#533" text="" x="-163.72268676757812" y="767.8235473632812" u="0.011676589958369732" v="-2.4309287071228027" color="#897a8d.00"/>
+    </triangle>
+    <triangle id="triangle#178" text="" poly-type="no-collide" bounciness="0" texture="texture#0">
+      <vertex id="vertex#534" text="" x="33.96485900878906" y="854.8235473632812" u="1.5561105012893677" v="-1.7512412071228027" color="#9b9b9b"/>
+      <vertex id="vertex#535" text="" x="-363.0442810058594" y="765.5440063476562" u="-1.5455235242843628" v="-2.4487390518188477" color="#d3cfd3"/>
+      <vertex id="vertex#536" text="" x="33.974853515625" y="767.1873168945312" u="1.5561885833740234" v="-2.4359002113342285" color="#d3cfd3"/>
+    </triangle>
+    <triangle id="triangle#179" text="" poly-type="no-collide" bounciness="0" texture="texture#0">
+      <vertex id="vertex#537" text="" x="-363.662109375" y="853.0081176757812" u="-1.5503501892089844" v="-1.7654242515563965" color="#897a8d"/>
+      <vertex id="vertex#538" text="" x="-363.0442810058594" y="765.5440063476562" u="-1.5455235242843628" v="-2.4487390518188477" color="#d3cfd3"/>
+      <vertex id="vertex#539" text="" x="33.96485900878906" y="854.8235473632812" u="1.5561105012893677" v="-1.7512412071228027" color="#9b9b9b"/>
+    </triangle>
+    <triangle id="triangle#182" text="" poly-type="normal" bounciness="0" texture="texture#0">
+      <vertex id="vertex#547" text="" x="-262.72265625" y="788.8235473632812" u="-0.7617607712745667" v="-2.2668662071228027" color="#ff0000.00"/>
+    </triangle>
+    <triangle id="triangle#183" text="" poly-type="normal" bounciness="0" texture="texture#0">
+      <vertex id="vertex#551" text="" x="-68.21728515625" y="775.9824829101562" u="0.7578125" v="-2.3671875" color="#ff0000.00"/>
+    </triangle>
+    <triangle id="triangle#189" text="" poly-type="normal" bounciness="0" texture="texture#0">
+      <vertex id="vertex#569" text="" x="38.985626220703125" y="605.3733520507812" u="1.5953352451324463" v="-3.7000718116760254" color="#ff0000.00"/>
+    </triangle>
+    <triangle id="triangle#190" text="" poly-type="normal" bounciness="0" texture="texture#0">
+      <vertex id="vertex#572" text="" x="38.735626220703125" y="637.4983520507812" u="1.5933821201324463" v="-3.4490952491760254" color="#ff0000.00"/>
+    </triangle>
+    <triangle id="triangle#193" text="" poly-type="normal" bounciness="0" texture="texture#0">
+      <vertex id="vertex#580" text="" x="-309.72265625" y="677.8235473632812" u="-1.1289483308792114" v="-3.1340537071228027" color="#ff0000.00"/>
+      <vertex id="vertex#581" text="" x="-308.72265625" y="735.8235473632812" u="-1.1211357116699219" v="-2.6809287071228027" color="#ff0000.00"/>
+    </triangle>
+    <triangle id="triangle#194" text="" poly-type="normal" bounciness="0" texture="texture#0">
+      <vertex id="vertex#584" text="" x="-316.21728515625" y="680.9824829101562" u="-1.1796875" v="-3.109375" color="#ff0000.00"/>
+    </triangle>
+    <triangle id="triangle#195" text="" poly-type="normal" bounciness="0" texture="texture#0">
+      <vertex id="vertex#585" text="" x="-22.025253295898438" y="737.1870727539062" u="1.1186877489089966" v="-2.670276165008545" color="#ff0000.00"/>
+      <vertex id="vertex#586" text="" x="-21.025238037109375" y="679.1870727539062" u="1.1265003681182861" v="-3.123401165008545" color="#ff0000.00"/>
+    </triangle>
+    <triangle id="triangle#196" text="" poly-type="normal" bounciness="0" texture="texture#0">
+      <vertex id="vertex#588" text="" x="-14.21728515625" y="682.9824829101562" u="1.1796875" v="-3.09375" color="#ff0000.00"/>
+      <vertex id="vertex#590" text="" x="35.974822998046875" y="709.1870727539062" u="1.5718133449554443" v="-2.889026165008545" color="#ff0000.00"/>
+    </triangle>
+    <triangle id="triangle#2081" text="" poly-type="normal" bounciness="0" texture="texture#0">
+      <vertex id="vertex#6261" text="" x="-374.72265625" y="674.8235473632812" u="-2.927520751953125" v="5.272058963775635" color="#ffffff.00"/>
+      <vertex id="vertex#6262" text="" x="-347.2529602050781" y="852.1482543945312" u="-2.712913751602173" v="6.657408237457275" color="#ffffff.00"/>
+      <vertex id="vertex#6263" text="" x="-401.3201599121094" y="850.5098266601562" u="-3.1353137493133545" v="6.644608020782471" color="#ffffff.00"/>
+    </triangle>
+    <triangle id="triangle#2082" text="" poly-type="normal" bounciness="0" texture="texture#0">
+      <vertex id="vertex#6264" text="" x="43.974884033203125" y="676.1870727539062" u="0.3435537815093994" v="5.282711505889893" color="#ffffff.00"/>
+      <vertex id="vertex#6265" text="" x="11.966249465942383" y="853.78662109375" u="0.09348632395267487" v="6.670207977294922" color="#ffffff.00"/>
+      <vertex id="vertex#6266" text="" x="59.07025146484375" y="855.0154418945312" u="0.4614863395690918" v="6.679808139801025" color="#ffffff.00"/>
+    </triangle>
+    <triangle id="triangle#2083" text="" poly-type="normal" bounciness="0" texture="texture#0">
+      <vertex id="vertex#6267" text="" x="-375.1057434082031" y="572.3914184570312" u="-2.930513620376587" v="4.471807956695557" color="#ffffff.00"/>
+      <vertex id="vertex#6268" text="" x="41.0478515625" y="558.055419921875" u="0.32068634033203125" v="4.359807968139648" color="#ffffff.00"/>
+      <vertex id="vertex#6269" text="" x="43.974884033203125" y="676.1870727539062" u="0.3435537815093994" v="5.282711505889893" color="#ffffff.00"/>
+    </triangle>
+    <triangle id="triangle#2084" text="" poly-type="normal" bounciness="0" texture="texture#0">
+      <vertex id="vertex#6270" text="" x="43.974884033203125" y="676.1870727539062" u="0.3435537815093994" v="5.282711505889893" color="#ffffff.00"/>
+      <vertex id="vertex#6271" text="" x="-374.72265625" y="674.8235473632812" u="-2.927520751953125" v="5.272058963775635" color="#ffffff.00"/>
+      <vertex id="vertex#6272" text="" x="-375.9249572753906" y="553.1401977539062" u="-2.9369137287139893" v="4.321407794952393" color="#ffffff.00"/>
+    </triangle>
+    <triangle id="triangle#2085" text="" poly-type="normal" bounciness="0" texture="texture#0">
+      <vertex id="vertex#6273" text="" x="-375.9249572753906" y="553.1401977539062" u="-2.9369137287139893" v="4.321407794952393" color="#ffffff.00"/>
+      <vertex id="vertex#6274" text="" x="45.14384841918945" y="562.9706420898438" u="0.3526863157749176" v="4.398208141326904" color="#ffffff.00"/>
+      <vertex id="vertex#6275" text="" x="41.86705017089844" y="674.7914428710938" u="0.32708632946014404" v="5.27180814743042" color="#ffffff.00"/>
+    </triangle>
+    <triangle id="triangle#2086" text="" poly-type="normal" bounciness="0" texture="texture#0">
+      <vertex id="vertex#6276" text="" x="43.974884033203125" y="676.1870727539062" u="0.3435537815093994" v="5.282711505889893" color="#ffffff.00"/>
+      <vertex id="vertex#6277" text="" x="-374.72265625" y="674.8235473632812" u="-2.927520751953125" v="5.272058963775635" color="#ffffff.00"/>
+      <vertex id="vertex#6278" text="" x="-375.9249572753906" y="553.1401977539062" u="-2.9369137287139893" v="4.321407794952393" color="#ffffff.00"/>
+    </triangle>
+  </layer>
+  <layer id="layer#4" text="Front Scenery" type="scenery-front"/>
+  <layer id="layer#5" text="Colliders" type="colliders">
+    <collider id="collider#8" text="" x="-345.21728515625" y="760.9824829101562" radius="8"/>
+    <collider id="collider#9" text="" x="21.78271484375" y="761.9824829101562" radius="8"/>
+  </layer>
+  <layer id="layer#6" text="Waypoints" type="waypoints"/>
+  <layer id="layer#7" text="Spawns" type="spawns"/>
+</map>
