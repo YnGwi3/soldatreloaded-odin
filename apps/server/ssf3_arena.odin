@@ -10,7 +10,7 @@ import "../../core/utils"
 
 // The Super Soldat Mates arena (SSF3 in the code and wire) is a real Soldat map, picked
 // at random from game.FIGHT_MAPS for each match, stepped by the core world: up to six
-// soldiers on the map's own polygons with gravity, a 25% jet tank, weapon drops and
+// soldiers on the map's own polygons with stock gravity, a 0.75% jet tank, weapon drops and
 // the three Super Soldat Mates kits. No flags, map kits or other things are placed.
 
 SSF3_Arena :: struct {
@@ -35,6 +35,7 @@ ssf3_arena_rules :: proc() -> game.Rules {
 		fight_flat_damage = true,
 		hitbox_scale = game.FIGHT_GOSTEK_SCALE,
 		jet_cap_scale = game.FIGHT_JET_SCALE,
+		soldier_gravity_scale = game.FIGHT_SOLDIER_GRAVITY_SCALE,
 	}
 }
 
@@ -60,6 +61,7 @@ ssf3_arena_load :: proc(sv: ^Server, map_name: string) -> bool {
 		arena.map_name = {}
 		return false
 	}
+	res.map_scale(&polymap, game.FIGHT_MAP_SCALE)
 	arena.polymap = polymap
 	gravity := sv.settings.gravity if sv.settings.gravity > 0.05 else game.DEFAULT_GAME_SETTINGS.gravity
 	game.world_init(&arena.world, &arena.polymap, gravity, seed = 0x53534633)
@@ -67,7 +69,7 @@ ssf3_arena_load :: proc(sv: ^Server, map_name: string) -> bool {
 	arena.authority = {}
 	arena.output = {}
 	if info, known := game.fight_map_by_name(name); known {
-		arena.spawns = info.starts
+		for i in 0 ..< game.FIGHT_MAX_FIGHTERS do arena.spawns[i] = info.starts[i] * game.FIGHT_MAP_SCALE
 	} else {
 		ssf3_arena_pick_spawns(&arena.polymap, &arena.spawns)
 	}
@@ -105,8 +107,8 @@ ssf3_arena_pick_spawns :: proc(polymap: ^res.Poly_Map, spawns: ^[game.FIGHT_MAX_
 			spawns[1], found[1] = sp.pos, true
 		}
 	}
-	if !found[0] do spawns[0] = {-50, 0}
-	if !found[1] do spawns[1] = {50, 0}
+	if !found[0] do spawns[0] = {-50 * game.FIGHT_MAP_SCALE, 0}
+	if !found[1] do spawns[1] = {50 * game.FIGHT_MAP_SCALE, 0}
 	for i in 2 ..< game.FIGHT_MAX_FIGHTERS {
 		spawns[i] = spawns[i % 2] + {f32(i - 1) * 18, 0}
 	}

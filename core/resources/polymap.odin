@@ -560,6 +560,28 @@ map_normalize_geometry :: proc(m: ^Poly_Map) {
 	map_rebuild_sectors(m)
 }
 
+// Shrink or grow a loaded map's world geometry, its props and every map point with it.
+// The texture coordinates stay put, so the map's texture and scenery shrink with the
+// polygons; the sectors and normals are rebuilt for the new coordinates.
+map_scale :: proc(m: ^Poly_Map, factor: f32) {
+	if factor <= 0 || factor == 1 do return
+	for &polygon in m.polygons {
+		for &vertex in polygon.vertices do vertex *= factor
+	}
+	for &spawnpoint in m.spawnpoints do spawnpoint.pos *= factor
+	for &waypoint in m.waypoints do waypoint.pos *= factor
+	for &collider in m.colliders {
+		collider.pos *= factor
+		collider.radius *= factor
+	}
+	for &prop in m.props {
+		prop.pos *= factor
+		prop.width = i32(f32(prop.width) * factor)
+		prop.height = i32(f32(prop.height) * factor)
+	}
+	map_normalize_geometry(m)
+}
+
 // The vertices clockwise, as Soldank++'s `AreVerticesClockwise`: the sign of the sum
 // below is the winding. The vertices' colour and texture coordinates move with them.
 @(private = "file")

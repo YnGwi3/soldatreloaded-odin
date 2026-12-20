@@ -723,7 +723,7 @@ func TestRoadmapPageContentAndNav(t *testing.T) {
 		"Pet mode in the gather queue", "choose a pet", "build it a house", "pet it", "food", "Other players",
 		"Dragonflies mode", "ctf_run", "gostek rides above",
 		"Super Soldat Mates", "up to six fighters", "three stocks", "1:30", "six real Soldat maps",
-		"Peach's Castle", "Sector Z", "Dream Land", "Hyrule Castle", "Planet Zebes", "Saffron City", "2× gosteks",
+		"Peach's Castle", "Sector Z", "Dream Land", "Hyrule Castle", "Planet Zebes", "Saffron City", "native-size gosteks",
 		"weapon drops about every 5.7 seconds", "0.5s/2s shield", "Soldat ragdoll deaths", "gore",
 		"offline practice against 1–3 bots", "Jedi/Sith Lightsaber", "leaderboard",
 		"In-game Social page", "Clan and faction stats", "/clans", "/factions",
@@ -763,7 +763,7 @@ func TestRoadmapPageContentAndNav(t *testing.T) {
 		"auto-unpauses after 45 seconds", "45-second auto-unpause in v0.39.0", "map-start countdown",
 		"In-game voice chat", "Push-to-talk", "+voice", "only your teammates",
 		"Super Soldat Mates", "up to six fighters", "three stocks", "1:30", "six real Soldat maps",
-		"Peach's Castle", "Sector Z", "Dream Land", "Hyrule Castle", "Planet Zebes", "Saffron City", "2× gosteks",
+		"Peach's Castle", "Sector Z", "Dream Land", "Hyrule Castle", "Planet Zebes", "Saffron City", "native-size gosteks",
 		"weapon drops about every 5.7 seconds", "0.5s/2s shield", "Soldat ragdoll deaths", "gore",
 		"offline practice against 1–3 bots", "Jedi/Sith Lightsaber", "leaderboard",
 		"Rope and shuriken in gathers", "Boots: Rope", "shuriken remains allowed in gathers",
@@ -841,7 +841,7 @@ func TestTutorialSSF3Content(t *testing.T) {
 		t.Fatal("tutorial page has unfinished template output")
 	}
 	for _, want := range []string{
-		"This development tree uses wire version 46",
+		"This development tree uses wire version 47",
 		"older clients cannot join and must update",
 		"Super Soldat Mates in the waiting room",
 		"JOIN MATES",
@@ -865,7 +865,7 @@ func TestTutorialSSF3Content(t *testing.T) {
 		"Hyrule Castle", "Planet Zebes", "Saffron City", "five seconds", "parachute", "five-second spawn shield", "ragdoll",
 		"USSOCOM", "LAW", "Chainsaw", "Knife", "Shuriken", "Lightsaber", "triple effective melee reach",
 		"AK-74", "Desert Eagles", "Ruger 77", "Barrett", "most points", "1.2× gravity",
-		"Berserk", "Predator", "0.5 seconds", "2-second cooldown", "1.5× smaller",
+		"Berserk", "Predator", "0.5 seconds", "2-second cooldown", "0.25× its previous rendered size",
 		"1–3 simple AI bots", "offline", "separate from gather MMR",
 		"JOIN DEATHMATCH", "Leave deathmatch",
 		"2 or more players",

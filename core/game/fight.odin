@@ -12,9 +12,11 @@ import "../utils"
 
 FIGHT_MAP_COUNT :: 6
 FIGHT_MAX_FIGHTERS :: 6
-FIGHT_SIM_SPEED_NUM :: 4 // four core simulation steps
-FIGHT_SIM_SPEED_DEN :: 3 // every three 60Hz server ticks: 1.33x-speed fights
-FIGHT_JET_SCALE :: f32(0.25) // Super Soldat Mates jets carry 25% of the map's real fuel (was 20%)
+FIGHT_SIM_SPEED_NUM :: 1 // one core simulation step per 60Hz server tick (1:1 Soldat speed)
+FIGHT_SIM_SPEED_DEN :: 1
+FIGHT_MAP_SCALE :: f32(2.0 / 3.0) // the fight maps are 1.5x smaller than original; gosteks and movement stay 1:1
+FIGHT_JET_SCALE :: f32(0.0075) // Super Soldat Mates jets carry 0.75% of the map's real fuel (effectively none)
+FIGHT_SOLDIER_GRAVITY_SCALE :: f32(1.0) // stock Soldat soldier gravity (no map-scale compensation)
 FIGHT_WEAPON_DROP_TICKS :: 343 // 10 seconds / 1.75, rounded to whole ticks
 FIGHT_KIT_DROP_TICKS :: 30 * TICK_RATE
 FIGHT_INITIAL_WEAPONS :: 4 // guns already lying on the floor when a fight starts
@@ -25,7 +27,7 @@ FIGHT_SHIELD_COOLDOWN_TICKS :: 120 // 2s between shield uses
 FIGHT_RESPAWN_TICKS :: 300 // 5s wait before a stock respawns
 FIGHT_RESPAWN_SHIELD_TICKS :: 300 // 5s spawn shield after a stock loss
 FIGHT_RESPAWN_ABOVE :: f32(300) // respawn this far above the living fighters
-FIGHT_GOSTEK_SCALE :: f32(2) // the Fight Game draws (and hit-tests) gosteks twice up
+FIGHT_GOSTEK_SCALE :: f32(1) // native Soldat gostek, hitbox, bullet and drop scale
 FIGHT_DAMAGE_SCALE :: f32(0.2) // all Super Soldat Mates damage is one fifth of its weapon/base value
 FIGHT_USSOCOM_DAMAGE_SCALE :: f32(0.2) // USSOCOM is one fifth of normal, before FIGHT_DAMAGE_SCALE
 FIGHT_AK_DAMAGE_SCALE :: f32(0.4) // AK-74 does twice USSOCOM's bullet damage

@@ -50,7 +50,7 @@ ssf3_offline_random_fight_map_movement :: proc(t: ^testing.T) {
 	frame := match.ssf3_offline_frame_of(o)
 	testing.expect(t, o.frame.fighters[0].slot == 0 && !o.frame.fighters[1].active, "the player starts alone with zero bots")
 	testing.expect(t, frame.fighters[0].x != 500, "not the old flat 0..2000 stage")
-	testing.expectf(t, abs(frame.fighters[0].x - info.starts[0].x) < 80.0, "the player starts at %s's stage start", info.title)
+	testing.expectf(t, abs(frame.fighters[0].x - info.starts[0].x * sim.FIGHT_MAP_SCALE) < 80.0, "the player starts at %s's stage start", info.title)
 	testing.expect(t, frame.fighters[0].parachute, "the starting frame hangs from a parachute")
 	testing.expect(t, frame.fighters[0].y < info.starts[0].y - 150.0, "the player starts high in the sky")
 

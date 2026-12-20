@@ -13,7 +13,7 @@ import "../draw"
 import "../online"
 import "../sound"
 
-// The client's Super Soldat Mates map view: whichever of the four real fight maps the
+// The client's Super Soldat Mates map view: whichever of the six real fight maps the
 // server picked, loaded with its own polygons and art, up to six render-only core
 // soldiers fed from the frame, and the core world's own weapon drops and bullets
 // reconstructed from the frame. The shared world renderer draws the map, scenery,
@@ -43,7 +43,7 @@ SSF3_View :: struct {
 	spawns:   [net.SSF3_MAX_FIGHTERS]utils.Vec2,
 	map_name: net.Map_Name, // the fight map currently loaded
 	// Render-only position smoothing: the server's 60Hz positions ease into each
-	// other, so the 2x gosteks move smoothly at any draw rate. Teleports (respawn,
+	// other, so the native-size gosteks move smoothly at any draw rate. Teleports (respawn,
 	// stock loss, countdown placement) snap instead.
 	smooth_pos:   [net.SSF3_MAX_FIGHTERS]utils.Vec2,
 	smooth_lives: [net.SSF3_MAX_FIGHTERS]u8,
@@ -84,8 +84,8 @@ ssf3_view_pick_spawns :: proc(polymap: ^res.Poly_Map, spawns: ^[net.SSF3_MAX_FIG
 			spawns[1], found[1] = sp.pos, true
 		}
 	}
-	if !found[0] do spawns[0] = {-50, 0}
-	if !found[1] do spawns[1] = {50, 0}
+	if !found[0] do spawns[0] = {-50 * sim.FIGHT_MAP_SCALE, 0}
+	if !found[1] do spawns[1] = {50 * sim.FIGHT_MAP_SCALE, 0}
 	for i in 2 ..< net.SSF3_MAX_FIGHTERS {
 		spawns[i] = spawns[i % 2] + {f32(i - 1) * 18, 0}
 	}
@@ -109,6 +109,7 @@ ssf3_view_ensure :: proc(match: ^Match, map_name_in: string) -> bool {
 		log.errorf("Super Soldat Mates: cannot load the map %s", map_name)
 		return false
 	}
+	res.map_scale(&polymap, sim.FIGHT_MAP_SCALE)
 	v.polymap = polymap
 	// Framing bounds are the visible map, not the huge Bloody_Deadly catch floor below it.
 	v.min, v.max = {1e9, 1e9}, {-1e9, -1e9}
@@ -122,7 +123,7 @@ ssf3_view_ensure :: proc(match: ^Match, map_name_in: string) -> bool {
 		}
 	}
 	if info, known := sim.fight_map_by_name(map_name); known {
-		v.spawns = info.starts
+		for i in 0 ..< net.SSF3_MAX_FIGHTERS do v.spawns[i] = info.starts[i] * sim.FIGHT_MAP_SCALE
 	} else {
 		ssf3_view_pick_spawns(&v.polymap, &v.spawns)
 	}

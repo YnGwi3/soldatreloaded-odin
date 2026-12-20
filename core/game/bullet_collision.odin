@@ -173,8 +173,8 @@ point_segment_distance2 :: proc(p, a, b: utils.Vec2) -> f32 {
 	return d.x * d.x + d.y * d.y
 }
 
-// Scale a living soldier's pose about its feet with the drawn gostek; Fight Game
-// gosteks are drawn twice up, so their bullets and blade reach must register there too.
+// Scale a living soldier's pose about its feet when a Fight Game rule draws its gostek
+// larger; Super Soldat Mates now uses native 1x scale, but the rule stays general.
 hitbox_joints :: proc(joints: ^Joints, anchor: utils.Vec2, scale: f32) {
 	if scale <= 1 do return
 	for &joint in joints do joint = anchor + (joint - anchor) * scale

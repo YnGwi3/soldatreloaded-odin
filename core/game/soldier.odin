@@ -245,7 +245,7 @@ soldier_update :: proc(world: ^World, resources: ^Resources, id: Soldier_Id, com
 	body := &soldier.body
 
 	parachute_catch(world, soldier)
-	soldier_integrate(soldier, world.gravity)
+	soldier_integrate(soldier, soldier_gravity(world))
 	body.velocity += body.next_push
 	body.next_push = {}
 	if soldier.aim.hit_spray > 0 do soldier.aim.hit_spray -= 1

@@ -201,7 +201,7 @@ SSF3 :: struct {
 	sfx:               [net.SSF3_SFX_MAX]net.SSF3_Sfx,
 	sfx_count:         int,
 	sfx_serial:        u32,
-	sim_accum:         int, // fractional 1.33x simulation steps (4 per 3 ticks)
+	sim_accum:         int, // fractional simulation steps (now 1 step per 60Hz tick)
 	kill_streak:       [game.FIGHT_MAX_FIGHTERS]u8,
 	kill_streak_tick:  [game.FIGHT_MAX_FIGHTERS]u32,
 	match_players:     [MAX_PLAYERS]SSF3_Match_Player,

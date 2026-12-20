@@ -16,7 +16,7 @@ import "../utils"
 MAX_INACCURACY :: f32(0.5)
 MELEE_DISTANCE :: f32(12)
 PI :: f32(3.14159265)
-LIGHTSABER_HIT_COOLDOWN :: 80 // ~one real second at Super Soldat Mates' 4/3 simulation speed
+LIGHTSABER_HIT_COOLDOWN :: 60 // ~one real second at the 1:1 60Hz Fight Game tick
 
 // A weapon fresh in the hand: a full clip, its timers at the start. The M79 comes empty
 // and reloads.

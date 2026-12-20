@@ -12,8 +12,9 @@ implements them, the social layer (factions, clans, friends and chat), the parti
 queues.
 
 This tree carries the **glide-roll movement** and the **Super Soldat Mates** combat rewrite
-(SSF3 in the code and wire), and uses wire **VERSION 46** (wire 45 and older clients cannot
-connect). Wire 46 adds Super Soldat Mates round points, weapon-drop rotation and hit-blood cues; wire 45 added the Super Soldat Mates killer/victim kill cue and raised the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the Super Soldat Mates frame; wire 37 added each
+(SSF3 in the code and wire), and uses wire **VERSION 47** (wire 46 and older clients cannot
+connect). Wire 47 restores native 1x Soldat movement, gosteks, hitboxes, bullets and weapon
+size in Super Soldat Mates while scaling the fight maps to 2/3× (1.5× smaller); wire 46 added Super Soldat Mates round points, weapon-drop rotation and hit-blood cues; wire 45 added the Super Soldat Mates killer/victim kill cue and raised the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the Super Soldat Mates frame; wire 37 added each
 fighter's lives and shield state; wire 36 added the weapon change/reload input bits; wire 35
 added the
 six-fighter roster, aim input, and weapons/kits/drops/bullets in the Super Soldat Mates frame;
@@ -42,9 +43,11 @@ fight starts with everyone under parachutes and some guns on the floor. A death 
 and waits **5 seconds**, then respawns near the living fighters under a parachute with a
 **5-second shield**; the core Soldat ragdoll falls, bleeds and stays until respawn, with
 head/limb kills severing and heavy blasts gibbing. The core world steps movement and
-combat at **1.33× simulation speed** on the map's real polygons (normal Soldat gravity/movement,
-**25% jet fuel**, glide roll), with gosteks, hitboxes, bullets, trails, loose weapons and
-bullet collision reach scaled **2×**. The menu's **Super Soldat Mates** page explains the rules, holds its own
+combat at **native Soldat 60Hz speed** (one world step per tick) on the map's real polygons
+(normal Soldat movement and stock gravity, **0.75% jet fuel**, glide roll), with gosteks, hitboxes,
+bullets, trails and loose weapons at **native 1× Soldat size**. The fight maps themselves
+(polygons, scenery and spawn points) are scaled to **2/3× (1.5× smaller)**, so the native gosteks read
+larger in the smaller map. The menu's **Super Soldat Mates** page explains the rules, holds its own
 standard and alternate key/mouse bindings, and starts **offline PRACTICE** against 1–3
 simple AI bots on a random map (continuous, no queue/rating). Online there are six roster
 slots, weapon drops every 343 ticks (about 5.7 seconds, 1.75× the old rate; including AK-74, Ruger 77, Barrett and Desert Eagles),
@@ -442,10 +445,12 @@ fighter with no stocks is out for the rest of the round. The ordinary world rend
 draws the chosen map's real polygons, texture and scenery full-screen; `Doesnt` polygons
 are backdrop and `Bloody_Deadly`/`Deadly` floors kill instantly. The client's forced
 sky and polygon-colour settings do not apply to the fight maps. Movement is real Soldat
-movement: running, jump, crouch/roll, prone, glide roll and a jet tank at **25% of the
-map's real jet fuel**. Gosteks are drawn **2× larger**, with hitboxes, bullets, trails,
-loose weapons and bullet collision reach scaled 2× to match; the map and movement stay at
-1×. The camera auto-zooms over all active fighters, including a Predator-hidden one.
+movement at **native Soldat 60Hz speed**: running, jump, crouch/roll, prone, glide roll
+and a jet tank at **0.75% of the map's real jet fuel**. Soldier gravity is stock Soldat
+1:1 with no map-scale compensation. The fight map's polygons, texture,
+scenery and spawn points are scaled to **2/3× (1.5× smaller)**; gosteks, hitboxes, bullets, trails and
+loose weapons stay at native Soldat size. The camera auto-zooms over all active fighters,
+including a Predator-hidden one, exactly as before.
 Only the round timer at the top and each fighter's profile — points, weapon and charges
 above the name, stocks and life percentage below — clutter the fight; lobby buttons
 appear only outside a live round of your own.
@@ -484,7 +489,7 @@ including after Berserk; LAW blasts stay at a flat **50% of a life (50 HP)** and
 neither uses hit locations. The
 rebindable **Block** key raises a shield for **0.5 seconds** with a **2-second cooldown**:
 it blocks attack damage (not deadly map floors), uses the electric_ring effect and is
-drawn 1.5× smaller than before. Shielded hits play a quiet shield tick, not the loud hit
+drawn at 0.25× its previous rendered size. Shielded hits play a quiet shield tick, not the loud hit
 samples.
 
 **Deaths and sounds.** Every damaging hit sends a blood cue and draws a blood burst at the
@@ -592,8 +597,9 @@ keeps nothing.
 - A player only ever receives frames from other joined players; the sender never hears
   their own voice back.
 
-The wire is **VERSION 46** (this tree): wire 45 and older clients are incompatible and
-must update. Wire 46 adds Super Soldat Mates round points, weapon-drop rotation and hit-blood cues; wire 45 added the Super Soldat Mates killer/victim kill cue and raised the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the Super Soldat Mates frame; wire 37 added
+The wire is **VERSION 47** (this tree): wire 46 and older clients are incompatible and
+must update. Wire 47 restores native 1x Soldat movement, gosteks, hitboxes, bullets and weapon
+size in Super Soldat Mates while scaling the fight maps to 2/3× (1.5× smaller); wire 46 added Super Soldat Mates round points, weapon-drop rotation and hit-blood cues; wire 45 added the Super Soldat Mates killer/victim kill cue and raised the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the Super Soldat Mates frame; wire 37 added
 each fighter's lives and shield state; wire 36 added the weapon change/reload input bits;
 wire 35 added the
 six-fighter roster, aim input, and weapons/kits/drops/bullets to the Super Soldat Mates
@@ -856,9 +862,11 @@ and Caddy, with SQLite in the shared `sr-data` volume.
 
 ### Compatibility
 
-This tree uses wire **VERSION 46** (`core/network/message.odin`); wire 45 and older clients
-cannot join and must update; the launcher fetches the matching release. Wire 46 adds Super
-Soldat Mates round points, weapon-drop rotation and hit-blood cues; wire 45 added the Super Soldat Mates killer/victim kill cue and raised the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the Super Soldat Mates frame; wire 37 added each
+This tree uses wire **VERSION 47** (`core/network/message.odin`); wire 46 and older clients
+cannot join and must update; the launcher fetches the matching release. Wire 47 restores
+native 1x Soldat movement, gosteks, hitboxes, bullets and weapon size in Super Soldat Mates
+while scaling the fight maps to 2/3× (1.5× smaller); wire 46 added Super Soldat Mates round points,
+weapon-drop rotation and hit-blood cues; wire 45 added the Super Soldat Mates killer/victim kill cue and raised the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the Super Soldat Mates frame; wire 37 added each
 fighter's lives and shield state; wire 36 added the weapon change/reload input bits; wire 35
 added the
 six-fighter roster, aim input, and Super Soldat Mates frame weapon/kit/drop/bullet fields; wire 34 added `Msg_SSF3_State.map_name`; wire 33 added
@@ -986,8 +994,8 @@ the website's tutorial for the full default key list.
 | `apps/server/gather.odin` | gather queue and party orchestration, team balancing, votes, map picker inputs, 10-second map-start hold, effective-damage stats (no overkill) and rope tuning, Bo3/decider, assists, MVP, honour, stats, MMR, database writes, idle deathmatch (including Ash) |
 | `apps/server/party.odin` | friend and clan parties, invites, candidates, the public queue and the clan 3v3 |
 | `apps/server/voice.odin` | voice relay and channel rules (`voice_team_only`, `voice_allowed`) |
-| `apps/server/ssf3.odin` | Super Soldat Mates lobby and up-to-six-fighter roster, 3-stock/1:30 rounds, five-second parachute respawns, 1.33× simulation stepping, weapons and kit drops, shield, ragdoll death data, sound cues, double/triple/multi-kill detection, practice, forfeits and separate MMR writes |
-| `apps/server/ssf3_arena.odin` | the core Soldat arena Super Soldat Mates steps its fighters in: one of six real Soldat maps, core soldier spawn/mirror, 25% jet fuel, four simulation steps every three server ticks, weapon and kit drops, deadly floors and real animation state |
+| `apps/server/ssf3.odin` | Super Soldat Mates lobby and up-to-six-fighter roster, 3-stock/1:30 rounds, five-second parachute respawns, native 60Hz simulation stepping, weapons and kit drops, shield, ragdoll death data, sound cues, double/triple/multi-kill detection, practice, forfeits and separate MMR writes |
+| `apps/server/ssf3_arena.odin` | the core Soldat arena Super Soldat Mates steps its fighters in: one of six real Soldat maps at 2/3× (1.5× smaller) map scale, native 60Hz core soldier stepping and stock gravity, 0.75% jet fuel, weapon and kit drops, deadly floors and real animation state |
 | `apps/server/pause.odin` | `!p`/`!up`, 45-second player-pause auto-unpause, map-start hold, admin pause ownership and pause broadcasts |
 | `apps/server/social.odin` | social chat poll/delivery, `/f`, `/c`, `/faction` and `/w` |
 | `apps/server/gather_db.odin` | direct SQLite helpers and session authentication |
@@ -999,7 +1007,7 @@ the website's tutorial for the full default key list.
 | `apps/server/voice_test.odin` | real-socket voice relay and channel tests |
 | `apps/client/match/ssf3_offline.odin` | offline Super Soldat Mates practice: local simulation of the same six maps, movement, weapons, kits, shields, ragdolls, sounds and respawn rules against 1–3 simple AI bots, used by the menu's Super Soldat Mates page |
 | `apps/client/menu/ssf3.odin` | main-menu Super Soldat Mates page: current rules, standard and alternate key/mouse bindings, 1–3 bot selector and offline PRACTICE button |
-| `apps/server/ssf3_test.odin` | Super Soldat Mates tests: six maps, core movement at 1.33× speed, jet fuel, stock damage, shield, respawns, weapon/kit drops, lightsaber reach/sound, multi-kill cues, practice, lobby, concurrent deathmatch, MMR and wire |
+| `apps/server/ssf3_test.odin` | Super Soldat Mates tests: six maps scaled 1.5× smaller, native 60Hz core movement, jet fuel, stock damage, shield, respawns, weapon/kit drops, lightsaber reach/sound, multi-kill cues, practice, lobby, concurrent deathmatch, MMR and wire |
 | `apps/client/menu/menu.odin` | menu pages and rail, with the Gather tab available in game under Esc → Settings → Gather |
 | `apps/client/menu/account.odin` | account, Gather page and in-game Gather tab: JOIN PUBLIC GATHER first/top, JOIN FRIEND/CLAN QUEUE, invite subviews, mini-game toggles and RETURN TO GAME |
 | `apps/client/menu/social.odin` | social API data and the menu Social page state |

@@ -40,7 +40,7 @@ Art :: struct {
 	sparks:        Spark_Art,
 	hook:          Sprite, // the grapple at the rope's end
 	fight_layers:  bool,   // fight maps: Doesnt polygons are background art, drawn behind the gosteks
-	gostek_scale:  f32,    // extra visual size of the gosteks (0/1 = normal; Super Soldat Mates draws them 3x)
+	gostek_scale:  f32,    // extra visual size of the gosteks (0/1 = native Soldat size)
 }
 
 // The art for `polymap`: the mod's, the map's own in `map_dirs` (its folders of art, as it

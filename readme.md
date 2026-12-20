@@ -49,8 +49,8 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   voice chat and hosts
   the waiting-room mini-games that run while the public gather queue fills: **Super Soldat
   Mates** (SSF3 in code, wire and `/ssf3`), an up-to-six-player free-for-all on six real
-  Soldat maps with real Soldat movement at 1.33× simulation speed, a 25% jet tank, 2×
-  gosteks, weapon drops and bonus kits, mouse aim, offline practice against
+  Soldat maps with real Soldat movement at native 60Hz speed, a 0.75% jet tank, 1.5×-smaller
+  fight maps with native-size gosteks, weapon drops and bonus kits, mouse aim, offline practice against
   1–3 bots and its own MMR, and
   the deathmatch (2 or more players, free-for-all, no player cap).
 - **The client** has its main menu (including a **Super Soldat Mates** offline-practice entry below
@@ -81,20 +81,20 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   (forfeit during a rated fight). **Super Soldat Mates** is a Smash-style free-for-all for
   **up to six fighters** on six real Soldat maps —
   **Peach's Castle, Sector Z, Dream Land, Hyrule Castle, Planet Zebes and Saffron City** —
-  picked at random for every match and practice. The core fight simulation runs **1.33× faster** (four simulation steps
-  every three 60Hz ticks) for a more chaotic game. The ordinary world renderer draws the chosen
-  map's polygons,
-  texture, scenery and the gosteks at **2× visual size** (the map, camera and movement stay
-  at normal scale, and the hitboxes are scaled 2× to register with the drawn body). Bullets,
-  trails, loose weapons and their collision reach against fighters/items are scaled 2× too.
-  The upscaled sprites use crisp nearest filtering instead of smeared linear scaling, and
-  fighter positions are smoothed client-side so movement is fluid at any draw rate. Auto-zoom
+  picked at random for every match and practice. The core fight simulation runs at **native
+  Soldat 60Hz speed** (one world step per server tick), and the gosteks, hitboxes, bullets,
+  trails, loose weapons and their collision reach are at **native Soldat 1× size**. The fight
+  maps themselves — polygons, texture, scenery and spawn points — are scaled to **2/3× (1.5× smaller)** so
+  gosteks read larger relative to the map. The ordinary world renderer draws the smaller map
+  full-screen, and fighter positions are smoothed client-side so movement is fluid at any
+  draw rate. Auto-zoom
   uses the spread of **all active fighters**,
   with no fixed zoom cap, so clustered fighters become large, detailed close-ups and
   spread-out ones shrink as the view pulls back; the camera follows faster when zoomed
   in. `Doesnt` polygons are backdrop art drawn behind the gosteks, and the
   `Bloody_Deadly`/`Deadly` floor kills instantly like Soldat, ending the round as a KO.
-  Jets carry only **25% of the map's real jet fuel**. The fight starts with everyone
+  Jets carry only **0.75% of the map's real jet fuel** (effectively none). Soldier gravity is
+stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   dropping in under a parachute while some guns already lie on the floor. A weapon falls
   from the sky every **343 ticks (about 5.7 seconds, 1.75× the old rate)** — USSOCOM with
   12 bullets and no reload, Desert Eagles with 3 trigger pulls (a pair of 4.9% bullets each)
@@ -117,7 +117,7 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   kills, then more stocks, then less damage taken. A round timer sits at the top and each
   fighter's profile shows points, weapon and charges above the name, with stocks and life
   percentage below. Pickups fill the primary/secondary slots and Q switches between them;
-  loose guns are drawn at the same 2× scale as the held ones, and dropped shurikens use
+  loose guns are drawn at the same native scale as the held ones, and dropped shurikens use
   their proper sprite so they are visible falling. F throws the held gun like Soldat;
   loose guns vanish after 10 seconds (knives stay), and a weapon whose last charge is spent
   disappears from the hand. A kit falls every **30 seconds**, cycling Berserk (4× damage
@@ -147,7 +147,7 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   jet loops, a managed chainsaw loop and the lightsaber hum/swing/hit. Footsteps, jumps and
   landings play at **5% volume**; shielded hits play a quiet shield tick instead of the
   loud hit samples. **Shield** (Block key, rebindable) blocks attack damage for 0.5s with
-  a 2s cooldown, uses the electric_ring spark and is drawn 1.5× smaller than before. The
+  a 2s cooldown, uses the electric_ring spark and is drawn at 0.25× its previous rendered size. The
   server waiting room has solo **PRACTICE** against an idle Training Dummy (unrated,
   continuous, no round end). Online matches record every participant's kills, deaths,
   damage and shots and rate all of them with free-for-all TrueSkill from their kills — the
@@ -192,9 +192,9 @@ is allowed. The waiting room also has **Super Soldat Mates** (SSF3 in code, wire
 commands): a Smash-style free-for-all for **up to six fighters** on six real Soldat
 maps — **Peach's Castle, Sector Z, Dream Land, Hyrule Castle, Planet Zebes and Saffron City** —
 chosen at random each match. Each map's real polygons, texture and scenery are drawn
-full-screen by the ordinary world renderer, with normal Soldat gravity and movement,
-**25% jet fuel**, mouse aim, and gosteks drawn **2× larger** than normal while the map
-stays the same size. Each round is a 1:30, three-stock free-for-all: the fight starts
+full-screen by the ordinary world renderer, with normal Soldat movement and stock gravity,
+**0.75% jet fuel**, mouse aim, and gosteks at **native Soldat size** while the fight map's
+geometry, scenery and spawns are scaled to **2/3× (1.5× smaller)**. Each round is a 1:30, three-stock free-for-all: the fight starts
 with players dropping in under parachutes and some guns already on the floor; deaths
 wait 5 seconds, then respawn near living fighters under a parachute with a 5-second
 shield; ragdoll bodies stay until respawn and every hit throws blood. Points decide the
@@ -204,7 +204,7 @@ fighter's profile shows points, weapon and remaining life. The **Lightsaber**, *
 **Spas-12**, **AK-74**, **Ruger 77**, **Barrett** and **Desert Eagles** join the sky drops
 alongside USSOCOM, LAW, Chainsaw, Knife and Shuriken; loose guns tumble under 1.2×
 gravity physics. Footsteps, jumps and landings are kept at 5% volume; shield rings are
-1.5× smaller. Auto-zoom uses the spread of all active fighters (including a hidden
+drawn at 0.25× their previous size. Auto-zoom uses the spread of all active fighters (including a hidden
 Predator). Lobby buttons appear only outside a live round; a weapon falls every 343
 ticks (about 5.7 seconds) and Berserk/Predator kits every 30 seconds. Its key/mouse bindings live on the
 main menu's **Super Soldat Mates** page and in Settings → Keybinds. There are no
@@ -229,7 +229,7 @@ teammates do. Normal game sound still uses the system default output, and voice 
 only. Gathers use the **WM-v4** weapon mod (`docs/wm-v4.weapons.ini`; the active numbers
 are `res.GATHER_WEAPONS` and `assets/weapons.ini`).
 
-The current tree uses wire **VERSION 46**: wire 46 adds Super Soldat Mates round points, weapon-drop rotation and hit-blood cues; wire 45 added the Super Soldat Mates killer/victim kill cue and raised the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the
+The current tree uses wire **VERSION 47**: wire 47 restores native 1x Soldat movement, gosteks, hitboxes, bullets and weapon size in Super Soldat Mates while scaling the fight maps to 2/3× (1.5× smaller); wire 46 adds Super Soldat Mates round points, weapon-drop rotation and hit-blood cues; wire 45 added the Super Soldat Mates killer/victim kill cue and raised the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the
 Super Soldat Mates frame; wire 37 added each fighter's lives and shield state; wire 36 added the
 weapon change/reload input bits; wire 35 added the six-fighter roster, aim input, weapons/kits/bullets/drops in
 the Super Soldat Mates frame, wire 34 added

@@ -114,7 +114,8 @@ ssf3_fight_map_movement :: proc(t: ^testing.T) {
 	for &thing in arena.world.things do if thing.kind != .None do things += 1
 	testing.expect_value(t, things, 0)
 	info, known := game.fight_map_by_name("SMB_DreamLand")
-	testing.expect(t, known && arena.spawns[0] == info.spawns[0] && arena.spawns[1] == info.spawns[1], "the map's two stage starts")
+	testing.expect(t, known && arena.spawns[0] == info.spawns[0] * game.FIGHT_MAP_SCALE &&
+		arena.spawns[1] == info.spawns[1] * game.FIGHT_MAP_SCALE, "the map's two stage starts, scaled with the map")
 	testing.expect(t, arena.spawns[0] != arena.spawns[1], "two different starts")
 	testing.expect(t, arena.spawns[0].x != SSF3_START_X_0 && arena.spawns[1].x != SSF3_START_X_1, "spawns are the map's, not the old flat stage's")
 
@@ -128,7 +129,7 @@ ssf3_fight_map_movement :: proc(t: ^testing.T) {
 	testing.expect_value(t, s.fighters[0].x, sol0.body.pos.x)
 	testing.expect_value(t, s.fighters[0].y, sol0.body.pos.y)
 	testing.expect_value(t, sol0.body.jet_fuel, game.jet_cap(&arena.world))
-	testing.expect(t, game.jet_cap(&arena.world) == max(i32(f32(arena.polymap.jet_fuel) * game.FIGHT_JET_SCALE + 0.5), 1), "the Super Soldat Mates caps the map jet tank at 25%")
+	testing.expect(t, game.jet_cap(&arena.world) == max(i32(f32(arena.polymap.jet_fuel) * game.FIGHT_JET_SCALE + 0.5), 1), "the Super Soldat Mates caps the map jet tank at 0.75%")
 	testing.expect(t, arena.polymap.jet_fuel > 0, "the map brings real jet fuel")
 
 	// Running on the map.
@@ -223,12 +224,49 @@ ssf3_six_maps_random_and_playable :: proc(t: ^testing.T) {
 		}
 		testing.expectf(t, s.fighters[0].grounded, "%s: the champion stands on the map", info.name)
 		testing.expectf(t, s.fighters[1].grounded, "%s: the challenger stands on the map", info.name)
-		testing.expectf(t, abs(s.fighters[0].x - info.spawns[0].x) < 80.0, "%s: the champion starts at its stage start", info.name)
-		testing.expectf(t, abs(s.fighters[1].x - info.spawns[1].x) < 80.0, "%s: the challenger starts at its stage start", info.name)
+		testing.expectf(t, abs(s.fighters[0].x - info.spawns[0].x * game.FIGHT_MAP_SCALE) < 80.0, "%s: the champion starts at its stage start", info.name)
+		testing.expectf(t, abs(s.fighters[1].x - info.spawns[1].x * game.FIGHT_MAP_SCALE) < 80.0, "%s: the challenger starts at its stage start", info.name)
 		x0 := s.fighters[0].x
 		for _ in 0 ..< 20 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
 		testing.expectf(t, s.fighters[0].x > x0 + 4.0, "%s: the champion can move right", info.name)
 	}
+}
+
+// Super Soldat Mates plays at native Soldat scale and speed: the map geometry, props and
+// map points are scaled to 2/3x, the gosteks and hitboxes are 1x, soldier gravity is
+// stock Soldat, and one world step runs per tick.
+@(test)
+ssf3_maps_are_scaled_and_movement_is_native :: proc(t: ^testing.T) {
+	testing.expect_value(t, game.FIGHT_MAP_SCALE, f32(2.0 / 3.0))
+	testing.expect_value(t, game.FIGHT_GOSTEK_SCALE, f32(1))
+	testing.expect_value(t, game.FIGHT_JET_SCALE, f32(0.0075))
+	testing.expect_value(t, game.FIGHT_SOLDIER_GRAVITY_SCALE, f32(1))
+	testing.expect_value(t, game.FIGHT_SIM_SPEED_NUM, game.FIGHT_SIM_SPEED_DEN)
+
+	raw, loaded := res.map_load(game.DATA_DIR, "SMB_PeachsCastle")
+	defer res.map_destroy(&raw)
+	testing.expect(t, loaded, "the raw Peach's Castle map loads")
+	if !loaded do return
+
+	sv := ssf3_test_server()
+	defer ssf3_test_release(sv)
+	ssf3_test_match_map(sv, "SMB_PeachsCastle")
+	arena := &sv.ssf3_arena
+	testing.expect_value(t, arena.world.rules.soldier_gravity_scale, game.FIGHT_SOLDIER_GRAVITY_SCALE)
+	testing.expect_value(t, len(arena.polymap.polygons), len(raw.polygons))
+	testing.expect_value(t, arena.polymap.polygons[0].vertices[0],
+		raw.polygons[0].vertices[0] * game.FIGHT_MAP_SCALE)
+	for sp, i in raw.spawnpoints {
+		if !sp.active do continue
+		testing.expect_value(t, arena.polymap.spawnpoints[i].pos, sp.pos * game.FIGHT_MAP_SCALE)
+		break
+	}
+	if len(raw.props) > 0 && len(arena.polymap.props) == len(raw.props) {
+		testing.expect_value(t, arena.polymap.props[0].pos, raw.props[0].pos * game.FIGHT_MAP_SCALE)
+	}
+	info, known := game.fight_map_by_name("SMB_PeachsCastle")
+	testing.expect(t, known, "Peach's Castle is a named fight map")
+	if known do testing.expect_value(t, arena.spawns[0], info.starts[0] * game.FIGHT_MAP_SCALE)
 }
 
 // The Bloody_Deadly floor kills instantly, like Soldat; each death takes one of the
@@ -1167,17 +1205,17 @@ ssf3_weapon_collides_with_player_platforms :: proc(t: ^testing.T) {
 	arena := &sv.ssf3_arena
 	s.weapon_drop_timer = 1_000_000
 	s.kit_drop_timer = 1_000_000
-	id, made := game.thing_create(&arena.world, arena.resources, .Weapon, {40, -220}, .USSOCOM)
+	id, made := game.thing_create(&arena.world, arena.resources, .Weapon, {20, -110}, .USSOCOM)
 	testing.expect(t, made)
 	for _ in 0 ..< 220 do ssf3_tick(sv)
 	thing := &arena.world.things[id]
 	testing.expect_value(t, thing.kind, game.Thing_Kind.Weapon)
 	mid := (thing.points[0] + thing.points[1]) * 0.5
-	testing.expectf(t, mid.y < -50, "the gun rests on the Only_Player platform, y=%v", mid.y)
+	testing.expectf(t, mid.y < -25, "the gun rests on the Only_Player platform, y=%v", mid.y)
 }
 
-// The Super Soldat Mates hit tests use the drawn 2x gostek: a shot at the visual head lands on
-// the head, with the head damage modifier, not at the old 1x skeleton position.
+// The Super Soldat Mates hit tests use the drawn gostek scale (native 1x now): a shot at the
+// visual head lands on the head, with the head damage modifier.
 @(test)
 ssf3_hitboxes_scale_with_gostek :: proc(t: ^testing.T) {
 	sv := ssf3_test_server()
@@ -1253,8 +1291,8 @@ ssf3_lightsaber_reach_and_harmless_throw :: proc(t: ^testing.T) {
 		if s.fighters[0].grounded && s.fighters[1].grounded do break
 	}
 	core0, core1 := &arena.world.soldiers[0], &arena.world.soldiers[1]
-	// Knife reach measured at ~32; a 3x sword lands from 70.
-	core1.body.pos = {core0.body.pos.x + 70, core0.body.pos.y}
+	// Native knife reach is about 20 units; a 3x sword lands from 35.
+	core1.body.pos = {core0.body.pos.x + 35, core0.body.pos.y}
 	core1.body.old_pos = core1.body.pos
 	s.fighters[1].x, s.fighters[1].y = core1.body.pos.x, core1.body.pos.y
 	core0.arsenal.primary = game.weapon_state(arena.resources, .Knife)
@@ -1271,7 +1309,7 @@ ssf3_lightsaber_reach_and_harmless_throw :: proc(t: ^testing.T) {
 		if s.fighters[1].health < 100 do hit = true
 		if hit do break
 	}
-	testing.expect(t, hit, "the lightsaber's triple reach lands from 70 units")
+	testing.expect(t, hit, "the lightsaber's triple reach lands from 35 units")
 	found_saber, found_hit := false, false
 	for i in 0 ..< s.sfx_count {
 		if s.sfx[i].kind == .Lightsaber_Hit do found_saber = true

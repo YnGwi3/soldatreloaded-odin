@@ -82,11 +82,12 @@ Rules :: struct {
 	// Soldat Fight Game rules (all off/normal for ordinary games).
 	fight_weapons:    bool, // USSOCOM, LAW and Chainsaw never reload or recharge
 	jet_cap_scale:    f32,  // >0: jet fuel caps at this share of the map's (Fight Game 0.20)
+	soldier_gravity_scale: f32, // >0: extra downward gravity on soldier bodies (Fight Game 1.3x on half-size maps)
 	damage_dealt:     [MAX_PLAYERS]f32, // >0: outgoing damage multiplier by soldier id (Berserk 4)
 	damage_taken:     [MAX_PLAYERS]f32, // >0: incoming damage multiplier by soldier id
 	shield:           [MAX_PLAYERS]bool, // Fight Game shield: blocks attack damage this tick
 	fight_flat_damage: bool, // Fight Game stock damage: punch 35%, knife 50%, chainsaw 9%
-	hitbox_scale:     f32,  // >0: hit-test the gostek at this visual scale (Fight Game 2x)
+	hitbox_scale:     f32,  // >0: hit-test the gostek at this visual scale (1 = native)
 }
 
 // An empty world on a map.
@@ -99,6 +100,13 @@ world_init :: proc(world: ^World, polymap: ^res.Poly_Map, gravity: f32, seed: u6
 		side_jump_scale = 1,
 		rng = {seed},
 	}
+}
+
+// The gravity a living soldier's body feels: world gravity, plus the Fight Game's
+// map-scale compensation.
+soldier_gravity :: proc(world: ^World) -> f32 {
+	scale := world.rules.soldier_gravity_scale if world.rules.soldier_gravity_scale > 0 else 1
+	return world.gravity * scale
 }
 
 // One tick of the world, in the order Soldat's frame runs it. Each kind of entity is

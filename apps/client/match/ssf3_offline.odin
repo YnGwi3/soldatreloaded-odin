@@ -12,7 +12,7 @@ import "../../../core/utils"
 
 // Offline Super Soldat Mates practice: a local arena on one of the six real fight maps,
 // picked at random. It runs the same core world as the online arena: normal movement,
-// 25% jet fuel, starting parachutes and floor weapons, weapons falling about every 5.7 seconds,
+// 0.75% jet fuel, starting parachutes and floor weapons, weapons falling about every 5.7 seconds,
 // the Berserk/Predator
 // kits every thirty seconds, and one to three simple AI bots that fight the player and
 // each other.
@@ -112,7 +112,7 @@ Ssf3_Offline :: struct {
 	sfx:               [net.SSF3_SFX_MAX]net.SSF3_Sfx,
 	sfx_count:         int,
 	sfx_serial:        u32,
-	sim_accum:         int, // fractional 1.33x simulation steps (4 per 3 ticks)
+	sim_accum:         int, // fractional simulation steps (now 1 step per 60Hz tick)
 	kill_streak:       [SSF3_OFF_FIGHTERS]u8,
 	kill_streak_tick:  [SSF3_OFF_FIGHTERS]u32,
 	damage_by:         [SSF3_OFF_FIGHTERS][SSF3_OFF_FIGHTERS]i32, // [victim][attacker] this life
@@ -138,8 +138,8 @@ ssf3_off_pick_spawns :: proc(polymap: ^res.Poly_Map, spawns: ^[SSF3_OFF_FIGHTERS
 			spawns[1], found[1] = sp.pos, true
 		}
 	}
-	if !found[0] do spawns[0] = {-50, 0}
-	if !found[1] do spawns[1] = {50, 0}
+	if !found[0] do spawns[0] = {-50 * sim.FIGHT_MAP_SCALE, 0}
+	if !found[1] do spawns[1] = {50 * sim.FIGHT_MAP_SCALE, 0}
 	for i in 2 ..< SSF3_OFF_FIGHTERS {
 		spawns[i] = spawns[i % 2] + {f32(i - 1) * 22, 0}
 	}
@@ -155,6 +155,7 @@ ssf3_off_rules :: proc() -> sim.Rules {
 		fight_flat_damage = true,
 		hitbox_scale = sim.FIGHT_GOSTEK_SCALE,
 		jet_cap_scale = sim.FIGHT_JET_SCALE,
+		soldier_gravity_scale = sim.FIGHT_SOLDIER_GRAVITY_SCALE,
 	}
 }
 
@@ -178,6 +179,7 @@ ssf3_off_arena_ensure :: proc(o: ^Ssf3_Offline) -> bool {
 		log.errorf("Super Soldat Mates: cannot load the map %s", map_name)
 		return false
 	}
+	res.map_scale(&polymap, sim.FIGHT_MAP_SCALE)
 	arena.polymap = polymap
 	gravity := sim.DEFAULT_GAME_SETTINGS.gravity
 	sim.world_init(&arena.world, &arena.polymap, gravity, seed = 0x53534633)
@@ -185,7 +187,7 @@ ssf3_off_arena_ensure :: proc(o: ^Ssf3_Offline) -> bool {
 	arena.authority = {}
 	arena.output = {}
 	if info, known := sim.fight_map_by_name(map_name); known {
-		for i in 0 ..< SSF3_OFF_FIGHTERS do arena.spawns[i] = info.starts[i]
+		for i in 0 ..< SSF3_OFF_FIGHTERS do arena.spawns[i] = info.starts[i] * sim.FIGHT_MAP_SCALE
 	} else {
 		ssf3_off_pick_spawns(&arena.polymap, &arena.spawns)
 	}

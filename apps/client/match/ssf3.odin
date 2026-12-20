@@ -547,9 +547,12 @@ ssf3_draw :: proc(match: ^Match, u: ^ui.Ui, config: ^res.Client_Config, data: ^h
 			if !f.active || !f.shield || f.health <= 0 do continue
 			local := (offline && side == 0) || (!offline && f.slot != net.SSF3_NO_SLOT && f.slot == u8(match.me))
 			if (f.kits & net.SSF3_KIT_PREDATOR) != 0 && !local do continue
-			sx, sy := ssf3_view_world_to_ui(match, {f.x, f.y - 22})
+			sol := &match.ssf3_view.game.world.soldiers[sim.Soldier_Id(side)]
+			joints := sim.soldier_pose(match.ssf3_view.game.resources.animations, sol, sol.body.pos)
+			center := (joints[9] + joints[10]) * 0.5
+			sx, sy := ssf3_view_world_to_ui(match, center)
 			if sx < -80 || sx > view_w + 80 || sy < -80 || sy > ui.VIEW_HEIGHT + 80 do continue
-			size := (125.0 / 1.5) * match.ssf3_view.camera.zoom * u.scale
+			size := (125.0 / 1.5) * 0.25 * match.ssf3_view.camera.zoom * u.scale
 			draw.ssf3_draw_fx_px(&match.ssf3_art, .Electric_Ring, ring_frame, {sx * u.scale, sy * u.scale}, size, 0, rl.WHITE)
 		}
 	}

@@ -395,7 +395,7 @@ move_glide_rolling :: proc(world: ^World, soldier: ^Soldier) {
 	body.velocity.x = f32(soldier.controls.glide_roll_dir) * GLIDE_ROLL_SPEED * world.motion_scale
 	if body.velocity.y > fall_cap do body.velocity.y = fall_cap
 	if body.on_ground do return
-	gravity := world.gravity * SOLDIER_GRAVITY
+	gravity := soldier_gravity(world) * SOLDIER_GRAVITY
 	body.forces.y -= gravity * (1.0 - clamp(GLIDE_ROLL_GRAVITY_SCALE, 0.0, 1.0))
 }
 
