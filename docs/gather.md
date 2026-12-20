@@ -47,7 +47,7 @@ combat at **1.33× simulation speed** on the map's real polygons (normal Soldat 
 bullet collision reach scaled **2×**. The menu's **Super Soldat Mates** page explains the rules, holds its own
 standard and alternate key/mouse bindings, and starts **offline PRACTICE** against 1–3
 simple AI bots on a random map (continuous, no queue/rating). Online there are six roster
-slots, weapon drops every 10 seconds (including AK-74, Ruger 77, Barrett and Desert Eagles),
+slots, weapon drops every 343 ticks (about 5.7 seconds, 1.75× the old rate; including AK-74, Ruger 77, Barrett and Desert Eagles),
 Berserk/Predator kits every 30
 seconds, a 0.5s/2s-cooldown shield, and a separate free-for-all TrueSkill ladder at `/ssf3`
 using the same ladder mechanic as deathmatch. The full
@@ -452,9 +452,10 @@ appear only outside a live round of your own.
 
 **Weapons and kits.** There are no starting guns, grenades, powers or map pickups. Some
 weapons (up to four) are already lying on the floor when the fight starts, and another
-falls every **10 seconds**: **USSOCOM** (12 bullets, no reload), **Desert Eagles** (3
-trigger pulls; each fires a pair of 7% bullets; no reload), **AK-74** (10 bullets, no
-reload; its per-bullet damage is the same as USSOCOM), **Ruger 77** (2 bullets, no
+falls every **343 ticks (about 5.7 seconds, 1.75× the previous rate)**: **USSOCOM** (12
+bullets, no reload), **Desert Eagles** (3 trigger pulls; each fires a pair of 4.9%
+bullets; no reload), **AK-74** (10 bullets, no reload; twice USSOCOM's per-bullet
+damage), **Ruger 77** (2 bullets, no
 reload), **Barrett** (uncharged — R loads its one round, the gun disappears after that
 shot), **LAW** (uncharged — R loads it, fire crouched or prone), **M79** (uncharged — R
 loads its one grenade; it disappears after the shot), **Spas-12** (3 shells, no reload;
@@ -473,13 +474,14 @@ Soldat. Every **30 seconds** a kit drops, cycling **Berserk** (4× damage for 7s
 gostek pouring blood) and **Predator** (invisible to enemies for 14s, hiding only the
 body — its profile and the camera's framing still include it).
 
-**Damage and shield.** Hit locations apply to all gun and melee damage: **1.5× head, 1× torso, 0.5× legs/feet**.
-Punch takes 7% of a life, Knife and Lightsaber 10%, Chainsaw 1.8% per hit; USSOCOM and
-AK-74 are a further fifth of normal (1/25 before hit locations), Spas-12 keeps its normal
-pellet damage at the one-fifth scale; Desert Eagles are 7% per bullet, Ruger 77 25% and
-Barrett 50% (before hit locations). M79 and LAW blasts hit for a flat **50% of a life (50
-HP)** per hit and are capped there, including after Berserk; they do not use hit
-locations. The
+**Damage and shield.** Hit locations apply to all gun and melee damage: **1.5× head, 1× torso, 0.5× legs/feet**;
+knife and thrown-knife headshots are **3×**. Punch takes 7% of a life, Knife and Lightsaber
+10%, Chainsaw 2.7% per hit; USSOCOM is a further fifth of normal (1/25 before hit
+locations), AK-74 twice that (2/25), Spas-12 keeps its normal pellet damage at the
+one-fifth scale; Desert Eagles are 4.9% per bullet, Ruger 77 25%, Barrett 50% (before hit
+locations). M79 blasts hit for a flat **full life (100 HP)** per hit and are capped there,
+including after Berserk; LAW blasts stay at a flat **50% of a life (50 HP)** and capped;
+neither uses hit locations. The
 rebindable **Block** key raises a shield for **0.5 seconds** with a **2-second cooldown**:
 it blocks attack damage (not deadly map floors), uses the electric_ring effect and is
 drawn 1.5× smaller than before. Shielded hits play a quiet shield tick, not the loud hit

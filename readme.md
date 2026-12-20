@@ -96,9 +96,10 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   `Bloody_Deadly`/`Deadly` floor kills instantly like Soldat, ending the round as a KO.
   Jets carry only **25% of the map's real jet fuel**. The fight starts with everyone
   dropping in under a parachute while some guns already lie on the floor. A weapon falls
-  from the sky every **10 seconds** — USSOCOM with 12 bullets and no reload, Desert Eagles
-  with 3 trigger pulls (a pair of 7% bullets each) and no reload, AK-74 with 10 bullets and
-  no reload, Ruger 77 with 2 bullets and no reload, Barrett uncharged (R loads its one shot,
+  from the sky every **343 ticks (about 5.7 seconds, 1.75× the old rate)** — USSOCOM with
+  12 bullets and no reload, Desert Eagles with 3 trigger pulls (a pair of 4.9% bullets each)
+  and no reload, AK-74 with 10 bullets and no reload, Ruger 77 with 2 bullets and no reload,
+  Barrett uncharged (R loads its one shot,
   gone after it), LAW uncharged (R loads its rocket), M79 uncharged (R loads its one
   grenade, gone after the shot), Spas-12 with 3 shells (gone after the last), Chainsaw with
   50 charges and no recharge, Knife, Shuriken and the Jedi/Sith **Lightsaber** (knife
@@ -108,10 +109,10 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   throwing a damaging blade). Loose guns tumble with physics under **1.2× gravity** and
   their rotation is rendered; every hit throws blood from the body part struck. Hit
   locations are 1.5× head, 1× torso and 0.5× legs/feet: Punch takes 7% of a life, knife
-  and Lightsaber 10%, chainsaw 1.8% a hit; USSOCOM and AK-74 are a further fifth of
-  normal, Spas-12 keeps its one-fifth pellet scale, Desert Eagles 7% per bullet, Ruger 25%
-  and Barrett 50%. M79 and LAW blasts hit for a flat **50% of a life (50 HP)** per hit and
-  are capped there. The round's winner is the fighter with the most points: +2 a kill, +1
+  and Lightsaber 10%, chainsaw 2.7% a hit (knife headshots are 3×); USSOCOM is 1/25 of
+  normal, AK-74 2/25, Spas-12 keeps its one-fifth pellet scale, Desert Eagles 4.9% per
+  bullet, Ruger 25% and Barrett 50%. M79 blasts hit for a flat **100% of a life (100 HP)**
+  and LAW blasts for **50% (50 HP)**, each capped there. The round's winner is the fighter with the most points: +2 a kill, +1
   for the top damage dealer when a fighter selfkills, -1 for a selfkill; ties go to more
   kills, then more stocks, then less damage taken. A round timer sits at the top and each
   fighter's profile shows points, weapon and charges above the name, with stocks and life
@@ -204,8 +205,8 @@ fighter's profile shows points, weapon and remaining life. The **Lightsaber**, *
 alongside USSOCOM, LAW, Chainsaw, Knife and Shuriken; loose guns tumble under 1.2×
 gravity physics. Footsteps, jumps and landings are kept at 5% volume; shield rings are
 1.5× smaller. Auto-zoom uses the spread of all active fighters (including a hidden
-Predator). Lobby buttons appear only outside a live round; a weapon falls every 10
-seconds and Berserk/Predator kits every 30 seconds. Its key/mouse bindings live on the
+Predator). Lobby buttons appear only outside a live round; a weapon falls every 343
+ticks (about 5.7 seconds) and Berserk/Predator kits every 30 seconds. Its key/mouse bindings live on the
 main menu's **Super Soldat Mates** page and in Settings → Keybinds. There are no
 starting guns, powers, grenades or map pickups. The waiting champion can also run solo **PRACTICE** against the idle
 **Training Dummy** on a random fight map (unrated, no stats, continuous; **STOP

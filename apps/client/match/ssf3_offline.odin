@@ -12,7 +12,7 @@ import "../../../core/utils"
 
 // Offline Super Soldat Mates practice: a local arena on one of the six real fight maps,
 // picked at random. It runs the same core world as the online arena: normal movement,
-// 25% jet fuel, starting parachutes and floor weapons, weapons falling every ten seconds,
+// 25% jet fuel, starting parachutes and floor weapons, weapons falling about every 5.7 seconds,
 // the Berserk/Predator
 // kits every thirty seconds, and one to three simple AI bots that fight the player and
 // each other.

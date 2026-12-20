@@ -1936,7 +1936,7 @@ ssf3_step_fighting :: proc(sv: ^Server) {
 		s.timer -= 1
 	}
 
-	// Timed sky drops: a weapon every 10 seconds, a kit every 30 seconds.
+	// Timed sky drops: a weapon every 343 ticks (about 5.7 seconds), a kit every 30 seconds.
 	if s.weapon_drop_timer > 0 do s.weapon_drop_timer -= 1
 	if s.weapon_drop_timer == 0 {
 		ssf3_arena_spawn_weapon_drop(sv)

@@ -553,16 +553,16 @@ ssf3_six_players_in_one_match :: proc(t: ^testing.T) {
 	testing.expect_value(t, ssf3_frame_of(sv).fighters[5].active, true)
 }
 
-// The timed sky drops: a weapon (with its Super Soldat Mates ammo) every 10 seconds
-// and a Berserk -> Predator kit every 30 seconds.
+// The timed sky drops: a weapon (with its Super Soldat Mates ammo) every 343 ticks
+// (1.75x the old 10-second rate) and a Berserk -> Predator kit every 30 seconds.
 @(test)
 ssf3_weapon_and_kit_drops :: proc(t: ^testing.T) {
 	sv := ssf3_test_server()
 	defer ssf3_test_release(sv)
 	ssf3_test_match_map(sv, "SMB_DreamLand")
 	s := &sv.gather.ssf3
-	// Weapon drops land every 10 seconds, kits every 30.
-	testing.expect_value(t, game.FIGHT_WEAPON_DROP_TICKS, 10 * game.TICK_RATE)
+	// Weapon drops land 1.75x as often as the old 10 seconds; kits every 30.
+	testing.expect_value(t, game.FIGHT_WEAPON_DROP_TICKS, 343)
 	// Ammo policy.
 	usso := game.weapon_state(sv.ssf3_arena.resources, .Punch)
 	_ = usso
@@ -613,7 +613,7 @@ ssf3_weapon_and_kit_drops :: proc(t: ^testing.T) {
 	}
 	testing.expect_value(t, kits, 1)
 	testing.expect_value(t, first_kind, game.Fight_Kit_Kind.Berserk)
-	testing.expect_value(t, s.weapon_drop_timer, game.FIGHT_WEAPON_DROP_TICKS - 0) // already reset to 10s
+	testing.expect_value(t, s.weapon_drop_timer, game.FIGHT_WEAPON_DROP_TICKS - 0) // reset for the next drop
 	testing.expect_value(t, s.kit_drop_timer, game.FIGHT_KIT_DROP_TICKS - 0)
 }
 
@@ -813,11 +813,11 @@ ssf3_m79_and_spas_single_use :: proc(t: ^testing.T) {
 	}
 }
 
-// Super Soldat Mates stock damage, all cut to one fifth: punch 7% of a life, knife
-// 10%, chainsaw 1.8% a hit; head shots are 1.5x, legs and feet 0.5x, torso 1x. Other
-// weapons keep their numbers apart from the same one-fifth cut; M79 and LAW blasts hit
-// for a flat 50% of a life (50 HP on a full 100-HP fighter) and are capped there; the
-// shield blocks non-polygon hits.
+// Super Soldat Mates stock damage: punch 7% of a life, knife 10%, chainsaw 2.7% a hit;
+// gun head shots are 1.5x, legs and feet 0.5x, torso 1x (knife head shots are 3x).
+// USSOCOM is 1/25, AK-74 twice that, Spas-12 the normal one-fifth scale; Desert Eagles
+// 4.9% a bullet, Ruger 25%, Barrett 50%. M79 blasts hit flat for a full life, LAW for
+// half; the shield blocks non-polygon hits.
 @(test)
 ssf3_stock_damage_numbers_and_shield_rule :: proc(t: ^testing.T) {
 	sv := ssf3_test_server()
@@ -832,24 +832,34 @@ ssf3_stock_damage_numbers_and_shield_rule :: proc(t: ^testing.T) {
 	hit.weapon = .Thrown_Knife
 	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(10)) < 0.0001, "knife damage %v", game.hit_damage(&arena.world, hit))
 	hit.weapon = .Chainsaw
-	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(1.8)) < 0.0001, "chainsaw damage %v", game.hit_damage(&arena.world, hit))
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(2.7)) < 0.0001, "chainsaw damage %v", game.hit_damage(&arena.world, hit))
 	hit.weapon = .USSOCOM
 	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(0.4)) < 0.0001, "USSOCOM damage %v", game.hit_damage(&arena.world, hit))
 	hit.weapon = .AK74
-	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(0.4)) < 0.0001, "AK-74 matches USSOCOM damage %v", game.hit_damage(&arena.world, hit))
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(0.8)) < 0.0001, "AK-74 does twice USSOCOM damage %v", game.hit_damage(&arena.world, hit))
 
 	hit.part = legs
 	hit.weapon = .USSOCOM
 	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(0.2)) < 0.0001, "USSOCOM legs damage %v", game.hit_damage(&arena.world, hit))
 	hit.weapon = .AK74
-	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(0.2)) < 0.0001, "AK-74 legs damage %v", game.hit_damage(&arena.world, hit))
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(0.4)) < 0.0001, "AK-74 legs damage %v", game.hit_damage(&arena.world, hit))
 	hit.part = head
+	hit.weapon = .USSOCOM
 	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(0.6)) < 0.0001, "USSOCOM head damage %v", game.hit_damage(&arena.world, hit))
-	hit.weapon = .Chainsaw
+	hit.weapon = .AK74
 	hit.part = head
-	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(2.7)) < 0.0001, "chainsaw head damage %v", game.hit_damage(&arena.world, hit))
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(1.2)) < 0.0001, "AK-74 head damage %v", game.hit_damage(&arena.world, hit))
+	hit.weapon = .Knife
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(30)) < 0.0001, "knife head damage %v", game.hit_damage(&arena.world, hit))
+	hit.weapon = .Thrown_Knife
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(30)) < 0.0001, "thrown knife head damage %v", game.hit_damage(&arena.world, hit))
+	hit.weapon = .Chainsaw
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(4.05)) < 0.0001, "chainsaw head damage %v", game.hit_damage(&arena.world, hit))
+	hit.weapon = .Knife
+	hit.part = torso
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(10)) < 0.0001, "knife torso stays 10%%, %v", game.hit_damage(&arena.world, hit))
 
-	// Ruger 25%, Barrett 50%, Desert Eagles 7% a bullet: torso base, with head 1.5x and
+	// Ruger 25%, Barrett 50%, Desert Eagles 4.9% a bullet: torso base, with head 1.5x and
 	// legs 0.5x. Each Desert Eagles trigger fires its pair of bullets.
 	hit.part = torso
 	hit.weapon = .Ruger77
@@ -857,34 +867,34 @@ ssf3_stock_damage_numbers_and_shield_rule :: proc(t: ^testing.T) {
 	hit.weapon = .Barrett
 	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(50)) < 0.0001, "Barrett torso 50%%, %v", game.hit_damage(&arena.world, hit))
 	hit.weapon = .Desert_Eagles
-	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(7)) < 0.0001, "Desert Eagles torso 7%%, %v", game.hit_damage(&arena.world, hit))
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(4.9)) < 0.0001, "Desert Eagles torso 4.9%%, %v", game.hit_damage(&arena.world, hit))
 	hit.part = head
 	hit.weapon = .Ruger77
 	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(37.5)) < 0.0001, "Ruger head 37.5%%, %v", game.hit_damage(&arena.world, hit))
 	hit.weapon = .Barrett
 	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(75)) < 0.0001, "Barrett head 75%%, %v", game.hit_damage(&arena.world, hit))
 	hit.weapon = .Desert_Eagles
-	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(10.5)) < 0.0001, "Desert Eagles head 10.5%%, %v", game.hit_damage(&arena.world, hit))
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(7.35)) < 0.0001, "Desert Eagles head 7.35%%, %v", game.hit_damage(&arena.world, hit))
 	hit.part = legs
 	hit.weapon = .Ruger77
 	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(12.5)) < 0.0001, "Ruger legs 12.5%%, %v", game.hit_damage(&arena.world, hit))
 	hit.weapon = .Barrett
 	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(25)) < 0.0001, "Barrett legs 25%%, %v", game.hit_damage(&arena.world, hit))
 	hit.weapon = .Desert_Eagles
-	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(3.5)) < 0.0001, "Desert Eagles legs 3.5%%, %v", game.hit_damage(&arena.world, hit))
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(2.45)) < 0.0001, "Desert Eagles legs 2.45%%, %v", game.hit_damage(&arena.world, hit))
 
-	// M79 and LAW blasts are flat 50% of a full life (50 damage), wherever they strike.
+	// M79 blasts are flat 100% of a full life, wherever they strike; LAW stays at 50%.
 	hit.weapon = .M79
 	hit.amount = 178
 	hit.part = torso
-	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(50)) < 0.0001, "M79 torso is 50%%, %v", game.hit_damage(&arena.world, hit))
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(100)) < 0.0001, "M79 torso is 100%%, %v", game.hit_damage(&arena.world, hit))
 	hit.weapon = .LAW
 	hit.amount = 300
 	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(50)) < 0.0001, "LAW torso is 50%%, %v", game.hit_damage(&arena.world, hit))
 	hit.part = legs
 	hit.weapon = .M79
 	hit.amount = 178
-	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(50)) < 0.0001, "M79 legs are 50%%, %v", game.hit_damage(&arena.world, hit))
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(100)) < 0.0001, "M79 legs are 100%%, %v", game.hit_damage(&arena.world, hit))
 	hit.weapon = .LAW
 	hit.amount = 300
 	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(50)) < 0.0001, "LAW legs are 50%%, %v", game.hit_damage(&arena.world, hit))
@@ -892,11 +902,14 @@ ssf3_stock_damage_numbers_and_shield_rule :: proc(t: ^testing.T) {
 	hit.weapon = .Spas12
 	hit.amount = 10
 	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(2)) < 0.0001, "Spas keeps the normal one-fifth scale, %v", game.hit_damage(&arena.world, hit))
-	// The cap survives Berserk's 4x multiplier too.
+	// The M79 cap survives Berserk's 4x multiplier too; LAW keeps its 50% cap.
 	arena.world.rules.damage_dealt[0] = 4
 	hit.weapon = .M79
 	hit.amount = 178
-	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(50)) < 0.0001, "Berserk M79 stays capped at 50%%")
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(100)) < 0.0001, "Berserk M79 stays capped at 100%%")
+	hit.weapon = .LAW
+	hit.amount = 300
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(50)) < 0.0001, "Berserk LAW stays capped at 50%%")
 	arena.world.rules.damage_dealt[0] = 1
 
 	// The shield blocks an attack but not a deadly-polygon hit.

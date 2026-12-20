@@ -179,19 +179,24 @@ hit_damage :: proc(world: ^World, hit: Hit) -> f32 {
 		#partial switch hit.weapon {
 		case .Punch:                             amount = 35.0
 		case .Knife, .Thrown_Knife, .Lightsaber: amount = 50.0
-		case .Chainsaw:                          amount = 9.0
+		case .Chainsaw:                          amount = FIGHT_CHAINSAW_DAMAGE
 		case .Ruger77:
 			amount, fixed_percent = FIGHT_RUGER_DAMAGE, true
 		case .Barrett:
 			amount, fixed_percent = FIGHT_BARRETT_DAMAGE, true
 		case .Desert_Eagles:
 			amount, fixed_percent = FIGHT_DESERT_EAGLES_DAMAGE, true
-		case .M79, .LAW:                         amount = FIGHT_DAMAGE_CAP
+		case .M79:                               amount = FIGHT_M79_DAMAGE_CAP
+		case .LAW:                               amount = FIGHT_DAMAGE_CAP
 		}
 		if hit.weapon != .M79 && hit.weapon != .LAW {
-			if hit.weapon == .USSOCOM || hit.weapon == .AK74 do amount *= FIGHT_USSOCOM_DAMAGE_SCALE
+			if hit.weapon == .USSOCOM {
+				amount *= FIGHT_USSOCOM_DAMAGE_SCALE
+			} else if hit.weapon == .AK74 {
+				amount *= FIGHT_AK_DAMAGE_SCALE
+			}
 			if hit.part == 12 {
-				amount *= 1.5
+				amount *= FIGHT_KNIFE_HEAD_MULTIPLIER if hit.weapon == .Knife || hit.weapon == .Thrown_Knife else 1.5
 			} else if hit.part >= 1 && hit.part <= 4 {
 				amount *= 0.5
 			}
@@ -200,10 +205,10 @@ hit_damage :: proc(world: ^World, hit: Hit) -> f32 {
 	}
 	if scale := world.rules.damage_dealt[hit.shooter]; scale > 0 do amount *= scale
 	if scale := world.rules.damage_taken[hit.target]; scale > 0 do amount *= scale
-	// M79 and LAW blasts are capped after kit multipliers too: no single hit may take
-	// more than 50% of a full life.
+	// LAW blasts stay capped at 50% after kit multipliers; M79 is capped at a full life.
 	if world.rules.fight_flat_damage && !polygon_hit && (hit.weapon == .M79 || hit.weapon == .LAW) {
-		amount = min(amount, FIGHT_DAMAGE_CAP)
+		cap := FIGHT_M79_DAMAGE_CAP if hit.weapon == .M79 else FIGHT_DAMAGE_CAP
+		amount = min(amount, cap)
 	}
 	return amount
 }

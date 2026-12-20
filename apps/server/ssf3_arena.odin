@@ -344,7 +344,7 @@ ssf3_arena_open_drop :: proc(sv: ^Server) {
 	}
 }
 
-// Spawn a weapon high over the stage, every ten seconds. It falls under the
+// Spawn a weapon high over the stage, every 343 ticks (about 5.7 seconds). It falls under the
 // core thing physics and is picked up by the manual Super Soldat Mates pickup below.
 ssf3_arena_spawn_weapon_drop :: proc(sv: ^Server) -> (weapon: res.Weapon, ok: bool) {
 	arena := &sv.ssf3_arena

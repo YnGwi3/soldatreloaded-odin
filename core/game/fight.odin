@@ -15,7 +15,7 @@ FIGHT_MAX_FIGHTERS :: 6
 FIGHT_SIM_SPEED_NUM :: 4 // four core simulation steps
 FIGHT_SIM_SPEED_DEN :: 3 // every three 60Hz server ticks: 1.33x-speed fights
 FIGHT_JET_SCALE :: f32(0.25) // Super Soldat Mates jets carry 25% of the map's real fuel (was 20%)
-FIGHT_WEAPON_DROP_TICKS :: 10 * TICK_RATE
+FIGHT_WEAPON_DROP_TICKS :: 343 // 10 seconds / 1.75, rounded to whole ticks
 FIGHT_KIT_DROP_TICKS :: 30 * TICK_RATE
 FIGHT_INITIAL_WEAPONS :: 4 // guns already lying on the floor when a fight starts
 FIGHT_LIVES :: 3
@@ -27,12 +27,16 @@ FIGHT_RESPAWN_SHIELD_TICKS :: 300 // 5s spawn shield after a stock loss
 FIGHT_RESPAWN_ABOVE :: f32(300) // respawn this far above the living fighters
 FIGHT_GOSTEK_SCALE :: f32(2) // the Fight Game draws (and hit-tests) gosteks twice up
 FIGHT_DAMAGE_SCALE :: f32(0.2) // all Super Soldat Mates damage is one fifth of its weapon/base value
-FIGHT_USSOCOM_DAMAGE_SCALE :: f32(0.2) // USSOCOM and AK-74 are one fifth of normal, before FIGHT_DAMAGE_SCALE
+FIGHT_USSOCOM_DAMAGE_SCALE :: f32(0.2) // USSOCOM is one fifth of normal, before FIGHT_DAMAGE_SCALE
+FIGHT_AK_DAMAGE_SCALE :: f32(0.4) // AK-74 does twice USSOCOM's bullet damage
+FIGHT_CHAINSAW_DAMAGE :: f32(13.5) // chainsaw stock 9, +50%
+FIGHT_KNIFE_HEAD_MULTIPLIER :: f32(3.0) // knife headshots are twice the old 1.5x head damage
 FIGHT_RUGER_DAMAGE :: f32(25.0) // Ruger torso hit: 25% of a full life, before the 1.5/0.5 part modifiers
 FIGHT_BARRETT_DAMAGE :: f32(50.0) // Barrett torso hit: 50% of a full life, before the part modifiers
-FIGHT_DESERT_EAGLES_DAMAGE :: f32(7.0) // each Desert Eagles bullet: 7% of a full life, before the part modifiers
+FIGHT_DESERT_EAGLES_DAMAGE :: f32(4.9) // each Desert Eagles bullet: 7% * 0.7 of a full life, before the part modifiers
 FIGHT_WEAPON_GRAVITY_SCALE :: f32(1.2) // loose Fight Game weapons fall a little heavier
-FIGHT_DAMAGE_CAP :: f32(50.0) // M79 and LAW blasts hit for (and are capped at) 50% of a life
+FIGHT_DAMAGE_CAP :: f32(50.0) // LAW blasts hit for (and are capped at) 50% of a life
+FIGHT_M79_DAMAGE_CAP :: f32(100.0) // M79 blasts hit for (and are capped at) a full life
 FIGHT_WEAPON_PICKUP_RADIUS :: f32(18)
 FIGHT_KIT_PICKUP_RADIUS :: f32(26)
 FIGHT_WEAPON_LIFETIME_TICKS :: 10 * TICK_RATE
