@@ -1,5 +1,6 @@
 package server
 
+import "base:runtime"
 import "core:log"
 import "core:path/filepath"
 import "core:strings"
@@ -140,7 +141,12 @@ Last_Ban :: struct {
 // with the reason logged, and nothing to close.
 server_init :: proc(sv: ^Server, options: Options) -> bool {
 	config := options.config
-	sv^ = {options = options, rng = {u64(time.now()._nsec) | 1}}
+	// Zero and set the fields directly: Server is several MiB, and assigning a whole
+	// Server literal makes that temporary on the stack (Windows test threads have a
+	// 1 MiB stack).
+	runtime.mem_zero(sv, size_of(Server))
+	sv.options = options
+	sv.rng = {u64(time.now()._nsec) | 1}
 	sv.settings = settings_from(config, options.weapons)
 	if options.gather do gather_tune_settings(&sv.settings)
 	sv.game = new(game.Game)
@@ -210,7 +216,7 @@ server_destroy :: proc(sv: ^Server) {
 	for name in sv.maps do delete(name)
 	delete(sv.maps)
 	delete(sv.profiles)
-	sv^ = {}
+	runtime.mem_zero(sv, size_of(Server))
 }
 
 // How the game is played: the config's limits, and `weapons`, over the game's own
