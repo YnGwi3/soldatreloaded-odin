@@ -31,7 +31,8 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   stats in SQLite. The deployment's public server runs a 10-minute free-for-all
   deathmatch on Arena, Arena2, Arena3, Rok and Jungle; guests may join, and registered
   players' rounds, map stats and weapon stats are saved to the same deathmatch tables.
-  The public server is also the gather **lobby**: it owns the six-player queue and, when
+  The public server is also the gather **lobby**: it owns the six-player queue, hosts
+  Super Soldat Mates while the lobby is idle, and when
   six queue, sends them to a free gather match server (`-gather-worker:<address>` on the
   two gather servers) while the public deathmatch stays open. The workers start the 3v3
   with the lobby's teams and return the six to the public lobby when the match ends. While the queue is open, signed-in players can also opt into the

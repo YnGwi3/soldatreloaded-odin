@@ -448,8 +448,8 @@ The lobby owns the public, friends and clan queues. When six players are ready, 
 picks an idle gather worker, writes the six accounts in roster order to
 `gather_assignments`, and sends each player a redirect (`Msg_Gather_Redirect`). The players
 reconnect to the worker; once all six are connected the worker starts the normal gather
-with the lobby's teams and captains. The public deathmatch stays open and the lobby queue
-reopens. When the match ends (or is aborted, or its assignment expires), the worker sends
+with the lobby's teams and captains. The public deathmatch and Super Soldat Mates stay
+available while the lobby is idle, and the lobby queue reopens. When the match ends (or is aborted, or its assignment expires), the worker sends
 its six players back to the public lobby and becomes idle again. A worker rejects
 connections from accounts that are not in its assigned six. The two gather servers in the
 deployment are workers: `-gather-worker:<public host:port> -gather-lobby:<lobby address>`.

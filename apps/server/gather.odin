@@ -415,10 +415,8 @@ gather_hello :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	}
 	gather_tell_state(sv, player.peer, slot)
 	gather_tell_party(sv, player.peer, slot)
-	if !sv.gather.lobby {
-		gather_tell_pool(sv, player.peer)
-		ssf3_tell_state(sv, player.peer)
-	}
+	if !sv.gather.lobby do gather_tell_pool(sv, player.peer)
+	ssf3_tell_state(sv, player.peer)
 	if sv.gather.phase == .Results do gather_tell_summary(sv, player.peer)
 	// A new online player changes the leaders' candidate lists; broadcast to everyone.
 	sv.gather.dirty = true
@@ -1788,6 +1786,7 @@ gather_tick :: proc(sv: ^Server) {
 	if !g.enabled do return
 	if g.lobby {
 		gather_lobby_tick(sv)
+		ssf3_tick(sv)
 		if g.dirty {
 			gather_broadcast(sv)
 			g.dirty = false
