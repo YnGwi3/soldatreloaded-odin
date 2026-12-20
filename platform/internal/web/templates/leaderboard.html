@@ -2,12 +2,17 @@
 <section class="page-head page-head-small">
   <div class="wrap">
     <p class="eyebrow">The ladder</p>
-    <h1>Gather leaderboard</h1>
-    <p class="lede">Every completed gather updates TrueSkill, the 3v3 team rating shown here as MMR. Players are ordered by MMR, then by the number of rated games. A draw gives a small TrueSkill update instead of half a win, and an upset moves ratings more than an expected result. The waiting-room deathmatch ranking is below, and clan and faction records are on the <a href="/clans">Clans</a> and <a href="/factions">Factions</a> pages.</p>
+    <h1>Leaderboards</h1>
+
   </div>
 </section>
-<section class="section section-tight">
+<section class="section section-tight" id="gather">
   <div class="wrap">
+    <div class="section-head">
+      <div>
+        <h2>Gather</h2>
+      </div>
+    </div>
     {{if .Entries}}
     <div class="table-wrap">
       <table class="data-table">
@@ -65,7 +70,7 @@
         </tbody>
       </table>
     </div>
-    <p class="table-note">Career totals from completed gathers, matching the post-gather stats screen: K/D/A = kills, deaths and assists; Dealt/Taken = effective damage; Caps = flag captures; Grabs/Returns/Drops/Throws = flag actions; HS% = headshot hits ÷ all damaging hits; Acc = shots hit ÷ shots fired. Win% = match wins ÷ matches, K/D = kills ÷ deaths (a zero denominator shows kills); Hon/Dish = honours and dishonours received, Honour = Hon/Dish net score. The gather table stays ordered by MMR.</p>
+
     {{else}}
     <div class="empty-state">
       <h2>No rated gathers yet.</h2>
@@ -79,10 +84,8 @@
   <div class="wrap">
     <div class="section-head">
       <div>
-        <p class="eyebrow">Waiting-room deathmatch</p>
-        <h2>Deathmatch ranking</h2>
+        <h2>Deathmatch</h2>
       </div>
-      <p class="section-lede">Free-for-all rounds played while the gather queue fills. The player with the most kills wins each map; players are ordered by rounds won, then total kills and fewer deaths.</p>
     </div>
     {{if .Deathmatch}}
     <div class="table-wrap">
@@ -117,7 +120,7 @@
         </tbody>
       </table>
     </div>
-    <p class="table-note">Each deathmatch round is a map: the player with the most kills at its end wins it (ties share the win). MMR is the separate free-for-all TrueSkill rating (it does not move the 3v3 gather MMR), ordered here first; wins and rounds are counted from saved maps; kills and deaths are summed over those rounds, K/D = kills ÷ deaths and Win% = wins ÷ rounds played.</p>
+
     {{else}}
     <div class="empty-state">
       <h2>No deathmatch rounds yet.</h2>
@@ -128,14 +131,11 @@
 </section>
 <section class="section section-tight" id="super-soldat-mates">
   <div class="wrap">
-    <div class="section-head section-head-split">
+    <div class="section-head">
       <div>
-        <p class="eyebrow">Waiting room</p>
-        <h2>Super Soldat Mates ranking</h2>
+        <h2>Super Soldat Mates</h2>
       </div>
-      <a class="text-link" href="/super-soldat-mates">Super Soldat Mates rules and leaderboard</a>
     </div>
-    <p class="section-lede">Free-for-all matches for up to six fighters. Each match records every participant's kills, deaths, damage and shots; the match winner counts a win, and MMR is the separate free-for-all TrueSkill rating, ordered with the same mechanic as deathmatch: wins, then kills, then fewer deaths.</p>
     {{if .SSF3}}
     <div class="table-wrap">
       <table class="data-table">
@@ -169,7 +169,7 @@
         </tbody>
       </table>
     </div>
-    <p class="table-note">The Super Soldat Mates ranking uses TrueSkill updated from every participant's kills (the free-for-all mechanic shared with deathmatch), ordered first by MMR, then wins, kills, fewer deaths and username. Wins, rounds, kills, deaths, damage and shots are summed over finished matches; K/D = kills ÷ deaths and Win% = wins ÷ rounds played.</p>
+
     {{else}}
     <div class="empty-state">
       <h2>No Super Soldat Mates matches yet.</h2>

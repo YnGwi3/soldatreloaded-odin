@@ -45,22 +45,17 @@ func TestSSF3APILeaderboardAndProfile(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || strings.TrimSpace(text) != `{"entries":[]}` {
 		t.Fatalf("empty /api/ssf3: %d %q", resp.StatusCode, text)
 	}
-	resp = get(t, guest, base+"/ssf3")
+	resp = get(t, guest, base+"/leaderboard")
 	empty := body(t, resp)
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("empty /ssf3 page: %d", resp.StatusCode)
+		t.Fatalf("empty leaderboard page: %d", resp.StatusCode)
 	}
 	if strings.Contains(empty, "{{") || strings.Contains(empty, "%!") {
-		t.Error("empty /ssf3 template output looks unfinished")
+		t.Error("empty leaderboard template output looks unfinished")
 	}
-	for _, want := range []string{
-		"<title>Super Soldat Mates — Soldat Reloaded</title>",
-		"<h1>Super Soldat Mates</h1>",
-		`<a href="/super-soldat-mates" aria-current="page">Super Soldat Mates</a>`,
-		"No Super Soldat Mates matches yet.",
-	} {
+	for _, want := range []string{"Leaderboards", "Super Soldat Mates", "No Super Soldat Mates matches yet."} {
 		if !strings.Contains(empty, want) {
-			t.Errorf("empty /ssf3 missing %q", want)
+			t.Errorf("empty leaderboard missing %q", want)
 		}
 	}
 
@@ -156,7 +151,7 @@ func TestSSF3APILeaderboardAndProfile(t *testing.T) {
 		}
 	}
 
-	// --- Public /ssf3 page: the same columns and order as the deathmatch ladder ---
+	// --- The old /ssf3 URL leads to the Super Soldat Mates table in the leaderboard ---
 	resp = get(t, guest, base+"/ssf3")
 	page := body(t, resp)
 	if resp.StatusCode != http.StatusOK {
@@ -166,30 +161,33 @@ func TestSSF3APILeaderboardAndProfile(t *testing.T) {
 		t.Error("/ssf3 template output looks unfinished")
 	}
 	for _, want := range []string{
-		"<title>Super Soldat Mates — Soldat Reloaded</title>",
-		"<h1>Super Soldat Mates</h1>",
+		"<h2>Super Soldat Mates</h2>",
 		"<th class=\"num\">MMR</th>", "<th class=\"num\">Wins</th>",
 		"<th class=\"num\">Rounds</th>", "<th class=\"num\">Win%</th>",
 		"<th class=\"num\">Kills</th>", "<th class=\"num\">Deaths</th>",
 		"<th class=\"num\">K/D</th>",
 		">100.0%<", ">80.0%<", ">66.7%<", ">50.0%<",
 		">1100<", ">1080<", ">1050<",
-		"free-for-all TrueSkill", "same mechanic as the",
 		"/player/Eve", "/player/Bob", "/player/Alice", "/player/carol", "/player/dave", "/player/Frank",
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("Super Soldat Mates page missing %q", want)
 		}
 	}
-	if strings.Contains(page, "/player/Zero") || strings.Contains(page, "/player/Grace") {
-		t.Error("/ssf3 page lists an account that has not played")
+	ssf3At := strings.Index(page, `id="super-soldat-mates"`)
+	if ssf3At < 0 {
+		t.Fatal("leaderboard has no Super Soldat Mates section")
+	}
+	ssf3Page := page[ssf3At:]
+	if strings.Contains(ssf3Page, "/player/Zero") || strings.Contains(ssf3Page, "/player/Grace") {
+		t.Error("the Super Soldat Mates table lists an account that has not played")
 	}
 	order := []string{"Eve", "Bob", "Alice", "carol", "dave", "Frank"}
 	last := -1
 	for _, name := range order {
-		at := strings.Index(page, `href="/player/`+name+`"`)
+		at := strings.Index(ssf3Page, `href="/player/`+name+`"`)
 		if at < 0 || at < last {
-			t.Fatalf("/ssf3 rank order broken at %s (%d after %d)", name, at, last)
+			t.Fatalf("Super Soldat Mates rank order broken at %s (%d after %d)", name, at, last)
 		}
 		last = at
 	}
@@ -203,7 +201,6 @@ func TestSSF3APILeaderboardAndProfile(t *testing.T) {
 	for _, want := range []string{
 		"<h2>Super Soldat Mates</h2>", "Super Soldat Mates MMR", ">1080<",
 		"Rounds played", "66.7% win rate", "18 kills", "6 deaths",
-		`href="/super-soldat-mates"`,
 	} {
 		if !strings.Contains(profilePage, want) {
 			t.Errorf("/player/Alice SSF3 section missing %q", want)
@@ -284,17 +281,16 @@ func TestSSF3APILeaderboardAndProfile(t *testing.T) {
 	// --- Nav, footer and the main leaderboard's SSM ranking ---
 	resp = get(t, guest, base+"/")
 	home := body(t, resp)
-	if got := strings.Count(home, `href="/super-soldat-mates"`); got != 2 {
-		t.Errorf("home page has %d Super Soldat Mates links, want header and footer", got)
+	if strings.Contains(home, `href="/super-soldat-mates"`) {
+		t.Error("home page still has a dedicated Super Soldat Mates tab")
 	}
-	if strings.Contains(home, `aria-current="page">Super Soldat Mates`) {
-		t.Error("home page marks Super Soldat Mates as the current page")
+	if strings.Contains(home, `href="/ssf3"`) {
+		t.Error("home page still has an /ssf3 tab")
 	}
 	resp = get(t, guest, base+"/leaderboard")
 	lbPage := body(t, resp)
 	for _, want := range []string{
-		"Super Soldat Mates ranking", "href=\"/super-soldat-mates\"",
-		">1100<", "/player/Eve", "/player/Bob",
+		"Super Soldat Mates", ">1100<", "/player/Eve", "/player/Bob",
 	} {
 		if !strings.Contains(lbPage, want) {
 			t.Errorf("/leaderboard missing Super Soldat Mates entry %q", want)

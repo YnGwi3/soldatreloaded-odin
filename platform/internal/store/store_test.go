@@ -475,7 +475,7 @@ func TestOdinSchemaCopyMatchesSQL(t *testing.T) {
 		t.Fatal("apps/server/gather_schema.odin is out of step with platform/internal/store/schema.sql")
 	}
 	for _, table := range []string{
-		"deathmatch_rounds", "deathmatch_stats", "gather_honours",
+		"deathmatch_rounds", "deathmatch_stats", "gather_weapon_stats", "deathmatch_weapon_stats", "gather_honours",
 		"account_profiles", "account_avatars", "clans", "clan_members", "friends", "friend_requests",
 		"social_messages", "ssf3_ratings", "ssf3_matches",
 	} {

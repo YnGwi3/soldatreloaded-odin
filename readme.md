@@ -28,7 +28,9 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   commands, bans and mutes, a listing in the server browser and Lua scripts. Its
   **gather mode** (`-gather`) hosts one account-only 3v3 best-of-three at a time, with
   MMR-balanced teams (TrueSkill for 3v3), one-minute team map votes, a random decider and full per-map
-  stats in SQLite. While the queue is open, signed-in players can also opt into the
+  stats in SQLite. The deployment's public server runs a 10-minute free-for-all
+  deathmatch on Arena, Arena2, Arena3, Rok and Jungle; guests may join, and registered
+  players' rounds, map stats and weapon stats are saved to the same deathmatch tables. While the queue is open, signed-in players can also opt into the
   waiting-room deathmatch: random five-minute maps (Rok, Jungle, Arena, Arena2, Arena3,
   Ash), no kill limit, teamless, with the top killer winning each map, rounds won, and a
   separate deathmatch TrueSkill MMR; each gather
@@ -173,13 +175,13 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   demos and played back.
 - **The platform** (`platform/`) is the website and account API: registration and login
   with salted password hashes and bearer sessions, MMR profiles and ratios, the
-  tutorial, the roadmap, the leaderboard (gather MMR with an Honour column, plus a
-  separate deathmatch ladder ordered by its own TrueSkill MMR and rounds won, and the
-  separate Super Soldat Mates free-for-all TrueSkill ladder at `/ssf3`),
-  downloads and the server-list lobby. It also has profile settings (faction, gender,
-  hobbies and a picture), a `/social` page for clans and friends, public clan and faction
-  stats at `/clans` and `/factions`, and the unified social chat API. Profiles carry the
-  deathmatch and Super Soldat Mates blocks and `/api/ssf3` exposes the Super Soldat Mates ladder. It shares one SQLite
+  tutorial, the leaderboards (gather MMR with an Honour column, the deathmatch ladder,
+  and the Super Soldat Mates free-for-all ladder on one page), overall `/stats` for
+  gather and deathmatch maps and weapons, downloads and the server-list lobby. It also
+  has profile settings (faction, gender, hobbies and a picture), a `/social` page for
+  clans and friends, combined clan and faction stats at `/clans`, and the unified
+  social chat API. Profiles carry the deathmatch, Super Soldat Mates, weapon and map
+  breakdowns; `/api/ssf3` and `/api/stats` expose those tables. It shares one SQLite
   database with the gather server.
 - **Releases** are built and published by tagging (docs/git.md), each package with a
   manifest of its files. **The launcher** keeps a player's install at the newest
@@ -213,7 +215,7 @@ main menu's **Super Soldat Mates** page and in Settings → Keybinds. There are 
 starting guns, powers, grenades or map pickups. The waiting champion can also run solo **PRACTICE** against the idle
 **Training Dummy** on a random fight map (unrated, no stats, continuous; **STOP
 PRACTICE** returns, and a real join ends practice and starts a match). It has its own
-MMR and `/ssf3` leaderboard using the same free-for-all TrueSkill mechanic as deathmatch,
+MMR and leaderboard entry using the same free-for-all TrueSkill mechanic as deathmatch,
 and can run concurrently with the deathmatch (joining one leaves the other for that
 player); a gather starting cancels Super Soldat Mates and ends the deathmatch.
  The waiting-room mini-games are secondary to the gather queue:
@@ -397,10 +399,12 @@ The client and the server each make their config beside them the first time they
 with every setting at its default: `client.config.mjson` and `server.config.mjson`, each
 setting with a comment saying what it does. The server's weapons are `weapons.ini`, as
 Soldat's are. `assets/` holds the server's two at their defaults. The server takes
-`-map:<name>`, `-port:<port>`, `-ip:<address>`, `-hostname:<name>`, `-lobby-ip:<IPv4>` and
-`-rcon-ip:<address>` over its config, plus `-gather` and `-gather-db:<path>` for gather
-mode, and `-public` and `-lobby-port:<port>` for a public server whose advertised port
-differs from its listen port, and commands typed at its console
+`-map:<name>`, `-port:<port>`, `-ip:<address>`, `-hostname:<name>`, `-lobby-ip:<IPv4>`,
+`-rcon-ip:<address>`, `-deathmatch`, `-time:<minutes>` and `-maps:<csv>` over its config,
+plus `-gather` and `-gather-db:<path>` for gather mode, `-stats` with `-gather-db:<path>`
+for a public server that records registered players' deathmatch rounds, and `-public` and
+`-lobby-port:<port>` for a public server whose advertised port differs from its listen
+port, and commands typed at its console
 (`apps/server/console.odin` lists them).
 
 ### Gathers and the website
@@ -448,8 +452,8 @@ v0.42.0 through v0.48.0 need no new reset unless real data has accumulated.
 
 Profile settings are at `https://soldat.c0ns.gripe/settings/profile`; clans, friends and
 your faction are managed at `https://soldat.c0ns.gripe/social`, with clan and faction
-stats at `https://soldat.c0ns.gripe/clans` and `/factions`, and the separate Super Soldat Mates ladder
-at `https://soldat.c0ns.gripe/ssf3`. In game, `!p`/`!up` pause and resume (once per
+stats at `https://soldat.c0ns.gripe/clans`, the three ladders on `/leaderboard` and the
+overall weapon and map breakdowns on `/stats`. In game, `!p`/`!up` pause and resume (once per
 player per map; a player pause auto-unpauses after 45 seconds), and voice chat is in the Settings **Voice** tab (hold `n` by default to
 push-to-talk); `/f <message>` broadcasts to online friends,
 `/w <user> <message>` DMs one friend, `/c <message>` talks to your clan and

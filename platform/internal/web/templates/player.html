@@ -68,6 +68,36 @@
       </section>
     </div>
 
+    {{if $p.GatherWeapons}}
+    <section class="panel">
+      <h2>Gather weapons</h2>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Weapon</th><th class="num">Kills</th><th class="num">Damage</th><th class="num">Shots</th><th class="num">Hits</th><th class="num">Acc</th><th class="num">HS</th></tr></thead>
+          <tbody>
+            {{range $w := $p.GatherWeapons}}
+            <tr><td>{{$w.Weapon}}</td><td class="num strong">{{$w.Kills}}</td><td class="num">{{$w.DamageDealt}}</td><td class="num">{{$w.ShotsFired}}</td><td class="num">{{$w.ShotsHit}}</td><td class="num">{{if $w.ShotsFired}}{{pct $w.Accuracy}}{{else}}—{{end}}</td><td class="num">{{$w.Headshots}}</td></tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+    </section>
+    {{end}}
+    {{if $p.GatherMaps}}
+    <section class="panel">
+      <h2>Gather maps</h2>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Map</th><th class="num">Maps</th><th class="num">Wins</th><th class="num">K</th><th class="num">D</th><th class="num">A</th><th class="num">Damage</th><th class="num">Taken</th><th class="num">Caps</th></tr></thead>
+          <tbody>
+            {{range $m := $p.GatherMaps}}
+            <tr><td>{{mapLabel $m.Map}}</td><td class="num">{{$m.Plays}}</td><td class="num">{{$m.Wins}}</td><td class="num strong">{{$m.Kills}}</td><td class="num">{{$m.Deaths}}</td><td class="num">{{$m.Assists}}</td><td class="num">{{$m.DamageDealt}}</td><td class="num">{{$m.DamageTaken}}</td><td class="num">{{$m.Captures}}</td></tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+    </section>
+    {{end}}
     <section class="panel about-panel">
       <div class="about-head">
         <h2>About</h2>
@@ -121,9 +151,35 @@
           <small>{{$p.Deathmatch.DamageDealt}} dealt · {{$p.Deathmatch.DamageTaken}} taken</small>
         </article>
       </div>
+      {{if $p.DeathmatchWeapons}}
+      <h3>Deathmatch weapons</h3>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Weapon</th><th class="num">Kills</th><th class="num">Damage</th><th class="num">Shots</th><th class="num">Hits</th><th class="num">Acc</th><th class="num">HS</th></tr></thead>
+          <tbody>
+            {{range $w := $p.DeathmatchWeapons}}
+            <tr><td>{{$w.Weapon}}</td><td class="num strong">{{$w.Kills}}</td><td class="num">{{$w.DamageDealt}}</td><td class="num">{{$w.ShotsFired}}</td><td class="num">{{$w.ShotsHit}}</td><td class="num">{{if $w.ShotsFired}}{{pct $w.Accuracy}}{{else}}—{{end}}</td><td class="num">{{$w.Headshots}}</td></tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+      {{end}}
+      {{if $p.DeathmatchMaps}}
+      <h3>Deathmatch maps</h3>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Map</th><th class="num">Rounds</th><th class="num">Wins</th><th class="num">K</th><th class="num">D</th><th class="num">Damage</th><th class="num">Taken</th></tr></thead>
+          <tbody>
+            {{range $m := $p.DeathmatchMaps}}
+            <tr><td>{{mapLabel $m.Map}}</td><td class="num">{{$m.Plays}}</td><td class="num">{{$m.Wins}}</td><td class="num strong">{{$m.Kills}}</td><td class="num">{{$m.Deaths}}</td><td class="num">{{$m.DamageDealt}}</td><td class="num">{{$m.DamageTaken}}</td></tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+      {{end}}
       {{else}}
       <div class="empty-state">
-        <p>No deathmatch rounds yet. They are played in the waiting room before a gather starts.</p>
+        <p>No deathmatch rounds yet. They are played in the waiting room or on the public deathmatch server.</p>
       </div>
       {{end}}
     </section>
@@ -134,7 +190,6 @@
           <p class="eyebrow">Waiting room</p>
           <h2>Super Soldat Mates</h2>
         </div>
-        <a class="text-link" href="/super-soldat-mates">Super Soldat Mates leaderboard</a>
       </div>
       {{if $p.SSF3.Rounds}}
       <div class="metric-grid">

@@ -103,6 +103,23 @@ CREATE TABLE IF NOT EXISTS player_map_stats (
 
 CREATE INDEX IF NOT EXISTS player_map_stats_account ON player_map_stats(account_id);
 
+CREATE TABLE IF NOT EXISTS gather_weapon_stats (
+	match_id      INTEGER NOT NULL,
+	map_number    INTEGER NOT NULL,
+	account_id    INTEGER NOT NULL REFERENCES accounts(id),
+	weapon        TEXT NOT NULL,
+	shots_fired   INTEGER NOT NULL DEFAULT 0,
+	shots_hit     INTEGER NOT NULL DEFAULT 0,
+	damage_dealt  INTEGER NOT NULL DEFAULT 0,
+	kills         INTEGER NOT NULL DEFAULT 0,
+	headshots     INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (match_id, map_number, account_id, weapon),
+	FOREIGN KEY (match_id, map_number) REFERENCES match_maps(match_id, map_number) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS gather_weapon_stats_account ON gather_weapon_stats(account_id);
+CREATE INDEX IF NOT EXISTS gather_weapon_stats_weapon ON gather_weapon_stats(weapon);
+
+
 CREATE TABLE IF NOT EXISTS deathmatch_rounds (
 	id               INTEGER PRIMARY KEY AUTOINCREMENT,
 	map_name         TEXT NOT NULL,
@@ -130,6 +147,21 @@ CREATE TABLE IF NOT EXISTS deathmatch_stats (
 );
 
 CREATE INDEX IF NOT EXISTS deathmatch_stats_account ON deathmatch_stats(account_id);
+
+CREATE TABLE IF NOT EXISTS deathmatch_weapon_stats (
+	round_id      INTEGER NOT NULL REFERENCES deathmatch_rounds(id) ON DELETE CASCADE,
+	account_id    INTEGER NOT NULL REFERENCES accounts(id),
+	weapon        TEXT NOT NULL,
+	shots_fired   INTEGER NOT NULL DEFAULT 0,
+	shots_hit     INTEGER NOT NULL DEFAULT 0,
+	damage_dealt  INTEGER NOT NULL DEFAULT 0,
+	kills         INTEGER NOT NULL DEFAULT 0,
+	headshots     INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (round_id, account_id, weapon)
+);
+CREATE INDEX IF NOT EXISTS deathmatch_weapon_stats_account ON deathmatch_weapon_stats(account_id);
+CREATE INDEX IF NOT EXISTS deathmatch_weapon_stats_weapon ON deathmatch_weapon_stats(weapon);
+
 
 CREATE TABLE IF NOT EXISTS deathmatch_ratings (
 	account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,

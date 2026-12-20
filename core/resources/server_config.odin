@@ -38,6 +38,7 @@ Server_Config :: struct {
 
 Host_Settings :: struct {
 	hostname:           string `jsoncomment:"the game's name, on the scoreboard and in the server browser"`,
+	deathmatch:         bool `jsoncomment:"host a free-for-all deathmatch server instead of capture the flag"`,
 	port:               u16 `jsoncomment:"the UDP port to listen on"`,
 	ip:                 string `jsoncomment:"the address to listen on; empty for every one"`,
 	password:           string `jsoncomment:"the password to join; empty for none"`,
@@ -139,6 +140,7 @@ DEFAULT_SERVER_CONFIG := Server_Config {
 	server = {
 		hostname           = "Soldat Reloaded server",
 		port               = 23073,
+		deathmatch         = false,
 		time_limit         = 15,
 		capture_limit      = 10,
 		respawn_min_wave   = 2,

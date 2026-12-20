@@ -9,6 +9,8 @@
 server: {
   // the game's name, on the scoreboard and in the server browser
   hostname: "Soldat Reloaded server"
+  // host a free-for-all deathmatch server instead of capture the flag
+  deathmatch: false
   // the UDP port to listen on
   port: 23073
   // the address to listen on; empty for every one

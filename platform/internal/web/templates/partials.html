@@ -22,13 +22,10 @@
       <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
       <nav class="site-nav" id="site-nav" aria-label="Main">
         <a href="/tutorial"{{if eq .Path "/tutorial"}} aria-current="page"{{end}}>How to play</a>
-        <a href="/servers"{{if eq .Path "/servers"}} aria-current="page"{{end}}>Servers</a>
         <a href="/leaderboard"{{if eq .Path "/leaderboard"}} aria-current="page"{{end}}>Leaderboard</a>
-        <a href="/super-soldat-mates"{{if or (eq .Path "/ssf3") (eq .Path "/super-soldat-mates")}} aria-current="page"{{end}}>Super Soldat Mates</a>
-        <a href="/clans"{{if or (eq .Path "/clans") (hasPrefix .Path "/clans/")}} aria-current="page"{{end}}>Clans</a>
-        <a href="/factions"{{if eq .Path "/factions"}} aria-current="page"{{end}}>Factions</a>
+        <a href="/stats"{{if eq .Path "/stats"}} aria-current="page"{{end}}>Stats</a>
+        <a href="/clans"{{if or (eq .Path "/clans") (hasPrefix .Path "/clans/")}} aria-current="page"{{end}}>Clans &amp; factions</a>
         <a href="/social"{{if eq .Path "/social"}} aria-current="page"{{end}}>Social</a>
-        <a href="/roadmap"{{if eq .Path "/roadmap"}} aria-current="page"{{end}}>Roadmap</a>
         <a href="/downloads"{{if eq .Path "/downloads"}} aria-current="page"{{end}}>Download</a>
       </nav>
       <div class="account-nav">
@@ -60,14 +57,10 @@
       <div class="footer-links">
         <a href="/tutorial">How to play</a>
         <a href="/leaderboard">Leaderboard</a>
-        <a href="/super-soldat-mates">Super Soldat Mates</a>
-        <a href="/clans">Clans</a>
-        <a href="/factions">Factions</a>
+        <a href="/stats">Stats</a>
+        <a href="/clans">Clans &amp; factions</a>
         <a href="/social">Social</a>
-        <a href="/roadmap">Roadmap</a>
-        <a href="/servers">Servers</a>
         <a href="/downloads">Download</a>
-        <a href="{{.PublicURL}}/v1/servers.txt">Lobby feed</a>
       </div>
       <div class="footer-note">
         <p>Soldat Reloaded is open source under the MIT licence. Map and art credits are in the game's NOTICE files.</p>

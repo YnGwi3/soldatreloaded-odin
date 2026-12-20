@@ -1,0 +1,181 @@
+{{template "header" .}}
+<section class="page-head page-head-small">
+  <div class="wrap">
+    <p class="eyebrow">Across every match</p>
+    <h1>Weapon and map stats</h1>
+    <p class="lede">Weapon and map totals for completed gathers and saved deathmatch rounds, kept separate. Open a <a href="/leaderboard">player profile</a> to see the same breakdown for one player. Only completed gathers and saved deathmatch rounds are counted.</p>
+  </div>
+</section>
+{{$g := .Stats.Gather}}
+{{$d := .Stats.Deathmatch}}
+<section class="section section-tight">
+  <div class="wrap">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">3v3 gather</p>
+        <h2>Gather weapons</h2>
+      </div>
+    </div>
+    {{if $g.Weapons}}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Weapon</th>
+            <th class="num">Kills</th>
+            <th class="num">Damage</th>
+            <th class="num">Shots</th>
+            <th class="num">Hits</th>
+            <th class="num">Accuracy</th>
+            <th class="num">Headshots</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range $w := $g.Weapons}}
+          <tr>
+            <td>{{$w.Weapon}}</td>
+            <td class="num strong">{{$w.Kills}}</td>
+            <td class="num">{{$w.DamageDealt}}</td>
+            <td class="num">{{$w.ShotsFired}}</td>
+            <td class="num">{{$w.ShotsHit}}</td>
+            <td class="num">{{if $w.ShotsFired}}{{pct $w.Accuracy}}{{else}}—{{end}}</td>
+            <td class="num">{{$w.Headshots}} {{if $w.ShotsHit}}({{pct $w.HeadshotRatio}}){{end}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <div class="empty-state"><p>No completed gather weapon records yet.</p></div>
+    {{end}}
+
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">3v3 gather</p>
+        <h2>Gather maps</h2>
+      </div>
+    </div>
+    {{if $g.Maps}}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Map</th>
+            <th class="num">Maps</th>
+            <th class="num">Kills</th>
+            <th class="num">Deaths</th>
+            <th class="num">Assists</th>
+            <th class="num">Damage</th>
+            <th class="num">Taken</th>
+            <th class="num">Caps</th>
+            <th class="num">HS%</th>
+            <th class="num">Acc</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range $m := $g.Maps}}
+          <tr>
+            <td>{{mapLabel $m.Map}}</td>
+            <td class="num">{{$m.Plays}}</td>
+            <td class="num strong">{{$m.Kills}}</td>
+            <td class="num">{{$m.Deaths}}</td>
+            <td class="num">{{$m.Assists}}</td>
+            <td class="num">{{$m.DamageDealt}}</td>
+            <td class="num">{{$m.DamageTaken}}</td>
+            <td class="num">{{$m.Captures}}</td>
+            <td class="num">{{if $m.ShotsHit}}{{pct $m.HeadshotRatio}}{{else}}—{{end}}</td>
+            <td class="num">{{if $m.ShotsFired}}{{pct $m.Accuracy}}{{else}}—{{end}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <div class="empty-state"><p>No completed gather map records yet.</p></div>
+    {{end}}
+  </div>
+</section>
+<section class="section section-tight">
+  <div class="wrap">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">Free-for-all</p>
+        <h2>Deathmatch weapons</h2>
+      </div>
+    </div>
+    {{if $d.Weapons}}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Weapon</th>
+            <th class="num">Kills</th>
+            <th class="num">Damage</th>
+            <th class="num">Shots</th>
+            <th class="num">Hits</th>
+            <th class="num">Accuracy</th>
+            <th class="num">Headshots</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range $w := $d.Weapons}}
+          <tr>
+            <td>{{$w.Weapon}}</td>
+            <td class="num strong">{{$w.Kills}}</td>
+            <td class="num">{{$w.DamageDealt}}</td>
+            <td class="num">{{$w.ShotsFired}}</td>
+            <td class="num">{{$w.ShotsHit}}</td>
+            <td class="num">{{if $w.ShotsFired}}{{pct $w.Accuracy}}{{else}}—{{end}}</td>
+            <td class="num">{{$w.Headshots}} {{if $w.ShotsHit}}({{pct $w.HeadshotRatio}}){{end}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <div class="empty-state"><p>No deathmatch weapon records yet.</p></div>
+    {{end}}
+
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">Free-for-all</p>
+        <h2>Deathmatch maps</h2>
+      </div>
+    </div>
+    {{if $d.Maps}}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Map</th>
+            <th class="num">Rounds</th>
+            <th class="num">Kills</th>
+            <th class="num">Deaths</th>
+            <th class="num">Damage</th>
+            <th class="num">Taken</th>
+            <th class="num">HS%</th>
+            <th class="num">Acc</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range $m := $d.Maps}}
+          <tr>
+            <td>{{mapLabel $m.Map}}</td>
+            <td class="num">{{$m.Plays}}</td>
+            <td class="num strong">{{$m.Kills}}</td>
+            <td class="num">{{$m.Deaths}}</td>
+            <td class="num">{{$m.DamageDealt}}</td>
+            <td class="num">{{$m.DamageTaken}}</td>
+            <td class="num">{{if $m.ShotsHit}}{{pct $m.HeadshotRatio}}{{else}}—{{end}}</td>
+            <td class="num">{{if $m.ShotsFired}}{{pct $m.Accuracy}}{{else}}—{{end}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <div class="empty-state"><p>No deathmatch map records yet.</p></div>
+    {{end}}
+  </div>
+</section>
+{{template "footer" .}}

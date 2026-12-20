@@ -265,11 +265,18 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 		return
 	}
 	account: Gather_Account
+	account_ok := false
+	token := utils.short_string_text(&m.token)
 	if sv.gather.enabled {
-		if !gather_authenticate(sv, utils.short_string_text(&m.token), &account) {
+		if !gather_authenticate(sv, token, &account) {
 			deny(sv, peer, "this is the gather server: sign in to your Soldat Reloaded account first")
 			return
 		}
+		account_ok = true
+	} else if sv.gather.stats_enabled && token != "" && gather_authenticate(sv, token, &account) {
+		account_ok = true
+	}
+	if account_ok {
 		for &other in sv.players {
 			if other.joined && other.account_id == account.id {
 				deny(sv, peer, "this account is already connected")
@@ -316,9 +323,9 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 	}
 	sv.pause_used[slot] = false // a new occupant has its own one pause this round
 	name := m.name if m.name.length != 0 else utils.short_string(net.NAME_LEN, "Player")
-	if sv.gather.enabled {
+	if account_ok {
 		player.account_id = account.id
-		if !reconnecting {
+		if sv.gather.enabled && !reconnecting {
 			player.mmr = account.mmr
 			player.mmr_mu = account.mmr_mu
 			player.mmr_sigma = account.mmr_sigma

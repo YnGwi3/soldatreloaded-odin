@@ -170,9 +170,9 @@ func TestClanAndFactionPages(t *testing.T) {
 		t.Error("/clans template output looks unfinished")
 	}
 	for _, want := range []string{
-		"<title>Clans — Soldat Reloaded</title>",
-		"<h1>Clans</h1>",
-		`<a href="/clans" aria-current="page">Clans</a>`,
+		"<title>Clans &amp; factions — Soldat Reloaded</title>",
+		"<h1>Clans &amp; factions</h1>",
+		`<a href="/clans" aria-current="page">Clans &amp; factions</a>`,
 		`href="/clans/AX"`, `href="/clans/LONE"`, `href="/clans/RS"`,
 		"Axis", "Lone", "Red Star", "Communists", "Fascists",
 		"Members", "Avg MMR", "Gathers", "W–L", "Kills", "Deaths", "K/D", "Captures",
@@ -207,7 +207,7 @@ func TestClanAndFactionPages(t *testing.T) {
 	for _, want := range []string{
 		"<title>[RS] Red Star — Soldat Reloaded</title>",
 		"<h1>[RS] Red Star</h1>",
-		`<a href="/clans" aria-current="page">Clans</a>`,
+		`<a href="/clans" aria-current="page">Clans &amp; factions</a>`,
 		"Communists", "2 current members",
 		`href="/player/Alice"`, `href="/player/Bob"`,
 		"Owner", "Member",
@@ -253,9 +253,9 @@ func TestClanAndFactionPages(t *testing.T) {
 		t.Error("/factions template output looks unfinished")
 	}
 	for _, want := range []string{
-		"<title>Factions — Soldat Reloaded</title>",
-		"<h1>Factions</h1>",
-		`<a href="/factions" aria-current="page">Factions</a>`,
+		"<title>Clans &amp; factions — Soldat Reloaded</title>",
+		"<h1>Clans &amp; factions</h1>",
+		`<a href="/clans" aria-current="page">Clans &amp; factions</a>`,
 		"Communists", "Fascists",
 		">4<", ">2<", ">1150.0<", ">1050.0<",
 		">9<", ">6<", ">3–3<", ">2–2<",
@@ -271,8 +271,13 @@ func TestClanAndFactionPages(t *testing.T) {
 		}
 	}
 	// Communists come first; top members are ordered by MMR with ties by username.
-	if strings.Index(factions, "faction-communists") > strings.Index(factions, "faction-fascists") {
-		t.Error("/factions lists Fascists before Communists")
+	factionsStart := strings.Index(factions, `id="factions"`)
+	if factionsStart < 0 {
+		t.Fatal("/clans has no factions section")
+	}
+	factionsOnly := factions[factionsStart:]
+	if strings.Index(factionsOnly, "faction-communists") > strings.Index(factionsOnly, "faction-fascists") {
+		t.Error("/clans factions section lists Fascists before Communists")
 	}
 	eveAt := strings.Index(factions, `href="/player/Eve"`)
 	aliceAt := strings.Index(factions, `href="/player/Alice"`)
@@ -321,20 +326,19 @@ func TestClanAndFactionPages(t *testing.T) {
 	if got := strings.Count(home, `href="/clans"`); got != 2 {
 		t.Errorf("home page has %d Clans links, want header and footer", got)
 	}
-	if got := strings.Count(home, `href="/factions"`); got != 2 {
-		t.Errorf("home page has %d Factions links, want header and footer", got)
+	if strings.Contains(home, `href="/factions"`) {
+		t.Error("home page still links to the removed Factions tab")
 	}
 	lbAt := strings.Index(home, `href="/leaderboard"`)
 	clansAt := strings.Index(home, `href="/clans"`)
-	factionsAt := strings.Index(home, `href="/factions"`)
 	socialAt := strings.Index(home, `href="/social"`)
-	if !(lbAt >= 0 && lbAt < clansAt && clansAt < factionsAt && factionsAt < socialAt) {
-		t.Errorf("nav order: leaderboard=%d clans=%d factions=%d social=%d", lbAt, clansAt, factionsAt, socialAt)
+	if !(lbAt >= 0 && lbAt < clansAt && clansAt < socialAt) {
+		t.Errorf("nav order: leaderboard=%d clans=%d social=%d", lbAt, clansAt, socialAt)
 	}
 	// The leaderboard and social pages link to the public stats pages too.
 	resp = get(t, guest, base+"/leaderboard")
 	lbPage := body(t, resp)
-	for _, want := range []string{`href="/clans"`, `href="/factions"`, "<h1>Gather leaderboard</h1>"} {
+	for _, want := range []string{`href="/clans"`, "<h1>Leaderboards</h1>"} {
 		if !strings.Contains(lbPage, want) {
 			t.Errorf("/leaderboard missing %q", want)
 		}
@@ -344,7 +348,7 @@ func TestClanAndFactionPages(t *testing.T) {
 	webClient, _ := webRegister(t, ts, "WebUser")
 	resp = get(t, webClient, base+"/social")
 	socialPage := body(t, resp)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(socialPage, `href="/clans"`) || !strings.Contains(socialPage, `href="/factions"`) {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(socialPage, `href="/clans"`) || !strings.Contains(socialPage, `href="/clans#factions"`) {
 		t.Errorf("social page links to Clans/Factions: %d", resp.StatusCode)
 	}
 

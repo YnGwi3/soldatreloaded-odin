@@ -55,7 +55,7 @@ standard and alternate key/mouse bindings, and starts **offline PRACTICE** again
 simple AI bots on a random map (continuous, no queue/rating). Online there are six roster
 slots, weapon drops every 343 ticks (about 5.7 seconds, 1.75× the old rate; including AK-74, Ruger 77, Barrett and Desert Eagles),
 Berserk/Predator kits every 30
-seconds, a 0.5s/2s-cooldown shield, and a separate free-for-all TrueSkill ladder at `/ssf3`
+seconds, a 0.5s/2s-cooldown shield, and a separate free-for-all TrueSkill ladder on the website leaderboard
 using the same ladder mechanic as deathmatch. The full
 current reference is in the **Super Soldat Mates** section below; release notes below it
 are history.
@@ -426,13 +426,26 @@ list, and `/api/me` and player profiles include a `deathmatch` career block with
 MMR, rounds, wins, win rate and headshot rate. The DM map pool lives under
 `assets/data/maps` and is separate from the 15-map gather pool.
 
+### Public deathmatch server
+
+The deployment's public server runs a 10-minute free-for-all deathmatch on
+**Arena, Arena2, Arena3, Rok and Jungle** (`-deathmatch -time:10
+-maps:Arena,Arena2,Arena3,Rok,Jungle`). Guests can join; with `-stats
+-gather-db:<path>` a signed-in player's token identifies their account and the round is
+saved in the same `deathmatch_rounds`, `deathmatch_stats` and `deathmatch_ratings` tables
+as the waiting-room deathmatch. Only registered participants are recorded in
+`deathmatch_stats` and `deathmatch_weapon_stats`; a round with no registered players
+writes nothing. A registered player who joins mid-round is recorded from that point.
+Weapon rows are written for every weapon with a shot, hit, damage or kill during the
+map/round in `gather_weapon_stats` and `deathmatch_weapon_stats`.
+
 ### Super Soldat Mates: waiting-room fighting minigame
 
-**Super Soldat Mates** (SSF3 in the code, wire and `/ssf3` URL) is the waiting room's
+**Super Soldat Mates** (SSF3 in the code and wire) is the waiting room's
 free-for-all fighting mini-game for signed-in players, and the main menu's offline
 practice mode. The name is **Super Soldat Mates**; `SSF3` remains the internal identifier
 in source, wire messages and API/DB names. The website exposes the separate rating at
-`/ssf3` (also reachable as `/super-soldat-mates`).
+its leaderboard is on the website's `/leaderboard` page (the old `/ssf3` and `/super-soldat-mates` URLs redirect there).
 
 **Format and stage.** Up to **six fighters** share one round on one of six real Soldat
 maps, chosen at random: **Peach's Castle**, **Sector Z**, **Dream Land**, **Hyrule
@@ -538,7 +551,7 @@ and all the same weapons, kits, ragdolls, sounds and rules above; no server, acc
 queue or rating. Practice is continuous: a stock loss respawns after 5 seconds, and a
 fighter who loses all stocks starts another three. **BACK TO MENU** or Escape leaves.
 
-**Rating and website.** `/ssf3` (alias `/super-soldat-mates`) ranks accounts by
+**Rating and website.** `/leaderboard` ranks Super Soldat Mates accounts by
 Super Soldat Mates TrueSkill MMR, then wins, then kills, then fewer deaths, then username —
 the same ordering and columns as the deathmatch ladder; only accounts with at least one
 finished match appear. `GET /api/ssf3` returns the same ladder; player pages and
@@ -694,7 +707,7 @@ The public stats pages use the same social data:
   lost appearances (a draw is an appearance, not a win or loss); kills, deaths and
   captures sum members' completed map stats; average MMR is over current members; a
   player who leaves takes their record with them.
-- **Factions** — `/factions` compares Communists and Fascists: members, clans,
+- **Factions** — `/clans#factions` compares Communists and Fascists: members, clans,
   average MMR, gather appearances, W–L, kills, deaths, K/D and captures, plus each
   faction's clans and top members. Both factions are always shown.
 
@@ -807,10 +820,14 @@ with `CREATE TABLE IF NOT EXISTS` so it can also start alone. Keep the two in st
 - `match_maps` — each map played, who picked it, caps, winner and duration.
 - `player_map_stats` — one row per player per map, including kills, deaths, assists and
   the other per-map counters.
-- `deathmatch_rounds` — one row per waiting-room deathmatch map, with its map, start/end,
-  duration and why it ended.
+- `gather_weapon_stats` — one row per player, gather map and weapon: shots fired/hit,
+  effective damage, kills and headshot hits.
+- `deathmatch_rounds` — one row per waiting-room or public deathmatch map, with its map,
+  start/end, duration and why it ended.
 - `deathmatch_stats` — one row per player per deathmatch round, with kills, deaths,
   `won`, damage, headshot hits and shots.
+- `deathmatch_weapon_stats` — one row per player, deathmatch round and weapon: shots
+  fired/hit, effective damage, kills and headshot hits.
 - `deathmatch_ratings` — the separate free-for-all TrueSkill MMR (`mmr`, `mu`, `sigma`,
   update time) for accounts that have played a rated deathmatch round.
 - `ssf3_ratings` — one row per account that has played Super Soldat Mates: free-for-all
@@ -854,6 +871,21 @@ cd platform && go run ./cmd/platform   # DATABASE_PATH, LISTEN_ADDR, PUBLIC_URL 
 cd assets
 ../build/soldatreloaded-server -gather -gather-db:../build/gather.db -port:23074
 ```
+
+The public server is the same binary without `-gather`:
+
+```bash
+../build/soldatreloaded-server -public -stats -gather-db:../build/gather.db \
+  -deathmatch -time:10 -maps:Arena,Arena2,Arena3,Rok,Jungle -port:23075
+```
+
+`-stats` opens the shared account database but not the gather queue: signed-in players
+are identified by their session token, guests may still join, and registered players'
+deathmatch rounds are saved. The public server's config defaults remain capture-the-flag unless the flags or
+`server.config.mjson` say otherwise. The site's overall `/stats` page and `/api/stats`
+sum these rows for gathers and deathmatch separately, and player profiles carry the
+same map and weapon breakdowns; historical rounds before these tables existed have no
+weapon rows.
 
 The client's Gather page defaults to `https://soldat.c0ns.gripe` for accounts and
 `soldat.c0ns.gripe:23074` for the server; both addresses are editable on that page for
@@ -993,9 +1025,8 @@ the website's tutorial for the full default key list.
 | `platform/internal/web/settings.go` | profile settings and avatar serving |
 | `platform/internal/web/social.go` | social page actions (clans and friends) |
 | `platform/internal/web/chat.go` | `/api/social/chat` |
-| `platform/internal/web/clans.go` | `/clans`, `/clans/{tag}` and `/factions` pages |
-| `platform/internal/web/ssf3_test.go` | Super Soldat Mates API, `/super-soldat-mates` (and `/ssf3`) page and profile tests |
-| `platform/internal/web/templates/ssf3.html` | the Super Soldat Mates leaderboard and rules page (`/super-soldat-mates`, also `/ssf3`) |
+| `platform/internal/web/clans.go` | `/clans`, `/clans/{tag}` and the merged clans and factions page (`/factions` redirects) |
+| `platform/internal/web/ssf3_test.go` | Super Soldat Mates API, leaderboard section and profile tests |
 | `apps/server/gather.odin` | gather queue and party orchestration, team balancing, votes, map picker inputs, 10-second map-start hold, effective-damage stats (no overkill) and rope tuning, Bo3/decider, assists, MVP, honour, stats, MMR, database writes, idle deathmatch (including Ash) |
 | `apps/server/party.odin` | friend and clan parties, invites, candidates, the public queue and the clan 3v3 |
 | `apps/server/voice.odin` | voice relay and channel rules (`voice_team_only`, `voice_allowed`) |

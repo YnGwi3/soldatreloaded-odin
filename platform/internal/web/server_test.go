@@ -69,12 +69,10 @@ func TestPagesRender(t *testing.T) {
 	}{
 		{"/", "Fast hands. Smart routes."},
 		{"/tutorial", "How to play Soldat Reloaded gathers"},
-		{"/leaderboard", "Gather leaderboard"},
-		{"/leaderboard", "Deathmatch ranking"},
-		{"/roadmap", "Roadmap"},
-		{"/ssf3", "SSF3"},
+		{"/leaderboard", "Leaderboards"},
+		{"/leaderboard", "Deathmatch"},
+		{"/stats", "Weapon and map stats"},
 		{"/downloads", "https://github.com/example/soldat/releases/latest/download/soldatreloaded-linux.zip"},
-		{"/servers", "Public servers"},
 		{"/login", "Sign in to your account"},
 		{"/register", "Create your account"},
 	}
@@ -426,7 +424,7 @@ func TestLeaderboardAndPlayerShowDeathmatch(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("empty leaderboard: %d", resp.StatusCode)
 	}
-	for _, want := range []string{"Gather leaderboard", "Deathmatch ranking", "No deathmatch rounds yet."} {
+	for _, want := range []string{"Leaderboards", "Deathmatch", "No deathmatch rounds yet."} {
 		if !strings.Contains(empty, want) {
 			t.Errorf("empty leaderboard missing %q", want)
 		}
@@ -442,7 +440,7 @@ func TestLeaderboardAndPlayerShowDeathmatch(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("leaderboard: %d", resp.StatusCode)
 	}
-	for _, want := range []string{"Gather leaderboard", "Deathmatch ranking", "Alice", "Bob", "2.40"} {
+	for _, want := range []string{"Leaderboards", "Deathmatch", "Alice", "Bob", "2.40"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("leaderboard missing %q", want)
 		}
@@ -451,7 +449,7 @@ func TestLeaderboardAndPlayerShowDeathmatch(t *testing.T) {
 		t.Error("leaderboard still shows the empty deathmatch state")
 	}
 	// The deathmatch ranking sits below the gather ladder, ordered by kills.
-	dm := text[strings.Index(text, "Deathmatch ranking"):]
+	dm := text[strings.Index(text, "Deathmatch"):]
 	if !strings.Contains(dm, ">12<") || !strings.Contains(dm, ">4<") {
 		t.Error("deathmatch ranking is missing kills")
 	}
@@ -608,15 +606,13 @@ func TestHonourScoreOnLeaderboardProfileAndAPI(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("leaderboard page: %d", resp.StatusCode)
 	}
-	dmAt := strings.Index(text, "Deathmatch ranking")
+	dmAt := strings.Index(text, "Deathmatch")
 	if dmAt < 0 {
 		t.Fatal("leaderboard page lost the deathmatch ranking")
 	}
 	gather := text[:dmAt]
 	for _, want := range []string{
 		`<th class="num">Honour</th>`,
-		"honours received",
-		"dishonours received",
 		`<td class="num">2</td>`,
 		`<td class="num">-2</td>`,
 	} {
@@ -659,172 +655,6 @@ func TestHonourScoreOnLeaderboardProfileAndAPI(t *testing.T) {
 		if !strings.Contains(bobText, want) {
 			t.Errorf("Bob page missing %q", want)
 		}
-	}
-}
-
-func TestRoadmapPageContentAndNav(t *testing.T) {
-	ts, _, _ := newTestServer(t)
-	client := ts.Client()
-
-	// Every page has the Roadmap link in the header navigation and the footer.
-	resp := get(t, client, ts.URL+"/")
-	home := body(t, resp)
-	if got := strings.Count(home, `href="/roadmap"`); got != 2 {
-		t.Errorf("home page has %d Roadmap links, want nav and footer", got)
-	}
-
-	resp = get(t, client, ts.URL+"/roadmap")
-	text := body(t, resp)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("roadmap status: %d", resp.StatusCode)
-	}
-	if strings.Contains(text, "{{") || strings.Contains(text, "%!") {
-		t.Fatal("roadmap page has unfinished template output")
-	}
-	for _, want := range []string{
-		"<title>Roadmap — Soldat Reloaded</title>",
-		`<a href="/roadmap" aria-current="page">Roadmap</a>`,
-		"<h1>Roadmap</h1>",
-	} {
-		if !strings.Contains(text, want) {
-			t.Errorf("roadmap page missing %q", want)
-		}
-	}
-	// Groups appear in priority order.
-	last := -1
-	for _, marker := range []string{`id="next"`, `id="shipped"`, `id="planned"`, `id="needs-insights"`, `id="last"`} {
-		at := strings.Index(text, marker)
-		if at < 0 {
-			t.Fatalf("roadmap missing group %s", marker)
-		}
-		if at < last {
-			t.Fatalf("roadmap group %s is out of order", marker)
-		}
-		last = at
-	}
-	// Every requested item is present, with its status and player-facing details.
-	for _, want := range []string{
-		"Run mode in the waiting room", "Climb mode in the waiting room",
-		"Playable alone", "last priority", "needs design insights", "leaderboard",
-		"Factions, clans and friends", "Communists", "Fascists", "in-game chat",
-		"Clan gather 3v3", "CLAN GATHER", "clan-vs-clan",
-		"Friend parties in the public gather", "public gather", "at most two friend parties",
-		"JOIN FRIEND QUEUE", "JOIN CLAN QUEUE", "JOIN PUBLIC GATHER",
-		"JOIN PUBLIC GATHER sits first/top", "waiting-room mini-games",
-		"effective damage", "no overkill", "M79/LAW still one-shot a 150-health soldier", "weapon damage is unchanged",
-		"numbered maps", "1–9/0 hotkeys", "10-second map-start countdown", "MAP STARTS IN N",
-		"top-centre gather score box",
-		"Profile customization", "picture", "hobbies", "gender", "LGBTQIA+ friendly",
-		"Player pause commands", "!p", "!up", "Only the pauser can unpause",
-		"auto-unpauses after 45 seconds", "45-second auto-unpause in v0.39.0", "map-start countdown",
-		"Admin panel", "soldat.c0ns.gripe/adminpanel", "ban players", "administer accounts",
-		"Rope and shuriken in gathers", "Boots: Rope", "shuriken remains allowed in gathers", "Next",
-		"New weapons", "homing missile", "land mines", "community-driven weapons",
-		"Pet mode in the gather queue", "choose a pet", "build it a house", "pet it", "food", "Other players",
-		"Dragonflies mode", "ctf_run", "gostek rides above",
-		"Super Soldat Mates", "up to six fighters", "three stocks", "1:30", "six real Soldat maps",
-		"Peach's Castle", "Sector Z", "Dream Land", "Hyrule Castle", "Planet Zebes", "Saffron City", "native-size gosteks",
-		"weapon drops about every 5.7 seconds", "0.5s/2s shield", "Soldat ragdoll deaths", "gore",
-		"offline practice against 1–3 bots", "Jedi/Sith Lightsaber", "leaderboard",
-		"In-game Social page", "Clan and faction stats", "/clans", "/factions",
-		"In-game voice chat", "lobby", "waiting room", "deathmatch", "team games", "only your teammates",
-		"Push-to-talk", "+voice", "<code>n</code> by default",
-		"Live in v0.37.0", "v0.39.0", "v0.39.1",
-		"Honour system", "post-gather honour and dishonour", "separate honour score", "Shipped",
-		"Post-gather stats screen", "team and player stats",
-		"MVP selection", "formula", "Live in v0.35.0",
-	} {
-		if !strings.Contains(text, want) {
-			t.Errorf("roadmap missing %q", want)
-		}
-	}
-	// The waiting-room solo modes sit in the needs-insights group.
-	insights := text[strings.Index(text, `id="needs-insights"`):strings.Index(text, `id="last"`)]
-	for _, want := range []string{"Run mode in the waiting room", "Climb mode in the waiting room", "Playable alone · last priority."} {
-		if !strings.Contains(insights, want) {
-			t.Errorf("needs-insights group missing %q", want)
-		}
-	}
-	// Nothing is queued in Next right now; the shipped work follows.
-	next := text[strings.Index(text, `id="next"`):strings.Index(text, `id="shipped"`)]
-	if !strings.Contains(next, "Nothing new is queued") || strings.Contains(next, "roadmap-card") {
-		t.Error("Next group should be empty and say nothing is queued")
-	}
-	shipped := text[strings.Index(text, `id="shipped"`):strings.Index(text, `id="planned"`)]
-	for _, want := range []string{
-		"Honour system", "Post-gather stats screen", "MVP selection",
-		"Factions, clans and friends", "Clan gather 3v3", "Friend parties in the public gather",
-		"JOIN FRIEND QUEUE", "JOIN CLAN QUEUE", "JOIN PUBLIC GATHER",
-		"JOIN PUBLIC GATHER sits first/top", "waiting-room mini-games",
-		"effective damage", "no overkill", "M79/LAW still one-shot a 150-health soldier", "weapon damage is unchanged",
-		"numbered maps", "1–9/0 hotkeys", "10-second map-start countdown", "MAP STARTS IN N",
-		"top-centre gather score box",
-		"Profile customization", "Player pause commands", "In-game Social page", "Clan and faction stats",
-		"auto-unpauses after 45 seconds", "45-second auto-unpause in v0.39.0", "map-start countdown",
-		"In-game voice chat", "Push-to-talk", "+voice", "only your teammates",
-		"Super Soldat Mates", "up to six fighters", "three stocks", "1:30", "six real Soldat maps",
-		"Peach's Castle", "Sector Z", "Dream Land", "Hyrule Castle", "Planet Zebes", "Saffron City", "native-size gosteks",
-		"weapon drops about every 5.7 seconds", "0.5s/2s shield", "Soldat ragdoll deaths", "gore",
-		"offline practice against 1–3 bots", "Jedi/Sith Lightsaber", "leaderboard",
-		"Rope and shuriken in gathers", "Boots: Rope", "shuriken remains allowed in gathers",
-		"Live in v0.37.0", "v0.39.0", "v0.39.1",
-	} {
-		if !strings.Contains(shipped, want) {
-			t.Errorf("shipped group missing %q", want)
-		}
-	}
-	// The remaining requested features sit in Planned with their own badges.
-	planned := text[strings.Index(text, `id="planned"`):strings.Index(text, `id="needs-insights"`)]
-	for _, want := range []string{
-		"Admin panel", "New weapons",
-	} {
-		if !strings.Contains(planned, want) {
-			t.Errorf("planned group missing %q", want)
-		}
-	}
-	// Voice chat and SSF3 have shipped; they no longer sit in Planned or Last.
-	for _, moved := range []string{"In-game voice chat", "Street Fighter 3 mode"} {
-		if strings.Contains(planned, moved) {
-			t.Errorf("planned group still lists shipped item %q", moved)
-		}
-	}
-	lastGroup := text[strings.Index(text, `id="last"`):]
-	for _, want := range []string{"Pet mode in the gather queue", "Dragonflies mode", "ctf_run", "gostek rides above", "One of the last additions.", "Last on the roadmap."} {
-		if !strings.Contains(lastGroup, want) {
-			t.Errorf("last group missing %q", want)
-		}
-	}
-	for _, moved := range []string{"Street Fighter 3 mode", "In-game voice chat"} {
-		if strings.Contains(lastGroup, moved) {
-			t.Errorf("last group still lists shipped item %q", moved)
-		}
-	}
-	for _, stale := range []string{
-		"v0.36.0 clients must update", "FIND GATHER", "FIND PUBLIC GATHER",
-		"PLAY WITH FRIENDS", "QUEUE PANEL", "HIDE QUEUE", "First to add", "enabled in gathers",
-		"capped at 50 damage", "50-damage cap", "no longer one-shot", "three capped hits",
-		"uncapped", "150 HP cap",
-		"zoomed-in centre of the current real Soldat map", "2.2×", "zoomed real-map centre",
-		"Ash joins the deathmatch pool", "Wire 23: v0.37.x clients must update",
-		"Leave SSF3 is a forfeit during a fight",
-		"Soldat movement without jet", "momentum running", "cannonballs/inverse cannonballs",
-		"Ash-centre real-map playfield", "ash_center.png", "ctf_Ash.polywonks",
-		"render_ssf3_ash.py", "1600×1200", "ground at about 79%", "always Ash centre",
-		"WASD motions + mouse buttons trigger the specials", "RMB heavy", "Mouse4 block",
-		"LMB light/primary + J", "Wire 24: v0.39.1 and older clients must update",
-		"Wire 24", "v0.39.1 and older clients",
-	} {
-		if strings.Contains(text, stale) {
-			t.Errorf("roadmap still contains stale text %q", stale)
-		}
-	}
-	for _, badge := range []string{"status-shipped", "status-planned", "status-insights", "status-last"} {
-		if !strings.Contains(text, badge) {
-			t.Errorf("roadmap has no %s badge", badge)
-		}
-	}
-	if strings.Contains(text, "status-next") {
-		t.Error("roadmap still has a Next item badge")
 	}
 }
 
@@ -949,6 +779,40 @@ func TestTutorialSSF3Content(t *testing.T) {
 	} {
 		if strings.Contains(text, stale) {
 			t.Errorf("tutorial still contains stale text %q", stale)
+		}
+	}
+}
+
+func TestRemovedTabsRedirectAndLeaderboardsInline(t *testing.T) {
+	ts, _, _ := newTestServer(t)
+	client := ts.Client()
+	resp := get(t, client, ts.URL+"/")
+	home := body(t, resp)
+	for _, removed := range []string{`href="/roadmap"`, `href="/servers"`, `href="/factions"`, `href="/ssf3"`, `href="/super-soldat-mates"`} {
+		if strings.Contains(home, removed) {
+			t.Errorf("home page still has removed tab link %q", removed)
+		}
+	}
+	for path, want := range map[string]string{
+		"/roadmap":            "/",
+		"/servers":            "/tutorial",
+		"/factions":           "/clans",
+		"/ssf3":               "/leaderboard",
+		"/super-soldat-mates": "/leaderboard",
+	} {
+		resp := get(t, client, ts.URL+path)
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("%s redirect led to status %d", path, resp.StatusCode)
+		}
+		if resp.Request == nil || resp.Request.URL.Path != want {
+			t.Errorf("%s redirected to %v, want %s", path, resp.Request.URL, want)
+		}
+	}
+	resp = get(t, client, ts.URL+"/leaderboard")
+	lb := body(t, resp)
+	for _, want := range []string{"<h1>Leaderboards</h1>", "<h2>Gather</h2>", "<h2>Deathmatch</h2>", "<h2>Super Soldat Mates</h2>"} {
+		if !strings.Contains(lb, want) {
+			t.Errorf("leaderboard missing %q", want)
 		}
 	}
 }

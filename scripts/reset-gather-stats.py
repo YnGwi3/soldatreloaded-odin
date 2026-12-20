@@ -20,9 +20,11 @@ WHAT IS RESET
     match_players         all rows
     match_maps            all rows
     player_map_stats      all rows
+    gather_weapon_stats   all rows
     gather_honours        all rows (so honour/dishonour totals read 0 again)
     deathmatch_rounds     all rows
     deathmatch_stats      all rows
+    deathmatch_weapon_stats all rows
     deathmatch_ratings    all rows (the separate free-for-all TrueSkill rating resets)
     ssf3_ratings          all rows (the mini-game rating returns to its 1000 default)
     ssf3_matches          all rows
@@ -108,11 +110,13 @@ DEFAULT_MMR = 1000
 # Gather and competitive history and ratings, cleared children-first so the deletes also
 # hold with foreign_keys ON and ON DELETE CASCADE in the schema.
 RESET_TABLES = (
+    "gather_weapon_stats",
     "player_map_stats",
     "match_maps",
     "match_players",
     "gather_honours",
     "matches",
+    "deathmatch_weapon_stats",
     "deathmatch_stats",
     "deathmatch_rounds",
     "deathmatch_ratings",

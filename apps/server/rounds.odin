@@ -47,9 +47,11 @@ round_change :: proc(sv: ^Server) -> bool {
 	}
 	if game.round_over(round) {
 		if sv.hooks.round_ending != nil do sv.hooks.round_ending(sv.hooks.user, sv.end_why)
+		if !public_dm_round_finished(sv) do log.error("public stats: the deathmatch round couldn't be saved")
 		sv.end_why = ""
 		if !next_round(sv) do return false
 		if sv.hooks.round_started != nil do sv.hooks.round_started(sv.hooks.user)
+		public_dm_round_started(sv)
 	}
 	return true
 }

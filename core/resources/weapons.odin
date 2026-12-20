@@ -98,6 +98,34 @@ WEAPON_INI_SECTIONS := [Weapon]string {
 	.Lightsaber    = "Lightsaber",
 }
 
+// Stable display names for per-weapon statistics in the shared database and website.
+@(rodata)
+WEAPON_STAT_NAMES := [Weapon]string {
+	.Punch         = "Punch",
+	.Desert_Eagles = "Desert Eagles",
+	.MP5           = "MP5",
+	.AK74          = "AK-74",
+	.Steyr_AUG     = "Steyr AUG",
+	.Spas12        = "Spas-12",
+	.Ruger77       = "Ruger 77",
+	.M79           = "M79",
+	.Barrett       = "Barrett",
+	.Minimi        = "Minimi",
+	.Minigun       = "Minigun",
+	.USSOCOM       = "USSOCOM",
+	.Knife         = "Knife",
+	.Chainsaw      = "Chainsaw",
+	.LAW           = "LAW",
+	.Shuriken      = "Shuriken",
+	.Frag_Grenade  = "Grenade",
+	.Thrown_Knife  = "Thrown Knife",
+	.Lightsaber    = "Lightsaber",
+}
+
+weapon_stat_name :: proc(weapon: Weapon) -> string {
+	return WEAPON_STAT_NAMES[weapon]
+}
+
 // Soldat's key for each of Weapon_Stats' fields, in their order.
 @(rodata)
 WEAPON_INI_KEYS := [?]string {

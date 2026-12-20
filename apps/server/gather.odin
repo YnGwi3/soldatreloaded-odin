@@ -95,6 +95,16 @@ Gather_Map_Stats :: struct {
 	shots_hit:    i64,
 }
 
+// Per-weapon stats for one player in the current map/round. The weapon name stored in
+// the database is WEAPON_STAT_NAMES, so the website can group by it directly.
+Weapon_Use_Stats :: struct {
+	shots_fired:  i64,
+	shots_hit:    i64,
+	damage_dealt: f64,
+	kills:        i64,
+	headshots:    i64,
+}
+
 // One account's deathmatch waiting-room stats for the map being played. Kept by account
 // rather than by slot, so a player who leaves or is replaced still gets the round's
 // numbers saved.
@@ -108,10 +118,12 @@ Gather_DM_Player :: struct {
 	headshots:    i64,
 	shots_fired:  i64,
 	shots_hit:    i64,
+	weapons:      [res.Weapon]Weapon_Use_Stats,
 }
 
 Gather :: struct {
 	enabled:        bool,
+	stats_enabled:  bool, // public server account/stats DB, without the gather queue
 	db:             Gather_DB,
 	social_last_id: i64, // last social_messages id delivered; starts at the max id when the DB opens
 	phase:          net.Gather_Phase,
@@ -172,6 +184,7 @@ Gather :: struct {
 	deadline:       u32,
 	decider_index:  int,
 	stats:          [MAX_PLAYERS]Gather_Map_Stats,
+	weapon_stats:   [MAX_PLAYERS][res.Weapon]Weapon_Use_Stats,
 	// Per victim (first index), per attacker (second): the attacker's last damage to the
 	// victim in this map, packed as (tick << 32) | sequence so later rulings in the same
 	// tick count as more recent; 0 for none. Cleared on the victim's death.
@@ -312,17 +325,37 @@ gather_choose_map_pool :: proc(g: ^Gather) -> bool {
 
 gather_destroy :: proc(sv: ^Server) {
 	g := &sv.gather
-	if !g.enabled do return
-	if g.active && g.db.conn != nil {
-		if g.phase == .Vote || g.phase == .Playing || g.phase == .Between {
-			gather_db_set_aborted(g, "server stopped")
+	if !g.enabled && !g.stats_enabled do return
+	if g.enabled {
+		if g.active && g.db.conn != nil {
+			if g.phase == .Vote || g.phase == .Playing || g.phase == .Between {
+				gather_db_set_aborted(g, "server stopped")
+			}
 		}
+		if !g.active && g.phase == .Idle && g.dm_player_count > 0 && !g.dm_recorded && g.db.conn != nil {
+			if !gather_dm_finalize(sv, "server") do log.error("gather: the deathmatch waiting-room map couldn't be saved on shutdown")
+		}
+	} else if g.stats_enabled && g.dm_player_count > 0 && !g.dm_recorded && g.db.conn != nil {
+		if !gather_dm_finalize(sv, "server") do log.error("public stats: the deathmatch round couldn't be saved on shutdown")
 	}
-	if !g.active && g.phase == .Idle && g.dm_player_count > 0 && !g.dm_recorded && g.db.conn != nil {
-		if !gather_dm_finalize(sv, "server") do log.error("gather: the deathmatch waiting-room map couldn't be saved on shutdown")
-	}
-	gather_db_close(&g.db)
+	if g.db.conn != nil do gather_db_close(&g.db)
 	g.enabled = false
+	g.stats_enabled = false
+}
+
+// A public deathmatch server's account/stats database, without the gather queue.
+gather_stats_init :: proc(sv: ^Server) -> bool {
+	g := &sv.gather
+	path := sv.options.gather_db
+	if path == "" do path = "gather.db"
+	db, ok := gather_db_open(path)
+	if !ok do return false
+	g.db = db
+	g.stats_enabled = true
+	g.last_second = -1
+	g.rng = {(u64(time.now()._nsec) ~ 0x9E3779B97F4A7C15) | 1}
+	log.infof("public stats: account database %s", g.db.path)
+	return true
 }
 
 // The account a session token names, if any. Used by the Hello check.
@@ -942,6 +975,7 @@ gather_begin_map :: proc(sv: ^Server, pool_index, map_number: int, pick_team: ne
 	g.ffr_votes = {}
 	g.vote_candidates = 0
 	g.stats = {}
+	g.weapon_stats = {}
 	g.recent_damage = {}
 	g.damage_seq = 0
 	g.map_started = sv.ticks
@@ -1028,7 +1062,9 @@ gather_dm_participant :: proc(sv: ^Server, slot: game.Soldier_Id) -> ^Gather_DM_
 	g := &sv.gather
 	if int(slot) >= MAX_PLAYERS do return nil
 	player := &sv.players[slot]
-	if !player.joined || !player.dm_joined || player.account_id == 0 do return nil
+	if !player.joined || player.account_id == 0 do return nil
+	if sv.gather.enabled && !player.dm_joined do return nil
+	if !sv.gather.enabled && !sv.gather.stats_enabled do return nil
 	for i in 0 ..< g.dm_player_count {
 		if g.dm_players[i].account_id == player.account_id do return &g.dm_players[i]
 	}
@@ -1041,7 +1077,12 @@ gather_dm_begin_round :: proc(sv: ^Server) {
 	g.dm_players = {}
 	g.dm_player_count = 0
 	for &player in sv.players {
-		if !player.joined || !player.dm_joined do continue
+		if !player.joined do continue
+		if sv.gather.enabled {
+			if !player.dm_joined do continue
+		} else if !sv.gather.stats_enabled || player.account_id == 0 {
+			continue
+		}
 		if g.dm_player_count >= len(g.dm_players) do break
 		g.dm_players[g.dm_player_count] = {account_id = player.account_id, name = player.name}
 		g.dm_player_count += 1
@@ -1206,6 +1247,7 @@ gather_reset_idle :: proc(sv: ^Server) {
 	g.vote_team = .None
 	g.final_winner = .None
 	g.stats = {}
+	g.weapon_stats = {}
 	g.recent_damage = {}
 	g.damage_seq = 0
 	g.series_accounts = {}
@@ -1492,7 +1534,10 @@ gather_stat_damage :: proc(amount, health_before: f32) -> f32 {
 
 gather_observe_tick :: proc(sv: ^Server) {
 	g := &sv.gather
-	if !g.enabled do return
+	if !g.enabled {
+		if g.stats_enabled do public_dm_observe_tick(sv)
+		return
+	}
 	if !g.active {
 		if g.phase == .Idle do gather_dm_observe_tick(sv)
 		return
@@ -1503,7 +1548,10 @@ gather_observe_tick :: proc(sv: ^Server) {
 		#partial switch e in event {
 		case game.Fired:
 			if !gather_shot_weapon(e.weapon) do continue
-			if gather_slot_in_match(sv, e.soldier) do g.stats[e.soldier].shots_fired += 1
+			if gather_slot_in_match(sv, e.soldier) {
+				g.stats[e.soldier].shots_fired += 1
+				g.weapon_stats[e.soldier][e.weapon].shots_fired += 1
+			}
 		case game.Flag_Drop:
 			if gather_slot_in_match(sv, e.soldier) do g.stats[e.soldier].drops += 1
 		}
@@ -1517,7 +1565,12 @@ gather_observe_tick :: proc(sv: ^Server) {
 			g.stats[r.attacker].damage_dealt += f64(counted)
 			g.stats[r.target].damage_taken += f64(counted)
 			g.stats[r.attacker].shots_hit += 1
-			if r.part == GATHER_HEAD_PART do g.stats[r.attacker].headshots += 1
+			g.weapon_stats[r.attacker][r.weapon].damage_dealt += f64(counted)
+			g.weapon_stats[r.attacker][r.weapon].shots_hit += 1
+			if r.part == GATHER_HEAD_PART {
+				g.stats[r.attacker].headshots += 1
+				g.weapon_stats[r.attacker][r.weapon].headshots += 1
+			}
 			gather_assist_damage(sv, r.attacker, r.target)
 		case game.Kill:
 			if !gather_slot_in_match(sv, r.target) do continue
@@ -1525,6 +1578,7 @@ gather_observe_tick :: proc(sv: ^Server) {
 			killer_valid := false
 			if r.killer != r.target && gather_slot_in_match(sv, r.killer) {
 				g.stats[r.killer].kills += 1
+				g.weapon_stats[r.killer][r.weapon].kills += 1
 				killer_valid = true
 			}
 			if killer_valid do gather_assist_kill(sv, r.killer, r.target)
@@ -1589,6 +1643,35 @@ gather_assist_kill :: proc(sv: ^Server, killer, target: game.Soldier_Id) {
 	if best_stamp != 0 do g.stats[best].assists += 1
 }
 
+// A public deathmatch server records every joined registered player, not an opt-in
+// waiting-room deathmatch. These wrappers reuse the same per-account stats and tables.
+@(private = "file")
+public_dm_mode :: proc(sv: ^Server) -> bool {
+	return !sv.gather.enabled && sv.gather.stats_enabled && sv.settings.mode == .Deathmatch
+}
+
+public_dm_round_started :: proc(sv: ^Server) {
+	if !public_dm_mode(sv) do return
+	gather_dm_begin_round(sv)
+}
+
+public_dm_round_finished :: proc(sv: ^Server) -> bool {
+	if !public_dm_mode(sv) do return true
+	return gather_dm_finalize(sv, "time")
+}
+
+@(private = "file")
+public_dm_observe_tick :: proc(sv: ^Server) {
+	g := &sv.gather
+	if !public_dm_mode(sv) do return
+	for &player in sv.players {
+		if !player.joined || player.bot || player.account_id == 0 do continue
+		gather_dm_add_player(g, &player)
+	}
+	if g.dm_player_count == 0 do return
+	gather_dm_observe_tick(sv)
+}
+
 // Read the tick's events and rulings into the waiting-room deathmatch's per-account
 // stats. Kills and deaths are by account; damage and shots use the same rules as gathers.
 @(private = "file")
@@ -1600,7 +1683,10 @@ gather_dm_observe_tick :: proc(sv: ^Server) {
 		#partial switch e in event {
 		case game.Fired:
 			if !gather_shot_weapon(e.weapon) do continue
-			if p := gather_dm_participant(sv, e.soldier); p != nil do p.shots_fired += 1
+			if p := gather_dm_participant(sv, e.soldier); p != nil {
+				p.shots_fired += 1
+				p.weapons[e.weapon].shots_fired += 1
+			}
 		}
 	}
 	for ruling in sa.slice(&out.rulings) {
@@ -1614,7 +1700,12 @@ gather_dm_observe_tick :: proc(sv: ^Server) {
 			attacker.damage_dealt += f64(counted)
 			target.damage_taken += f64(counted)
 			attacker.shots_hit += 1
-			if r.part == GATHER_HEAD_PART do attacker.headshots += 1
+			attacker.weapons[r.weapon].damage_dealt += f64(counted)
+			attacker.weapons[r.weapon].shots_hit += 1
+			if r.part == GATHER_HEAD_PART {
+				attacker.headshots += 1
+				attacker.weapons[r.weapon].headshots += 1
+			}
 		case game.Kill:
 			target := gather_dm_participant(sv, r.target)
 			if target == nil do continue
@@ -1622,6 +1713,7 @@ gather_dm_observe_tick :: proc(sv: ^Server) {
 			if r.killer != r.target {
 				if killer := gather_dm_participant(sv, r.killer); killer != nil {
 					killer.kills += 1
+					killer.weapons[r.weapon].kills += 1
 				}
 			}
 		}
@@ -2070,6 +2162,36 @@ gather_db_map_finished :: proc(g: ^Gather, sv: ^Server, map_number: int, winner:
 			if !good { ok = false; break }
 		}
 	}
+	// Each player's per-weapon stats for this map.
+	if ok {
+		for i in 0 ..< g.roster_count {
+			slot := g.roster[i]
+			account_id := sv.players[slot].account_id
+			for wi in 0 ..< len(res.WEAPON_STAT_NAMES) {
+				weapon := res.Weapon(wi)
+				w := &g.weapon_stats[slot][weapon]
+				if w.shots_fired == 0 && w.shots_hit == 0 && w.damage_dealt == 0 && w.kills == 0 && w.headshots == 0 do continue
+				stmt, prepared := gdb_prepare(g.db.conn, `
+					INSERT INTO gather_weapon_stats (match_id, map_number, account_id, weapon,
+						shots_fired, shots_hit, damage_dealt, kills, headshots)
+					VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+				if !prepared { ok = false; break }
+				good := gdb_bind_i64(stmt, 1, g.match_id) &&
+					gdb_bind_i64(stmt, 2, i64(map_number)) &&
+					gdb_bind_i64(stmt, 3, account_id) &&
+					gdb_bind_text(stmt, 4, res.weapon_stat_name(weapon)) &&
+					gdb_bind_i64(stmt, 5, w.shots_fired) &&
+					gdb_bind_i64(stmt, 6, w.shots_hit) &&
+					gdb_bind_i64(stmt, 7, i64(w.damage_dealt + 0.5)) &&
+					gdb_bind_i64(stmt, 8, w.kills) &&
+					gdb_bind_i64(stmt, 9, w.headshots)
+				if good do _, good = gdb_step(stmt)
+				gdb_finalize(stmt)
+				if !good { ok = false; break }
+			}
+			if !ok do break
+		}
+	}
 	// The series score.
 	if ok {
 		stmt, prepared := gdb_prepare(g.db.conn, `
@@ -2260,6 +2382,35 @@ gather_db_record_dm :: proc(g: ^Gather, sv: ^Server, reason: string) -> bool {
 			if good do _, good = gdb_step(stmt)
 			gdb_finalize(stmt)
 			if !good { ok = false; break }
+		}
+	}
+	// Each player's per-weapon stats for this round.
+	if ok {
+		for i in 0 ..< g.dm_player_count {
+			p := &g.dm_players[i]
+			if p.account_id == 0 do continue
+			for wi in 0 ..< len(res.WEAPON_STAT_NAMES) {
+				weapon := res.Weapon(wi)
+				w := &p.weapons[weapon]
+				if w.shots_fired == 0 && w.shots_hit == 0 && w.damage_dealt == 0 && w.kills == 0 && w.headshots == 0 do continue
+				stmt, prepared := gdb_prepare(g.db.conn, `
+					INSERT INTO deathmatch_weapon_stats (round_id, account_id, weapon,
+						shots_fired, shots_hit, damage_dealt, kills, headshots)
+					VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+				if !prepared { ok = false; break }
+				good := gdb_bind_i64(stmt, 1, round_id) &&
+					gdb_bind_i64(stmt, 2, p.account_id) &&
+					gdb_bind_text(stmt, 3, res.weapon_stat_name(weapon)) &&
+					gdb_bind_i64(stmt, 4, w.shots_fired) &&
+					gdb_bind_i64(stmt, 5, w.shots_hit) &&
+					gdb_bind_i64(stmt, 6, i64(w.damage_dealt + 0.5)) &&
+					gdb_bind_i64(stmt, 7, w.kills) &&
+					gdb_bind_i64(stmt, 8, w.headshots)
+				if good do _, good = gdb_step(stmt)
+				gdb_finalize(stmt)
+				if !good { ok = false; break }
+			}
+			if !ok do break
 		}
 	}
 	if ok && max_kills > 0 {

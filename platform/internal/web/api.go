@@ -205,6 +205,15 @@ func (s *Server) apiDeathmatch(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"entries": entries})
 }
 
+func (s *Server) apiStats(w http.ResponseWriter, r *http.Request) {
+	stats, err := s.store.OverallStats(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not read the stats")
+		return
+	}
+	writeJSON(w, http.StatusOK, stats)
+}
+
 func (s *Server) apiSSF3(w http.ResponseWriter, r *http.Request) {
 	entries, err := s.store.SSF3Leaderboard(r.Context(), 50)
 	if err != nil {

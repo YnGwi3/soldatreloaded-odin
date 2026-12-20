@@ -63,7 +63,11 @@ Options :: struct {
 	hostname:    string, // the game's name, over the config's; "" for the config's
 	weapons:     res.Weapon_Table, // the weapons' numbers the game plays by: weapons.ini's over WM-v4's
 	gather:      bool,   // host one gather at a time: accounts, queue, votes, Bo3 and stats
-	gather_db:   string, // the shared SQLite database, gather mode alone
+	stats:       bool,   // a public deathmatch server: authenticated accounts and saved deathmatch stats, no gather queue
+	deathmatch:  bool,   // host a free-for-all deathmatch, over the config
+	time_limit_minutes: i32, // minutes per round, over the config; 0 for the config's
+	maps:        []string, // a rotation over the config's maps
+	gather_db:   string, // the shared SQLite database, gather or stats mode
 }
 
 // What a server script hangs on the server (server_set_hooks): it hears a line of chat
@@ -148,6 +152,8 @@ server_init :: proc(sv: ^Server, options: Options) -> bool {
 	sv.options = options
 	sv.rng = {u64(time.now()._nsec) | 1}
 	sv.settings = settings_from(config, options.weapons)
+	if options.deathmatch do sv.settings.mode = .Deathmatch
+	if options.time_limit_minutes > 0 do sv.settings.time_limit = options.time_limit_minutes * 60 * game.TICK_RATE
 	if options.gather do gather_tune_settings(&sv.settings)
 	sv.game = new(game.Game)
 	sv.streams = new([MAX_PLAYERS]net.Server_Stream)
@@ -194,6 +200,13 @@ server_init :: proc(sv: ^Server, options: Options) -> bool {
 		bots.bots_init(&sv.bots, {difficulty = config.bots.difficulty, chat = config.bots.chat, aimbot = config.server.aimbot_bots, miss_chance = config.server.aimbot_miss_chance}, bot_say, sv)
 		sv.profiles = res.bot_profiles_load(options.data_dir)
 		add_bots(sv)
+		if options.stats {
+			if !gather_stats_init(sv) {
+				server_destroy(sv)
+				return false
+			}
+			public_dm_round_started(sv)
+		}
 	}
 
 	log.infof("hosting %s on %s%sport %d, %d ticks a second", first, ip, " " if ip != "" else "", port, game.TICK_RATE)
@@ -201,7 +214,7 @@ server_init :: proc(sv: ^Server, options: Options) -> bool {
 }
 
 server_destroy :: proc(sv: ^Server) {
-	if sv.gather.enabled do gather_destroy(sv)
+	if sv.gather.enabled || sv.gather.stats_enabled do gather_destroy(sv)
 	if sv.link.host != nil do net.net_close(&sv.link)
 	ssf3_arena_destroy(sv)
 	if sv.game != nil {
@@ -224,6 +237,7 @@ server_destroy :: proc(sv: ^Server) {
 @(private = "file")
 settings_from :: proc(config: ^res.Server_Config, weapons: res.Weapon_Table) -> game.Game_Settings {
 	s := game.DEFAULT_GAME_SETTINGS
+	if config.server.deathmatch do s.mode = .Deathmatch
 	if config.server.time_limit > 0 do s.time_limit = config.server.time_limit * 60 * game.TICK_RATE
 	if config.server.capture_limit > 0 do s.capture_limit = config.server.capture_limit
 	// the waves: no minimum is a wait for the wave alone; a maximum under it, none at all
@@ -432,7 +446,8 @@ answer_query :: proc(user: rawptr, info: ^net.Server_Info) {
 // the round that came to it.
 @(private = "file")
 maps_list :: proc(sv: ^Server) {
-	for name in sv.options.config.maps {
+	rotation := sv.options.maps if len(sv.options.maps) > 0 else sv.options.config.maps
+	for name in rotation {
 		if len(sv.maps) == MAX_MAPS do break
 		file, found := map_file_name(sv, name)
 		if !found {

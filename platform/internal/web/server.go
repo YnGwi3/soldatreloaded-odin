@@ -28,7 +28,7 @@ var templateFiles embed.FS
 var staticFiles embed.FS
 
 var pageNames = []string{
-	"home", "tutorial", "leaderboard", "ssf3", "clans", "clan", "factions", "roadmap", "player", "social", "settings", "downloads", "servers", "login", "register", "notfound",
+	"home", "tutorial", "leaderboard", "clans", "clan", "player", "stats", "social", "settings", "downloads", "login", "register", "notfound",
 }
 
 type Server struct {
@@ -115,18 +115,25 @@ func (s *Server) Handler() http.Handler {
 	}))
 }
 
+func redirectTo(target string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target, http.StatusMovedPermanently)
+	}
+}
+
 func (s *Server) routes(static http.Handler) {
 	s.mux.Handle("GET /static/", static)
 
 	s.mux.HandleFunc("GET /{$}", s.pageHome)
 	s.mux.HandleFunc("GET /tutorial", s.pageTutorial)
 	s.mux.HandleFunc("GET /leaderboard", s.pageLeaderboard)
-	s.mux.HandleFunc("GET /ssf3", s.pageSSF3)
-	s.mux.HandleFunc("GET /super-soldat-mates", s.pageSSF3)
+	s.mux.HandleFunc("GET /stats", s.pageStats)
+	s.mux.HandleFunc("GET /ssf3", redirectTo("/leaderboard#super-soldat-mates"))
+	s.mux.HandleFunc("GET /super-soldat-mates", redirectTo("/leaderboard#super-soldat-mates"))
 	s.mux.HandleFunc("GET /clans", s.pageClans)
 	s.mux.HandleFunc("GET /clans/{tag}", s.pageClan)
-	s.mux.HandleFunc("GET /factions", s.pageFactions)
-	s.mux.HandleFunc("GET /roadmap", s.pageRoadmap)
+	s.mux.HandleFunc("GET /factions", redirectTo("/clans#factions"))
+	s.mux.HandleFunc("GET /roadmap", redirectTo("/"))
 	s.mux.HandleFunc("GET /player/{username}", s.pagePlayer)
 	s.mux.HandleFunc("GET /avatars/{username}", s.pageAvatar)
 	s.mux.HandleFunc("GET /social", s.pageSocial)
@@ -142,7 +149,7 @@ func (s *Server) routes(static http.Handler) {
 	s.mux.HandleFunc("POST /social/friends/remove", s.socialFriendRemove)
 	s.mux.HandleFunc("POST /social/friends/cancel", s.socialFriendCancel)
 	s.mux.HandleFunc("GET /downloads", s.pageDownloads)
-	s.mux.HandleFunc("GET /servers", s.pageServers)
+	s.mux.HandleFunc("GET /servers", redirectTo("/tutorial#setup"))
 	s.mux.HandleFunc("GET /login", s.pageLogin)
 	s.mux.HandleFunc("POST /login", s.loginPost)
 	s.mux.HandleFunc("GET /register", s.pageRegister)
@@ -161,6 +168,7 @@ func (s *Server) routes(static http.Handler) {
 	s.mux.HandleFunc("GET /api/me", s.apiMe)
 	s.mux.HandleFunc("GET /api/players/{username}", s.apiPlayer)
 	s.mux.HandleFunc("GET /api/leaderboard", s.apiLeaderboard)
+	s.mux.HandleFunc("GET /api/stats", s.apiStats)
 	s.mux.HandleFunc("GET /api/deathmatch", s.apiDeathmatch)
 	s.mux.HandleFunc("GET /api/ssf3", s.apiSSF3)
 	s.mux.HandleFunc("GET /api/social", s.apiSocial)

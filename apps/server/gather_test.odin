@@ -412,6 +412,19 @@ gather_flow :: proc(t: ^testing.T) {
 	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Vote)
 	testing.expect_value(t, sv.gather.vote_team, net.Gather_Side.Bravo)
 	testing.expect_value(t, sv.gather.map_results[0], net.Gather_Side.Alpha)
+	// The per-weapon rows for map 1 were written with the map stats.
+	weapon_rows, _, weapon_rows_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM gather_weapon_stats", nil)
+	testing.expect(t, weapon_rows_ok)
+	testing.expect_value(t, weapon_rows, i64(2))
+	weapon_kills, _, weapon_kills_ok := gtest_scalar(&sv.gather.db, "SELECT kills FROM gather_weapon_stats WHERE account_id = ? AND weapon = 'AK-74'", {sv.players[alpha0].account_id})
+	testing.expect(t, weapon_kills_ok)
+	testing.expect_value(t, weapon_kills, i64(1))
+	weapon_shots, _, weapon_shots_ok := gtest_scalar(&sv.gather.db, "SELECT shots_fired FROM gather_weapon_stats WHERE account_id = ? AND weapon = 'AK-74'", {sv.players[alpha0].account_id})
+	testing.expect(t, weapon_shots_ok)
+	testing.expect_value(t, weapon_shots, i64(1))
+	weapon_hits, _, weapon_hits_ok := gtest_scalar(&sv.gather.db, "SELECT shots_hit FROM gather_weapon_stats WHERE account_id = ? AND weapon = 'AK-74'", {sv.players[alpha0].account_id})
+	testing.expect(t, weapon_hits_ok)
+	testing.expect_value(t, weapon_hits, i64(1))
 	testing.expect_value(t, sv.gather.vote_candidates & (u16(1) << 4), u16(0)) // newLava is out
 	testing.expect_value(t, sv.gather.vote_candidates & (u16(1) << 3), u16(1 << 3))
 
@@ -1041,6 +1054,16 @@ gather_deathmatch_waiting_room :: proc(t: ^testing.T) {
 	db_deaths, _, db_deaths_ok := gtest_scalar(&sv.gather.db, "SELECT deaths FROM deathmatch_stats WHERE account_id = ?", {b_account})
 	testing.expect(t, db_deaths_ok)
 	testing.expect_value(t, db_deaths, i64(1))
+	// The deathmatch round stores the weapon breakdown too.
+	dm_weapon_rows, _, dm_weapon_rows_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM deathmatch_weapon_stats", nil)
+	testing.expect(t, dm_weapon_rows_ok)
+	testing.expect_value(t, dm_weapon_rows, i64(1))
+	dm_weapon_kills, _, dm_weapon_kills_ok := gtest_scalar(&sv.gather.db, "SELECT kills FROM deathmatch_weapon_stats WHERE account_id = ? AND weapon = 'AK-74'", {a_account})
+	testing.expect(t, dm_weapon_kills_ok)
+	testing.expect_value(t, dm_weapon_kills, i64(1))
+	dm_weapon_shots, _, dm_weapon_shots_ok := gtest_scalar(&sv.gather.db, "SELECT shots_fired FROM deathmatch_weapon_stats WHERE account_id = ? AND weapon = 'AK-74'", {a_account})
+	testing.expect(t, dm_weapon_shots_ok)
+	testing.expect_value(t, dm_weapon_shots, i64(1))
 
 	// The countdown passes and the next random map starts with the two still opted in.
 	gtest_pump(sv, live, game.ROUND_END_TICKS + 25)

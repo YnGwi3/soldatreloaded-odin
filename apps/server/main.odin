@@ -51,9 +51,13 @@ Arguments :: struct {
 	lobby_ip: string `usage:"the IPv4 address the lobby lists, over server.config.mjson's (on fly.io, the app's dedicated one)"`,
 	lobby_port: u16 `args:"name=lobby-port" usage:"the port the lobby lists this server at, when a container publishes it on another port"`,
 	public:   bool `usage:"list this server publicly with its lobby, over the config's lobby.public"`,
+	deathmatch: bool `usage:"host a free-for-all deathmatch server instead of capture the flag"`,
+	time:     i32 `args:"name=time" usage:"minutes a round lasts, over the config's time_limit"`,
+	maps:     string `usage:"a comma-separated map rotation, over the config's maps"`,
 	rcon_ip:  string `usage:"the address rcon listens on over TCP; else the game's (on fly.io 0.0.0.0, as TCP comes to the machine's own address, not fly-global-services)"`,
 	gather:   bool `usage:"host gathers only: accounts required, one 3v3 best-of-three at a time, with the map votes and stats in a shared SQLite database"`,
-	gather_db: string `args:"name=gather-db" usage:"the shared SQLite database gather mode reads and writes (default gather.db, in the install's root)"`,
+	stats:    bool `usage:"a public deathmatch server: sign-in tokens identify registered players and their deathmatch rounds are saved to the shared SQLite database"`,
+	gather_db: string `args:"name=gather-db" usage:"the shared SQLite database gather or stats mode reads and writes (default gather.db, in the install's root)"`,
 }
 
 App :: struct {
@@ -134,6 +138,10 @@ start :: proc(app: ^App, args: Arguments) -> bool {
 		hostname    = args.hostname,
 		weapons     = app.weapons,
 		gather      = args.gather,
+		stats       = args.stats,
+		deathmatch  = args.deathmatch,
+		time_limit_minutes = args.time,
+		maps        = strings.split(args.maps, ",", context.allocator) if args.maps != "" else nil,
 		gather_db   = args.gather_db if args.gather_db != "" else "gather.db",
 	}
 	if !server_init(&app.sv, options) {

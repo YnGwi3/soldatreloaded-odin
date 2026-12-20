@@ -120,6 +120,24 @@ type playerData struct {
 	Profile store.Profile
 }
 
+type statsData struct {
+	Base
+	Stats store.OverallStats
+}
+
+func (s *Server) pageStats(w http.ResponseWriter, r *http.Request) {
+	stats, err := s.store.OverallStats(r.Context())
+	if err != nil {
+		s.log.Error("overall stats", "err", err)
+		http.Error(w, "could not read the stats", http.StatusInternalServerError)
+		return
+	}
+	s.render(w, r, "stats", http.StatusOK, statsData{
+		Base:  s.baseFor(w, r, "Stats — Soldat Reloaded", "Weapon and map statistics across all completed gathers and deathmatch rounds, with player profiles linked to their own records."),
+		Stats: stats,
+	})
+}
+
 type ssf3Data struct {
 	Base
 	Entries []store.SSF3Entry

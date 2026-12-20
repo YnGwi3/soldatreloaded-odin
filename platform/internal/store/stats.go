@@ -59,6 +59,54 @@ type DeathmatchStats struct {
 	MMR           int     `json:"mmr"`
 }
 
+// WeaponStat is one weapon's totals for a player or for all players. Ratios are derived
+// from the counters.
+type WeaponStat struct {
+	Weapon        string  `json:"weapon"`
+	ShotsFired    int     `json:"shots_fired"`
+	ShotsHit      int     `json:"shots_hit"`
+	DamageDealt   int     `json:"damage_dealt"`
+	Kills         int     `json:"kills"`
+	Headshots     int     `json:"headshots"`
+	Accuracy      float64 `json:"accuracy"`
+	HeadshotRatio float64 `json:"headshot_ratio"`
+}
+
+// MapStat is one map's totals for a player or for all players. Gather maps count maps,
+// deathmatch maps count rounds; Wins is the player's win count (zero for overall map
+// tables, where there is no single player's side).
+type MapStat struct {
+	Map           string  `json:"map"`
+	Plays         int     `json:"plays"`
+	Wins          int     `json:"wins"`
+	Kills         int     `json:"kills"`
+	Deaths        int     `json:"deaths"`
+	Assists       int     `json:"assists"`
+	DamageDealt   int     `json:"damage_dealt"`
+	DamageTaken   int     `json:"damage_taken"`
+	Headshots     int     `json:"headshots"`
+	ShotsFired    int     `json:"shots_fired"`
+	ShotsHit      int     `json:"shots_hit"`
+	Captures      int     `json:"captures"`
+	KDRatio       float64 `json:"kd_ratio"`
+	WinRate       float64 `json:"win_rate"`
+	Accuracy      float64 `json:"accuracy"`
+	HeadshotRatio float64 `json:"headshot_ratio"`
+}
+
+// ModeStats is the overall map and weapon breakdown for one game mode.
+type ModeStats struct {
+	Maps    []MapStat    `json:"maps"`
+	Weapons []WeaponStat `json:"weapons"`
+}
+
+// OverallStats holds the site-wide equipment and map totals, gather and deathmatch kept
+// apart. Only completed gathers and saved deathmatch rounds are counted.
+type OverallStats struct {
+	Gather     ModeStats `json:"gather"`
+	Deathmatch ModeStats `json:"deathmatch"`
+}
+
 // RecentMap is one map in a player's recent match.
 type RecentMap struct {
 	Number   int    `json:"number"`
@@ -91,9 +139,13 @@ type Profile struct {
 	Stats      Stats           `json:"stats"`
 	Deathmatch DeathmatchStats `json:"deathmatch"`
 	ProfileDetails
-	Clan   *Clan         `json:"clan"`
-	SSF3   SSF3Rating    `json:"ssf3"`
-	Recent []RecentMatch `json:"recent"`
+	Clan              *Clan         `json:"clan"`
+	SSF3              SSF3Rating    `json:"ssf3"`
+	Recent            []RecentMatch `json:"recent"`
+	GatherMaps        []MapStat     `json:"gather_maps"`
+	GatherWeapons     []WeaponStat  `json:"gather_weapons"`
+	DeathmatchMaps    []MapStat     `json:"deathmatch_maps"`
+	DeathmatchWeapons []WeaponStat  `json:"deathmatch_weapons"`
 }
 
 // Overview is the small set of totals the landing page shows.
@@ -214,6 +266,158 @@ func (s *Store) DeathmatchStatsFor(ctx context.Context, accountID int64) (Deathm
 	return st, nil
 }
 
+// scanMapStats reads the common map-stat columns in the order the queries select
+// them. `wins` for an overall table can be zero; it is still one column.
+func scanMapStats(rows *sql.Rows, err error) ([]MapStat, error) {
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]MapStat, 0)
+	for rows.Next() {
+		var m MapStat
+		if err := rows.Scan(
+			&m.Map, &m.Plays, &m.Wins, &m.Kills, &m.Deaths, &m.Assists,
+			&m.DamageDealt, &m.DamageTaken, &m.Headshots, &m.ShotsFired, &m.ShotsHit, &m.Captures,
+		); err != nil {
+			return nil, err
+		}
+		m.KDRatio = ratio(m.Kills, m.Deaths)
+		m.WinRate = ratio(m.Wins, m.Plays)
+		m.Accuracy = accuracy(m.ShotsHit, m.ShotsFired)
+		m.HeadshotRatio = ratio(m.Headshots, m.ShotsHit)
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+func scanWeaponStats(rows *sql.Rows, err error) ([]WeaponStat, error) {
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]WeaponStat, 0)
+	for rows.Next() {
+		var w WeaponStat
+		if err := rows.Scan(&w.Weapon, &w.ShotsFired, &w.ShotsHit, &w.DamageDealt, &w.Kills, &w.Headshots); err != nil {
+			return nil, err
+		}
+		w.Accuracy = accuracy(w.ShotsHit, w.ShotsFired)
+		w.HeadshotRatio = ratio(w.Headshots, w.ShotsHit)
+		out = append(out, w)
+	}
+	return out, rows.Err()
+}
+
+// GatherMapStatsFor returns a player's gather map totals.
+func (s *Store) GatherMapStatsFor(ctx context.Context, accountID int64) ([]MapStat, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT mm.map_name, COUNT(*), COALESCE(SUM(CASE WHEN mm.winner_team = pms.team THEN 1 ELSE 0 END), 0),
+		       COALESCE(SUM(pms.kills), 0), COALESCE(SUM(pms.deaths), 0), COALESCE(SUM(pms.assists), 0),
+		       COALESCE(SUM(pms.damage_dealt), 0), COALESCE(SUM(pms.damage_taken), 0),
+		       COALESCE(SUM(pms.headshots), 0), COALESCE(SUM(pms.shots_fired), 0), COALESCE(SUM(pms.shots_hit), 0),
+		       COALESCE(SUM(pms.captures), 0)
+		FROM player_map_stats pms
+		JOIN matches m ON m.id = pms.match_id AND m.status = 'completed'
+		JOIN match_maps mm ON mm.match_id = pms.match_id AND mm.map_number = pms.map_number
+		WHERE pms.account_id = ?
+		GROUP BY mm.map_name
+		ORDER BY SUM(pms.kills) DESC, SUM(pms.damage_dealt) DESC, mm.map_name`, accountID)
+	return scanMapStats(rows, err)
+}
+
+// DeathmatchMapStatsFor returns a player's deathmatch round totals by map.
+func (s *Store) DeathmatchMapStatsFor(ctx context.Context, accountID int64) ([]MapStat, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT dr.map_name, COUNT(*), COALESCE(SUM(ds.won), 0),
+		       COALESCE(SUM(ds.kills), 0), COALESCE(SUM(ds.deaths), 0), 0,
+		       COALESCE(SUM(ds.damage_dealt), 0), COALESCE(SUM(ds.damage_taken), 0),
+		       COALESCE(SUM(ds.headshots), 0), COALESCE(SUM(ds.shots_fired), 0), COALESCE(SUM(ds.shots_hit), 0), 0
+		FROM deathmatch_stats ds
+		JOIN deathmatch_rounds dr ON dr.id = ds.round_id
+		WHERE ds.account_id = ?
+		GROUP BY dr.map_name
+		ORDER BY SUM(ds.kills) DESC, SUM(ds.damage_dealt) DESC, dr.map_name`, accountID)
+	return scanMapStats(rows, err)
+}
+
+// GatherWeaponStatsFor returns a player's gather weapon totals.
+func (s *Store) GatherWeaponStatsFor(ctx context.Context, accountID int64) ([]WeaponStat, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT gws.weapon, COALESCE(SUM(gws.shots_fired), 0), COALESCE(SUM(gws.shots_hit), 0),
+		       COALESCE(SUM(gws.damage_dealt), 0), COALESCE(SUM(gws.kills), 0), COALESCE(SUM(gws.headshots), 0)
+		FROM gather_weapon_stats gws
+		JOIN matches m ON m.id = gws.match_id AND m.status = 'completed'
+		WHERE gws.account_id = ?
+		GROUP BY gws.weapon
+		ORDER BY SUM(gws.kills) DESC, SUM(gws.damage_dealt) DESC, gws.weapon`, accountID)
+	return scanWeaponStats(rows, err)
+}
+
+// DeathmatchWeaponStatsFor returns a player's deathmatch weapon totals.
+func (s *Store) DeathmatchWeaponStatsFor(ctx context.Context, accountID int64) ([]WeaponStat, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT dws.weapon, COALESCE(SUM(dws.shots_fired), 0), COALESCE(SUM(dws.shots_hit), 0),
+		       COALESCE(SUM(dws.damage_dealt), 0), COALESCE(SUM(dws.kills), 0), COALESCE(SUM(dws.headshots), 0)
+		FROM deathmatch_weapon_stats dws
+		WHERE dws.account_id = ?
+		GROUP BY dws.weapon
+		ORDER BY SUM(dws.kills) DESC, SUM(dws.damage_dealt) DESC, dws.weapon`, accountID)
+	return scanWeaponStats(rows, err)
+}
+
+// OverallStatsFor returns the site-wide map and weapon totals for gathers and deathmatch
+// separately, across every completed gather and every saved deathmatch round.
+func (s *Store) OverallStats(ctx context.Context) (OverallStats, error) {
+	var out OverallStats
+	gatherMaps, err := s.db.QueryContext(ctx, `
+		SELECT mm.map_name, COUNT(DISTINCT mm.match_id || ':' || mm.map_number), 0,
+		       COALESCE(SUM(pms.kills), 0), COALESCE(SUM(pms.deaths), 0), COALESCE(SUM(pms.assists), 0),
+		       COALESCE(SUM(pms.damage_dealt), 0), COALESCE(SUM(pms.damage_taken), 0),
+		       COALESCE(SUM(pms.headshots), 0), COALESCE(SUM(pms.shots_fired), 0), COALESCE(SUM(pms.shots_hit), 0),
+		       COALESCE(SUM(pms.captures), 0)
+		FROM match_maps mm
+		JOIN matches m ON m.id = mm.match_id AND m.status = 'completed'
+		LEFT JOIN player_map_stats pms ON pms.match_id = mm.match_id AND pms.map_number = mm.map_number
+		GROUP BY mm.map_name
+		ORDER BY SUM(pms.kills) DESC, SUM(pms.damage_dealt) DESC, mm.map_name`)
+	if out.Gather.Maps, err = scanMapStats(gatherMaps, err); err != nil {
+		return OverallStats{}, err
+	}
+	gatherWeapons, err := s.db.QueryContext(ctx, `
+		SELECT gws.weapon, COALESCE(SUM(gws.shots_fired), 0), COALESCE(SUM(gws.shots_hit), 0),
+		       COALESCE(SUM(gws.damage_dealt), 0), COALESCE(SUM(gws.kills), 0), COALESCE(SUM(gws.headshots), 0)
+		FROM gather_weapon_stats gws
+		JOIN matches m ON m.id = gws.match_id AND m.status = 'completed'
+		GROUP BY gws.weapon
+		ORDER BY SUM(gws.kills) DESC, SUM(gws.damage_dealt) DESC, gws.weapon`)
+	if out.Gather.Weapons, err = scanWeaponStats(gatherWeapons, err); err != nil {
+		return OverallStats{}, err
+	}
+	dmMaps, err := s.db.QueryContext(ctx, `
+		SELECT dr.map_name, COUNT(*), COALESCE(SUM(ds.won), 0),
+		       COALESCE(SUM(ds.kills), 0), COALESCE(SUM(ds.deaths), 0), 0,
+		       COALESCE(SUM(ds.damage_dealt), 0), COALESCE(SUM(ds.damage_taken), 0),
+		       COALESCE(SUM(ds.headshots), 0), COALESCE(SUM(ds.shots_fired), 0), COALESCE(SUM(ds.shots_hit), 0), 0
+		FROM deathmatch_rounds dr
+		LEFT JOIN deathmatch_stats ds ON ds.round_id = dr.id
+		GROUP BY dr.map_name
+		ORDER BY SUM(ds.kills) DESC, SUM(ds.damage_dealt) DESC, dr.map_name`)
+	if out.Deathmatch.Maps, err = scanMapStats(dmMaps, err); err != nil {
+		return OverallStats{}, err
+	}
+	dmWeapons, err := s.db.QueryContext(ctx, `
+		SELECT dws.weapon, COALESCE(SUM(dws.shots_fired), 0), COALESCE(SUM(dws.shots_hit), 0),
+		       COALESCE(SUM(dws.damage_dealt), 0), COALESCE(SUM(dws.kills), 0), COALESCE(SUM(dws.headshots), 0)
+		FROM deathmatch_weapon_stats dws
+		GROUP BY dws.weapon
+		ORDER BY SUM(dws.kills) DESC, SUM(dws.damage_dealt) DESC, dws.weapon`)
+	if out.Deathmatch.Weapons, err = scanWeaponStats(dmWeapons, err); err != nil {
+		return OverallStats{}, err
+	}
+	return out, nil
+}
+
 func (s *Store) RecentFor(ctx context.Context, accountID int64, limit int) ([]RecentMatch, error) {
 	if limit <= 0 || limit > 50 {
 		limit = 8
@@ -308,7 +512,26 @@ func (s *Store) ProfileByID(ctx context.Context, id int64) (Profile, error) {
 	if err != nil {
 		return Profile{}, err
 	}
-	return Profile{Account: a, Stats: st, Deathmatch: dm, ProfileDetails: details, Clan: clan, SSF3: ssf3, Recent: recent}, nil
+	gatherMaps, err := s.GatherMapStatsFor(ctx, id)
+	if err != nil {
+		return Profile{}, err
+	}
+	gatherWeapons, err := s.GatherWeaponStatsFor(ctx, id)
+	if err != nil {
+		return Profile{}, err
+	}
+	dmMaps, err := s.DeathmatchMapStatsFor(ctx, id)
+	if err != nil {
+		return Profile{}, err
+	}
+	dmWeapons, err := s.DeathmatchWeaponStatsFor(ctx, id)
+	if err != nil {
+		return Profile{}, err
+	}
+	return Profile{
+		Account: a, Stats: st, Deathmatch: dm, ProfileDetails: details, Clan: clan, SSF3: ssf3, Recent: recent,
+		GatherMaps: gatherMaps, GatherWeapons: gatherWeapons, DeathmatchMaps: dmMaps, DeathmatchWeapons: dmWeapons,
+	}, nil
 }
 
 func (s *Store) ProfileByUsername(ctx context.Context, username string) (Profile, error) {
