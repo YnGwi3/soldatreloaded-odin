@@ -74,10 +74,16 @@ round_update :: proc(round: ^Round, settings: ^Game_Settings, world: ^World, res
 // Ends the round now: the scores stand for ROUND_END_TICKS, the world frozen. At the
 // limit, and for the server's `nextmap` and a map vote passed.
 round_stop :: proc(round: ^Round) {
+	round_stop_with_winner(round, round_leader(round))
+}
+
+// Ends the round now with a chosen winner, for a gather map forfeit: the scores still
+// stand for ROUND_END_TICKS, but the winner is not necessarily the capture leader.
+round_stop_with_winner :: proc(round: ^Round, winner: res.Team) {
 	if _, ended := round.phase.(Ended); ended {
 		return
 	}
-	round.phase = Ended{winner = round_leader(round), countdown = ROUND_END_TICKS}
+	round.phase = Ended{winner = winner, countdown = ROUND_END_TICKS}
 }
 
 // The round has ended and its scores have stood long enough: time for the next.

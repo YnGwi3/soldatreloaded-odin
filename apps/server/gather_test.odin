@@ -1072,3 +1072,133 @@ gather_deathmatch_waiting_room :: proc(t: ^testing.T) {
 	testing.expect(t, stat_rows_after_ok)
 	testing.expect_value(t, stat_rows_after, i64(4))
 }
+
+// !ffr: a team's current map can be forfeited only after a minute of round play, and
+// only when all three of its players say it; the opponent gets the map and the series
+// continues. !ff: all three of a team surrender the gather; the opponent wins it and the
+// completed match updates MMR.
+@(test)
+gather_forfeit_commands :: proc(t: ^testing.T) {
+	gather_test_enter_assets()
+	testing.expect(t, net.net_init())
+	defer net.net_shutdown()
+
+	temp, temp_err := os.temp_directory(context.temp_allocator)
+	testing.expectf(t, temp_err == nil, "temp directory: %v", temp_err)
+	dir := utils.temp_path(temp, "soldatreloaded_gather_forfeit_test")
+	os.remove_all(dir)
+	os.make_directory_all(dir)
+	defer os.remove_all(dir)
+	db_path := utils.temp_path(dir, "gather.db")
+	now := i64(time.to_unix_seconds(time.now()))
+	db, db_ok := gather_db_open(db_path)
+	testing.expect(t, db_ok)
+	names := [6]string{"F1", "F2", "F3", "F4", "F5", "F6"}
+	tokens := [6]string{"ff1", "ff2", "ff3", "ff4", "ff5", "ff6"}
+	for i in 0 ..< 6 {
+		testing.expectf(t, gtest_seed_account(&db, names[i], tokens[i], 1000, now) != 0, "seed %s", names[i])
+	}
+	gather_db_close(&db)
+
+	port := u16(40050)
+	config: res.Server_Config
+	sv := gtest_start_gather(t, &config, port, db_path)
+	defer server_destroy(sv)
+	defer free(sv)
+
+	clients: [6]^GTest_Client
+	for i in 0 ..< 6 {
+		c := new(GTest_Client)
+		clients[i] = c
+		testing.expectf(t, gtest_open(c, names[i], tokens[i], port), "connect %s", names[i])
+	}
+	defer for c in clients do free(c)
+	defer for c in clients do if c.link.host != nil do net.net_close(&c.link)
+	live := make([]^GTest_Client, len(clients), context.temp_allocator)
+	copy(live, clients[:])
+	for _ in 0 ..< 180 {
+		ready := true
+		for c in clients do ready = ready && c.welcomed && c.has_state
+		if ready do break
+		gtest_pump(sv, live, 1)
+	}
+	for c in clients do testing.expectf(t, c.welcomed && c.has_state, "%s connected and got the gather state", c.name)
+
+	// Start map 1.
+	for c in live do gtest_action(c, .Join_Queue, 0)
+	for _ in 0 ..< 120 {
+		gtest_pump(sv, live, 1)
+		if sv.gather.active && sv.gather.phase == .Vote do break
+	}
+	testing.expect(t, sv.gather.active && sv.gather.phase == .Vote, "the gather forms")
+	alpha := sv.gather.roster[:3]
+	bravo := sv.gather.roster[3:]
+	for s in alpha do gtest_action(gtest_find_client(live, s), .Vote, 0)
+	gtest_pump(sv, live, 6)
+	sv.gather.vote_deadline = sv.ticks
+	gtest_pump(sv, live, 8)
+	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Playing)
+	gtest_skip_map_start(sv, live)
+	match_id := sv.gather.match_id
+
+	// Before one minute of play, !ffr is refused outright and records no votes.
+	for s in alpha do gtest_say(gtest_find_client(live, s), "!ffr")
+	gtest_pump(sv, live, 4)
+	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Playing)
+	for s in alpha do testing.expect(t, !sv.gather.ffr_votes[s], "an early !ffr is not counted")
+
+	// After a minute of round play, two votes are not enough; the third gives the map
+	// to Bravo and opens map 2's vote.
+	sv.game.round.time_left = sv.game.settings.time_limit - 61 * game.TICK_RATE
+	gtest_pump(sv, live, 1)
+	gtest_say(gtest_find_client(live, alpha[0]), "!ffr")
+	gtest_say(gtest_find_client(live, alpha[1]), "!ffr")
+	gtest_pump(sv, live, 4)
+	testing.expect(t, sv.gather.active && sv.gather.phase == net.Gather_Phase.Playing, "two !ffr votes do not forfeit the map")
+	gtest_say(gtest_find_client(live, alpha[2]), "!ffr")
+	gtest_pump(sv, live, 8)
+	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Vote)
+	testing.expect_value(t, sv.gather.map_results[0], net.Gather_Side.Bravo)
+	testing.expect_value(t, sv.gather.bravo_wins, 1)
+	testing.expect_value(t, sv.gather.maps_played, 1)
+	map_winner, map_winner_text, map_winner_ok := gtest_scalar(&sv.gather.db, "SELECT winner_team FROM match_maps WHERE match_id = ? AND map_number = 1", {match_id})
+	testing.expect(t, map_winner_ok)
+	testing.expect_value(t, map_winner_text, "bravo")
+	_ = map_winner
+
+	// Bravo picks and starts map 2. All three Alpha players then surrender the gather;
+	// only the completed map 1 is recorded, Bravo wins the match and MMR moves.
+	for s in bravo do gtest_action(gtest_find_client(live, s), .Vote, 0)
+	gtest_pump(sv, live, 6)
+	sv.gather.vote_deadline = sv.ticks
+	gtest_pump(sv, live, 8)
+	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Playing)
+	testing.expect_value(t, sv.gather.map_number, 2)
+	gtest_skip_map_start(sv, live)
+	alpha_account := sv.players[alpha[0]].account_id
+	mmr_before, _, mmr_before_ok := gtest_scalar(&sv.gather.db, "SELECT mmr FROM accounts WHERE id = ?", {alpha_account})
+	testing.expect(t, mmr_before_ok)
+	gtest_say(gtest_find_client(live, alpha[0]), "!ff")
+	gtest_say(gtest_find_client(live, alpha[1]), "!ff")
+	gtest_pump(sv, live, 4)
+	testing.expect(t, sv.gather.active && sv.gather.phase == net.Gather_Phase.Playing, "two !ff votes do not end the gather")
+	gtest_say(gtest_find_client(live, alpha[2]), "!ff")
+	gtest_pump(sv, live, 8)
+	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Honour)
+	testing.expect_value(t, sv.gather.final_winner, net.Gather_Side.Bravo)
+	testing.expect_value(t, sv.gather.alpha_wins, 0)
+	testing.expect_value(t, sv.gather.bravo_wins, 1)
+	testing.expectf(t, sv.gather.maps_played == 1, "the unfinished map is not recorded")
+	if _, ended := sv.game.round.phase.(game.Ended); !ended do testing.expect(t, false, "the forfeited map is stopped")
+	status, status_text, status_ok := gtest_scalar(&sv.gather.db, "SELECT status FROM matches WHERE id = ?", {match_id})
+	testing.expect(t, status_ok)
+	testing.expect_value(t, status_text, "completed")
+	_ = status
+	match_winner, match_winner_text, match_winner_ok := gtest_scalar(&sv.gather.db, "SELECT winner_team FROM matches WHERE id = ?", {match_id})
+	testing.expect(t, match_winner_ok)
+	testing.expect_value(t, match_winner_text, "bravo")
+	_ = match_winner
+	mmr_after, _, mmr_after_ok := gtest_scalar(&sv.gather.db, "SELECT mmr FROM accounts WHERE id = ?", {alpha_account})
+	testing.expect(t, mmr_after_ok)
+	testing.expect(t, mmr_after != mmr_before, "the forfeit counts for MMR")
+}

@@ -292,6 +292,21 @@ who disconnects before the six are locked in is removed from the queue as descri
 under parties. Disconnecting after the series is decided does not cancel it; honour
 picks made before leaving still count.
 
+A team can also concede, but only when **all three** of its players agree:
+
+- **`!ff`** surrenders the gather. The opponent wins the match; the completed maps and
+  their stats are kept, the unfinished map (if one is being played) is not recorded, and
+  the result updates MMR. It works during the vote, a map or the decider transition, but
+  not after the series is decided. Its votes last for the whole gather.
+- **`!ffr`** surrenders the current map to the opponent and the series continues. It is
+  available only after **one minute of actual round play** (the round clock must have run
+  for 60 seconds, so pauses and the ready-up hold do not count), and only while the round
+  is playing. The three votes reset for each map. The opponent gets that map win; the
+  other map results and the series continue normally.
+
+Both concessions count a voter's vote across a disconnect and announce the running team
+counts. A player must be one of the six in the active gather to use them.
+
 ### Honour and the stats screen
 
 When the series is decided, the server opens a 45-second **honour** screen instead of

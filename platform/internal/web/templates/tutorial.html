@@ -72,6 +72,7 @@
         <li>Each gather server runs one gather at a time. A second server provides a second queue, so other players can queue and play while one gather is running (at most two concurrent gathers).</li>
         <li>If someone disconnects while a gather is running, the match continues with the players still there (2v3, 1v3, and so on). Their seat and team stay reserved for that account, which can reconnect by clicking JOIN PUBLIC GATHER; no other player can join the running gather. The remaining players can pause with !p while waiting.</li>
         <li>A running gather is cancelled only when a majority of each team types !cancel: two of the three players on Alpha and two of the three on Bravo. Canceled gathers save no stats or MMR.</li>
+        <li>All three players of a team can type !ff to surrender the whole gather (the opponent wins and MMR updates) or !ffr to surrender the current map after one minute of round play (the opponent wins that map and the series continues).</li>
       </ul>
       <div class="callout">
         <h3>Mini-games while the queue fills</h3>
@@ -146,7 +147,7 @@
         <li><strong>Honour score.</strong> The <a href="/leaderboard">leaderboard</a> has a separate Honour column: honours received minus dishonours received. Your profile lists both counts. Honour never changes MMR.</li>
       </ul>
       <p>The <strong>stats screen</strong> follows for 30 seconds. It shows the series score and maps, each team's totals, and every player's totals across the series: kills, deaths, assists, K/D, damage dealt and taken, captures, flag grabs and returns, headshots, accuracy, and the honour and dishonour they received. Damage dealt and taken is <strong>effective damage</strong>: each hit counts at most the victim's health before it, so overkill is not counted. An <strong>assist</strong> goes to the most recent teammate who damaged a victim shortly before that victim was killed. The screen also selects the gather's <strong>MVP</strong> and highlights their row: the highest score from kills, assists, captures, flag grabs and returns, damage (including a damage-ratio bonus), with a penalty for deaths. Use it to see where the game was won and who did the dirty work.</p>
-      <p>Leaving after the series is decided does not cancel the gather. A running gather can be cancelled only by !cancel from two players on each team. The queue reopens when the stats screen ends, and the waiting room returns to a paused deathmatch map.</p>
+      <p>Leaving after the series is decided does not cancel the gather. A running gather can be cancelled only by !cancel from two players on each team, or conceded by all three players of a team with !ff (the gather) or !ffr (the current map, after one minute of play). The queue reopens when the stats screen ends, and the waiting room returns to a paused deathmatch map.</p>
     </section>
 
     <section id="social">

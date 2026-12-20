@@ -164,6 +164,8 @@ Gather :: struct {
 	vote_candidates: u16,
 	votes:          [MAX_PLAYERS]u8, // pool index plus one; 0 for no vote
 	cancel_votes:   [MAX_PLAYERS]bool, // !cancel votes, by roster slot, for this gather
+	ff_votes:       [MAX_PLAYERS]bool, // !ff votes: all three of a team surrender the gather
+	ffr_votes:      [MAX_PLAYERS]bool, // !ffr votes: all three of a team surrender this map
 	map_started:    u32,
 	map_start_hold: bool, // the 10-second pre-map countdown holds the round paused
 	map_start_deadline: u32, // sv.ticks when the map-start hold ends
@@ -481,6 +483,130 @@ gather_cancel_command :: proc(sv: ^Server, slot: game.Soldier_Id, text: string) 
 	return true
 }
 
+// The two teams' yea counts in a roster vote.
+@(private = "file")
+gather_team_vote_count :: proc(g: ^Gather, votes: ^[MAX_PLAYERS]bool) -> (alpha, bravo: int) {
+	for i in 0 ..< g.roster_count {
+		roster_slot := g.roster[i]
+		if !votes[roster_slot] do continue
+		switch g.series_teams[roster_slot] {
+		case .Alpha: alpha += 1
+		case .Bravo: bravo += 1
+		case .Draw, .None:
+		}
+	}
+	return
+}
+
+@(private = "file")
+gather_side_label :: proc(side: net.Gather_Side) -> string {
+	switch side {
+	case .Alpha: return "Alpha"
+	case .Bravo: return "Bravo"
+	case .Draw:  return "Draw"
+	case .None:
+	}
+	return "none"
+}
+
+@(private = "file")
+gather_side_team :: proc(side: net.Gather_Side) -> res.Team {
+	switch side {
+	case .Alpha: return .Alpha
+	case .Bravo: return .Bravo
+	case .Draw, .None:
+	}
+	return .None
+}
+
+// A gather forfeited by every player of one team: the opponent wins, MMR and the
+// completed maps' stats are written, and the unfinished map is not recorded. The round is
+// stopped so the honour screen sits over a frozen world.
+@(private = "file")
+gather_forfeit_gather :: proc(sv: ^Server, winner: net.Gather_Side) {
+	g := &sv.gather
+	if g.phase == .Playing {
+		if g.map_start_hold do gather_map_start_clear(sv)
+		if server_paused(sv) do server_pause(sv, false)
+		game.round_stop_with_winner(&sv.game.round, gather_side_team(winner))
+	}
+	gather_finish_match(sv, winner, forfeit_by = .Bravo if winner == .Alpha else .Alpha)
+}
+
+// !ff: all three players of a team surrender the gather; the opponent wins it.
+// !ffr: all three surrender the current map, only after a minute of actual round play;
+// the opponent wins that map and the series continues. Both votes survive a voter's
+// disconnect like !cancel, and !ff's votes last the whole gather while !ffr's reset on
+// each map.
+gather_forfeit_command :: proc(sv: ^Server, slot: game.Soldier_Id, text: string) -> bool {
+	word, _ := next_word(text)
+	lower := strings.to_lower(word, context.temp_allocator)
+	if lower != "ff" && lower != "ffr" do return false
+	g := &sv.gather
+	if !g.enabled do return false
+	if !g.active {
+		tell(sv, slot, "No gather is being played.")
+		return true
+	}
+	if g.phase == .Honour || g.phase == .Results {
+		tell(sv, slot, "The gather has already been decided.")
+		return true
+	}
+	player := &sv.players[slot]
+	if !player.joined || !player.gather_in_match || !gather_roster_has(g, int(slot)) {
+		tell(sv, slot, "Only the six players in the gather can forfeit.")
+		return true
+	}
+	side := gather_side_of_team(player.team)
+	if side != .Alpha && side != .Bravo {
+		tell(sv, slot, "Only a team in the gather can forfeit.")
+		return true
+	}
+	winner := net.Gather_Side.Bravo if side == .Alpha else net.Gather_Side.Alpha
+	winner_team := gather_side_team(winner)
+	if lower == "ff" {
+		if g.ff_votes[slot] {
+			tell(sv, slot, "You already voted to forfeit this gather.")
+			return true
+		}
+		g.ff_votes[slot] = true
+		alpha, bravo := gather_team_vote_count(g, &g.ff_votes)
+		if (alpha if side == .Alpha else bravo) < GATHER_TEAM_SIZE {
+			gather_say(sv, fmt.tprintf("Gather forfeit vote: Alpha %d/%d, Bravo %d/%d.", alpha, GATHER_TEAM_SIZE, bravo, GATHER_TEAM_SIZE))
+			return true
+		}
+		gather_forfeit_gather(sv, winner)
+		return true
+	}
+	if g.phase != .Playing {
+		tell(sv, slot, "A map is not being played.")
+		return true
+	}
+	if server_paused(sv) || g.map_start_hold {
+		tell(sv, slot, "The round is paused; resume it before forfeiting the map.")
+		return true
+	}
+	elapsed := sv.game.settings.time_limit - sv.game.round.time_left
+	if elapsed < i32(60 * game.TICK_RATE) {
+		left := 60 - max(elapsed, 0) / game.TICK_RATE
+		tell(sv, slot, fmt.tprintf("A map can be forfeited only after one minute of play (%d seconds left).", left))
+		return true
+	}
+	if g.ffr_votes[slot] {
+		tell(sv, slot, "You already voted to forfeit this map.")
+		return true
+	}
+	g.ffr_votes[slot] = true
+	alpha, bravo := gather_team_vote_count(g, &g.ffr_votes)
+	if (alpha if side == .Alpha else bravo) < GATHER_TEAM_SIZE {
+		gather_say(sv, fmt.tprintf("Map %d forfeit vote: Alpha %d/%d, Bravo %d/%d.", g.map_number, alpha, GATHER_TEAM_SIZE, bravo, GATHER_TEAM_SIZE))
+		return true
+	}
+	gather_say(sv, fmt.tprintf("Map %d forfeited by %s: %s wins the map.", g.map_number, gather_side_label(side), gather_side_label(winner)))
+	game.round_stop_with_winner(&sv.game.round, winner_team)
+	return true
+}
+
 // ---------------------------------------------------------------------------------
 // Starting a gather and balancing the teams
 
@@ -618,6 +744,8 @@ gather_launch_match :: proc(sv: ^Server, roster: [net.GATHER_ROSTER_MAX]game.Sol
 	g.vote_deadline = sv.ticks + u32(GATHER_PICK_SECONDS * game.TICK_RATE)
 	g.votes = {}
 	g.cancel_votes = {}
+	g.ff_votes = {}
+	g.ffr_votes = {}
 	g.dirty = true
 	gather_say(sv, "Gather #%d formed. Alpha opens the map vote for map 1.", g.match_id)
 	gather_say_team(sv, .Alpha, "Alpha")
@@ -811,6 +939,7 @@ gather_begin_map :: proc(sv: ^Server, pool_index, map_number: int, pick_team: ne
 	g.map_results[map_number - 1] = .None
 	g.phase = .Playing
 	g.votes = {}
+	g.ffr_votes = {}
 	g.vote_candidates = 0
 	g.stats = {}
 	g.recent_damage = {}
@@ -1071,6 +1200,8 @@ gather_reset_idle :: proc(sv: ^Server) {
 	g.alpha_wins, g.bravo_wins, g.drawn_maps = 0, 0, 0
 	g.votes = {}
 	g.cancel_votes = {}
+	g.ff_votes = {}
+	g.ffr_votes = {}
 	g.vote_candidates = 0
 	g.vote_team = .None
 	g.final_winner = .None
@@ -1104,6 +1235,7 @@ gather_map_finished :: proc(sv: ^Server) {
 	}
 	map_number := g.map_number
 	if map_number < 1 || map_number > 3 do return
+	g.ffr_votes = {}
 	ended, is_ended := sv.game.round.phase.(game.Ended)
 	if !is_ended do return
 	winner: net.Gather_Side
@@ -1192,13 +1324,14 @@ gather_series_add_map :: proc(g: ^Gather) {
 }
 
 @(private = "file")
-gather_finish_match :: proc(sv: ^Server) {
+gather_finish_match :: proc(sv: ^Server, forced_winner: net.Gather_Side = .None, forfeit_by: net.Gather_Side = .None) {
 	g := &sv.gather
 	winner: net.Gather_Side
 	switch {
-	case g.alpha_wins > g.bravo_wins: winner = .Alpha
-	case g.bravo_wins > g.alpha_wins: winner = .Bravo
-	case:                             winner = .Draw
+	case forced_winner == .Alpha || forced_winner == .Bravo: winner = forced_winner
+	case g.alpha_wins > g.bravo_wins:                        winner = .Alpha
+	case g.bravo_wins > g.alpha_wins:                        winner = .Bravo
+	case:                                                    winner = .Draw
 	}
 	g.final_winner = winner
 	if !gather_db_finish_match(g, sv, winner) {
@@ -1216,17 +1349,23 @@ gather_finish_match :: proc(sv: ^Server) {
 	g.phase = .Honour
 	g.deadline = sv.ticks + u32(GATHER_HONOUR_SECONDS * game.TICK_RATE)
 	g.votes = {}
+	g.ff_votes = {}
+	g.ffr_votes = {}
 	g.vote_candidates = 0
 	g.vote_team = .None
 	g.dirty = true
-	switch winner {
-	case .Alpha:
+	switch {
+	case forfeit_by == .Alpha:
+		gather_say(sv, "Gather #%d forfeited by Alpha: Bravo wins. MMR updated.", g.match_id)
+	case forfeit_by == .Bravo:
+		gather_say(sv, "Gather #%d forfeited by Bravo: Alpha wins. MMR updated.", g.match_id)
+	case winner == .Alpha:
 		gather_say(sv, "Gather #%d complete: Alpha wins %d-%d. MMR updated.", g.match_id, g.alpha_wins, g.bravo_wins)
-	case .Bravo:
+	case winner == .Bravo:
 		gather_say(sv, "Gather #%d complete: Bravo wins %d-%d. MMR updated.", g.match_id, g.alpha_wins, g.bravo_wins)
-	case .Draw:
+	case winner == .Draw:
 		gather_say(sv, "Gather #%d complete: a draw at %d-%d. MMR updated.", g.match_id, g.alpha_wins, g.bravo_wins)
-	case .None:
+	case:
 	}
 	gather_say(sv, "Honour: pick one player to honour and one to dishonour before the stats screen.")
 }
