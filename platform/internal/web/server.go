@@ -122,6 +122,7 @@ func (s *Server) routes(static http.Handler) {
 	s.mux.HandleFunc("GET /tutorial", s.pageTutorial)
 	s.mux.HandleFunc("GET /leaderboard", s.pageLeaderboard)
 	s.mux.HandleFunc("GET /ssf3", s.pageSSF3)
+	s.mux.HandleFunc("GET /super-soldat-mates", s.pageSSF3)
 	s.mux.HandleFunc("GET /clans", s.pageClans)
 	s.mux.HandleFunc("GET /clans/{tag}", s.pageClan)
 	s.mux.HandleFunc("GET /factions", s.pageFactions)

@@ -10,7 +10,7 @@ import "../utils"
 // sent over and over, unreliably, a lost one replaced by the next; news goes once, in
 // order. The two streams' messages are stream.odin's.
 
-VERSION :: 31 // of the wire: a client of another can't join
+VERSION :: 45 // of the wire: a client of another can't join
 DEFAULT_PORT :: 23073
 
 NAME_LEN :: 32
@@ -169,6 +169,7 @@ Msg_Map :: struct {
 	grenades: u8,                // the grenades a soldier carries at most: none, and no grenade kits, for 0
 	guns_off: res.Weapon_Set,    // the guns the server gives nobody, for the weapons menu
 	rope:     bool,              // the rope gear is allowed (sv_rope): the weapons menu offers the boots row
+	downroll: bool,              // the glide roll is allowed (sv_downroll)
 	hash:     [MAP_HASH_SIZE]u8, // the map's .pms, SHA-256: a copy with another isn't this map; zeros for any
 	art:      u8,                // its own art files, a Map_Art each to follow
 	time_left: u32,              // the round's clock as it stands, in ticks: the HUD's until the snapshots say
@@ -185,6 +186,7 @@ msg_map :: proc(b: ^Buffer, m: ^Msg_Map) {
 	net_u32(b, &off)
 	m.guns_off = transmute(res.Weapon_Set)off
 	net_bool(b, &m.rope)
+	net_bool(b, &m.downroll)
 	for &byte in m.hash do net_u8(b, &byte)
 	net_u8(b, &m.art)
 	net_u32(b, &m.time_left)
@@ -724,12 +726,22 @@ msg_voice :: proc(b: ^Buffer, m: ^Msg_Voice) {
 }
 
 // ---------------------------------------------------------------------------------
-// SSF3: the waiting-room 1v1 fighting minigame.
+// SSF3: the waiting-room Super Soldat Mates free-for-all fighting minigame.
 
 SSF3_QUEUE_MAX :: 8
 SSF3_PROJECTILES_MAX :: 4
+SSF3_MAX_FIGHTERS :: 6
+SSF3_DROPS_MAX :: 8
+SSF3_KIT_DROPS_MAX :: 4
+SSF3_BULLETS_MAX :: 24
+SSF3_SFX_MAX :: 16
 SSF3_NO_SLOT :: 0xFF
 SSF3_FIGHTER_COUNT :: 4
+
+// Fight Game active kit flags (Fighter_Frame.kits).
+SSF3_KIT_BERSERK :: u8(1 << 0)
+SSF3_KIT_VEST :: u8(1 << 1)
+SSF3_KIT_PREDATOR :: u8(1 << 2)
 
 SSF3_Fighter :: enum u8 {
 	Ryu,
@@ -825,9 +837,12 @@ Msg_SSF3_State :: struct {
 	active:           bool,
 	phase:            SSF3_Phase,
 	practice:         bool, // solo practice against the Training Dummy
+	map_name:         Map_Name, // the real Soldat map chosen for this match/practice
 	round:            u8, // current/next round, 1..3
 	queue_count:      u8,
 	queue:            [SSF3_QUEUE_MAX]SSF3_Player,
+	roster_count:     u8, // fighters in the current match/lobby, 0..6 (includes champion/challenger)
+	roster:           [SSF3_MAX_FIGHTERS]SSF3_Player,
 	champion:         SSF3_Player,
 	challenger:       SSF3_Player,
 	champion_rounds:  u8,
@@ -854,6 +869,7 @@ msg_ssf3_state :: proc(b: ^Buffer, m: ^Msg_SSF3_State) {
 	net_bool(b, &m.active)
 	net_enum(b, &m.phase)
 	net_bool(b, &m.practice)
+	net_string(b, &m.map_name)
 	net_u8(b, &m.round)
 	net_u8(b, &m.queue_count)
 	if m.queue_count > SSF3_QUEUE_MAX {
@@ -861,6 +877,12 @@ msg_ssf3_state :: proc(b: ^Buffer, m: ^Msg_SSF3_State) {
 		return
 	}
 	for i in 0 ..< int(m.queue_count) do msg_ssf3_player(b, &m.queue[i])
+	net_u8(b, &m.roster_count)
+	if m.roster_count > SSF3_MAX_FIGHTERS {
+		b.bad = true
+		return
+	}
+	for i in 0 ..< int(m.roster_count) do msg_ssf3_player(b, &m.roster[i])
 	msg_ssf3_player(b, &m.champion)
 	msg_ssf3_player(b, &m.challenger)
 	net_u8(b, &m.champion_rounds)
@@ -876,9 +898,13 @@ msg_ssf3_state :: proc(b: ^Buffer, m: ^Msg_SSF3_State) {
 }
 
 SSF3_Fighter_Frame :: struct {
+	active:      bool,
 	slot:        u8,
+	lives:       u8, // stocks left (0 when eliminated)
+	shield:      bool, // the damage-blocking shield is up (0.5s, or 5s on respawn)
+	parachute:   bool, // falling from the respawn sky under a parachute
 	character:   SSF3_Fighter,
-	x, y:        f32, // in stage units; the client maps them to the view
+	x, y:        f32, // world coordinates on the chosen Soldat map
 	facing_left: bool,
 	health:      u16,
 	state:       SSF3_Fighter_State,
@@ -896,6 +922,13 @@ SSF3_Fighter_Frame :: struct {
 	body_frame:  u8,   // its 1-based frame
 	primary_power:   SSF3_Primary_Power,
 	secondary_power: SSF3_Secondary_Power,
+	weapon:          res.Weapon, // the weapon in hand (Punch when empty)
+	ammo:            u16, // charges/bullets left in it
+	kits:            u8, // active kit flags (SSF3_KIT_*)
+	aim_x, aim_y:    f32, // unit aim direction
+	death_health:    i32, // health at death (negative: Soldat's gore tiers)
+	death_part:      u8,  // pose point last hit, for the corpse's cuts
+	death_vx, death_vy: f32, // body velocity at death, for the ragdoll's fling
 }
 
 SSF3_Projectile_Frame :: struct {
@@ -905,12 +938,72 @@ SSF3_Projectile_Frame :: struct {
 	kind:   u8, // character / special flavour, for the client's colour and shape
 }
 
+// A secondary weapon lying on the ground in the Fight Game.
+SSF3_Drop_Frame :: struct {
+	active: bool,
+	weapon: res.Weapon,
+	x, y:   f32,
+	flip:   bool,
+}
+
+// A Berserk, Vest or Predator kit falling or lying on the stage.
+SSF3_Kit_Frame :: struct {
+	active: bool,
+	kind:   game.Fight_Kit_Kind,
+	x, y:   f32,
+}
+
+// A bullet in flight (or a stuck shuriken), enough to draw it with the core art.
+SSF3_Bullet_Frame :: struct {
+	active: bool,
+	owner:  u8,
+	weapon: res.Weapon,
+	x, y:   f32,
+	vx, vy: f32,
+	timeout: u16,
+	stuck:  bool,
+}
+
+// A Fight Game sound cue for the client's Soldat sound bank (shots, hits, deaths,
+// explosions, wall knocks, pickups and respawns). Positions are in map space.
+SSF3_Sfx_Kind :: enum u8 {
+	None,
+	Fire,
+	Hit,
+	Shield,
+	Death,
+	Explosion,
+	Wall,
+	Pickup,
+	Spawn,
+	Lightsaber_Hit,
+	Double_Kill,
+	Triple_Kill,
+	Multi_Kill,
+	Deflect,
+	Kill,
+}
+
+SSF3_Sfx :: struct {
+	kind:   SSF3_Sfx_Kind,
+	weapon: res.Weapon,
+	owner:  u8, // fighter the cue belongs to (SSF3_NO_SLOT when none)
+	victim: u8, // Kill: the fighter killed (SSF3_NO_SLOT when none)
+	x, y:   f32,
+}
+
 Msg_SSF3_Frame :: struct {
 	phase:       SSF3_Phase,
 	round:       u8,
 	timer_ticks: u16, // round clock, or the phase's countdown
-	fighters:    [2]SSF3_Fighter_Frame,
+	fighters:    [SSF3_MAX_FIGHTERS]SSF3_Fighter_Frame,
 	projectiles: [SSF3_PROJECTILES_MAX]SSF3_Projectile_Frame,
+	drops:       [SSF3_DROPS_MAX]SSF3_Drop_Frame,
+	kits:        [SSF3_KIT_DROPS_MAX]SSF3_Kit_Frame,
+	bullets:     [SSF3_BULLETS_MAX]SSF3_Bullet_Frame,
+	sfx_serial:  u32,
+	sfx_count:   u8,
+	sfx:         [SSF3_SFX_MAX]SSF3_Sfx,
 }
 
 msg_ssf3_frame :: proc(b: ^Buffer, m: ^Msg_SSF3_Frame) {
@@ -918,7 +1011,11 @@ msg_ssf3_frame :: proc(b: ^Buffer, m: ^Msg_SSF3_Frame) {
 	net_u8(b, &m.round)
 	net_u16(b, &m.timer_ticks)
 	for &f in m.fighters {
+		net_bool(b, &f.active)
 		net_u8(b, &f.slot)
+		net_u8(b, &f.lives)
+		net_bool(b, &f.shield)
+		net_bool(b, &f.parachute)
 		net_enum(b, &f.character)
 		net_f32(b, &f.x)
 		net_f32(b, &f.y)
@@ -939,6 +1036,15 @@ msg_ssf3_frame :: proc(b: ^Buffer, m: ^Msg_SSF3_Frame) {
 		net_u8(b, &f.body_frame)
 		net_enum(b, &f.primary_power)
 		net_enum(b, &f.secondary_power)
+		net_enum(b, &f.weapon)
+		net_u16(b, &f.ammo)
+		net_u8(b, &f.kits)
+		net_f32(b, &f.aim_x)
+		net_f32(b, &f.aim_y)
+		net_signed(b, &f.death_health, 32)
+		net_u8(b, &f.death_part)
+		net_f32(b, &f.death_vx)
+		net_f32(b, &f.death_vy)
 	}
 	for &p in m.projectiles {
 		net_bool(b, &p.active)
@@ -946,6 +1052,40 @@ msg_ssf3_frame :: proc(b: ^Buffer, m: ^Msg_SSF3_Frame) {
 		net_f32(b, &p.x)
 		net_f32(b, &p.y)
 		net_u8(b, &p.kind)
+	}
+	for &d in m.drops {
+		net_bool(b, &d.active)
+		net_enum(b, &d.weapon)
+		net_f32(b, &d.x)
+		net_f32(b, &d.y)
+		net_bool(b, &d.flip)
+	}
+	for &k in m.kits {
+		net_bool(b, &k.active)
+		net_enum(b, &k.kind)
+		net_f32(b, &k.x)
+		net_f32(b, &k.y)
+	}
+	for &bl in m.bullets {
+		net_bool(b, &bl.active)
+		net_u8(b, &bl.owner)
+		net_enum(b, &bl.weapon)
+		net_f32(b, &bl.x)
+		net_f32(b, &bl.y)
+		net_f32(b, &bl.vx)
+		net_f32(b, &bl.vy)
+		net_u16(b, &bl.timeout)
+		net_bool(b, &bl.stuck)
+	}
+	net_u32(b, &m.sfx_serial)
+	net_u8(b, &m.sfx_count)
+	for &e in m.sfx {
+		net_enum(b, &e.kind)
+		net_enum(b, &e.weapon)
+		net_u8(b, &e.owner)
+		net_u8(b, &e.victim)
+		net_f32(b, &e.x)
+		net_f32(b, &e.y)
 	}
 }
 
@@ -966,17 +1106,23 @@ SSF3_INPUT_AIM_RIGHT :: u8(1 << 5)
 SSF3_INPUT_JET :: u8(1 << 0)
 SSF3_INPUT_PRONE :: u8(1 << 1)
 SSF3_INPUT_KICK :: u8(1 << 2)
+SSF3_INPUT_CHANGE :: u8(1 << 3) // fresh press: switch primary/secondary weapon
+SSF3_INPUT_RELOAD :: u8(1 << 4) // fresh press: reload / charge the weapon
 
 Msg_SSF3_Input :: struct {
 	dir:     u8, // left/right/up/down bits, plus the aim-left/aim-right bits
-	buttons: u8, // light/heavy/block bits
-	extra:   u8, // jet/prone/kick bits (SSF3_INPUT_JET, SSF3_INPUT_PRONE, SSF3_INPUT_KICK)
+	buttons: u8, // light/secondary held = Fire; heavy = throw/drop (knife, shuriken)
+	extra:   u8, // jet/prone/change/reload bits (SSF3_INPUT_*)
+	aim_x:   f32, // unit aim direction from the client's cursor; zero = auto-face nearest
+	aim_y:   f32,
 }
 
 msg_ssf3_input :: proc(b: ^Buffer, m: ^Msg_SSF3_Input) {
 	net_u8(b, &m.dir)
 	net_u8(b, &m.buttons)
 	net_u8(b, &m.extra)
+	net_f32(b, &m.aim_x)
+	net_f32(b, &m.aim_y)
 }
 
 // ---------------------------------------------------------------------------------

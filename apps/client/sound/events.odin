@@ -1,5 +1,6 @@
 package sound
 
+import net "../../../core/network"
 import sim "../../../core/game"
 import res "../../../core/resources"
 import "../../../core/utils"
@@ -31,6 +32,7 @@ FIRE_SOUNDS := #partial [res.Weapon]string {
 	.LAW             = "law.wav",
 	.Shuriken        = "knife.wav",
 	.Frag_Grenade    = "grenade-throw.wav",
+	.Lightsaber      = "lightsaber-swing.wav",
 }
 
 // A kit taken; a gun is "takegun.wav".
@@ -69,9 +71,11 @@ event_sounds :: proc(s: ^Sound, event: sim.Event, world: ^sim.World, me: sim.Sol
 	case sim.Explosion:
 		explosion_sounds(s, e, world, me)
 	case sim.Grenade_Bounce:
-		play_at(s, "grenade-bounce.wav", e.pos)
+		if e.deflected do play_at(s, "sword-deflection.wav", e.pos)
+		else do play_at(s, "grenade-bounce.wav", e.pos)
 	case sim.Ricochet:
-		play_at(s, pick(s, RICOCHETS[:]), e.pos)
+		if e.deflected do play_at(s, "sword-deflection.wav", e.pos)
+		else do play_at(s, pick(s, RICOCHETS[:]), e.pos)
 	case sim.Wall_Hit:
 		play_at(s, pick(s, WALL_HITS[:]), e.pos)
 	case sim.Collider_Hit:
@@ -199,4 +203,119 @@ distant_sample :: proc(s: ^Sound, name: string) -> string {
 		if name == gun do return pick(s, DISTANT_GUNS[:])
 	}
 	return ""
+}
+
+// The Super Soldat Mates sends compact sound cues with its frame (shots, hits, deaths, blasts,
+// wall knocks, pickups and respawns); here they play through the same Soldat sample bank
+// and 3D-ish placement as an ordinary match.
+
+ssf3_sound_events :: proc(s: ^Sound, events: []net.SSF3_Sfx, listener: utils.Vec2) {
+	if !s.ready do return
+	s.listener = listener
+	s.camera = listener
+	for event in events {
+		at := utils.Vec2{event.x, event.y}
+		switch event.kind {
+		case .None:
+		case .Fire:
+			if event.weapon == .Chainsaw {
+				// The chainsaw is a loop, not a one-shot per bullet: keep its voice alive
+				// for a few frames after the last shot so the sound bank never piles up
+				// hundreds of stuck streams.
+				if int(event.owner) < sim.MAX_PLAYERS do s.ssf3_chain_hold[event.owner] = 12
+			} else {
+				name := FIRE_SOUNDS[event.weapon]
+				#partial switch event.weapon {
+				case .Knife:    name = "slash.wav"
+				case .Shuriken: name = "knife.wav"
+				}
+				if name != "" do play_at(s, name, at)
+			}
+		case .Hit:
+			play_at(s, pick(s, HIT_ARGS[:]), at, false, 0.8)
+		case .Shield:
+			// A blocked hit is one quiet metallic tick, never a pile of loud hit samples.
+			if s.ssf3_shield_hold <= 0 {
+				s.ssf3_shield_hold = 6
+				play_at(s, "ts.wav", at, false, 0.3)
+			}
+		case .Lightsaber_Hit:
+			play_at(s, "lightsaber-hit.wav", at, false, 0.9)
+		case .Double_Kill, .Triple_Kill, .Multi_Kill:
+			play_at(s, "multi-kill.wav", at, false, 0.8)
+		case .Death:
+			play_at(s, pick(s, DEATHS[:]), at)
+		case .Explosion:
+			name := "explosion-erg.wav"
+			#partial switch event.weapon {
+			case .M79, .LAW:     name = "m79-explosion.wav"
+			case .Frag_Grenade:  name = "grenade-explosion.wav"
+			}
+			play_at(s, name, at)
+		case .Wall:
+			play_at(s, pick(s, WALL_HITS[:]), at)
+		case .Kill:
+			// Kill messages are drawn by the overlay; the hit/death cues carry the kill sound.
+		case .Pickup:
+			if event.weapon == .Lightsaber {
+				play_at(s, "lightsaber-ignition.wav", at, false, 0.9)
+			} else {
+				play_at(s, "takegun.wav", at)
+			}
+		case .Deflect:
+			play_at(s, "sword-deflection.wav", at, false, 0.9)
+		case .Spawn:
+			play_at(s, "spawn.wav", at)
+		}
+	}
+}
+
+// A movement sound inferred by the Super Soldat Mates view from the frame's leg/state changes.
+ssf3_move_sound :: proc(s: ^Sound, name: string, at, listener: utils.Vec2, gain_scale := f32(1)) {
+	if !s.ready do return
+	s.listener = listener
+	s.camera = listener
+	play_at(s, name, at, false, gain_scale)
+}
+
+// Per-frame loops for the Super Soldat Mates: the chainsaw while its shots keep the hold alive,
+// and the jet while the frame says it is firing. Called once for each new server frame.
+ssf3_sustain :: proc(s: ^Sound, frame: ^net.Msg_SSF3_Frame, listener: utils.Vec2) {
+	if !s.ready do return
+	s.listener = listener
+	s.camera = listener
+	if s.ssf3_shield_hold > 0 do s.ssf3_shield_hold -= 1
+	chainsaw := "chainsaw-r.wav"
+	for side in 0 ..< net.SSF3_MAX_FIGHTERS {
+		ff := &frame.fighters[side]
+		alive := ff.active && ff.health > 0
+		if s.ssf3_chain_hold[side] > 0 do s.ssf3_chain_hold[side] -= 1
+		at := utils.Vec2{ff.x, ff.y}
+		if s.ssf3_chain_hold[side] > 0 && alive && ff.weapon == .Chainsaw {
+			reserved_play(s, &s.ssf3_chain[side], chainsaw, at)
+		} else {
+			reserved_stop(s, &s.ssf3_chain[side])
+		}
+		if alive && ff.jetting {
+			reserved_play(s, &s.ssf3_jet[side], "rocketz.wav", at)
+		} else {
+			reserved_stop(s, &s.ssf3_jet[side])
+		}
+		if alive && ff.weapon == .Lightsaber {
+			reserved_play(s, &s.ssf3_saber[side], "lightsaber-hum.wav", at)
+		} else {
+			reserved_stop(s, &s.ssf3_saber[side])
+		}
+	}
+}
+
+ssf3_stop_loops :: proc(s: ^Sound) {
+	if !s.ready do return
+	for side in 0 ..< net.SSF3_MAX_FIGHTERS {
+		reserved_stop(s, &s.ssf3_chain[side])
+		reserved_stop(s, &s.ssf3_jet[side])
+		reserved_stop(s, &s.ssf3_saber[side])
+		s.ssf3_chain_hold[side] = 0
+	}
+	s.ssf3_shield_hold = 0
 }

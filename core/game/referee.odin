@@ -158,9 +158,36 @@ wounds :: proc(world: ^World, hit: Hit) -> bool {
 }
 
 // What a hit would take off its target's health: none where it does not wound. Every
-// machine asks it, to foresee a kill a bullet goes on through.
+// machine asks it, to foresee a kill a bullet goes on through. The Fight Game's per-team
+// Berserk/Vest multipliers apply here, so kills are foreseen with them too.
 hit_damage :: proc(world: ^World, hit: Hit) -> f32 {
-	return hit.amount if wounds(world, hit) else 0
+	if !wounds(world, hit) do return 0
+	// The map's special polygons hit their victim with itself: that is not an attack,
+	// even though its part marker is the same 12 a headshot uses.
+	polygon_hit := hit.shooter == hit.target && hit.part == POLYGON_HIT_PART
+	// A Fight Game shield blocks attack/blast/bullet damage, but not the map's deadly
+	// floor or lava.
+	if world.rules.shield[hit.target] && !polygon_hit do return 0
+	amount := hit.amount
+	// The Fight Game's stock damage: a landed punch takes 35% of one life, the knife
+	// (thrown or held) 50%, the chainsaw 9% a hit. Head shots take 1.5x, legs and feet
+	// half; the torso and other parts are 1x. Map polygons keep their own lethal hits.
+	if world.rules.fight_flat_damage && !polygon_hit {
+		#partial switch hit.weapon {
+		case .Punch:                    amount = 35.0
+		case .Knife, .Thrown_Knife, .Lightsaber: amount = 50.0
+		case .Chainsaw:                 amount = 9.0
+		}
+		if hit.weapon == .USSOCOM do amount *= FIGHT_USSOCOM_DAMAGE_SCALE
+		if hit.part == 12 {
+			amount *= 1.5
+		} else if hit.part >= 1 && hit.part <= 4 {
+			amount *= 0.5
+		}
+	}
+	if scale := world.rules.damage_dealt[hit.shooter]; scale > 0 do amount *= scale
+	if scale := world.rules.damage_taken[hit.target]; scale > 0 do amount *= scale
+	return amount
 }
 
 // The wound of a hit, and the death of a soldier it leaves below 1. A corpse is wounded
@@ -181,6 +208,16 @@ judge_hit :: proc(world: ^World, resources: ^Resources, hit: Hit, out: ^Tick_Out
 		health_before = target.vitals.health,
 	}
 	rule(world, resources, damage, out)
+	// The lightsaber swings at knife/punch speed but can land a damaging hit only once
+	// per cooldown; a blocked or zero-damage hit starts none.
+	if hit.weapon == .Lightsaber && damage.amount > 0 && hit.shooter != hit.target &&
+	   int(hit.shooter) < len(world.soldiers) {
+		attacker := &world.soldiers[hit.shooter]
+		if attacker.arsenal.primary.weapon == .Lightsaber &&
+		   attacker.arsenal.primary.fire_count < LIGHTSABER_HIT_COOLDOWN {
+			attacker.arsenal.primary.fire_count = LIGHTSABER_HIT_COOLDOWN
+		}
+	}
 	if target.vitals.dead || target.vitals.health >= 1.0 do return
 
 	// whether the body burns (Sprites.pas Die, "Fire on from bullet")

@@ -122,6 +122,7 @@ tell_map :: proc(sv: ^Server, peer: net.Peer) {
 	m.guns_off = sv.game.settings.guns_off
 	m.time_left = u32(max(sv.game.round.time_left, 0)) // the clock as it stands, for the HUD before the first snapshot
 	m.rope = sv.game.settings.rope
+	m.downroll = sv.game.settings.downroll
 	utils.short_string_set(&m.hostname, server_hostname(sv))
 	net.net_send_message(peer, .Map, net.msg_map, &m)
 	for &art, i in sv.map_art {

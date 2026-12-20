@@ -221,12 +221,21 @@ CREATE INDEX IF NOT EXISTS social_messages_target ON social_messages(target_acco
 CREATE INDEX IF NOT EXISTS social_messages_sender ON social_messages(sender_account_id, id);
 
 CREATE TABLE IF NOT EXISTS ssf3_ratings (
-	account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
-	mmr        INTEGER NOT NULL DEFAULT 1000,
-	games      INTEGER NOT NULL DEFAULT 0,
-	wins       INTEGER NOT NULL DEFAULT 0,
-	losses     INTEGER NOT NULL DEFAULT 0,
-	updated_at INTEGER NOT NULL DEFAULT 0
+	account_id     INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+	mmr            INTEGER NOT NULL DEFAULT 1000,
+	mu             REAL NOT NULL DEFAULT 25.0,
+	sigma          REAL NOT NULL DEFAULT 8.333333333333334,
+	games          INTEGER NOT NULL DEFAULT 0,
+	wins           INTEGER NOT NULL DEFAULT 0,
+	losses         INTEGER NOT NULL DEFAULT 0,
+	kills          INTEGER NOT NULL DEFAULT 0,
+	deaths         INTEGER NOT NULL DEFAULT 0,
+	damage_dealt   INTEGER NOT NULL DEFAULT 0,
+	damage_taken   INTEGER NOT NULL DEFAULT 0,
+	headshots      INTEGER NOT NULL DEFAULT 0,
+	shots_fired    INTEGER NOT NULL DEFAULT 0,
+	shots_hit      INTEGER NOT NULL DEFAULT 0,
+	updated_at     INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS ssf3_matches (

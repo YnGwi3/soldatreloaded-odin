@@ -1,0 +1,150 @@
+package game
+
+import "../resources"
+
+import "../utils"
+
+// Super Soldat Mates (SSF3 in the wire and code): the real Soldat maps it
+// picks from at random, one per match, with the two starting spots for each. The maps
+// ship no Soldat spawn points, so the stage starts are given here on their main
+// platforms, slightly above the surface; the arena settles the fighters onto the map's
+// own polygons before the round starts.
+
+FIGHT_MAP_COUNT :: 4
+FIGHT_MAX_FIGHTERS :: 6
+FIGHT_SIM_SPEED_NUM :: 4 // four core simulation steps
+FIGHT_SIM_SPEED_DEN :: 3 // every three 60Hz server ticks: 1.33x-speed fights
+FIGHT_JET_SCALE :: f32(0.25) // Super Soldat Mates jets carry 25% of the map's real fuel (was 20%)
+FIGHT_WEAPON_DROP_TICKS :: 5 * TICK_RATE
+FIGHT_KIT_DROP_TICKS :: 30 * TICK_RATE
+FIGHT_LIVES :: 3
+FIGHT_ROUND_SECONDS :: 90
+FIGHT_SHIELD_TICKS :: 30 // 0.5s of blocking damage
+FIGHT_SHIELD_COOLDOWN_TICKS :: 120 // 2s between shield uses
+FIGHT_RESPAWN_TICKS :: 300 // 5s wait before a stock respawns
+FIGHT_RESPAWN_SHIELD_TICKS :: 300 // 5s spawn shield after a stock loss
+FIGHT_RESPAWN_ABOVE :: f32(300) // respawn this far above the living fighters
+FIGHT_GOSTEK_SCALE :: f32(2) // the Fight Game draws (and hit-tests) gosteks twice up
+FIGHT_USSOCOM_DAMAGE_SCALE :: f32(0.2) // USSOCOM hits for a fifth of its normal damage
+FIGHT_WEAPON_PICKUP_RADIUS :: f32(18)
+FIGHT_KIT_PICKUP_RADIUS :: f32(26)
+FIGHT_WEAPON_LIFETIME_TICKS :: 10 * TICK_RATE
+FIGHT_WEAPON_PICKUP_RESIST_TICKS :: 30
+FIGHT_KNIFE_LIFETIME_TICKS :: 600 * TICK_RATE // knives are melee and stay around
+FIGHT_MULTI_WINDOW_TICKS :: 4 * TICK_RATE // double/triple/multi-kill window, in simulation ticks
+
+Fight_Map :: struct {
+	name:   string,
+	title:  string,
+	spawns: [2]utils.Vec2,
+	starts: [6]utils.Vec2, // up to six fighters, spread along the main stage
+}
+
+FIGHT_MAPS := [FIGHT_MAP_COUNT]Fight_Map{
+	{
+		name = "SMB_PeachsCastle",
+		title = "PEACH'S CASTLE",
+		spawns = {{-110, 28}, {100, 28}},
+		starts = {{-110, 28}, {100, 28}, {-160, 28}, {-40, 28}, {20, 28}, {80, 28}},
+	},
+	{
+		name = "SMB_SectorZ",
+		title = "SECTOR Z",
+		spawns = {{150, 60}, {650, 60}},
+		starts = {{150, 60}, {650, 60}, {50, 60}, {310, 60}, {440, 60}, {570, 60}},
+	},
+	{
+		name = "SMB_DreamLand",
+		title = "DREAM LAND",
+		spawns = {{-500, 21}, {-50, 21}},
+		starts = {{-500, 21}, {-50, 21}, {-600, 21}, {-360, 21}, {-240, 21}, {-120, 21}},
+	},
+	{
+		name = "SMB_HyruleCastle",
+		title = "HYRULE CASTLE",
+		spawns = {{-420, 82}, {-100, 82}},
+		starts = {{-420, 82}, {-100, 82}, {-530, 82}, {-310, 82}, {-200, 82}, {-90, 82}},
+	},
+}
+
+// The info of a fight map by file name (without .pms), if it is one of the four.
+fight_map_by_name :: proc(name: string) -> (info: Fight_Map, ok: bool) {
+	for m in FIGHT_MAPS {
+		if m.name == name do return m, true
+	}
+	return {}, false
+}
+
+// The display title of a fight map; the file name itself when unknown.
+fight_map_title :: proc(name: string) -> string {
+	if info, ok := fight_map_by_name(name); ok do return info.title
+	return name
+}
+
+// A random map index from the server's or trainer's own Rng.
+fight_map_pick :: proc(rng: ^Rng) -> int {
+	return rng_below(rng, FIGHT_MAP_COUNT)
+}
+
+// A fighter's team slot: every slot is distinct, so all six can hurt one another in a
+// free-for-all. None at the end still wounds (the core skips only equal non-None teams).
+fight_team :: proc(index: int) -> resources.Team {
+	switch index {
+	case 0: return .Alpha
+	case 1: return .Bravo
+	case 2: return .Charlie
+	case 3: return .Delta
+	}
+	return .None
+}
+
+// The secondary weapons that fall from the sky, in the order they are rolled.
+FIGHT_SECONDARY_WEAPONS :: [6]resources.Weapon{.USSOCOM, .LAW, .Chainsaw, .Knife, .Shuriken, .Lightsaber}
+
+// The ammo a landed secondary starts with in the Fight Game. USSOCOM has six bullets,
+// the LAW comes uncharged (no rocket), the chainsaw has fifty charges; knife and
+// shuriken keep their normal Soldat amounts.
+fight_secondary_ammo :: proc(weapon: resources.Weapon, resources: ^Resources) -> i32 {
+	#partial switch weapon {
+	case .USSOCOM:  return 6
+	case .LAW:      return 0
+	case .Chainsaw: return 50
+	}
+	return resources.weapons[weapon].stats.ammo
+}
+
+// USSOCOM and Chainsaw do not reload or recharge in the Fight Game: their pickup's ammo
+// is all they ever have. LAW comes uncharged (0 rockets) but can be loaded with the
+// normal reload key and then fires when crouched or prone; knife and shuriken behave
+// normally too.
+fight_secondary_no_recharge :: proc(weapon: resources.Weapon) -> bool {
+	return weapon == .USSOCOM || weapon == .Chainsaw
+}
+
+// The kits that fall 30 seconds after a round starts, and every 30 seconds after.
+Fight_Kit_Kind :: enum u8 {
+	None,
+	Berserk,
+	Vest,
+	Predator,
+}
+
+FIGHT_KIT_COUNT :: 3
+FIGHT_BERSERK_TICKS :: 15 * TICK_RATE
+FIGHT_VEST_TICKS :: 25 * TICK_RATE
+FIGHT_PREDATOR_TICKS :: 25 * TICK_RATE
+
+// The next kit in the cycle: Berserk, then Vest, then Predator, then again.
+fight_kit_cycle :: proc(index: int) -> Fight_Kit_Kind {
+	return Fight_Kit_Kind((index % FIGHT_KIT_COUNT) + 1)
+}
+
+fight_kit_title :: proc(kind: Fight_Kit_Kind) -> string {
+	switch kind {
+	case .Berserk:  return "BERSERK KIT"
+	case .Vest:     return "VEST KIT"
+	case .Predator: return "PREDATOR KIT"
+	case .None:
+	}
+	return ""
+}

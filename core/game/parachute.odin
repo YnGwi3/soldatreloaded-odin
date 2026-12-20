@@ -30,11 +30,23 @@ parachute_deploy :: proc(world: ^World, resources: ^Resources, id: Soldier_Id) {
 	filter := res.Ray_Filter{player = true, team = soldier.team}
 	hit, blocked := res.ray_cast(world.polymap, pos, below, PARACHUTE_DISTANCE + 50, filter)
 	if blocked || hit.distance <= PARACHUTE_DISTANCE - 10 do return
+	parachute_attach(world, resources, id)
+}
 
+// Hang a parachute on a soldier regardless of the height check: the Fight Game's sky
+// respawn wants one even when a floating platform is nearer than the 500-unit distance.
+parachute_attach :: proc(world: ^World, resources: ^Resources, id: Soldier_Id) -> bool {
+	soldier := &world.soldiers[id]
+	if soldier.team == .Spectator do return false
+	for &thing in world.things {
+		if holder, held := thing.holder.?; held && holder == id do thing_kill(&thing)
+	}
+	pos := soldier.body.pos
 	parachute, made := thing_create(world, resources, .Parachute, {pos.x, pos.y + 70}, owner = id)
-	if !made do return
+	if !made do return false
 	world.things[parachute].holder = id
 	soldier.carrying.held = parachute
+	return true
 }
 
 // The parachute's tick: let go of by a living holder on the ground or jetting once the

@@ -65,7 +65,7 @@ Page :: enum {
 	Settings,
 	Taunts,
 	Mods,
-	Ssf3, // offline training against the Training Dummy
+	Ssf3, // offline Super Soldat Mates practice against bots
 }
 
 Menu :: struct {
@@ -83,6 +83,7 @@ Menu :: struct {
 	previewed:    bool,
 	bar_x:        Maybe(f32), // where this pass's page wants its scrollbar; nil for the right of its column
 	weapon_names: [res.Weapon]string,
+	ssf3_bots:    int, // 1..3 bots for the next offline Super Soldat Mates practice
 	servers:      Servers,
 	join:         Join,
 	offline:      Offline,
@@ -133,8 +134,10 @@ Play_Demo :: struct {
 	name: string,
 }
 
-// Offline SSF3 training, with the currently picked fighter.
-Play_Ssf3 :: struct {}
+// Offline Super Soldat Mates practice, with the currently picked fighter and its bots.
+Play_Ssf3 :: struct {
+	bots: int,
+}
 
 // The lobby asked for its servers again.
 Refresh :: struct {}
@@ -176,6 +179,7 @@ menu_init :: proc(menu: ^Menu, config: ^res.Client_Config, mod: res.Mod, last_ma
 	social_init(&menu.social)
 	menu.taunts.slot = -1
 	menu.taunts.modifier = taunts_modifier(menu.config) // the one the taunts are already on
+	menu.ssf3_bots = 1
 	go_page(menu, page)
 }
 
@@ -193,7 +197,7 @@ page_from_args :: proc(args: []string) -> Page {
 		case strings.equal_fold(name, "servers"), strings.equal_fold(name, "online"): return .Servers
 		case strings.equal_fold(name, "offline"): return .Offline
 		case strings.equal_fold(name, "player"), strings.equal_fold(name, "gostek"): return .Player
-		case strings.equal_fold(name, "ssf3"): return .Ssf3
+		case strings.equal_fold(name, "ssf3"), strings.equal_fold(name, "fightgame"), strings.equal_fold(name, "fight-game"), strings.equal_fold(name, "super soldat mates"), strings.equal_fold(name, "supersoldatmates"), strings.equal_fold(name, "super-soldat-mates"), strings.equal_fold(name, "ssm"): return .Ssf3
 		}
 	}
 	return .Gather
@@ -325,7 +329,7 @@ PAGE_NAMES := [Page]string {
 	.Settings = "Settings",
 	.Taunts   = "Taunts",
 	.Mods     = "Mods",
-	.Ssf3     = "SSF3",
+	.Ssf3     = "Super Soldat Mates",
 }
 
 @(rodata)
@@ -340,7 +344,7 @@ PAGE_LINES := [Page]string {
 	.Settings = "What is drawn, the sound and voice chat, the mouse and the interface.",
 	.Taunts   = "What a key says: a message to everyone or the team, or your own words as a radio call.",
 	.Mods     = "How the game looks and sounds: mods over its own, stacked, the top one first.",
-	.Ssf3     = "Train offline against the Training Dummy, without the gather queue.",
+	.Ssf3     = "Super Soldat Mates: a fast stock FFA on four real maps, practice against 1-3 bots here.",
 }
 
 // What the footer says on the pages with nothing of their own to say there.
@@ -365,7 +369,7 @@ RAIL_GROUPS := [?]Rail_Group{
 	{"PLAY", .Gather, .Demos},
 	{"SOCIAL", .Social, .Social},
 	{"CUSTOMIZE", .Player, .Mods},
-	{"TRAINING", .Ssf3, .Ssf3},
+	{"MINI-GAME", .Ssf3, .Ssf3},
 }
 
 // And over a game, which saves the config as it is gone back to.

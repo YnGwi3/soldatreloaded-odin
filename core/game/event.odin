@@ -115,9 +115,10 @@ Wall_Hit :: struct {
 }
 
 Ricochet :: struct {
-	bullet:   Bullet_Id,
-	pos:      utils.Vec2,
-	velocity: utils.Vec2,
+	bullet:    Bullet_Id,
+	pos:       utils.Vec2,
+	velocity:  utils.Vec2,
+	deflected: bool, // turned aside by a flying shuriken, not a wall
 }
 
 Collider_Hit :: struct {
@@ -127,8 +128,9 @@ Collider_Hit :: struct {
 }
 
 Grenade_Bounce :: struct {
-	bullet: Bullet_Id,
-	pos:    utils.Vec2,
+	bullet:    Bullet_Id,
+	pos:       utils.Vec2,
+	deflected: bool, // turned aside by a flying shuriken, not a surface
 }
 
 Blood :: struct {

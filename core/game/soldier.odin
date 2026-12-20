@@ -110,6 +110,8 @@ Controls :: struct {
 	was_running_left: bool, // left and right held together keep the last direction
 	was_jumping:      bool,
 	was_jet:          bool `net:"owned"`,
+	glide_roll_dir:   i8 `net:"owned 2"`, // the active glide roll's way: 1, -1, or 0 none in progress
+	glide_roll_used:  bool `net:"owned"`, // the glide roll was spent since the feet last touched the ground
 }
 
 Stance :: enum u8 {
@@ -269,15 +271,25 @@ soldier_update :: proc(world: ^World, resources: ^Resources, id: Soldier_Id, com
 	if soldier_out_of_bounds(world.polymap, body.pos) do return // off the map: it waits for the server to place it
 
 	soldier_collide(world, resources, id, authority, out)
-	weapon_timers(resources, soldier)
+	weapon_timers(world, resources, soldier)
 	soldier_antics(world, resources, id, authority, out, armed)
 	soldier_swing(world, resources, soldier)
 	parachute_carry(world, soldier)
 
 	// the jet fuel comes back while the jets are off: every tick on the ground, every other in the air
-	if body.jet_fuel < world.polymap.jet_fuel && .Jet not_in soldier.controls.buttons {
+	if body.jet_fuel < jet_cap(world) && .Jet not_in soldier.controls.buttons {
 		if body.on_ground || world.tick % 2 == 0 do body.jet_fuel += 1
 	}
+}
+
+// The most jet fuel a soldier may hold on this map: the map's, or the Fight Game's
+// reduced share of it.
+jet_cap :: proc(world: ^World) -> i32 {
+	cap := world.polymap.jet_fuel
+	if world.rules.jet_cap_scale > 0 {
+		cap = i32(f32(cap) * world.rules.jet_cap_scale + 0.5)
+	}
+	return max(cap, 1)
 }
 
 // Original Soldat's body constants: 1.0 times the world's gravity, 0.99 damping.
@@ -327,7 +339,7 @@ soldier_spawn :: proc(world: ^World, resources: ^Resources, id: Soldier_Id, resp
 			old_pos = respawn.pos,
 			direction = 1,
 			old_direction = 1,
-			jet_fuel = world.polymap.jet_fuel,
+			jet_fuel = jet_cap(world),
 			background = {in_transition = true},
 			spawn_still = true,
 		},

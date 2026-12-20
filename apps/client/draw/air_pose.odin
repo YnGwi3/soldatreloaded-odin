@@ -19,6 +19,7 @@ Air_Transition :: struct {
 
 air_mode :: proc(soldier: ^sim.Soldier) -> i32 {
 	if !soldier.active || soldier.vitals.dead || soldier.body.on_ground do return 0
+	if sim.glide_roll_active(soldier) do return 0 // the roll is the pose, with no jet clips over it
 	jet := .Jet in soldier.controls.buttons && soldier.body.jet_fuel > 0
 	if !jet {
 		if .Left in soldier.controls.buttons || .Right in soldier.controls.buttons do return 5

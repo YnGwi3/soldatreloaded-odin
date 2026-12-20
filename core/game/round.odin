@@ -134,6 +134,7 @@ round_rules :: proc(round: ^Round, settings: ^Game_Settings) -> Rules {
 		respawn_max_wave = settings.respawn_max_wave,
 		max_grenades     = settings.max_grenades,
 		rope             = settings.rope,
+		downroll         = settings.downroll,
 		guns_off         = settings.guns_off,
 		medikit_cooldown = settings.medikit_cooldown * TICK_RATE,
 	}

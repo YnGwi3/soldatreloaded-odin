@@ -677,8 +677,8 @@ account_invite_subview :: proc(menu: ^Menu, in_game: bool) {
 account_minigame_block :: proc(menu: ^Menu) {
 	k := &menu.kit
 	ui.section(k, "MINI-GAMES")
-	account_note(menu, "Deathmatch (2+ players) and SSF3 (1v1) are mini-games while the queue fills; they can run together.", ui.MUTED)
-	account_note(menu, "A gather at 6 starts and ends them. Joining one leaves the other for you; choose your primary and secondary powers below (also editable in the SSF3 overlay).", ui.MUTED)
+	account_note(menu, "Deathmatch (2+ players) and the Super Soldat Mates (up to 6 players) are mini-games while the queue fills; they can run together.", ui.MUTED)
+	account_note(menu, "A gather at 6 starts and ends them. Joining one leaves the other for you. The Super Soldat Mates is a free-for-all on four real Soldat maps, with secondary weapon drops and kits.", ui.MUTED)
 	live, known, signed_in, pui := account_gather_live(menu)
 	_ = pui
 	if !live || !known {
@@ -711,48 +711,13 @@ account_minigame_block :: proc(menu: ^Menu) {
 			online.line_gather_action(menu.line, .Leave_Deathmatch if dm_joined else .Join_Deathmatch)
 		}
 		if role != .None {
-			if ui.button_at(k, row.x + 10 + bw + 8, row.y + 4, bw, ui.CTRL_H, "LEAVE SSF3", false, false) {
-				online.line_ssf3_action(menu.line, .Leave, online.ssf3_online_primary_pick(), online.ssf3_online_secondary_pick())
+			if ui.button_at(k, row.x + 10 + bw + 8, row.y + 4, bw, ui.CTRL_H, "LEAVE SUPER SOLDAT MATES", false, false) {
+				online.line_ssf3_action(menu.line, .Leave)
 			}
 		} else {
 			ssf3_enabled := gather_idle && can_join
-			if ui.button_at(k, row.x + 10 + bw + 8, row.y + 4, bw, ui.CTRL_H, "JOIN SSF3", ssf3_enabled, !ssf3_enabled) && ssf3_enabled {
-				online.line_ssf3_action(menu.line, .Join, online.ssf3_online_primary_pick(), online.ssf3_online_secondary_pick())
-			}
-		}
-	}
-
-	// Custom power loadout: the same primary/secondary picks as the overlay, configurable
-	// here before joining and (for a queued/waiting champion or between matches) live.
-	if row.shown {
-		head := ui.row(k, 18, false)
-		if head.shown do ui.text_fit(k, ui.TINY, "SSF3 POWER LOADOUT", head.x + 10, head.y + head.h / 2, head.w - 20, ui.MUTED)
-		selected_primary, selected_secondary := online.ssf3_selected_powers(ssf3, ssf3_known, my_slot)
-		can_change := gather_idle && (role == .None || online.ssf3_can_select(ssf3, ssf3_known, my_slot))
-		pr := ui.row(k, ui.CTRL_H + 8, false)
-		if pr.shown {
-			cw := (pr.w - 20 - 18) / 4
-			for power in network.SSF3_Primary_Power {
-				i := int(power)
-				chosen := selected_primary == power
-				label := fmt.tprintf("P · %s", online.ssf3_primary_chip_label(power))
-				if ui.button_at(k, pr.x + 10 + f32(i) * (cw + 6), pr.y + 4, cw, ui.CTRL_H, label, chosen, !can_change) && can_change {
-					online.ssf3_online_primary_set(power)
-					if role != .None do online.line_ssf3_action(menu.line, .Select_Fighter, online.ssf3_online_primary_pick(), online.ssf3_online_secondary_pick())
-				}
-			}
-		}
-		sr := ui.row(k, ui.CTRL_H + 8, false)
-		if sr.shown {
-			cw := (sr.w - 20 - 18) / 4
-			for power in network.SSF3_Secondary_Power {
-				i := int(power)
-				chosen := selected_secondary == power
-				label := fmt.tprintf("U · %s", online.ssf3_secondary_chip_label(power))
-				if ui.button_at(k, sr.x + 10 + f32(i) * (cw + 6), sr.y + 4, cw, ui.CTRL_H, label, chosen, !can_change) && can_change {
-					online.ssf3_online_secondary_set(power)
-					if role != .None do online.line_ssf3_action(menu.line, .Select_Fighter, online.ssf3_online_primary_pick(), online.ssf3_online_secondary_pick())
-				}
+			if ui.button_at(k, row.x + 10 + bw + 8, row.y + 4, bw, ui.CTRL_H, "JOIN SUPER SOLDAT MATES", ssf3_enabled, !ssf3_enabled) && ssf3_enabled {
+				online.line_ssf3_action(menu.line, .Join)
 			}
 		}
 	}
@@ -761,17 +726,17 @@ account_minigame_block :: proc(menu: ^Menu) {
 		account_small_note(menu, "A gather is under way; the mini-games open when it ends.", ui.MUTED)
 	case dm_joined:
 		if ssf3_on {
-			account_small_note(menu, "You are in the deathmatch; SSF3 is running too. Leave either mini-game independently.", ui.ACCENT)
+			account_small_note(menu, "You are in the deathmatch; Super Soldat Mates is running too. Leave either mini-game independently.", ui.ACCENT)
 		} else {
 			account_small_note(menu, "You are in the deathmatch; leave it here or with Esc > Leave deathmatch.", ui.ACCENT)
 		}
 	case ssf3_on && role == .None:
-		account_small_note(menu, "SSF3 is running; the deathmatch opens independently while the gather is idle.", ui.MUTED)
+		account_small_note(menu, "Super Soldat Mates is running; the deathmatch opens independently while the gather is idle.", ui.MUTED)
 	}
 	if role != .None {
-		account_small_note(menu, "You are in SSF3; leave it here or with Esc > Leave SSF3.", ui.ACCENT)
+		account_small_note(menu, "You are in Super Soldat Mates; leave it here or with Esc > Leave Super Soldat Mates.", ui.ACCENT)
 	} else if !ssf3_known {
-		account_small_note(menu, "Waiting for the SSF3 state...", ui.MUTED)
+		account_small_note(menu, "Waiting for the Super Soldat Mates state...", ui.MUTED)
 	} else if !can_join && join_note != "" && gather_idle {
 		account_small_note(menu, join_note, ui.WARN)
 	}
@@ -823,7 +788,7 @@ page_gather :: proc(menu: ^Menu) {
 	ui.section(k, "FRIEND & CLAN QUEUES")
 	account_party_block(menu, false, live, known, pui)
 	account_note(menu, "Friends: up to 3 players (you + 2). Clan: your clan's 3 vs another clan's 3.", ui.MUTED)
-	account_note(menu, "In-game, play a mini-game while the queue fills: deathmatch (2+) or SSF3 (1v1).", ui.MUTED)
+	account_note(menu, "In-game, play a mini-game while the queue fills: deathmatch (2+) or the Super Soldat Mates (up to 6).", ui.MUTED)
 
 	ui.section(k, "ACCOUNT")
 	if !account_signed_in(menu) {

@@ -122,6 +122,41 @@ func migrateSchema(db *sql.DB) error {
 			return err
 		}
 	}
+	ssf3Columns := []struct {
+		name string
+		sql  string
+	}{
+		{"mu", `ALTER TABLE ssf3_ratings ADD COLUMN mu REAL NOT NULL DEFAULT 25.0`},
+		{"sigma", `ALTER TABLE ssf3_ratings ADD COLUMN sigma REAL NOT NULL DEFAULT 8.333333333333334`},
+		{"kills", `ALTER TABLE ssf3_ratings ADD COLUMN kills INTEGER NOT NULL DEFAULT 0`},
+		{"deaths", `ALTER TABLE ssf3_ratings ADD COLUMN deaths INTEGER NOT NULL DEFAULT 0`},
+		{"damage_dealt", `ALTER TABLE ssf3_ratings ADD COLUMN damage_dealt INTEGER NOT NULL DEFAULT 0`},
+		{"damage_taken", `ALTER TABLE ssf3_ratings ADD COLUMN damage_taken INTEGER NOT NULL DEFAULT 0`},
+		{"headshots", `ALTER TABLE ssf3_ratings ADD COLUMN headshots INTEGER NOT NULL DEFAULT 0`},
+		{"shots_fired", `ALTER TABLE ssf3_ratings ADD COLUMN shots_fired INTEGER NOT NULL DEFAULT 0`},
+		{"shots_hit", `ALTER TABLE ssf3_ratings ADD COLUMN shots_hit INTEGER NOT NULL DEFAULT 0`},
+	}
+	addedSSF3Mu := false
+	for _, col := range ssf3Columns {
+		has, err := columnExists(db, "ssf3_ratings", col.name)
+		if err != nil {
+			return err
+		}
+		if has {
+			continue
+		}
+		if _, err := db.Exec(col.sql); err != nil {
+			return err
+		}
+		if col.name == "mu" {
+			addedSSF3Mu = true
+		}
+	}
+	if addedSSF3Mu {
+		if _, err := db.Exec(`UPDATE ssf3_ratings SET mu = 25.0 + (mmr - 1000) / 8.0`); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

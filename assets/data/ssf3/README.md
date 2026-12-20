@@ -1,8 +1,9 @@
-# SSF3 background
+# Super Soldat Mates (SSF3) assets
 
-`background.png` is the user-supplied Soldat map image (1926x686) used as the
-SSF3 playfield backdrop. It is fitted whole (contained, never cropped) inside
-the SSF3 arena band, with the fighter floor halfway between the old deck/ground line and the
-picture bottom.
-
-The earlier Ash-centre polywonks playfield (v0.40.0) was replaced by this image.
+- `kits/berserkerkit.png`, `kits/vestkit.png`, `kits/predatorkit.png` are Soldat's
+  Berserk, Vest and Predator kit sprites (from the bundled Competitive mod). Super Soldat Mates draws them for its 30-second kit drops.
+- `sparks/` holds the Brackeys VFX sheets used by the Super Soldat Mates effects
+  (electric shield ring and the other sparks); their licence is in `sparks/LICENSE.txt`.
+- `background.png` is the old supplied fighting backdrop from the earlier 1v1 build and
+  is kept for history; the current Super Soldat Mates plays on four real Soldat maps
+  (`SMB_PeachsCastle`, `SMB_SectorZ`, `SMB_DreamLand`, `SMB_HyruleCastle`).

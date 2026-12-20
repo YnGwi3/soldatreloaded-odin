@@ -147,7 +147,7 @@ draw_polygons :: proc(art: ^Art, polymap: ^res.Poly_Map, layer: Polygon_Layer, l
 	defer map_shade_end(look)
 	rlgl.SetTexture(art.map_texture.id if art.map_texture.id != 0 else rlgl.GetTextureIdDefault())
 	for &polygon in polymap.polygons {
-		if polygon_layer(polygon) != layer do continue
+		if polygon_layer(polygon, art.fight_layers) != layer do continue
 		rlgl.CheckRenderBatchLimit(3)
 		rlgl.Begin(rlgl.TRIANGLES)
 		for k in 0 ..< 3 {
@@ -178,7 +178,7 @@ EDGE_SEE_THROUGH :: bit_set[res.Polygon_Type]{.Only_Bullets, .Only_Player, .Does
 // middle is in no other polygon that isn't see-through, and whose corners are both more
 // than half opaque (the original's LoadMapGraphics).
 @(private = "package")
-edges_load :: proc(art: ^Art, mod: res.Mod, polymap: ^res.Poly_Map, map_dirs: []string) {
+edges_load :: proc(art: ^Art, mod: res.Mod, polymap: ^res.Poly_Map, map_dirs: []string, fight_layers := false) {
 	image, found := res.map_edge_texture_load(mod, polymap, map_dirs, context.temp_allocator)
 	if !found do return
 	art.edge_texture = texture_upload(image)
@@ -193,7 +193,7 @@ edges_load :: proc(art: ^Art, mod: res.Mod, polymap: ^res.Poly_Map, map_dirs: []
 			a, b := k, (k + 2) % 3
 			if min(polygon.colors[a].a, polygon.colors[b].a) <= 128 do continue
 			if edge_covered(polymap, i, (polygon.vertices[a] + polygon.vertices[b]) / 2) do continue
-			append(&edges[polygon_layer(polygon)], edge_strip(polygon.vertices[a], polygon.vertices[b], polygon.colors[a], polygon.colors[b], size))
+			append(&edges[polygon_layer(polygon, fight_layers)], edge_strip(polygon.vertices[a], polygon.vertices[b], polygon.colors[a], polygon.colors[b], size))
 		}
 	}
 	for layer in Polygon_Layer do art.edges[layer] = edges[layer][:]
@@ -263,7 +263,11 @@ draw_scenery :: proc(art: ^Art, polymap: ^res.Poly_Map, level: res.Prop_Level) {
 }
 
 @(private = "file")
-polygon_layer :: proc(polygon: res.Polygon) -> Polygon_Layer {
+// Which layer a polygon is drawn in. In a fight map the Smash-style maps' Doesnt
+// polygons are their backdrop art (castles, arena floors, decorations): they go in the
+// Background layer so the gosteks are drawn above them and never hidden by them.
+polygon_layer :: proc(polygon: res.Polygon, fight_layers := false) -> Polygon_Layer {
+	if fight_layers && polygon.type == .Doesnt do return .Background
 	#partial switch polygon.type {
 	case .Background, .Background_Transition: return .Background
 	}

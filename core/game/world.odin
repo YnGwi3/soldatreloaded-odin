@@ -77,7 +77,16 @@ Rules :: struct {
 	max_grenades:     i32,
 	medikit_cooldown: i32,  // ticks
 	rope:             bool, // the rope gear is allowed (sv_rope); off, a rope soldier's boots are jets
+	downroll:         bool, // the glide roll is allowed (sv_downroll)
 	guns_off:         res.Weapon_Set, // the guns no soldier is given
+	// Soldat Fight Game rules (all off/normal for ordinary games).
+	fight_weapons:    bool, // USSOCOM, LAW and Chainsaw never reload or recharge
+	jet_cap_scale:    f32,  // >0: jet fuel caps at this share of the map's (Fight Game 0.20)
+	damage_dealt:     [MAX_PLAYERS]f32, // >0: outgoing damage multiplier by soldier id (Berserk 4)
+	damage_taken:     [MAX_PLAYERS]f32, // >0: incoming damage multiplier by soldier id (Vest 0.5)
+	shield:           [MAX_PLAYERS]bool, // Fight Game shield: blocks attack damage this tick
+	fight_flat_damage: bool, // Fight Game stock damage: punch 35%, knife 50%, chainsaw 9%
+	hitbox_scale:     f32,  // >0: hit-test the gostek at this visual scale (Fight Game 2x)
 }
 
 // An empty world on a map.

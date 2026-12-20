@@ -4,14 +4,31 @@ import "core:fmt"
 
 import rl "vendor:raylib"
 
-import net "../../../core/network"
-import "../online"
 import "../ui"
 
-// Offline SSF3 training: build a custom fighter from a primary special and a secondary
-// power, with each choice's damage and the combined damage shown. No server, account,
-// gather queue or rating is involved; the match screen reuses the SSF3 overlay, controls,
-// gostek preview and sounds.
+// Offline Super Soldat Mates practice: on one of the four real fight maps, picked at random,
+// against 1-3 simple AI bots. No server, account, gather queue or rating; the page also
+// explains the rules and holds the key/mouse bindings used by the mini-game.
+
+SSF3_Control :: struct {
+	label, command: string,
+}
+
+@(private = "file", rodata)
+SSF3_STANDARD_CONTROLS := [?]SSF3_Control {
+	{"Move left", "+left"}, {"Move right", "+right"}, {"Jump", "+jump"}, {"Crouch", "+crouch"},
+	{"Prone", "+prone"}, {"Jet", "+jet"}, {"Fire", "+fire"}, {"Switch weapon", "+change"},
+	{"Reload / charge", "+reload"}, {"Throw / drop weapon", "+drop"},
+}
+
+@(private = "file", rodata)
+SSF3_ALT_CONTROLS := [?]SSF3_Control {
+	{"Fight left", "+ssf3_left"}, {"Fight right", "+ssf3_right"}, {"Fight jump", "+ssf3_jump"},
+	{"Fight crouch / roll", "+ssf3_crouch"}, {"Fight jet", "+ssf3_jet"}, {"Fight prone / glide", "+ssf3_prone"},
+	{"Fight shield", "+ssf3_block"}, {"Fight fire (alt)", "+ssf3_light"}, {"Fight fire (alt 2)", "+ssf3_secondary"},
+	{"Fight throw / drop (alt)", "+ssf3_heavy"},
+}
+
 page_ssf3 :: proc(menu: ^Menu) {
 	k := &menu.kit
 	x, w := k.x, k.w
@@ -19,47 +36,54 @@ page_ssf3 :: proc(menu: ^Menu) {
 		r := ui.row(k, 20, false)
 		if r.shown do ui.text_fit(k, ui.BODY, text, r.x + 2, r.y + r.h / 2, r.w - 4, color)
 	}
-	kind_text :: proc(kind: online.SSF3_Power_Kind) -> string {
-		return "melee" if kind == .Melee else "throw"
-	}
 
-	primary_names: [4]string
-	for power in net.SSF3_Primary_Power {
-		info := online.ssf3_primary_power_info(power)
-		primary_names[int(power)] = fmt.tprintf("%s %d", info.name, info.damage)
-	}
-	current_primary := int(online.ssf3_offline_primary_pick())
-	ui.section(k, "PRIMARY SPECIAL")
-	picked_primary := ui.tabs(k, primary_names[:], current_primary)
-	if picked_primary != current_primary do online.ssf3_offline_primary_set(net.SSF3_Primary_Power(picked_primary))
-	primary := online.ssf3_primary_power_info(net.SSF3_Primary_Power(picked_primary))
-	line_row(k, fmt.tprintf("%s - %s", primary.name, primary.hint), ui.TEXT)
-	line_row(k, fmt.tprintf("%s - %d base damage x %.2f = %d damage", kind_text(primary.kind), primary.base_damage, primary.kind == .Melee ? online.SSF3_MELEE_DAMAGE_RATIO : online.SSF3_THROW_DAMAGE_RATIO, primary.damage), ui.MUTED)
-
-	secondary_names: [4]string
-	for power in net.SSF3_Secondary_Power {
-		info := online.ssf3_secondary_power_info(power)
-		secondary_names[int(power)] = fmt.tprintf("%s %d", info.name, info.damage)
-	}
-	current_secondary := int(online.ssf3_offline_secondary_pick())
-	ui.gap(k, 8)
-	ui.section(k, "SECONDARY POWER")
-	picked_secondary := ui.tabs(k, secondary_names[:], current_secondary)
-	if picked_secondary != current_secondary do online.ssf3_offline_secondary_set(net.SSF3_Secondary_Power(picked_secondary))
-	secondary := online.ssf3_secondary_power_info(net.SSF3_Secondary_Power(picked_secondary))
-	line_row(k, fmt.tprintf("%s - %s · 3s cooldown", secondary.name, secondary.hint), ui.TEXT)
-	line_row(k, fmt.tprintf("%s - %d base damage x %.2f = %d damage", kind_text(secondary.kind), secondary.base_damage, secondary.kind == .Melee ? online.SSF3_MELEE_DAMAGE_RATIO : online.SSF3_THROW_DAMAGE_RATIO, secondary.damage), ui.MUTED)
+	ui.section(k, "SUPER SOLDAT MATES · UP TO 6 FIGHTERS ONLINE")
+	line_row(k, "A fast Smash-style stock free-for-all on four real Soldat maps, picked at random:", ui.TEXT)
+	line_row(k, "Peach's Castle · Sector Z · Dream Land · Hyrule Castle.", ui.ACCENT)
+	line_row(k, "Same movement as Soldat: WASD, jump, crouch, prone, jets at 25% of the map's fuel, and the glide roll — and the whole fight simulation runs 1.33× faster for more chaotic fights. Gosteks, bullets, loose weapons and their collision reach are drawn/checked 2× larger; hitboxes scale with them.", ui.MUTED)
+	line_row(k, "Every fighter has 3 stocks. A death costs a stock and waits 5 seconds, then respawns you near the living fighters under a parachute with a 5-second shield; lose all three and you are out. A round is 1:30 — at the bell, more stocks wins, then less damage taken.", ui.MUTED)
+	line_row(k, "Soldat ragdoll deaths: bodies fall and tumble with Soldat's gore, and stay on the stage until the fighter respawns. Head/limb kills sever, blasts gib.", ui.MUTED)
+	line_row(k, "Soldat sounds: gunfire, hits, deaths, explosions, wall knocks, pickups, spawns, jet loops, a managed chainsaw loop and the Jedi/Sith lightsaber ignition, hum, swing and hit. Footsteps, jumps and landings play at 5% volume.", ui.MUTED)
+	line_row(k, "A secondary weapon falls every 5s: USSOCOM (6 bullets, no reload), LAW (uncharged — R loads it, fire crouched or prone), Chainsaw (50 charges, no recharge), Knife, Shuriken, and the Jedi/Sith Lightsaber (knife damage, triple melee reach, its blade and hitbox follow your aim, with a one-second cooldown between damaging hits, and its own lightsaber hit sound; F drops it harmlessly like a gun, never as a damaging thrown blade). Weapons vanish after 10s on the ground, emptied guns disappear from your hand; knives stay.", ui.MUTED)
+	line_row(k, "A kit falls every 30s: Berserk (4× damage, 15s), Vest (half damage taken, 25s), Predator (invisibility, 25s). They render with Soldat's Berserk, Vest and Predator kit sprites.", ui.MUTED)
+	line_row(k, "Damage: punch 35% of a life, knife and Lightsaber 50%, chainsaw 9% per hit, USSOCOM 5× less than normal; headshots 1.5×, torso 1×, legs and feet 0.5×. Two quick kills show DOUBLE KILL, three TRIPLE KILL, four or more MULTI KILL.", ui.MUTED)
+	line_row(k, "Shield (Block): 0.5 seconds blocking all attack damage, 2 seconds cooldown; its ring is drawn 1.5× smaller. Deadly map floors still kill. Unlike Soldat there are no reloads for USSOCOM/Chainsaw, no primary weapons or grenades, and these stock/parachute/shield rules.", ui.MUTED)
+	line_row(k, "Above each name: weapon and charges; below: stocks (x3) and remaining life percentage. Movement is smoothly rendered at any frame rate.", ui.MUTED)
 
 	ui.gap(k, 8)
-	ui.section(k, "COMBINATION")
-	line_row(k, fmt.tprintf("%s + %s", primary.name, secondary.name), ui.TEXT)
-	line_row(k, fmt.tprintf("Both connect: %d damage  ·  melee x%.2f  ·  throw x%.2f", primary.damage + secondary.damage, online.SSF3_MELEE_DAMAGE_RATIO, online.SSF3_THROW_DAMAGE_RATIO), ui.ACCENT)
-	line_row(k, "Kick: foot hit (F/C by default) - low, hits crouchers and is avoided by jumping.", ui.MUTED)
-	line_row(k, "Movement and jet/backflip: the usual SSF3 keys. Controls: Settings > Keybinds > SSF3.", ui.MUTED)
-	ui.gap(k, 10)
-	ui.text_wrap(k, ui.TINY, "Offline training runs on this machine alone. It never joins the public gather or clan queue, and nothing here is rated. The character's powers can be changed here before starting; the practice dummy is fixed.", x + 2, k.y, w - 4, ui.MUTED)
+	ui.section(k, "CONTROLS · CLICK A KEY, THEN PRESS THE NEW KEY OR MOUSE BUTTON")
+	for control, i in SSF3_STANDARD_CONTROLS {
+		keys := keys_of(menu.config, control.command)
+		if chip, key, changed := ui.key_row(k, control.label, 200 + i, keys); changed {
+			set_key(menu, keys[chip], key, control.command)
+		}
+	}
+	ui.gap(k, 4)
+	ui.text_fit(k, ui.TINY, "The Super Soldat Mates alternate keys are separate from these Soldat bindings; either one works in Super Soldat Mates.", x + 2, k.y + 4, w - 4, ui.MUTED)
+	k.y += 20
+	for control, i in SSF3_ALT_CONTROLS {
+		keys := ssf3_keys_of(menu.config, control.command)
+		if chip, key, changed := ui.key_row(k, control.label, 100 + i, keys); changed {
+			ssf3_set_key(menu, keys[chip], key, control.command)
+		}
+	}
 
-	pressed, bx := big_button(menu, x + w, "PLAY", true, false)
-	if pressed do menu.request = Play_Ssf3{}
-	footer_text(menu, x, bx - x - 12, "Custom fighter · Training Dummy · no queue · no rating.", ui.MUTED)
+	ui.gap(k, 8)
+	ui.section(k, "PRACTICE · RANDOM MAP, NO QUEUE, NO RATING")
+	line_row(k, "Choose 1, 2 or 3 simple bots. They chase, jump, jet, aim, shoot, shield and fight each other as well as you.", ui.MUTED)
+	r := ui.row(k, 30, false)
+	if r.shown {
+		bw := f32(112)
+		for n in 1 ..= 3 {
+			caption := fmt.tprintf("%d BOT%s", n, "" if n == 1 else "S")
+			if ui.button_at(k, r.x + f32(n - 1) * (bw + 8), r.y + 3, bw, 24, caption, menu.ssf3_bots == n, false) {
+				menu.ssf3_bots = n
+			}
+		}
+	}
+	line_row(k, "Practice is continuous: stock losses respawn you, and each fighter starts a fresh three stocks after losing all of them.", ui.MUTED)
+
+	pressed, bx := big_button(menu, x + w, "PRACTICE", true, false)
+	if pressed do menu.request = Play_Ssf3{bots = menu.ssf3_bots}
+	footer_text(menu, x, bx - x - 12, fmt.tprintf("Random map · %d bot%s · no queue · no rating.", menu.ssf3_bots, "" if menu.ssf3_bots == 1 else "s"), ui.MUTED)
 }

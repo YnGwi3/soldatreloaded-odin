@@ -96,6 +96,27 @@ gather_db_migrate_schema :: proc(conn: ^Sqlite) -> bool {
 	if added_mu {
 		if !gdb_exec(conn, "UPDATE accounts SET mmr_mu = 25.0 + (mmr - 1000) / 8.0;") do return false
 	}
+	ssf3_columns := [?]string{
+		"mu REAL NOT NULL DEFAULT 25.0",
+		"sigma REAL NOT NULL DEFAULT 8.333333333333334",
+		"kills INTEGER NOT NULL DEFAULT 0",
+		"deaths INTEGER NOT NULL DEFAULT 0",
+		"damage_dealt INTEGER NOT NULL DEFAULT 0",
+		"damage_taken INTEGER NOT NULL DEFAULT 0",
+		"headshots INTEGER NOT NULL DEFAULT 0",
+		"shots_fired INTEGER NOT NULL DEFAULT 0",
+		"shots_hit INTEGER NOT NULL DEFAULT 0",
+	}
+	added_ssf3_mu := false
+	for col in ssf3_columns {
+		name := col[:strings.index_byte(col, ' ')]
+		if gather_db_table_has_column(conn, "PRAGMA table_info(ssf3_ratings)", name) do continue
+		if !gdb_exec(conn, strings.concatenate({"ALTER TABLE ssf3_ratings ADD COLUMN ", col, ";"}, context.temp_allocator)) do return false
+		if name == "mu" do added_ssf3_mu = true
+	}
+	if added_ssf3_mu {
+		if !gdb_exec(conn, "UPDATE ssf3_ratings SET mu = 25.0 + (mmr - 1000) / 8.0;") do return false
+	}
 	return true
 }
 

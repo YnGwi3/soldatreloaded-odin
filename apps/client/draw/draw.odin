@@ -39,19 +39,23 @@ Art :: struct {
 	things:        Thing_Art,
 	sparks:        Spark_Art,
 	hook:          Sprite, // the grapple at the rope's end
+	fight_layers:  bool,   // fight maps: Doesnt polygons are background art, drawn behind the gosteks
+	gostek_scale:  f32,    // extra visual size of the gosteks (0/1 = normal; Super Soldat Mates draws them 3x)
 }
 
 // The art for `polymap`: the mod's, the map's own in `map_dirs` (its folders of art, as it
 // shipped or was downloaded), and Classic's, in that order (res.map_image). The map's
 // (art_map_load) and the sprites (art_sprites_load), which a match loads once: a new
 // map needs only its own.
-art_load :: proc(art: ^Art, mod: res.Mod, polymap: ^res.Poly_Map, map_dirs: []string = nil) {
-	art_map_load(art, mod, polymap, map_dirs)
+art_load :: proc(art: ^Art, mod: res.Mod, polymap: ^res.Poly_Map, map_dirs: []string = nil, fight_layers := false) {
+	art_map_load(art, mod, polymap, map_dirs, fight_layers)
 	art_sprites_load(art, mod)
 }
 
 // The map's own art: its texture, its polygons' edges and its scenery.
-art_map_load :: proc(art: ^Art, mod: res.Mod, polymap: ^res.Poly_Map, map_dirs: []string = nil) {
+art_map_load :: proc(art: ^Art, mod: res.Mod, polymap: ^res.Poly_Map, map_dirs: []string = nil, fight_layers := false) {
+	art.fight_layers = fight_layers
+	art.gostek_scale = 1
 	// a texture of its own: the polygons' texture coordinates run past 0..1, and it repeats
 	if pixels, found := res.map_texture_load(mod, polymap, map_dirs); found {
 		art.map_texture = texture_upload(pixels)
@@ -60,7 +64,7 @@ art_map_load :: proc(art: ^Art, mod: res.Mod, polymap: ^res.Poly_Map, map_dirs: 
 		rl.SetTextureFilter(art.map_texture, .TRILINEAR)
 		rl.SetTextureWrap(art.map_texture, .REPEAT)
 	}
-	edges_load(art, mod, polymap, map_dirs)
+	edges_load(art, mod, polymap, map_dirs, fight_layers)
 
 	images := res.scenery_load(mod, polymap, map_dirs)
 	defer res.scenery_destroy(images)
@@ -104,6 +108,8 @@ art_map_destroy :: proc(art: ^Art) {
 	delete(art.scenery)
 	atlas_destroy(&art.scenery_atlas)
 	art.map_texture, art.edge_texture, art.edges, art.scenery, art.scenery_atlas = {}, {}, {}, nil, {}
+	art.fight_layers = false
+	art.gostek_scale = 1
 }
 
 // The world as `camera` sees it in `frame`, into `area` of what is drawn into, in pixels,
@@ -122,6 +128,15 @@ draw_world :: proc(art: ^Art, game: ^sim.Game, frame: ^Frame, sparks: ^Sparks, c
 	rl.BeginMode2D(camera_raylib(camera, area))
 	rl.BeginBlendMode(.ALPHA_PREMULTIPLY)
 	rlgl.DisableBackfaceCulling() // a map's polygons and a mirrored sprite face either way
+	// Super Soldat Mates's 2x sprites stay crisp instead of being smeared by linear filtering.
+	if art.gostek_scale > 0 && art.gostek_scale != 1 && len(art.sprite_atlas.pages) > 0 {
+		rlgl.DrawRenderBatchActive()
+		for page in art.sprite_atlas.pages do rl.SetTextureFilter(page, .POINT)
+		defer {
+			rlgl.DrawRenderBatchActive()
+			for page in art.sprite_atlas.pages do rl.SetTextureFilter(page, .TRILINEAR)
+		}
+	}
 	defer {
 		rl.EndBlendMode() // draws what is batched, before the culling comes back
 		rlgl.EnableBackfaceCulling()
@@ -132,13 +147,13 @@ draw_world :: proc(art: ^Art, game: ^sim.Game, frame: ^Frame, sparks: ^Sparks, c
 	if !graphics.smooth_polygons do draw_edges(art, .Background, look) // under the polygons, which cover their inner half
 	draw_polygons(art, polymap, .Background, look)
 	if graphics.scenery do draw_scenery(art, polymap, .Behind_Map)
-	draw_bullets(&art.bullets, &game.world, frame.alpha, graphics.grenade_color, graphics.trails)
+	draw_bullets(&art.bullets, &game.world, frame.alpha, graphics.grenade_color, graphics.trails, art.gostek_scale if art.gostek_scale > 0 else 1)
 	draw_ropes(art, game, frame)
 	draw_soldiers(art, game, frame, graphics.grenade_color, graphics.original_soldiers, me)
-	draw_things(&art.things, game, &frame.figures, .Sprites, frame.alpha, seconds)
+	draw_things(&art.things, game, &frame.figures, .Sprites, frame.alpha, seconds, art.gostek_scale if art.gostek_scale > 0 else 1)
 	draw_sparks(&art.sparks, sparks, frame.alpha)
 	draw_scenery(art, polymap, .Behind_Players)
-	draw_things(&art.things, game, &frame.figures, .Quads, frame.alpha, seconds)
+	draw_things(&art.things, game, &frame.figures, .Quads, frame.alpha, seconds, art.gostek_scale if art.gostek_scale > 0 else 1)
 	if !graphics.smooth_polygons do draw_edges(art, .Terrain, look)
 	draw_polygons(art, polymap, .Terrain, look)
 	draw_scenery(art, polymap, .In_Front)

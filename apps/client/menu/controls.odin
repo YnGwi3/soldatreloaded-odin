@@ -48,25 +48,6 @@ CONTROL_GROUPS := [?]Control_Group {
 	{"VOLUME & MOUSE", 30, 4, 0}, // 5% a press; last in one column, under COMBAT in two
 }
 
-// The SSF3 mini-game's own controls: its own section at the end of the page, with its own
-// bind map (ssf3_binds), so WASD and the mouse buttons can move and attack in SSF3 while
-// the game's controls above stay as they are. LMB light, RMB heavy, MMB secondary and M4
-// block by default, J/K/U/L as the alternates.
-@(private = "file", rodata)
-SSF3_CONTROLS := [?]Control {
-	{"Left", "+ssf3_left"},
-	{"Right", "+ssf3_right"},
-	{"Jump", "+ssf3_jump"},
-	{"Crouch / roll", "+ssf3_crouch"},
-	{"Jet (backflip / air trigger)", "+ssf3_jet"},
-	{"Prone (toggle; jet while prone glides)", "+ssf3_prone"},
-	{"Light (primary / special)", "+ssf3_light"},
-	{"Heavy", "+ssf3_heavy"},
-	{"Kick (feet)", "+ssf3_kick"},
-	{"Block", "+ssf3_block"},
-	{"Secondary power", "+ssf3_secondary"},
-}
-
 page_controls :: proc(menu: ^Menu) {
 	k := &menu.kit
 	x, w, top_y := k.x, k.w, k.y
@@ -96,18 +77,4 @@ page_controls :: proc(menu: ^Menu) {
 	ui.toggle(k, "Prone once per press (hold doesn't get back up)", &menu.config.controls.prone_press)
 	ui.toggle(k, "Prioritize weapons menu over radio", &menu.config.radio.weapons_first) // both open, the number keys pick a weapon
 	ui.toggle(k, "Auto close radio when weapons menu opens", &menu.config.radio.close_on_weapons)
-
-	// SSF3's own controls: the fighting mini-game's keys, apart from the game's above.
-	ui.gap(k, 8)
-	ui.section(k, "SSF3")
-	for control, i in SSF3_CONTROLS {
-		keys := ssf3_keys_of(menu.config, control.command)
-		if chip, key, changed := ui.key_row(k, control.label, 100 + i, keys); changed {
-			ssf3_set_key(menu, keys[chip], key, control.command)
-		}
-	}
-	note := ui.row(k, 22, false)
-	if note.shown {
-		ui.text_fit(k, ui.TINY, "SSF3: the same Soldat movement, faster; the jet is the Soldat backflip/air trigger (no fuel, no flying); any key, mouse button or wheel can be bound.", note.x + 10, note.y + 11, note.w - 20, ui.MUTED)
-	}
 }

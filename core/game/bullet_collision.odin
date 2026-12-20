@@ -63,29 +63,29 @@ LABEL_STEP :: f32(0.25)  // how finely the path is followed into the body
 // pixels onto a grenade. Its part is where it went in, found back along its flight as
 // the body saw it, its own less the body's `motion` this tick: the last part it is in
 // before it is out.
-hit_label :: proc(joints: ^Joints, start, end: utils.Vec2, melee: bool, motion := utils.Vec2{}) -> int {
-	offset := utils.Vec2{0 if melee else 2.0, 0}
+hit_label :: proc(joints: ^Joints, start, end: utils.Vec2, melee: bool, motion := utils.Vec2{}, scale: f32 = 1) -> int {
+	offset := utils.Vec2{0 if melee else 2.0 * scale, 0}
 	path := end - start
-	if part, gap := label_at(joints, start, offset); gap <= 0 {
+	if part, gap := label_at(joints, start, offset, scale); gap <= 0 {
 		back := path - motion
 		back_length := utils.length(back)
 		if back_length < 0.0001 do return part
 		back_dir := back / back_length
-		for s: f32 = LABEL_STEP; s <= back_length + 2.0 * (PART_RADIUS + 1.0); s += LABEL_STEP {
-			in_part, in_gap := label_at(joints, start - back_dir * s, offset)
+		for s: f32 = LABEL_STEP * scale; s <= back_length + 2.0 * (PART_RADIUS + 1.0) * scale; s += LABEL_STEP * scale {
+			in_part, in_gap := label_at(joints, start - back_dir * s, offset, scale)
 			if in_gap > 0 do break // out: it went in at the last part it was in
 			part = in_part
 		}
 		return part
 	}
 	length := utils.length(path)
-	if length < 0.0001 do return nearest_label(joints, start, offset)
+	if length < 0.0001 do return nearest_label(joints, start, offset, scale)
 	dir := path / length
-	reach := length + 2.0 * (PART_RADIUS + 1.0) // on through the circles it met
+	reach := length + 2.0 * (PART_RADIUS + 1.0) * scale // on through the circles it met
 	best_part, best := -1, max(f32)
-	for s: f32 = 0; s <= reach; s += LABEL_STEP {
+	for s: f32 = 0; s <= reach; s += LABEL_STEP * scale {
 		p := start + dir * s
-		part, gap := label_at(joints, p, offset)
+		part, gap := label_at(joints, p, offset, scale)
 		if gap <= 0 do return part
 		if gap < best do best_part, best = part, gap
 	}
@@ -94,30 +94,31 @@ hit_label :: proc(joints: ^Joints, start, end: utils.Vec2, melee: bool, motion :
 
 // The part nearest p, for a shot with no path.
 @(private = "file")
-nearest_label :: proc(joints: ^Joints, p, offset: utils.Vec2) -> int {
-	part, _ := label_at(joints, p, offset)
+nearest_label :: proc(joints: ^Joints, p, offset: utils.Vec2, scale: f32) -> int {
+	part, _ := label_at(joints, p, offset, scale)
 	return part
 }
 
 // The part of the drawn body nearest p, and how far p is outside it (0 or less: in it).
 @(private = "file")
-label_at :: proc(joints: ^Joints, p, offset: utils.Vec2) -> (part: int, gap: f32) {
+label_at :: proc(joints: ^Joints, p, offset: utils.Vec2, scale: f32) -> (part: int, gap: f32) {
 	gap = max(f32)
 	for bone in BONES {
 		a, b := joints[bone.a] - offset, joints[bone.b] - offset
-		if bone.trim do a = pulled_in(a, b, bone.radius)
-		d := math.sqrt(point_segment_distance2(p, a, b)) - bone.radius
+		radius := bone.radius * scale
+		if bone.trim do a = pulled_in(a, b, radius)
+		d := math.sqrt(point_segment_distance2(p, a, b)) - radius
 		if d < gap do part, gap = bone.part, d
 	}
 	// the torso, hips to neck, its top stopping at the neck: the head is above it
 	hips := (joints[4] + joints[5]) / 2.0 - offset
-	neck := pulled_in((joints[9] + joints[10]) / 2.0 - offset, hips, TORSO_RADIUS)
-	if d := math.sqrt(point_segment_distance2(p, hips, neck)) - TORSO_RADIUS; d < gap do part, gap = 9, d
+	neck := pulled_in((joints[9] + joints[10]) / 2.0 - offset, hips, TORSO_RADIUS * scale)
+	if d := math.sqrt(point_segment_distance2(p, hips, neck)) - TORSO_RADIUS * scale; d < gap do part, gap = 9, d
 	// the head's square, drawn from point 9 toward point 12, which follow the aim
 	up := joints[11] - joints[8]
 	toward := utils.normalize(up) if utils.length(up) > 0.0001 else utils.Vec2{0, -1}
-	center := joints[8] + toward * (HEAD_SIZE / 2.0) - offset
-	if d := utils.length(p - center) - HEAD_SIZE / 2.0; d < gap do part, gap = 11, d
+	center := joints[8] + toward * (HEAD_SIZE * scale / 2.0) - offset
+	if d := utils.length(p - center) - HEAD_SIZE * scale / 2.0; d < gap do part, gap = 11, d
 	return
 }
 
@@ -128,7 +129,7 @@ label_at :: proc(joints: ^Joints, p, offset: utils.Vec2) -> (part: int, gap: f32
 // its end, not where it crossed in, so a grenade ending the tick inside a leg's circle and
 // a hip's had met both at once, and the hip, first in HIT_PARTS, won. And where it crossed
 // in, on that circle's edge. -1 if it crossed none.
-grenade_circle :: proc(joints: ^Joints, start, velocity, motion: utils.Vec2, radius: f32) -> (circle: int, point: utils.Vec2) {
+grenade_circle :: proc(joints: ^Joints, start, velocity, motion: utils.Vec2, radius: f32, scale: f32 = 1) -> (circle: int, point: utils.Vec2) {
 	from := start + motion // where it was, against the body as it stands now
 	path := velocity - motion
 	length2 := path.x * path.x + path.y * path.y
@@ -136,7 +137,7 @@ grenade_circle :: proc(joints: ^Joints, start, velocity, motion: utils.Vec2, rad
 	circle = -1
 	first := max(f32)
 	for k in HIT_PARTS {
-		f := from - (joints[k] - {2.0, 0})
+		f := from - (joints[k] - {2.0 * scale, 0})
 		b := f.x * path.x + f.y * path.y
 		c := f.x * f.x + f.y * f.y - radius * radius
 		delta := b * b - length2 * c
@@ -170,6 +171,13 @@ point_segment_distance2 :: proc(p, a, b: utils.Vec2) -> f32 {
 	if length2 > 0.0001 do t = clamp(((p.x - a.x) * ab.x + (p.y - a.y) * ab.y) / length2, 0, 1)
 	d := p - (a + ab * t)
 	return d.x * d.x + d.y * d.y
+}
+
+// Scale a living soldier's pose about its feet with the drawn gostek; Fight Game
+// gosteks are drawn twice up, so their bullets and blade reach must register there too.
+hitbox_joints :: proc(joints: ^Joints, anchor: utils.Vec2, scale: f32) {
+	if scale <= 1 do return
+	for &joint in joints do joint = anchor + (joint - anchor) * scale
 }
 
 // A weapon's damage modifier for a pose point: legs, chest or head.
@@ -338,7 +346,11 @@ map_collide :: proc(world: ^World, resources: ^Resources, id: Bullet_Id, at: uti
 		sx := utils.round_half_even(pos.x / f32(polymap.sector_size))
 		sy := utils.round_half_even(pos.y / f32(polymap.sector_size))
 		if sx < -n || sx > n || sy < -n || sy > n {
-			bullet_end(world, id, out)
+			if bullet.style == .M79 || bullet.style == .LAW {
+				explode(world, resources, id, .M79, nil, -1, authority, out)
+			} else {
+				bullet_end(world, id, out)
+			}
 			return {}
 		}
 
@@ -359,18 +371,12 @@ map_collide :: proc(world: ^World, resources: ^Resources, id: Bullet_Id, at: uti
 					wall_hit(id, bullet, pos, incoming, out)
 				}
 			case .M79, .LAW:
-				before, incoming := pos - bullet.velocity, bullet.velocity
+				// Rockets and grenades go off where they first meet the map; a rocket
+				// that only ricocheted off the ground and flew on looked like it had
+				// no explosion at all.
 				bullet.old_pos = bullet.pos
-				bullet.pos = before
-				result = ricochet(world, id, polygon, pos, team, false, out)
-				if bullet.active {
-					emit(out, Ricochet{bullet = id, pos = bullet.pos, velocity = bullet.velocity})
-				} else {
-					// it goes off short of the wall, as it came in
-					bullet.pos = before
-					bullet.velocity = incoming
-					explode(world, resources, id, .M79, nil, -1, authority, out)
-				}
+				bullet.pos = pos
+				explode(world, resources, id, .M79, nil, -1, authority, out)
 			case .Frag_Grenade:
 				if utils.length(bullet.velocity) > 1.5 do emit(out, Grenade_Bounce{bullet = id, pos = pos})
 				normal, distance, _ := res.closest_edge(polygon, bullet.pos)
@@ -550,7 +556,8 @@ body_collide :: proc(
 	stats := &resources.weapons[bullet.weapon].stats
 	owner := &world.soldiers[bullet.owner]
 	melee := bullet.style == .Punch || bullet.style == .Knife
-	radius := PART_RADIUS + 1.0 if bullet.style == .Frag_Grenade else PART_RADIUS
+	hit_scale := world.rules.hitbox_scale if world.rules.hitbox_scale > 1 else 1.0
+	radius := (PART_RADIUS + (1.0 if bullet.style == .Frag_Grenade else 0.0)) * hit_scale
 	c := candidates(world, authority, bullet, resources.weapons[bullet.weapon].timeout)
 
 	for n in 0 ..< c.count {
@@ -565,18 +572,42 @@ body_collide :: proc(
 		if melee && target_id == bullet.owner do continue
 
 		start: utils.Vec2
+		end: utils.Vec2
 		if melee {
 			owner_joints := soldier_pose(resources.animations, owner, owner.body.pos)
-			start = owner_joints[14] + hands_aim_direction(&owner_joints) * 4.0
+			hitbox_joints(&owner_joints, owner.body.pos, hit_scale)
+			reach := 4.0 * hit_scale
+			dir := hands_aim_direction(&owner_joints)
+			end = bullet.pos + bullet.velocity
+			if bullet.weapon == .Lightsaber {
+				// A sword points where the fighter aims (mouse/aim vector), both its
+				// sprite and this hitbox. Triple the knife's whole effective melee reach
+				// along that aim direction: segment plus target radius and hand offset.
+				aim := owner.controls.aim - owner.body.pos
+				if length := utils.length(aim); length > 0.001 {
+					dir = aim / length
+				} else {
+					dir = {f32(owner.body.direction), 0}
+				}
+				hand := owner_joints[14] - owner.body.pos
+				hand_forward := hand.x * dir.x + hand.y * dir.y
+				if hand_forward < 0 do hand_forward = 0
+				reach = 3.0 * (4.0 * hit_scale + radius + hand_forward) - radius - hand_forward
+				start = owner_joints[14] + dir * reach
+				end = owner_joints[14]
+			} else {
+				start = owner_joints[14] + dir * reach
+			}
 		} else {
 			start = bullet.pos
+			end = bullet.pos + bullet.velocity
 		}
-		end := bullet.pos + bullet.velocity
 
 		// A corpse is met where its body lies this tick, not where it was `lag` ticks ago:
 		// it moves slowly, and no history is kept of it.
 		corpse := live.vitals.dead
 		joints := corpse_joints(&world.corpses[ti]) if corpse else soldier_pose(resources.animations, target, target.body.pos)
+		if !corpse do hitbox_joints(&joints, target.body.pos, hit_scale)
 
 		// The part is the one met nearest the start; the point is the last one met, in
 		// priority order, which is what the original's variable holds when it is done.
@@ -603,13 +634,15 @@ body_collide :: proc(
 		if target.vitals.cease_fire >= 0 do continue // spawn protection: it passes through
 		// the part of the drawn body it went into, what it is told to have hit: as it and the
 		// body came together this tick, the body's motion its own (a corpse's, none told)
-		label := hit_label(&joints, start, end, melee, {} if corpse else target.body.velocity)
+		label := hit_label(&joints, start, end, melee, {} if corpse else target.body.velocity, hit_scale)
 
 		push: utils.Vec2
 		if !corpse && bullet.style != .Frag_Grenade {
 			push = bullet.velocity * stats.push
 		}
-		modifier := hitbox_modifier(stats, label)
+		// Fight Game part damage is fixed in hit_damage (head 1.5x, legs 0.5x); don't
+		// also apply the weapon's own part table here.
+		modifier := f32(1.0) if world.rules.fight_flat_damage else hitbox_modifier(stats, label)
 
 		switch bullet.style {
 		case .Plain, .Shotgun, .Punch, .Knife:
@@ -617,7 +650,7 @@ body_collide :: proc(
 			blood(bullet, target_id, point, out)
 			speed := utils.length(bullet.velocity)
 			amount := speed * bullet.damage * modifier
-			kills := !corpse && live.vitals.health - hit_damage(world, Hit{shooter = bullet.owner, target = target_id, amount = amount}) < 1.0
+			kills := !corpse && live.vitals.health - hit_damage(world, Hit{shooter = bullet.owner, target = target_id, weapon = bullet.weapon, amount = amount, part = u8(label + 1)}) < 1.0
 			wound(resources, bullet, target_id, amount, &joints, label, point, push, true, out)
 
 			// a punched enemy starts throwing its gun away
@@ -648,7 +681,7 @@ body_collide :: proc(
 			// into first (grenade_circle), and that circle is the part it struck: not where it
 			// started the tick as in the original, where a fast throw went off up to its speed
 			// short of the part, nor wherever the tick left it inside the body
-			circle, crossed := grenade_circle(&joints, start, bullet.velocity, target.body.velocity, radius)
+			circle, crossed := grenade_circle(&joints, start, bullet.velocity, target.body.velocity, radius, hit_scale)
 			if circle >= 0 {
 				part = circle
 				bullet.pos = crossed
@@ -704,7 +737,7 @@ body_collide :: proc(
 @(private = "file")
 rope_cuts :: proc(weapon: res.Weapon) -> bool {
 	#partial switch weapon {
-	case .Knife, .Thrown_Knife, .LAW, .M79, .Barrett:
+	case .Knife, .Thrown_Knife, .Lightsaber, .LAW, .M79, .Barrett:
 		return true
 	}
 	return false
@@ -744,6 +777,7 @@ thing_collide :: proc(world: ^World, resources: ^Resources, bullet: ^Bullet, nea
 	if bullet.style == .Frag_Grenade do return
 	if bullet.timeout >= BULLET_TIMEOUT - 1 do return // not on the tick it was fired, whatever its kind
 
+	thing_scale := world.rules.hitbox_scale if world.rules.hitbox_scale > 1 else 1.0
 	for &thing, ti in world.things {
 		if thing.kind == .None || !thing_collides_with_bullets(world, &thing) do continue
 		if holder, held := thing.holder.?; held && holder == bullet.owner do continue // not the flag you carry
@@ -751,7 +785,7 @@ thing_collide :: proc(world: ^World, resources: ^Resources, bullet: ^Bullet, nea
 		part := -1
 		point: utils.Vec2
 		for k in 0 ..< 2 {
-			if p, met := utils.line_circle_collision(bullet.pos, bullet.pos + bullet.velocity, thing.points[k], THING_PART_RADIUS); met {
+			if p, met := utils.line_circle_collision(bullet.pos, bullet.pos + bullet.velocity, thing.points[k], THING_PART_RADIUS * thing_scale); met {
 				point = p
 				part = k
 				break
@@ -797,12 +831,13 @@ shuriken_collide :: proc(world: ^World, id: Bullet_Id, out: ^Tick_Output) {
 	}
 
 	path := bullet.pos + bullet.velocity
+	deflect_scale := world.rules.hitbox_scale if world.rules.hitbox_scale > 1 else 1.0
 	for &other, i in world.bullets {
 		if !other.active || other.style != .Shuriken || other.stuck || Bullet_Id(i) == id do continue
 		// where the shuriken flies this tick
 		from := other.pos
 		to := other.pos + other.velocity
-		if segments_distance(bullet.pos, path, from, to) > SHURIKEN_DEFLECT_RADIUS do continue
+		if segments_distance(bullet.pos, path, from, to) > SHURIKEN_DEFLECT_RADIUS * deflect_scale do continue
 
 		normal := utils.normalize(bullet.pos - other.pos)
 		if normal == (utils.Vec2{}) {
@@ -816,9 +851,9 @@ shuriken_collide :: proc(world: ^World, id: Bullet_Id, out: ^Tick_Output) {
 			reflect := normal * -speed
 			bullet.velocity = bullet.velocity * RICOCHET_KEEP + reflect * RICOCHET_TURN
 			bullet.last_ricochet = point
-			emit(out, Ricochet{bullet = id, pos = point, velocity = bullet.velocity})
+			emit(out, Ricochet{bullet = id, pos = point, velocity = bullet.velocity, deflected = true})
 		case .Frag_Grenade:
-			if utils.length(bullet.velocity) > 1.5 do emit(out, Grenade_Bounce{bullet = id, pos = point})
+			if utils.length(bullet.velocity) > 1.5 do emit(out, Grenade_Bounce{bullet = id, pos = point, deflected = true})
 			dot := bullet.velocity.x * normal.x + bullet.velocity.y * normal.y
 			bullet.velocity = (bullet.velocity - normal * (2.0 * dot)) * GRENADE_SURFACE_COEFFICIENT
 			bullet.last_ricochet = point
@@ -893,9 +928,10 @@ judge_shuriken_pickup :: proc(world: ^World, resources: ^Resources, id: Bullet_I
 	if authority == nil do return
 	bullet := &world.bullets[id]
 	full := resources.weapons[.Shuriken].stats.ammo
+	pickup_scale := world.rules.hitbox_scale if world.rules.hitbox_scale > 1 else 1.0
 	for &soldier, i in world.soldiers {
 		if !soldier.active || soldier.vitals.dead || soldier.team == .Spectator do continue
-		if utils.length(soldier.body.pos - bullet.pos) > SHURIKEN_PICKUP_RADIUS do continue
+		if utils.length(soldier.body.pos - bullet.pos) > SHURIKEN_PICKUP_RADIUS * pickup_scale do continue
 		in_hand := soldier.arsenal.primary.weapon == .Shuriken
 		in_other := soldier.arsenal.secondary.weapon == .Shuriken
 		if in_hand && soldier.arsenal.primary.ammo < full {

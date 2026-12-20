@@ -89,6 +89,7 @@ GUN_FILES := [res.Weapon]string {
 	.Shuriken      = "guns/shuriken.png",
 	.Frag_Grenade  = "nade.png",
 	.Thrown_Knife  = "guns/knife.png",
+	.Lightsaber    = "guns/lightsaber.png",
 }
 
 Art :: struct {

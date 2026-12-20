@@ -252,20 +252,30 @@ CREATE INDEX IF NOT EXISTS social_messages_clan ON social_messages(clan_id, id);
 CREATE INDEX IF NOT EXISTS social_messages_target ON social_messages(target_account_id, id);
 CREATE INDEX IF NOT EXISTS social_messages_sender ON social_messages(sender_account_id, id);
 
--- SSF3 (Street Fighter 3 style 1v1) ratings: one row per account that has played, with
--- its own Elo rating separate from gather MMR. The gather server upserts these rows at
--- the end of each completed SSF3 match (K=32, starting at 1000).
+-- Super Soldat Mates (SSF3) ratings and career stats: one row per account that has
+-- played, with its own free-for-all TrueSkill rating separate from gather and deathmatch
+-- MMR. games/wins/losses count matches, and kills/deaths/damage/shots are summed over
+-- matches. The gather server upserts these rows at the end of each completed SSF3 match.
 CREATE TABLE IF NOT EXISTS ssf3_ratings (
-	account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
-	mmr        INTEGER NOT NULL DEFAULT 1000,
-	games      INTEGER NOT NULL DEFAULT 0,
-	wins       INTEGER NOT NULL DEFAULT 0,
-	losses     INTEGER NOT NULL DEFAULT 0,
-	updated_at INTEGER NOT NULL DEFAULT 0
+	account_id     INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+	mmr            INTEGER NOT NULL DEFAULT 1000,
+	mu             REAL NOT NULL DEFAULT 25.0,
+	sigma          REAL NOT NULL DEFAULT 8.333333333333334,
+	games          INTEGER NOT NULL DEFAULT 0,
+	wins           INTEGER NOT NULL DEFAULT 0,
+	losses         INTEGER NOT NULL DEFAULT 0,
+	kills          INTEGER NOT NULL DEFAULT 0,
+	deaths         INTEGER NOT NULL DEFAULT 0,
+	damage_dealt   INTEGER NOT NULL DEFAULT 0,
+	damage_taken   INTEGER NOT NULL DEFAULT 0,
+	headshots      INTEGER NOT NULL DEFAULT 0,
+	shots_fired    INTEGER NOT NULL DEFAULT 0,
+	shots_hit      INTEGER NOT NULL DEFAULT 0,
+	updated_at     INTEGER NOT NULL DEFAULT 0
 );
 
--- One row per completed SSF3 match, written by the gather server in the same transaction
--- as the two rating updates. Fighters and before/after MMR are kept for the record.
+-- Legacy 1v1 SSF3 match history: retained for existing databases, no longer written.
+-- The free-for-all rating and career totals live in ssf3_ratings above.
 CREATE TABLE IF NOT EXISTS ssf3_matches (
 	id                INTEGER PRIMARY KEY AUTOINCREMENT,
 	winner_account_id INTEGER NOT NULL REFERENCES accounts(id),

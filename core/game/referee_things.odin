@@ -18,7 +18,9 @@ judge_pickup :: proc(world: ^World, resources: ^Resources, authority: ^Authority
 	case thing_is_flag(thing.kind):
 		judge_flag_touch(world, resources, id, taker, out)
 	case thing.kind == .Weapon:
-		if dropped_gun_wanted(thing, &given) {
+		// The Fight Game runs its own weapon pickup (two slots, swap allowed, 0.5s
+		// resistance); ordinary games keep the core's pickup.
+		if !world.rules.fight_weapons && dropped_gun_wanted(thing, &given) {
 			rule(world, resources, Pickup{soldier = taker, thing = id, kind = .Weapon, weapon = thing.weapon, ammo = thing.ammo}, out)
 		}
 	case thing_is_kit(thing.kind):

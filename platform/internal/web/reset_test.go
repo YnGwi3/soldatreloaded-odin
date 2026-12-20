@@ -155,7 +155,7 @@ func TestGatherStatsResetKeepsLoginCommunityAndResetsReads(t *testing.T) {
 	beforeText := body(t, resp)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(beforeText, `"mmr":1450,"mmr_games":7`) ||
 		!strings.Contains(beforeText, `"rounds":2,"kills":12,"deaths":5`) ||
-		!strings.Contains(beforeText, `"ssf3":{"mmr":1080,"games":3,"wins":2,"losses":1,`) {
+		!strings.Contains(beforeText, `"ssf3":{"rounds":3,"kills":0,"deaths":0,"wins":2,`) {
 		t.Fatalf("/api/players/Alice before reset: %d %s", resp.StatusCode, beforeText)
 	}
 
@@ -227,7 +227,7 @@ func TestGatherStatsResetKeepsLoginCommunityAndResetsReads(t *testing.T) {
 		t.Fatalf("/api/me with the old token after reset: %d %s", meResp.StatusCode, meText)
 	}
 	if !strings.Contains(meText, `"mmr":1000,"mmr_games":0`) ||
-		!strings.Contains(meText, `"ssf3":{"mmr":1000,"games":0,"wins":0,"losses":0,"win_rate":0}`) {
+		!strings.Contains(meText, `"ssf3":{"rounds":0,"kills":0,"deaths":0,"wins":0`) {
 		t.Errorf("/api/me after reset not at defaults: %s", meText)
 	}
 
@@ -311,7 +311,7 @@ func TestGatherStatsResetKeepsLoginCommunityAndResetsReads(t *testing.T) {
 	}
 	for _, want := range []string{
 		`"mmr":1000,"mmr_games":0`,
-		`"ssf3":{"mmr":1000,"games":0,"wins":0,"losses":0,"win_rate":0}`,
+		`"ssf3":{"rounds":0,"kills":0,"deaths":0,"wins":0`,
 		`"deathmatch":{"rounds":0,"kills":0,"deaths":0`,
 		`"stats":{"matches":0,"match_wins":0,"match_losses":0,"match_draws":0,"maps_played":0`,
 		`"faction":"communists","gender":"she/her","hobbies":"gathers and music"`,
@@ -328,7 +328,7 @@ func TestGatherStatsResetKeepsLoginCommunityAndResetsReads(t *testing.T) {
 		t.Fatalf("/player/Alice after reset: %d", resp.StatusCode)
 	}
 	for _, want := range []string{
-		"No deathmatch rounds yet.", "No SSF3 games yet.", "No completed gathers yet.",
+		"No deathmatch rounds yet.", "No Super Soldat Mates matches yet.", "No completed gathers yet.",
 		"Red Star", ">1000<",
 	} {
 		if !strings.Contains(page, want) {

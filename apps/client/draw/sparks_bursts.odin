@@ -416,6 +416,19 @@ corpses_bleed :: proc(sparks: ^Sparks, game: ^sim.Game) {
 	}
 }
 
+// A death's initial spray: sold blood at the body, then the corpse keeps dripping from
+// any torn constraints. Used by the Super Soldat Mates's locally simulated ragdolls.
+gore_burst :: proc(sparks: ^Sparks, at, vel: utils.Vec2) {
+	for _ in 0 ..< 16 {
+		angle := f32(below(sparks, 360)) * math.RAD_PER_DEG
+		speed := f32(1 + below(sparks, 8))
+		spray := vel * 0.45 + {math.cos(angle) * speed, math.sin(angle) * speed - 1.5}
+		life := 55 + f32(below(sparks, 35))
+		if below(sparks, 4) == 0 do spark_add(sparks, .Blood, at + {0, 4}, spray, life)
+		else do spark_add(sparks, .Little_Blood, at + {0, 4}, spray, life)
+	}
+}
+
 // The badly hurt drip as they go (Sprites.pas, the live branch): under HURT_HEALTH, now
 // and then a drop of blood off the hip, thrown the way the body moves; half as often
 // while the pool is already full.

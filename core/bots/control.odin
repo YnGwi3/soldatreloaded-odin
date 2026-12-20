@@ -176,7 +176,7 @@ weapon_speed :: proc(g: ^game.Game, weapon: res.Weapon) -> f32 {
 }
 
 is_melee :: proc(weapon: res.Weapon) -> bool {
-	return weapon == .Punch || weapon == .Knife || weapon == .Chainsaw
+	return weapon == .Punch || weapon == .Knife || weapon == .Lightsaber || weapon == .Chainsaw
 }
 
 // The team's flag thing: the original's TeamFlag[team].

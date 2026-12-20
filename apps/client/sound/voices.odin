@@ -17,7 +17,7 @@ LOOP_HELD :: 8 // ticks a loop plays on unrefreshed, so a late refresh doesn't g
 // The original's looping sources (Sound.pas: SFX_ROCKETZ, SFX_CHAINSAW_R), and the wind,
 // kept up every tick as they are.
 @(rodata)
-LOOPS := [?]string{"rocketz.wav", "chainsaw-r.wav", "sfx_wind.wav"}
+LOOPS := [?]string{"rocketz.wav", "chainsaw-r.wav", "sfx_wind.wav", "lightsaber-hum.wav"}
 
 // A wav, decoded, and made a raylib sound; no frames when it couldn't be read.
 Sample :: struct {
@@ -113,7 +113,7 @@ place :: proc(s: ^Sound, at: utils.Vec2, distant, muffled: bool) -> (gain, pan: 
 
 // Sound.pas FPlaySound: a one-shot at `at`. Past half the range a shot or blast also
 // plays its distant sample, which has its own fade.
-play_at :: proc(s: ^Sound, name: string, at: utils.Vec2, distant := false) {
+play_at :: proc(s: ^Sound, name: string, at: utils.Vec2, distant := false, gain_scale := f32(1)) {
 	if !s.ready || name == "" do return
 	if s.battle && !distant && utils.length(at - s.listener) > MAX_DISTANCE / 2 {
 		if far := distant_sample(s, name); far != "" do play_at(s, far, at, true)
@@ -122,7 +122,7 @@ play_at :: proc(s: ^Sound, name: string, at: utils.Vec2, distant := false) {
 	if !heard do return
 	sample, ok := sample_get(s, name)
 	if !ok do return
-	voice_start(s, voice_take(s), sample, gain * level(s, sample), pan)
+	voice_start(s, voice_take(s), sample, gain * level(s, sample) * gain_scale, pan)
 }
 
 // The player's level for the sample's group (Sound_Settings' levels), 1 for none.

@@ -132,35 +132,45 @@
       <div class="section-head section-head-split">
         <div>
           <p class="eyebrow">Waiting room</p>
-          <h2>SSF3</h2>
+          <h2>Super Soldat Mates</h2>
         </div>
-        <a class="text-link" href="/ssf3">SSF3 leaderboard</a>
+        <a class="text-link" href="/super-soldat-mates">Super Soldat Mates leaderboard</a>
       </div>
-      {{if $p.SSF3.Games}}
+      {{if $p.SSF3.Rounds}}
       <div class="metric-grid">
         <article class="metric">
-          <span>SSF3 MMR</span>
+          <span>Super Soldat Mates MMR</span>
           <b>{{$p.SSF3.MMR}}</b>
-          <small>Separate from gather MMR</small>
+          <small>Separate free-for-all rating</small>
         </article>
         <article class="metric">
-          <span>Games played</span>
-          <b>{{$p.SSF3.Games}}</b>
-          <small>{{$p.SSF3.Wins}}W · {{$p.SSF3.Losses}}L</small>
+          <span>Rounds played</span>
+          <b>{{$p.SSF3.Rounds}}</b>
+          <small>{{$p.SSF3.Kills}} kills · {{$p.SSF3.Deaths}} deaths · {{if $p.SSF3.ShotsFired}}{{pct $p.SSF3.Accuracy}}{{else}}—{{end}} shot accuracy</small>
         </article>
         <article class="metric">
-          <span>Win rate</span>
-          <b>{{pct $p.SSF3.WinRate}}</b>
-          <small>{{$p.SSF3.Wins}} win{{if ne $p.SSF3.Wins 1}}s{{end}} in {{$p.SSF3.Games}} match{{if ne $p.SSF3.Games 1}}es{{end}}</small>
+          <span>Rounds won</span>
+          <b>{{$p.SSF3.Wins}}</b>
+          <small>{{pct $p.SSF3.WinRate}} win rate</small>
         </article>
         <article class="metric">
-          <span>Record</span>
-          <b>{{$p.SSF3.Wins}}–{{$p.SSF3.Losses}}</b>
-          <small>W–L in SSF3 matches</small>
+          <span>K/D ratio</span>
+          <b>{{ratio $p.SSF3.KDRatio}}</b>
+          <small>{{$p.SSF3.Kills}} kills ÷ {{$p.SSF3.Deaths}} deaths</small>
+        </article>
+        <article class="metric">
+          <span>Headshot rate</span>
+          <b>{{pct $p.SSF3.HeadshotRatio}}</b>
+          <small>{{$p.SSF3.Headshots}} head hits</small>
+        </article>
+        <article class="metric">
+          <span>Damage ratio</span>
+          <b>{{ratio $p.SSF3.DamageRatio}}</b>
+          <small>{{$p.SSF3.DamageDealt}} dealt · {{$p.SSF3.DamageTaken}} taken</small>
         </article>
       </div>
       {{else}}
-      <p class="empty-inline">No SSF3 games yet. They are played in the waiting room before a gather starts.</p>
+      <p class="empty-inline">No Super Soldat Mates matches yet. They are played in the waiting room before a gather starts.</p>
       {{end}}
     </section>
 

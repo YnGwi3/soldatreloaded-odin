@@ -124,7 +124,7 @@ Gather :: struct {
 	parties:        [MAX_PLAYERS]Gather_Party_State,
 	party_of:       [MAX_PLAYERS]Maybe(game.Soldier_Id),
 	invites:        [MAX_PLAYERS]Gather_Party_Invite_State,
-	ssf3:           SSF3, // the waiting room's 1v1 fighting minigame (ssf3.odin)
+	ssf3:           SSF3, // the waiting room's Super Soldat Mates free-for-all (ssf3.odin)
 	all_maps:       [GATHER_ALL_MAPS_MAX]net.Map_Name,
 	all_map_count:  int,
 	maps:           [net.GATHER_POOL_MAX]net.Map_Name,
@@ -191,6 +191,7 @@ gather_tune_settings :: proc(settings: ^game.Game_Settings) {
 	settings.max_grenades = 2 // the game's own 2 gives the 1 a soldier carries at spawn
 	settings.medikit_cooldown = 2
 	settings.rope = true // gather rounds allow the rope/boots row in the weapon menu
+	settings.downroll = true // gathers always enable the glide roll (sv_downroll)
 	settings.guns_off = {}
 }
 
@@ -880,7 +881,7 @@ gather_dm_join :: proc(sv: ^Server, slot: game.Soldier_Id) {
 		return
 	}
 	if ssf3_is_participant(&g.ssf3, u8(slot)) {
-		tell(sv, slot, "Leave SSF3 before joining the deathmatch.")
+		tell(sv, slot, "Leave the Super Soldat Mates before joining the deathmatch.")
 		return
 	}
 	if player.dm_joined || player.gather_in_match do return
@@ -1425,7 +1426,7 @@ gather_dm_observe_tick :: proc(sv: ^Server) {
 @(private = "file")
 gather_shot_weapon :: proc(weapon: res.Weapon) -> bool {
 	#partial switch weapon {
-	case .Punch, .Knife, .Chainsaw, .Frag_Grenade, .Thrown_Knife:
+	case .Punch, .Knife, .Lightsaber, .Chainsaw, .Frag_Grenade, .Thrown_Knife:
 		return false
 	}
 	return true
@@ -1440,7 +1441,7 @@ gather_tick :: proc(sv: ^Server) {
 	g := &sv.gather
 	if !g.enabled do return
 	social_poll(sv) // new social_messages rows, delivered as Chat
-	ssf3_tick(sv) // the waiting room's 1v1 fighting minigame
+	ssf3_tick(sv) // the waiting room's Super Soldat Mates free-for-all
 	// Both waiting-room mini-games tick independently: the deathmatch keeps its own map,
 	// clock and pause state whether or not SSF3 is also running.
 	if !g.active do gather_dm_tick(sv)

@@ -208,7 +208,7 @@ func (s *Server) apiDeathmatch(w http.ResponseWriter, r *http.Request) {
 func (s *Server) apiSSF3(w http.ResponseWriter, r *http.Request) {
 	entries, err := s.store.SSF3Leaderboard(r.Context(), 50)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "could not read the SSF3 leaderboard")
+		writeError(w, http.StatusInternalServerError, "could not read the Super Soldat Mates leaderboard")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"entries": entries})

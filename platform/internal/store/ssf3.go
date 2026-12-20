@@ -6,61 +6,81 @@ import (
 	"errors"
 )
 
-// SSF3Rating is an account's Street Fighter 3 style 1v1 rating and record. It is separate
-// from gather MMR; accounts that never played have no row and read as 1000 / 0 / 0 / 0.
+// SSF3Rating is an account's Super Soldat Mates career: a free-for-all TrueSkill rating
+// and the same counters the waiting-room deathmatch records (rounds/matches, wins,
+// kills, deaths, damage and shots). It is separate from gather and deathmatch MMR;
+// accounts that never played read as an empty career.
 type SSF3Rating struct {
-	MMR     int     `json:"mmr"`
-	Games   int     `json:"games"`
-	Wins    int     `json:"wins"`
-	Losses  int     `json:"losses"`
-	WinRate float64 `json:"win_rate"`
+	Rounds        int     `json:"rounds"`
+	Kills         int     `json:"kills"`
+	Deaths        int     `json:"deaths"`
+	Wins          int     `json:"wins"`
+	DamageDealt   int     `json:"damage_dealt"`
+	DamageTaken   int     `json:"damage_taken"`
+	Headshots     int     `json:"headshots"`
+	ShotsFired    int     `json:"shots_fired"`
+	ShotsHit      int     `json:"shots_hit"`
+	KDRatio       float64 `json:"kd_ratio"`
+	WinRate       float64 `json:"win_rate"`
+	DamageRatio   float64 `json:"damage_ratio"`
+	Accuracy      float64 `json:"accuracy"`
+	HeadshotRatio float64 `json:"headshot_ratio"`
+	MMR           int     `json:"mmr"`
 }
 
-// SSF3Entry is one player on the SSF3 leaderboard: their gather account and their SSF3
-// rating record. MMR here is the SSF3 rating, not the account's gather MMR.
+// SSF3Entry is one player on the Super Soldat Mates leaderboard: their gather account and
+// their free-for-all career, ranked like the deathmatch ladder.
 type SSF3Entry struct {
 	Account Account `json:"account"`
-	MMR     int     `json:"mmr"`
-	Games   int     `json:"games"`
+	Kills   int     `json:"kills"`
+	Deaths  int     `json:"deaths"`
+	Rounds  int     `json:"rounds"`
+	KDRatio float64 `json:"kd_ratio"`
 	Wins    int     `json:"wins"`
-	Losses  int     `json:"losses"`
 	WinRate float64 `json:"win_rate"`
+	MMR     int     `json:"mmr"`
 }
 
-// SSF3For returns an account's SSF3 rating. An account with no rating row reads as 1000
-// MMR, zero games and zero win rate; a row with no games played also has zero win rate.
+// SSF3For returns an account's Super Soldat Mates career. An account with no matches
+// reads as zeroes in every counter, as does one whose stored row has no finished match.
 func (s *Store) SSF3For(ctx context.Context, accountID int64) (SSF3Rating, error) {
-	rating := SSF3Rating{MMR: 1000}
+	var st SSF3Rating
 	err := s.db.QueryRowContext(ctx, `
-		SELECT mmr, games, wins, losses FROM ssf3_ratings WHERE account_id = ?`, accountID).Scan(
-		&rating.MMR, &rating.Games, &rating.Wins, &rating.Losses)
+		SELECT games, kills, deaths, wins,
+		       damage_dealt, damage_taken, headshots, shots_fired, shots_hit, mmr
+		FROM ssf3_ratings WHERE account_id = ? AND games > 0`, accountID).Scan(
+		&st.Rounds, &st.Kills, &st.Deaths, &st.Wins,
+		&st.DamageDealt, &st.DamageTaken, &st.Headshots, &st.ShotsFired, &st.ShotsHit, &st.MMR)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return SSF3Rating{MMR: 1000}, nil
 		}
 		return SSF3Rating{}, err
 	}
-	if rating.Games > 0 {
-		rating.WinRate = ratio(rating.Wins, rating.Games)
-	}
-	return rating, nil
+	st.KDRatio = ratio(st.Kills, st.Deaths)
+	st.WinRate = ratio(st.Wins, st.Rounds)
+	st.DamageRatio = ratio(st.DamageDealt, st.DamageTaken)
+	st.Accuracy = accuracy(st.ShotsHit, st.ShotsFired)
+	st.HeadshotRatio = ratio(st.Headshots, st.ShotsHit)
+	return st, nil
 }
 
-// SSF3Leaderboard ranks accounts that have finished at least one SSF3 match by SSF3 MMR,
-// then by wins, then case-insensitively by username. Accounts with no rating row or with
-// no games played are left out.
+// SSF3Leaderboard ranks accounts that have finished at least one Super Soldat Mates
+// match: TrueSkill MMR first, then wins, then kills, then fewer deaths, then username —
+// the same ordering and columns as the deathmatch ladder. Accounts with no finished
+// match are left out.
 func (s *Store) SSF3Leaderboard(ctx context.Context, limit int) ([]SSF3Entry, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT `+accountColumns+`,
-		       r.mmr, r.games, r.wins, r.losses
+		       r.kills, r.deaths, r.games, r.wins, r.mmr
 		FROM ssf3_ratings r
 		JOIN accounts a ON a.id = r.account_id
 		`+accountHonourJoin+`
 		WHERE r.games > 0
-		ORDER BY r.mmr DESC, r.wins DESC, a.username COLLATE NOCASE
+		ORDER BY r.mmr DESC, r.wins DESC, r.kills DESC, r.deaths ASC, a.username COLLATE NOCASE
 		LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
@@ -69,11 +89,12 @@ func (s *Store) SSF3Leaderboard(ctx context.Context, limit int) ([]SSF3Entry, er
 	out := make([]SSF3Entry, 0)
 	for rows.Next() {
 		var e SSF3Entry
-		if err := rows.Scan(accountScanTargets(&e.Account, &e.MMR, &e.Games, &e.Wins, &e.Losses)...); err != nil {
+		if err := rows.Scan(accountScanTargets(&e.Account, &e.Kills, &e.Deaths, &e.Rounds, &e.Wins, &e.MMR)...); err != nil {
 			return nil, err
 		}
 		e.Account.HonourScore = e.Account.Honour - e.Account.Dishonour
-		e.WinRate = ratio(e.Wins, e.Games)
+		e.KDRatio = ratio(e.Kills, e.Deaths)
+		e.WinRate = ratio(e.Wins, e.Rounds)
 		out = append(out, e)
 	}
 	return out, rows.Err()

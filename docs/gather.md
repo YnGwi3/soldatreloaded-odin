@@ -4,22 +4,52 @@ Soldat Reloaded's competitive side is a **gather**: six signed-in players, two t
 of three, best of three maps, with a team map vote and a full stat sheet saved to the
 shared database. While the gather is idle, signed-in players can also play the
 **waiting-room deathmatch**, a teamless free-for-all with no kill limit, five minutes
-per random map and its own kills-ranked ladder, or the **SSF3** 1v1 fighting minigame.
+per random map and its own kills-ranked ladder, or **Super Soldat Mates**, a teamless up-to-six-fighter stock free-for-all.
 Parties and clan 3v3 gathers decide who queues together, and native **voice chat** works
 in game on gather and public servers. This document is the reference for all of these
 formats, the post-gather **honour** and **stats** screens, voice chat, and how the server
 implements them, the social layer (factions, clans, friends and chat), the parties and
 queues.
 
-This is **v0.48.1** and uses wire **VERSION 31** (v0.48.0 and older clients cannot
-connect). v0.48.1 fixes the SSF3 pose/effect pass: light/heavy and power bodies are back
+This tree carries the **glide-roll movement** and the **Super Soldat Mates** combat rewrite
+(SSF3 in the code and wire), and uses wire **VERSION 45** (v0.48.1 and older clients cannot
+connect). Wire 45 adds the Super Soldat Mates killer/victim kill cue and raises the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the Super Soldat Mates frame; wire 37 added each
+fighter's lives and shield state; wire 36 added the weapon change/reload input bits; wire 35
+added the
+six-fighter roster, aim input, and weapons/kits/drops/bullets in the Super Soldat Mates frame;
+wire 34 added `Msg_SSF3_State.map_name`; wire 33 adds
+`Msg_Map.downroll` for the server's `sv_downroll` switch (default on for public servers,
+always on for gathers), and wire 32 added the glide-roll state
+(`glide_roll_dir`, `glide_roll_used`) to the owned soldier controls. v0.48.1 fixes the
+Super Soldat Mates pose/effect pass: light/heavy and power bodies are back
 on Soldat's original animations (`bije.poa`/`kolba.poa`/roll) and only the foot **kick**
 uses a new, bounded leg POA animation (`ssf3_kick.poa`); the oversized effects are
 replaced by the **Brackeys VFX** sprites the user supplied (fire_point, wavy_blue,
 electric_ring, big_hit, blood_impact) at the old effect sizes. v0.48.0's custom
 primary/secondary power loadout (online, Gather tab and offline training, with
 melee/throw damage ratios), kick and 15-map pool remain. This builds on v0.47.0's
-concurrent **deathmatch + SSF3** and v0.46.0's gostek-pose hitboxes.
+concurrent **deathmatch + Super Soldat Mates** and v0.46.0's gostek-pose hitboxes.
+
+**Current Super Soldat Mates rewrite (development tree):** **Super Soldat Mates** (SSF3
+in code, wire and `/ssf3` commands) is the waiting-room **Smash-style stock
+free-for-all for up to six fighters** on four real Soldat maps — **Peach's Castle**
+(`SMB_PeachsCastle.pms`), **Sector Z** (`SMB_SectorZ.pms`), **Dream Land**
+(`SMB_DreamLand.pms`) and **Hyrule Castle** (`SMB_HyruleCastle.pms`) — picked at random
+for every online match and offline practice. Each fighter has **3 stocks**; a round is
+**1:30**, with more stocks then less damage taken as the tiebreak. A death costs a stock
+and waits **5 seconds**, then respawns near the living fighters under a parachute with a
+**5-second shield**; the core Soldat ragdoll falls, bleeds and stays until respawn, with
+head/limb kills severing and heavy blasts gibbing. The core world steps movement and
+combat at **1.33× simulation speed** on the map's real polygons (normal Soldat gravity/movement,
+**25% jet fuel**, glide roll), with gosteks, hitboxes, bullets, trails, loose weapons and
+bullet collision reach scaled **2×**. The menu's **Super Soldat Mates** page explains the rules, holds its own
+standard and alternate key/mouse bindings, and starts **offline PRACTICE** against 1–3
+simple AI bots on a random map (continuous, no queue/rating). Online there are six roster
+slots, secondary weapon drops every 5 seconds, Berserk/Vest/Predator kits every 30
+seconds, a 0.5s/2s-cooldown shield, and a separate free-for-all TrueSkill ladder at `/ssf3`
+using the same ladder mechanic as deathmatch. The full
+current reference is in the **Super Soldat Mates** section below; release notes below it
+are history.
 
 v0.45.0 moved the 3v3
 gather ladder to **TrueSkill** (stored per-account mean and uncertainty, displayed on the
@@ -28,19 +58,19 @@ TrueSkill MMR with each round's top killer winning the map and rounds won record
 assists, and expands the leaderboard/profiles to the full end-of-round stat set. Headshots
 now count real head hits and show as HS% of hits; accuracy is capped at 100%.
 
-v0.44.0 brought SSF3's final tuning: 2x horizontal motion, 6x gravity, jump force
+v0.44.0 brought Super Soldat Mates' final tuning: 2x horizontal motion, 6x gravity, jump force
 2.88675, 4x side-jump lift and an 18.214 horizontal burst on the normal Soldat
 jet/backflip move (Roll_Back); the invented air cannonball burst is gone. Attacks keep the
 gostek's current pose and projectiles spawn from its hands; special input is more
-forgiving with visible Ken/Blanka special effects; the SSF3 message log is timed player
-chat only; the SELECT FIGHTER heading is removed; offline SSF3 training is in the main
-menu under TRAINING below Customize. v0.43.0 tuned
-SSF3 to 3x faster movement and 3x gravity with a stronger jump, made the jet a no-fuel
+forgiving with visible Ken/Blanka special effects; the Super Soldat Mates message log is timed player
+chat only; the SELECT FIGHTER heading is removed; offline Super Soldat Mates training is in the main
+menu under MINI-GAME below Customize (now named Super Soldat Mates). v0.43.0 tuned
+Super Soldat Mates to 3x faster movement and 3x gravity with a stronger jump, made the jet a no-fuel
 movement trigger with no fuel bar, let punches and powers combine with
 running/rolling/prone/air, spawned projectiles at hand height, lowered the background
 ground line halfway between the old deck line and the image bottom, allowed special
 characters and spaces in clan tags/names, and showed `<clan tag> <account name>` on
-gathers (32-byte wire name). v0.42.0 rebuilt SSF3 on the **real core Soldat movement**
+gathers (32-byte wire name). v0.42.0 rebuilt Super Soldat Mates on the **real core Soldat movement**
 (the same gravity, running, jumping, crouch/roll, prone, wall collisions and
 fuel-limited jetpack as the game) with the melee buttons, hit detection and superpowers
 layered on top. The backdrop is fitted whole (contained, never cropped), the overlay is
@@ -50,7 +80,7 @@ v0.41's default layout (LMB light, RMB jet, MMB secondary, M4 heavy, M5 block, X
 and the supplied Soldat map image (`assets/data/ssf3/background.png`), v0.40's solo
 practice, the v0.39 batch
 (numbered map picker, 10-second map-start countdown, 45-second player-pause
-auto-unpause, rope in gather weapon selection, SSF3 keybinds/mouse aim, menu order),
+auto-unpause, rope in gather weapon selection, Super Soldat Mates keybinds/mouse aim, menu order),
 effective-damage gather/DM stats (no overkill; M79/LAW still one-shot a 150-health
 soldier) and the stats reset.
 
@@ -116,16 +146,16 @@ party menu for the clan 3v3 below. The old exclusive Open, Clan and Friend queue
 are gone: only one waiting queue exists at a time, and parties are how players group up.
 
 Waiting-room **mini-games** — the deathmatch (2 or more players, free-for-all) and
-**SSF3** (1v1 fighting) — are secondary to the queue: they run while the public gather
+**Super Soldat Mates** (up-to-six-fighter free-for-all) — are secondary to the queue: they run while the public gather
 queue fills, the queue keeps filling while they run, and when the sixth player arrives
 the gather starts and both mini-games end. They can run **at the same time**: the
-deathmatch keeps its own map, clock and pause state while SSF3 has its own fighters and
-arena. Each player plays one at a time — joining SSF3 leaves that player's deathmatch
+deathmatch keeps its own map, clock and pause state while Super Soldat Mates has its own fighters and
+arena. Each player plays one at a time — joining Super Soldat Mates leaves that player's deathmatch
 place (and the deathmatch keeps running for everyone else), while joining the
-deathmatch while in SSF3 is refused with a message; leaving either does not stop the
+deathmatch while in Super Soldat Mates is refused with a message; leaving either does not stop the
 other. Playing a mini-game never takes away a queue place. They are joined from the
 in-match mini-game bar or the in-game **Gather** tab, not from the out-of-game Gather
-page; SSF3 fighters are picked inside the SSF3 overlay.
+page; Super Soldat Mates fighters are picked inside the Super Soldat Mates overlay.
 
 The server splits the six into teams of three by choosing the split whose two MMR sums
 are closest, **keeping every friend party whole on one team**. The highest-MMR player on
@@ -144,11 +174,11 @@ clan it is.
 The Gather page (out of game and the in-game **Gather** tab) opens the same friend and
 clan invite subviews; each has a **BACK** button, the party's members and leader, any
 invitation with **ACCEPT** / **DECLINE**, invite candidates with **INVITE**, and **LEAVE
-PARTY**. The old transparent in-match queue panel and its inline SSF3 picker are gone:
+PARTY**. The old transparent in-match queue panel and its inline Super Soldat Mates picker are gone:
 the compact mini-game bar shows the queue state and mini-game controls, and the Gather
 tab (or **GATHER MENU** on the bar, the same as Esc → Settings → Gather) handles parties
-and the full queue. There is no SSF3 picker or deathmatch toggle on the Gather pages;
-SSF3 fighters are picked only inside the SSF3 overlay.
+and the full queue. There is no Super Soldat Mates picker or deathmatch toggle on the Gather pages;
+Super Soldat Mates fighters are picked only inside the Super Soldat Mates overlay.
 
 **JOIN FRIEND QUEUE — friend parties.** **JOIN FRIEND QUEUE** opens the **FRIEND
 QUEUE** subview and starts a Friends party for a signed-in solo player (or shows the
@@ -289,13 +319,13 @@ show career assists alongside kills and deaths; they do not themselves move MMR.
 ### Waiting-room deathmatch
 
 While the gather is idle (the queue is open), any signed-in player connected to the
-gather server who is not in SSF3 can opt into the waiting-room **deathmatch** from the
+gather server who is not in Super Soldat Mates can opt into the waiting-room **deathmatch** from the
 in-match mini-game bar or the in-game Gather tab under **Esc → Settings → Gather**.
-Opting in does **not** leave the gather queue. The deathmatch runs alongside SSF3: SSF3
+Opting in does **not** leave the gather queue. The deathmatch runs alongside Super Soldat Mates: Super Soldat Mates
 activity never cancels it, and deathmatch players keep playing while others fight. A
-player entering SSF3 leaves their own deathmatch place; the deathmatch pauses only if
+player entering Super Soldat Mates leaves their own deathmatch place; the deathmatch pauses only if
 the room drops below two players and resumes when two are in again. Joining the
-deathmatch while you are in SSF3 is refused with "Leave SSF3 before joining the
+deathmatch while you are in Super Soldat Mates is refused with "Leave Super Soldat Mates before joining the
 deathmatch."
 
 | | |
@@ -321,18 +351,18 @@ saved, and the next random deathmatch map starts after the scoreboard countdown.
 gather's sixth player queues while a deathmatch is running, the deathmatch map is saved
 with reason `gather`, the free-for-all ends, and the six go to the gather's team map
 vote. After the gather the waiting room resets to a paused deathmatch map and players
-opt in again. Entering SSF3 is not a reason to cancel the deathmatch: the round keeps
-its map, clock and pause state and can finish and rotate while SSF3 runs.
+opt in again. Entering Super Soldat Mates is not a reason to cancel the deathmatch: the round keeps
+its map, clock and pause state and can finish and rotate while Super Soldat Mates runs.
 
 The in-match waiting room and the mini-games share a compact **mini-game bar** at the
 top of the screen (while the gather is idle): it always shows the public gather queue
 state — `PUBLIC GATHER QUEUE X/6 · N left`, `... · you're in`, `... · gather under
 way`, `... · closed while a clan party waits`, or `PUBLIC GATHER QUEUE 0/6 · 6 left` —
 and the current mini-game and its controls. In the waiting room it reads `MINI-GAME ·
-WAITING ROOM` with **JOIN DEATHMATCH**, **JOIN SSF3** and **GATHER MENU**. During an
+WAITING ROOM` with **JOIN DEATHMATCH**, **JOIN MATES** and **GATHER MENU**. During an
 active deathmatch (its round playing or at its end, with two or more players) it reads
 `MINI-GAME · DEATHMATCH · <map> · N PLAYERS` with **LEAVE DEATHMATCH** / **JOIN
-DEATHMATCH**, **LEAVE QUEUE** / **JOIN PUBLIC GATHER**, **JOIN SSF3** and **GATHER
+DEATHMATCH**, **LEAVE QUEUE** / **JOIN PUBLIC GATHER**, **JOIN MATES** and **GATHER
 MENU**. Its note says the mini-game is secondary to the queue ("Mini-game while the
 queue fills · free-for-all 2+ players · gather at 6 ends it") and points to Esc →
 Settings → Gather, and **GATHER MENU** opens the in-game Gather tab directly (the same
@@ -343,8 +373,8 @@ panel is gone; the Gather tab handles parties, invitations and clan queues in ga
 
 The in-match mini-game bar (waiting room and active deathmatch) and the in-game Gather
 tab have the JOIN/LEAVE DEATHMATCH toggle; from chat, `/dm` (or `/deathmatch`) toggles
-it too, including while spectating; the toggle is refused while you are in SSF3 (leave
-SSF3 first).
+it too, including while spectating; the toggle is refused while you are in Super Soldat Mates (leave
+Super Soldat Mates first).
 
 Each deathmatch round is a map: at the end (the five-minute clock, or one ending for a
 gather or server stop) the player with the most kills wins it; equal top kills share the
@@ -358,289 +388,103 @@ list, and `/api/me` and player profiles include a `deathmatch` career block with
 MMR, rounds, wins, win rate and headshot rate. The DM map pool lives under
 `assets/data/maps` and is separate from the 15-map gather pool.
 
-### SSF3: waiting-room 1v1 fighting
+### Super Soldat Mates: waiting-room fighting minigame
 
-SSF3 is a Street Fighter 3 style 1v1 fighting minigame on the gather server, available
-to signed-in players while the gather is idle. It is one of the two waiting-room
-mini-games and is joined with **JOIN SSF3** on the in-match mini-game bar or in the
-in-game Gather tab; its fighter models are Soldat gosteks. There are no named
-characters: every player builds a **custom loadout** from a **primary special** and a
-**secondary power**. The same two rows of power chips are in the SSF3 overlay and in the
-in-game Gather tab (Esc → Settings → Gather), so the loadout can be configured before
-joining or changed while queued, as the waiting champion or between matches; fighters
-in a live match are locked. Fights run on the real
-Soldat movement: the gather server steps both fighters with the game's core soldier
-simulation on a flat enclosed core map (2x horizontal motion, 6x gravity, 4x side-jump
-lift, running, crouch/roll, prone, wall collisions and the no-fuel Soldat jet/backflip
-with its speed burst), and SSF3
-adds its melee buttons, hit detection, health, rounds, combos, primary and secondary
-powers and ratings on top (punches and powers combine with moving, rolling and air and
-keep the gostek's pose; projectiles leave from the hands). The stage is over the supplied Soldat map
-background (a beach-hut and deck scene: the whole image is shown, never cropped, always
-the same image, independent of the waiting-room map). The client sends input and draws
-the frames it receives, including the server's real Soldat legs/body animations and the
-jetting flame.
+**Super Soldat Mates** (SSF3 in the code, wire and `/ssf3` URL) is the waiting room's
+free-for-all fighting mini-game for signed-in players, and the main menu's offline
+practice mode. The name is **Super Soldat Mates**; `SSF3` remains the internal identifier
+in source, wire messages and API/DB names. The website exposes the separate rating at
+`/ssf3` (also reachable as `/super-soldat-mates`).
 
-SSF3 can also be trained **offline** from the main menu: the **SSF3** entry under
-**TRAINING** (below Customize) opens a custom-character page and **PLAY** starts a local
-practice against the idle Training Dummy on this machine alone — no server, account,
-gather queue, clan queue or rating. It uses the same **primary special** (Hadouken,
-Shoryuken, Electric Thunder or Yoga Fire) and **secondary power** (Shoryuken, Hadouken,
-Rolling Attack or Yoga Flame) loadout as online SSF3; the menu shows each base damage,
-the melee/throw ratio (melee x1.0, throw x0.8), each final damage and the combined damage
-if both connect. The chosen powers are used by the local simulation
-and the shared overlay, with the gostek's animations and projectile visuals following the
-chosen powers; the character's appearance remains a standard gostek. It runs the same
-flat core-Soldat arena, punches, foot kick, specials, powers and jet/backflip boost
-locally; **BACK TO MENU** or Escape returns to the menu.
+**Format and stage.** Up to **six fighters** share one round on one of four real Soldat
+maps, chosen at random: **Peach's Castle**, **Sector Z**, **Dream Land** and **Hyrule
+Castle**. Each has **3 stocks**. A round lasts **1:30**; at the bell the fighter with more
+stocks wins, then the one who took less damage. A death costs one stock, then waits **5
+seconds** and respawns near the average position of the living fighters, high above the
+stage under a parachute with a **5-second spawn shield**. A fighter with no stocks is out
+for the rest of the round. The ordinary world renderer draws the chosen map's real
+polygons, texture and scenery full-screen; `Doesnt` polygons are backdrop and
+`Bloody_Deadly`/`Deadly` floors kill instantly. Movement is real Soldat movement:
+running, jump, crouch/roll, prone, glide roll and a jet tank at **25% of the map's real
+jet fuel**. Gosteks are drawn **2× larger**, with hitboxes, bullets, trails, loose weapons
+and bullet collision reach scaled 2× to match; the map and movement stay at 1×. The
+camera auto-zooms over all active fighters. Only fighter labels (weapon and charges above
+the name; stocks and life percentage below) clutter the fight; lobby buttons appear only
+outside a live round of your own.
 
-SSF3 is also a waiting-room mini-game, secondary to the public gather queue: the queue
-keeps filling while a fight runs, and a visible strip on the overlay shows the gather queue
-progress (`MINI-GAME · PUBLIC GATHER QUEUE 3/6 · 3 left · you're in · gather at 6 ends
-SSF3`, or the `0/6 · 6 left`, `gather under way` or `closed while a clan party waits`
-forms). When the sixth player joins, the gather starts and SSF3 ends (the deathmatch
-ends too). Players, challengers and spectators can chat over the overlay; the overlay shows player chat only
-on dark plates, timed to fade after five seconds (connection/server/status lines are
-never mixed into the fight). `T` for public chat, `Y` for
-team chat and `/` for commands, with recent lines and the prompt drawn over the fight;
-typing pauses the player's fighting input and does not move or attack. The Escape menu
-keeps working and offers **Leave SSF3**.
+**Weapons and kits.** There are no primary weapons, grenades, powers or map pickups.
+Every **5 seconds** a secondary weapon falls from the sky: **USSOCOM** (6 bullets, no
+reload; damage is one fifth of normal), **LAW** (uncharged — R loads it, fire crouched or
+prone), **Chainsaw** (50 charges, no recharge), **Knife**, **Shuriken**, or the
+**Jedi/Sith Lightsaber**. LAW rockets go off where they first meet the map or ground
+instead of ricocheting away. The Lightsaber uses the knife's 50% damage and has **triple
+effective melee reach**; its blade and hitbox follow your aim, and it swings at
+knife/punch speed but a damaging hit starts a **one-second cooldown**. It has a
+Star Wars-style hum while held and swing/hit sounds; it **cannot be thrown as a damaging
+knife** — F throws/drops it like a normal gun, harmless, and it can be picked up again. Pickups fill the primary and secondary slots; Q switches between them. Every **30
+seconds** a kit drops, cycling **Berserk** (4× damage, 15s), **Vest** (half damage taken,
+25s) and **Predator** (invisibility, 25s). Loose guns vanish after 10 seconds on the
+ground (knives stay); a weapon whose last charge is spent disappears from the hand.
+F throws/drops the held weapon like Soldat.
 
-**Queue and roles.** The first player to join is the waiting champion. The second becomes
-the challenger and starts a match after a 3-second countdown; later joiners wait in the
-challenger queue, up to 8. Everyone else in the waiting room spectates. The winner stays
-as champion; the loser leaves the system and may rejoin the queue. After a 4-second
-result screen the next queued challenger fights. If the champion leaves while waiting or
-during the result screen, the next queued player is promoted. A draw writes no rating:
-the champion stays and the challenger goes to the back of the queue (or becomes a
-spectator if the queue is full). The loadout is locked during a match; a queued player,
-the waiting champion and the champion during the result screen can change their primary
-or secondary power with the overlay's chips (or the in-game Gather tab).
+**Damage and shield.** Punch takes 35% of a life; knife and Lightsaber 50%; Chainsaw 9%
+per hit; USSOCOM one fifth of normal. Hit locations multiply by **1.5× head, 1× torso,
+0.5× legs/feet**. The
+rebindable **Block** key raises a shield for **0.5 seconds** with a **2-second cooldown**:
+it blocks attack damage (not deadly map floors), uses the electric_ring effect and is
+drawn 1.5× smaller than before. Shielded hits play a quiet shield tick, not the loud hit
+samples.
 
-**Solo practice.** The waiting champion can select **PRACTICE** in the SSF3 overlay to
-fight an idle **Training Dummy** alone; the server action is `.Practice`. If SSF3 is
-inactive or has no champion, the sender joins as waiting champion and starts practice;
-while a champion waits, that champion can start practice. The dummy is a standby
-opponent that never moves, attacks or blocks. Practice starts with a short
-`PRACTICE · GET READY` countdown; it has no round timer and no round or match end — the
-overlay's timer shows **PRACTICE** — and a KO resets both fighters'
-health, positions and power cooldowns and practice continues. The champion can change
-fighter with the overlay's picker during practice (all four fighters can be tried), and
-practice is the place to try the jet movement against the idle dummy.
-**STOP PRACTICE** returns the champion to the waiting state; leaving SSF3 leaves it
-without a forfeit to the dummy. Practice is unrated and writes nothing: no
-`ssf3_ratings` or `ssf3_matches` rows and no gather or deathmatch stats. The gather
-queue keeps filling and the queue strip and chat stay up; a gather at six ends practice
-too. If a real player joins while the champion practices, practice ends, the dummy is
-cleared and the joiner becomes the challenger in a normal rated match; spectators can
-watch. Only the waiting champion can start or stop practice — other players are told
-practice is unavailable.
+**Deaths and sounds.** Deaths use the core Soldat ragdoll corpse simulation: the gostek
+falls, tumbles and collides with the map, sprays and drips blood, and stays on the field
+until the fighter respawns; head/limb kills sever or decapitate and heavy blasts can gib.
+The game plays Soldat samples for gunfire, hits, deaths, explosions, wall knocks,
+pickups, respawns, jet loops and a managed chainsaw loop; the Lightsaber has its own hum,
+swing and hit samples (and a lightsaber hit does not play the generic hit sample).
+Footsteps, jumps and landings are kept at **5% volume**. Quick kills show
+**DOUBLE KILL**, **TRIPLE KILL** and **MULTI KILL** banners with a multi-kill sound to
+the killer; every kill also shows **You killed <player>** or **Killed by <player>** like the
+normal Soldat feed (the frame's kill cue carries the killer and victim slots).
 
-**Controls and SSF3 keybinds.** SSF3 has its own bind section on the **Settings →
-Keybinds** page, below the Soldat controls, so the fighting game can use WASD and the
-mouse while the normal game keys stay as they are. Most actions take two keys/buttons;
-Prone has one default key (`X`). Keyboard keys, mouse buttons (including middle and
-extra buttons) and the wheel can be bound. Defaults:
+**Controls.** The main menu's **Super Soldat Mates** page lists and rebinds its own
+standard actions — move left/right, jump, crouch, prone, jet, fire, switch weapon, reload/
+charge and throw/drop — and its alternate fighting actions: fight left/right, jump,
+crouch/roll, jet, prone/glide, shield, two alternate fire buttons and alternate throw/
+drop. Defaults follow Soldat (WASD/arrows, LMB fire, RMB jet, Q change, R reload, F
+throw/drop, mouse 5/L shield). Either the standard or alternate binding works in Super
+Soldat Mates, and Escape still opens the menu.
 
-| SSF3 action | Default keys |
-|---|---|
-| Left | `A` / Left arrow |
-| Right | `D` / Right arrow |
-| Jump | `W` / Up arrow |
-| Crouch / roll | `S` / Down arrow |
-| Jet (movement trigger: backflip) | Right mouse button (RMB) / `Shift` |
-| Prone (toggle; jet while prone glides) | `X` |
-| Light (primary / special) | Left mouse button (LMB) / `J` |
-| Heavy | Mouse 4 / `K` |
-| Kick (feet) | `F` / `C` |
-| Block | Mouse 5 / `L` |
-| Secondary power | Middle mouse button (MMB) / `U` |
+**Online queue and roles.** Super Soldat Mates is secondary to the public gather queue:
+the queue keeps filling while a fight runs, and a strip above the fight shows gather
+progress. When the sixth queued player joins, the gather starts and the mini-game ends.
+The first roster slot is the waiting champion; further joiners fill up to six roster
+slots, and a joiner during a live round enters that round. Every finished non-practice
+match records all participants' kills, deaths, damage and shots and updates their
+separate free-for-all TrueSkill rating from their kills — the same ladder mechanic as
+deathmatch. A match with no kills still records its stats, but moves no rating; draws
+record stats without a win. The wait-region **PRACTICE** button lets the waiting
+champion (or an idle mode) fight the idle **Training Dummy** alone: continuous, unrated,
+with KO/stock resets, and a real join ends practice and starts a match. Practice writes
+no rating or stats. The separate **Super Soldat Mates MMR** starts at 1000 and never
+changes gather MMR. The overlay supports player chat (`T` public, `Y` team, `/`
+commands) and works alongside the waiting-room deathmatch; joining one leaves that
+player's place in the other, and a gather start cancels the mini-game.
 
-The Keybinds note reads "SSF3: the same Soldat movement, faster; the jet is the Soldat
-backflip/air trigger (no fuel, no flying); any key, mouse button or wheel can be bound." The overlay's controls panel shows the
-primary and secondary power rows with their damage, the two superpower inputs and the
-kick bind (or the custom loadout summary offline); the movement is Soldat's own, so it
-is not explained. The jet has no fuel and no bar: it is only the
-movement trigger. A config from v0.40 or earlier migrates its old
-mouse defaults on first load (M2 heavy becomes M4 heavy, M4 block becomes M5 block, M2
-becomes the jet) and keeps custom binds.
+**Offline practice (main menu).** **Super Soldat Mates** has its own main-menu page
+(under **MINI-GAME**, below Customize). Pick **1, 2 or 3 simple AI bots** and press
+**PRACTICE**: a random one of the four maps, real Soldat movement, the full core combat
+and all the same weapons, kits, ragdolls, sounds and rules above; no server, account,
+queue or rating. Practice is continuous: a stock loss respawns after 5 seconds, and a
+fighter who loses all stocks starts another three. **BACK TO MENU** or Escape leaves.
 
-**Mouse aim and facing.** The mouse aims your fighter: the cursor's side of your fighter
-turns them left or right, with a small 6-unit dead zone over the fighter that leaves the
-server's auto-facing. Exactly one aim bit overrides auto-facing; with no aim bit (or
-both, or the cursor over the fighter) the fighter faces the opponent automatically. The
-aim bits use spare high bits of the SSF3 input direction and add no field of their own;
-attacks, projectiles, specials, forward/back motions and the side/back jump directions
-all use the resulting facing.
+**Rating and website.** `/ssf3` (alias `/super-soldat-mates`) ranks accounts by
+Super Soldat Mates TrueSkill MMR, then wins, then kills, then fewer deaths, then username —
+the same ordering and columns as the deathmatch ladder; only accounts with at least one
+finished match appear. `GET /api/ssf3` returns the same ladder; player pages and
+`/api/me` carry the `ssf3` career block (rounds, wins, kills, deaths, damage, shots,
+ratios and MMR), shaped like the deathmatch block. The rating is separate from gather
+and deathmatch MMR.
 
-**Real Soldat movement (final tuning, no fuel).** SSF3 steps each fighter with the game's
-core Soldier update on a flat, enclosed core map: the same running acceleration and
-friction, jump wind-up/variable height/side jumps, crouch/roll, prone/get-up/crawl and
-solid walls as every other mode, with 2x horizontal motion, 6x gravity, jump force
-2.88675 and 4x side-jump vertical force. The stage is flat ground from x = 0 to 2000 with
-solid walls at both ends; there are no slopes, ice or climbable walls, so terrain-only
-Soldat tricks do not apply. The jet has **no fuel** (map jet fuel 0): holding it cannot
-lift or fly, there is no fuel bar, and the jet button is only the normal Soldat
-jet/backflip trigger. There is no separate custom air-cannonball trigger or state; when
-the normal Soldat side-jump + jet backflip begins (Roll_Back), it keeps its core
-animation/physics and gets an 18.214 horizontal speed burst. The client receives the
-exact legs/body animation ids and frames and jetting flag and draws them directly. SSF3's
-own layer adds the melee buttons and hit collisions, health, rounds, powers and
-projectiles spawned from the fighter's hand position (standing at chest height, higher
-while airborne, lower while crouched, rolling or prone). Punches (light/heavy), the foot
-kick and powers can start and play while running, rolling, prone or airborne without
-cancelling movement; the attack uses the core legs/stance and its punch/power body so
-the gostek stays at its real position (rolling/prone keep their pose with a hand flash).
-Hitboxes follow the **actual gostek pose**: each fighter's hurtbox is the scaled extents
-of its core skeleton for that tick, so jumping raises it and crouching, rolling or prone
-lowers/flattens it. Melee attacks have their own vertical bands (light/heavy mid/high,
-kick low, uppercuts/flames high, rolls low), and projectiles are tested against the
-body box at their hand height; a crouching gostek can duck a standing Hadouken and a
-jumping gostek can clear the low kick instead of being hit because an attack is above
-their feet point.
-
-**Movement inputs in the minigame.** Left/Right run, Jump jumps, Crouch + direction
-rolls while moving (Crouch alone stays a crouch), Prone toggles lying down, and Jet is
-the held jetpack button. These are the ordinary Soldat controls: the overlay's guide
-does not explain them and shows only the power loadout and how to do the two
-superpowers.
-
-**SSF3 layer on top of movement.** Light/Heavy attacks, the foot kick, the chosen
-primary special and secondary power work as before, as do block
-(grounded only), hitstun, blockstun, combos, tech/knockback push, health, rounds,
-practice and ratings. Punches and
-powers can start and play while running, rolling, prone or airborne and never cancel the
-core movement; the attack uses the core legs/stance plus its punch/power body (rolling
-and prone keep their whole pose with a hand flash), and projectiles leave from the hand
-position. An attack cannot start while another is active, in hit/blockstun or while
-blocking; hit/blockstun and KO briefly lock movement, while the core still falls, lands
-and collides with the floor/walls, so gravity and collision remain Soldat's throughout.
-
-**Primary specials.** Detected by the server from the last 25 ticks of
-facing-relative directions plus the Light or Heavy press. With the defaults Light is
-LMB (or `J`) and Heavy is Mouse 4 (or `K`), and WASD/arrows supply the directions; all
-of it can be rebound in the SSF3 Keybinds section. "Forward" is toward the opponent on
-the aimed side.
-
-| Primary special | Input | Kind | Base damage | Online damage | Effect |
-|---|---|---|---|---|---|
-| Hadouken | Down, Forward + Light (LMB/J) | throw | 11 | 9 | projectile |
-| Shoryuken | Forward, Down + Heavy (M4/K) | melee | 14 | 14 | close uppercut |
-| Electric Thunder | Down, Down + Light (LMB/J) | melee | 10 | 10 | close area attack |
-| Yoga Fire | Back, Down + Heavy (M4/K) | throw | 12 | 10 | projectile; longer normal reach |
-
-**Secondary powers.** Every loadout also has a secondary power on the Secondary bind
-(MMB / `U` by default), with a 3-second (180-tick) cooldown tracked per fighter and
-shown in the overlay's POWER indicator (and in each frame as `secondary_cd`, 0 when
-ready). It can start while running, rolling, prone or airborne and combines with that
-movement, but not while blocking, during another attack, or in hitstun/blockstun; the
-cooldown resets to ready at the start of each round.
-
-| Secondary (MMB/`U`) | Kind | Base damage | Online damage | Effect |
-|---|---|---|---|---|
-| Shoryuken | melee | 15 | 15 | rising uppercut, close range, high damage |
-| Hadouken | throw | 12 | 10 | projectile |
-| Rolling Attack | melee | 13 | 13 | quick forward-moving hit |
-| Yoga Flame | melee | 13 | 13 | short-range flame burst |
-
-The online and offline damage numbers are the same: throw/projectile powers use the 0.8
-ratio and melee powers the full ratio. The loadout is shown in the overlay and the
-in-game Gather tab; the server carries the chosen primary/secondary powers in the frame
-and uses them for damage, projectiles and visuals. Historical match rows still store the
-legacy gostek archetype (derived from the primary power) for compatibility, and the
-old character names are not shown in the SSF3 UI, queue or results.
-
-**Fighting animations and effects.** SSF3 keeps Soldat's original, well-tested body
-animations for light/heavy and the power bodies (`bije.poa` Punch for jabs and
-projectiles, `kolba.poa` Melee for heavies/uppercuts/flames, the roll for Rolling
-Attack). Only the foot **kick** replaces the legs animation: `assets/data/anims/ssf3_kick.poa`
-is a 14-frame, bounded leg kick generated by `scripts/ssf3_poa.py` (front knee up, foot
-snaps forward at shin height, hold, recover; the back foot stays planted and the body
-keeps the core pose). The old flat neon circles/rectangles for hits, blocks,
-projectiles and powers are replaced by the **Brackeys VFX** sheets the user supplied
-(`assets/data/ssf3/sparks/`: `fire_point`, `fire_blue`, `wavy_blue`, `electric_ring`,
-`electric_green`, `big_hit`, `blood_impact`; converted by `scripts/ssf3_sparks.py`)
-drawn at the old effect footprints: ~22-unit fireballs, ~18-24-unit power bursts,
-~50-unit electric rings, ~30-unit hit impacts. No more oversized effects.
-
-The **kick** is a separate low foot hit on its own bind (`F`/`C` by default; it uses the
-same attacking-state rules as light/heavy): 6-tick startup, 4 active, 12 recovery, 82
-reach, 7-8 damage depending on the primary power's legacy archetype (Hadouken/Yoga
-Fire 8, Shoryuken/Electric 7), and a low vertical band. It uses the dedicated low leg
-POA kick animation. It hits crouchers
-and rolling opponents, while a jump clears it. A light hit chains into a heavy if the
-heavy is pressed as the light recovers, while the opponent is still in hitstun;
-consecutive hits during hitstun raise the combo counter, which resets when hitstun ends. Blocking cuts damage to 20% (at least 1), with
-blockstun and pushback, and resets the combo. Each fighter has 100 health per round.
-
-**Arena and background.** World x runs from 0 to 2000 with fighters starting at 500 and
-1500; the core map's ceiling is 800 units up and solid walls bound the stage. The client
-fits the supplied Soldat map image `assets/data/ssf3/background.png` (1926×686; the
-beach huts, large tree, people and wooden deck) **whole inside the arena band** between
-the top HUD and the controls: contain, never cover-cropped, horizontally centred,
-bottom-aligned and letterboxed if the view is wider than the image. The fighter floor
-is halfway between the old deck line and the picture bottom, so the full image stays
-visible. The overlay uses an arcade neon palette (cyan/magenta/yellow over
-deep purple) for the HUD, banners, fighter cards, buttons and controls panel; the
-background is always this image, independent of the waiting-room/deathmatch map, and
-does not use the minimap. If the image is missing, a placeholder panel stands in.
-
-**Rounds and match.** A round is 60 seconds. A KO ends it at once; otherwise the higher
-health at the clock wins, and equal health is a drawn round. The match is best of three
-rounds: the first to two round wins takes it. If three rounds are played and neither side
-has two wins, more round wins wins; if round wins are equal, more total health left
-across the rounds wins; if still tied it is a draw. There are 3-second countdowns before
-a round and 2-second pauses after a round.
-
-**Leaving and forfeits.** The Escape menu offers **Leave SSF3** while you are the
-champion, the challenger or in the challenger queue, shown as **Leave SSF3 (forfeit)**
-in a rated match's countdown, fighting round or round end. Leaving (or disconnecting)
-during a rated match's countdown, a fighting round or a round's end is a forfeit: the
-opponent wins the match and the SSF3 rating counts. Leaving during the result screen, or
-as a waiting champion, has no forfeit (the champion spot is filled from the queue as
-above). In solo practice, leaving (or disconnecting) simply leaves SSF3 — there is no
-forfeit to the dummy and no rating; **STOP PRACTICE** is the way back to waiting. A
-spectator or queued player leaving simply leaves the system.
-
-**Running alongside the deathmatch.** SSF3 and the waiting-room deathmatch are
-independent mini-games and can run at the same time. The first SSF3 join no longer
-cancels the deathmatch: its round keeps its map, clock, participants and pause state,
-and `gather_dm_tick` continues saving and rotating deathmatch maps while SSF3 is active.
-Joining SSF3 drops only that player's own deathmatch place (leaving the deathmatch to
-continue for the others; it pauses if fewer than two remain). `Join_Deathmatch` is
-allowed while SSF3 is running for anyone not in SSF3; a player currently in SSF3 is
-refused with a message. When SSF3 becomes empty it goes inactive without restarting or
-otherwise changing the deathmatch. A gather that starts cancels SSF3 and ends the
-deathmatch; an unfinished fight and any pending countdown get no rating. SSF3 actions
-are refused while a gather is under way, and joining SSF3 requires a signed-in account.
-
-**What each player sees.** The server sends SSF3 state and frames to everyone, and each
-client chooses its screen from its own membership. An SSF3 champion, challenger or
-queued player sees the SSF3 overlay even while a deathmatch plays. A player in the
-deathmatch (or a player watching it while it is playing) keeps the normal deathmatch
-HUD, minimap and mini-game bar; that bar still offers **JOIN SSF3**, which leaves the
-deathmatch and joins SSF3. A player in neither mini-game sees SSF3 while the
-deathmatch is idle; once the deathmatch is playing they see it with the bar, and can
-join either game. While the deathmatch waits for players (paused), a player who joined
-it sees the waiting room; a player who did not sees SSF3. Escape → Gather and the
-mini-game bar can move between the two.
-
-**SSF3 rating.** SSF3 has its own Elo rating, completely separate from gather MMR. Every
-decisive match (including a forfeit) reads both players' rows in `ssf3_ratings` (default
-1000 MMR, 0 games), computes Elo with K = 32, and writes both rating rows plus one
-`ssf3_matches` row in a single transaction. The match row stores the two accounts, the
-fighters, MMR before and after for each player, winner and loser rounds, and the end
-time. A draw writes nothing. Guests, missing accounts or a database failure keep the
-game result, log the error and leave the rating fields zero. The result screen shows
-the winner's and loser's new MMR and the winner's gain. Practice matches are not
-decisive and write no rating or match row. SSF3 never changes gather MMR.
-
-The website exposes the separate ladder at **`/ssf3`** (ranked by SSF3 MMR, then wins,
-then username; only accounts with at least one game; up to 50 rows), **`GET /api/ssf3`**
-(`{"entries":[...]}` with the account fields plus `mmr`, `games`, `wins`, `losses`,
-`win_rate`), and an **SSF3** block on the player page and in the profile JSON
-(`/api/me`, `/api/players/{username}`): `{"mmr":1000,"games":0,"wins":0,"losses":0,"win_rate":0}`
-for an account that has not played. The header and footer link to `/ssf3`.
 
 ## Voice chat
 
@@ -670,7 +514,7 @@ while joined to a server.
 
 **Push-to-talk key.** `+voice` is bindable on the Controls page under **TALK** and
 defaults to **`n`**. It is read as a key, so pause, an open menu and the chat prompt do
-not block it, and it does not take a key from chat. It also keeps working while SSF3 owns
+not block it, and it does not take a key from chat. It also keeps working while Super Soldat Mates owns
 this player's screen. Voice is not sent offline, in demos, or before the server's `Welcome`.
 
 ### Channels and the server relay
@@ -682,9 +526,9 @@ real slot, and relays it to every joined player allowed to hear it; malformed fr
 frames from unjoined players and frames from a spectator in a team game are dropped. It
 keeps nothing.
 
-- **Lobby, waiting room and deathmatch / SSF3:** every joined player except the sender
+- **Lobby, waiting room and deathmatch / Super Soldat Mates:** every joined player except the sender
   hears you, spectators included. On the gather server this is the idle phase (the
-  waiting room, and the deathmatch and SSF3, whether one or both are running). On a public server it is anything that is not a
+  waiting room, and the deathmatch and Super Soldat Mates, whether one or both are running). On a public server it is anything that is not a
   CTF round in progress: the pre-round/waiting lobby, the end of a round and deathmatch
   mode.
 - **Team games and active gathers:** only your teammates hear you, and you only hear your
@@ -695,13 +539,20 @@ keeps nothing.
 - A player only ever receives frames from other joined players; the sender never hears
   their own voice back.
 
-The wire is **VERSION 31** (v0.48.1): v0.48.0 and older clients are incompatible and
-must update. Wire 31 changes no message layout; it requires the fixed SSF3 client assets
-and pose/effect code (wire 30 added `primary_power`/`secondary_power` to `SSF3_Player`
+The wire is **VERSION 45** (this tree): v0.48.1 and older clients are incompatible and
+must update. Wire 45 adds the Super Soldat Mates killer/victim kill cue and raises the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the Super Soldat Mates frame; wire 37 added
+each fighter's lives and shield state; wire 36 added the weapon change/reload input bits;
+wire 35 added the
+six-fighter roster, aim input, and weapons/kits/drops/bullets to the Super Soldat Mates
+state/frame; wire 34 added `map_name` to `Msg_SSF3_State`; wire 33
+added `downroll` to `Msg_Map`; wire 32 added `glide_roll_dir` and `glide_roll_used` to
+the owned soldier controls for the core glide roll. Wire 31 changed no message layout; it requires the
+fixed Super Soldat Mates client assets and pose/effect code (wire 30 added
+`primary_power`/`secondary_power` to `SSF3_Player`
 and `Msg_SSF3_Action`; `fighter` remains the legacy gostek archetype derived from the
 primary power). Wire 29 required the concurrent-mini-game client routing; wire 28 added
-the 15-map gather pool, the SSF3 Kick attack/input bit and frame power ids; wire 27
-widened the player name to 32 bytes; wire 26 added the SSF3 frame `fuel` reading and the
+the 15-map gather pool, the Super Soldat Mates Kick attack/input bit and frame power ids; wire 27
+widened the player name to 32 bytes; wire 26 added the Super Soldat Mates frame `fuel` reading and the
 Soldat `legs`/`legs_frame`/`body`/`body_frame` animation fields.
 
 ## Accounts
@@ -822,16 +673,19 @@ The waiting-room deathmatch records its own round and player rows:
 `deathmatch_stats` (kills, deaths, `won`, damage dealt/taken, headshot hits, shots
 fired/hit per account and round), plus the separate free-for-all TrueSkill rows in
 `deathmatch_ratings`. The DM ranking and profile block sum the saved rounds and show
-their MMR; no gather query or gather/SSF3 MMR touches them. DM damage dealt/taken is
+their MMR; no gather query or gather/Super Soldat Mates MMR touches them. DM damage dealt/taken is
 effective damage too (no overkill). A deathmatch round is saved when its clock runs
-out, when a gather starts, or when the server stops; joining SSF3 never cancels it (the
+out, when a gather starts, or when the server stops; joining Super Soldat Mates never cancels it (the
 round simply pauses if the room drops below two players).
 
-SSF3 records its own rating: `ssf3_ratings` holds one row per account that has played
-(SSF3 MMR, games, wins, losses, update time) and `ssf3_matches` holds one row per
-decisive match (winner and loser accounts, fighters, winner/loser MMR before and after,
-winner and loser rounds, end time). Both are written in one transaction per decisive
-match; draws write nothing, and no SSF3 query or rating touches gather MMR.
+Super Soldat Mates records its own free-for-all rating and career stats in `ssf3_ratings`, one
+row per account that has played: TrueSkill `mu`/`sigma`, displayed MMR and the summed
+matches (`games`), wins (`wins`), kills, deaths, damage dealt/taken, headshots and shots
+fired/hit. One transaction per finished non-practice match updates all participants'
+stats and TrueSkill ratings from their kills (the deathmatch mechanic); a match with no
+kills records stats without moving ratings, and draws record no win. The old
+`ssf3_matches` table remains for history but new matches are not written there. No Super
+Soldat Mates query or rating touches gather MMR.
 
 The honour screen writes `gather_honours` (the match, voter, target, `honour` or
 `dishonour`, and when it was given). The gather leaderboard's Honour column and the
@@ -845,7 +699,7 @@ profile.
 ### MMR
 
 Every account starts at **1000 MMR** and is rated with **TrueSkill** for the 3v3
-gather (Elo is still used only for the 1v1 SSF3 rating). Each account stores its
+gather. Each account stores its
 TrueSkill mean `mu` and uncertainty `sigma` in `accounts.mmr_mu` and
 `accounts.mmr_sigma`; the displayed `accounts.mmr` is `round(1000 + (mu - 25) × 8)`.
 New accounts start at `mu = 25`, `sigma = 25/3` (1000 MMR). Existing MMRs are preserved
@@ -863,16 +717,17 @@ The gather server reads the session's account at Hello. Because only one gather 
 and the queue is closed during it, no other match can move a player's MMR between the
 queue and the result.
 
-SSF3 uses its own separate Elo rating (initial 1000, K = 32) in `ssf3_ratings` and
-`ssf3_matches`. It never changes gather MMR and does not appear on the gather
-leaderboard; see SSF3 above.
+Super Soldat Mates uses its own separate free-for-all TrueSkill rating in `ssf3_ratings`
+(initial `mu = 25`, `sigma = 25/3`, 1000 MMR), updated from all participants' kills with
+the same pairwise TrueSkill averaging as deathmatch. It never changes gather or
+deathmatch MMR and has its own leaderboard; see Super Soldat Mates above.
 
 Deathmatch uses its own separate free-for-all TrueSkill rating in `deathmatch_ratings`
 (initial `mu = 25`, `sigma = 25/3`, 1000 MMR). Each saved round with at least one kill
 compares every participant's kills with every other participant's (ties are draws) and
 averages the pairwise TrueSkill updates; a round win over stronger players moves a
 player more. Deathmatch MMR never appears on the gather ladder and never changes gather
-or SSF3 MMR.
+or Super Soldat Mates MMR.
 
 ## The schema
 
@@ -895,11 +750,11 @@ with `CREATE TABLE IF NOT EXISTS` so it can also start alone. Keep the two in st
   `won`, damage, headshot hits and shots.
 - `deathmatch_ratings` — the separate free-for-all TrueSkill MMR (`mmr`, `mu`, `sigma`,
   update time) for accounts that have played a rated deathmatch round.
-- `ssf3_ratings` — one row per account that has played SSF3: SSF3 MMR (default 1000),
-  games, wins, losses and update time. Separate from `accounts.mmr`.
-- `ssf3_matches` — one row per decisive SSF3 match: winner and loser accounts, their
-  fighters, MMR before and after for each, winner and loser rounds and end time. Written
-  with the two rating updates in one transaction; draws write nothing.
+- `ssf3_ratings` — one row per account that has played Super Soldat Mates: free-for-all
+  TrueSkill `mmr`, `mu`, `sigma`, matches (`games`), wins, losses, kills, deaths, damage
+  dealt/taken, headshots, shots fired/hit and update time. Separate from `accounts.mmr`.
+- `ssf3_matches` — the old 1v1 match history table, retained for existing databases;
+  new Super Soldat Mates matches are not written here.
 - `gather_honours` — one row per honour or dishonour given after a gather, with the
   match, voter, target, category and time. At most one honour and one dishonour per
   voter per match; picks are optional.
@@ -948,15 +803,21 @@ and Caddy, with SQLite in the shared `sr-data` volume.
 
 ### Compatibility
 
-This release is **v0.48.1** and uses wire **VERSION 31** (`core/network/message.odin`);
-v0.48.0 and older clients (wire 30 and below) cannot join and must update; the launcher
-fetches the new release. Wire 31 has no new fields; it requires the corrected POA/VFX
-client. Wire 30's custom power loadout fields, the frame powers, 15-map gather pool,
-Kick attack and 32-byte `network.Name` remain. Wire 26's SSF3 frame `fuel` and Soldat
+This tree uses wire **VERSION 45** (`core/network/message.odin`); v0.48.1 and older
+clients (wire 31 and below) cannot join and must update; the launcher fetches the matching
+release. Wire 45 adds the Super Soldat Mates killer/victim kill cue and raises the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the Super Soldat Mates frame; wire 37 added each
+fighter's lives and shield state; wire 36 added the weapon change/reload input bits; wire 35
+added the
+six-fighter roster, aim input, and Super Soldat Mates frame weapon/kit/drop/bullet fields; wire 34 added `Msg_SSF3_State.map_name`; wire 33 added
+`Msg_Map.downroll`; wire 32 added the owned
+soldier controls fields `glide_roll_dir` and `glide_roll_used` for the core glide roll.
+Wire 31 had no new fields; it requires the
+corrected POA/VFX client. Wire 30's custom power loadout fields, the frame powers, 15-map gather pool,
+Kick attack and 32-byte `network.Name` remain. Wire 26's Super Soldat Mates frame `fuel` and Soldat
 animation fields stay, as do wire 25's `SSF3_Fighter_State.Prone`, the
 `extra` byte in `Msg_SSF3_Input` with `SSF3_INPUT_JET` and `SSF3_INPUT_PRONE`, and
 `Msg_SSF3_Frame.jetting` for jet flames stay; the earlier wire fields
-(`PAUSE_MAP_START` in `Pause.by_slot`, the SSF3 aim bits in `Msg_SSF3_Input.dir`, and the
+(`PAUSE_MAP_START` in `Pause.by_slot`, the Super Soldat Mates aim bits in `Msg_SSF3_Input.dir`, and the
 v0.40 `Practice` action and `practice` state flag) are unchanged.
 
 ### Resetting gather stats
@@ -985,8 +846,8 @@ commands. In a gather:
 - `/team` is refused; teams are set by the gather.
 - The ordinary team menu is closed on a gather server; the gather panel is the
   queue, vote, honour and stats interface.
-- SSF3 runs in the idle waiting room; while it is active, its fighting controls replace
-  the ordinary gameplay input (see SSF3 above).
+- Super Soldat Mates runs in the idle waiting room; while it is active, its fighting controls replace
+  the ordinary gameplay input (see Super Soldat Mates above).
 
 On any game server:
 
@@ -1021,21 +882,21 @@ The shared messages are delivered to the matching online players and echoed to t
 sender; unrelated players receive nothing. The in-game **Social** page above Customize
 shows the same conversations and lets you DM a friend from the menu even when you are
 not connected to a server. `/dm` is still the deathmatch waiting-room toggle (refused
-while SSF3 is active).
+while Super Soldat Mates is active).
 
-In SSF3, normal gameplay input is replaced by the fighting controls from the **Settings
-→ Keybinds → SSF3** section: by default Left/Right on `A`/`D` (or Left/Right arrows),
+In Super Soldat Mates, normal gameplay input is replaced by the fighting controls from the **Settings
+→ Keybinds → Super Soldat Mates** section: by default Left/Right on `A`/`D` (or Left/Right arrows),
 Jump on `W`/Up arrow, Crouch/roll on `S`/Down arrow, Light on LMB/`J`, Heavy on
 Mouse4/`K`, Block on Mouse5/`L`, Secondary on MMB/`U`, Jet on RMB/`Shift` and Prone on
-`X`; the mouse aims your fighter (see SSF3 above). Voice push-to-talk and the Escape menu keep working. Text chat also stays
+`X`; the mouse aims your fighter (see Super Soldat Mates above). Voice push-to-talk and the Escape menu keep working. Text chat also stays
 available in the waiting-room mini-games: `T` opens public chat, `Y` team chat and `/`
-commands, including over the SSF3 overlay (typing does not move or attack there) and
+commands, including over the Super Soldat Mates overlay (typing does not move or attack there) and
 during the deathmatch.
 
 The **Escape menu** works in every mini-game and adds a dynamic button for the one you
 are in: **Leave deathmatch** when you are in the waiting-room deathmatch (it opts you
-out of the deathmatch), or **Leave SSF3** when you are the champion, challenger or in
-the challenger queue — shown as **Leave SSF3 (forfeit)** during a countdown, a fighting
+out of the deathmatch), or **Leave Super Soldat Mates** when you are the champion, challenger or in
+the challenger queue — shown as **Leave Super Soldat Mates (forfeit)** during a countdown, a fighting
 round or the round end, where leaving counts as a forfeit. It sends the same leave
 action as the mini-game's own leave control.
 
@@ -1045,8 +906,8 @@ and semi-transparent over the running game, with **RETURN TO GAME**. It shows
 `PUBLIC GATHER QUEUE X/6 · N left` (or
 `you're in`, `gather under way`, `closed while a clan party waits`), **JOIN PUBLIC
 GATHER** / **LEAVE QUEUE**, **JOIN FRIEND QUEUE** / **JOIN CLAN QUEUE**, and in its
-MINI-GAMES section **JOIN/LEAVE DEATHMATCH** and **JOIN/LEAVE SSF3**, plus **RETURN TO
-GAME**. SSF3 fighters are picked only in the SSF3 overlay.
+MINI-GAMES section **JOIN/LEAVE DEATHMATCH** and **JOIN/LEAVE Super Soldat Mates**, plus **RETURN TO
+GAME**. Super Soldat Mates fighters are picked only in the Super Soldat Mates overlay.
 
 Use `T` for public chat, `Y` for team chat, `/` for commands, `V` for radio, `n` (by
 default) for push-to-talk, `F1` for the scoreboard and `Tab` for the weapons menu. See
@@ -1057,23 +918,23 @@ the website's tutorial for the full default key list.
 | File | Role |
 |---|---|
 | `core/network/message.odin` | wire messages and `VERSION` 25: `Gather_Pool`, `Gather_State`, `Gather_Action`, `Gather_Party`, `Gather_Summary`, `Pause` (with `PAUSE_MAP_START`), `Voice`, `SSF3_Action` (with `Practice`), `SSF3_State` (with `practice`), `SSF3_Frame` (with `jetting`), `SSF3_Input` (with the aim bits and the `extra` jet/prone bits), `SSF3_Fighter_State.Prone`, and the account token in `Hello` |
-| `core/resources/client_config.odin` | client config, including `Voice_Settings` defaults, the `+voice` key bind and SSF3 keybinds (`ssf3_binds` / `SSF3_DEFAULT_BINDS`: left/right/jump/crouch, jet, prone, light, heavy, block, secondary) plus the v0.40-and-earlier SSF3 mouse-layout migration |
+| `core/resources/client_config.odin` | client config, including `Voice_Settings` defaults, the `+voice` key bind and Super Soldat Mates keybinds (`ssf3_binds` / `SSF3_DEFAULT_BINDS`: left/right/jump/crouch, jet, prone, light, heavy, block, secondary) plus the v0.40-and-earlier Super Soldat Mates mouse-layout migration |
 | `platform/internal/store/schema.sql` | shared database schema, kept identical to `apps/server/gather_schema.odin` |
 | `platform/internal/store/social.go` | profile, avatar, clan and friend data and queries |
 | `platform/internal/store/chat.go` | social chat messages and validation |
 | `platform/internal/store/clanstats.go` | clan and faction stats aggregates |
-| `platform/internal/store/ssf3.go` | SSF3 rating reads and the SSF3 leaderboard query |
+| `platform/internal/store/ssf3.go` | Super Soldat Mates rating reads and the Super Soldat Mates leaderboard query |
 | `platform/internal/web/settings.go` | profile settings and avatar serving |
 | `platform/internal/web/social.go` | social page actions (clans and friends) |
 | `platform/internal/web/chat.go` | `/api/social/chat` |
 | `platform/internal/web/clans.go` | `/clans`, `/clans/{tag}` and `/factions` pages |
-| `platform/internal/web/ssf3_test.go` | SSF3 API, `/ssf3` page and profile tests |
-| `platform/internal/web/templates/ssf3.html` | the `/ssf3` leaderboard page |
+| `platform/internal/web/ssf3_test.go` | Super Soldat Mates API, `/super-soldat-mates` (and `/ssf3`) page and profile tests |
+| `platform/internal/web/templates/ssf3.html` | the Super Soldat Mates leaderboard and rules page (`/super-soldat-mates`, also `/ssf3`) |
 | `apps/server/gather.odin` | gather queue and party orchestration, team balancing, votes, map picker inputs, 10-second map-start hold, effective-damage stats (no overkill) and rope tuning, Bo3/decider, assists, MVP, honour, stats, MMR, database writes, idle deathmatch (including Ash) |
 | `apps/server/party.odin` | friend and clan parties, invites, candidates, the public queue and the clan 3v3 |
 | `apps/server/voice.odin` | voice relay and channel rules (`voice_team_only`, `voice_allowed`) |
-| `apps/server/ssf3.odin` | SSF3 lobby, challenger queue, solo practice against the Training Dummy (no rating/stats, KO reset, real join ends it), the SSF3 layer on top of core Soldat movement (melee attacks, specials, secondary powers, projectiles, rounds, combo/hitstun), mouse-aim facing override, forfeits and separate MMR writes |
-| `apps/server/ssf3_arena.odin` | the core Soldat arena SSF3 steps its fighters in: flat enclosed core poly-map, core soldier spawn/mirror, `game.soldier_update` movement (2x horizontal motion, 6x gravity, jump force 2.88675, 4x side-jump lift), no-fuel jet/backflip and real animation state, grounded stabilisation on the flat floor |
+| `apps/server/ssf3.odin` | Super Soldat Mates lobby and up-to-six-fighter roster, 3-stock/1:30 rounds, five-second parachute respawns, 1.33× simulation stepping, weapons and kit drops, shield, ragdoll death data, sound cues, double/triple/multi-kill detection, practice, forfeits and separate MMR writes |
+| `apps/server/ssf3_arena.odin` | the core Soldat arena Super Soldat Mates steps its fighters in: one of four real Soldat maps, core soldier spawn/mirror, 25% jet fuel, four simulation steps every three server ticks, weapon and kit drops, deadly floors and real animation state |
 | `apps/server/pause.odin` | `!p`/`!up`, 45-second player-pause auto-unpause, map-start hold, admin pause ownership and pause broadcasts |
 | `apps/server/social.odin` | social chat poll/delivery, `/f`, `/c`, `/faction` and `/w` |
 | `apps/server/gather_db.odin` | direct SQLite helpers and session authentication |
@@ -1083,28 +944,28 @@ the website's tutorial for the full default key list.
 | `apps/server/gather_v039_test.odin` | v0.39.1 tests: effective-damage stats and rope, 45-second player pause limit, 10-second map-start hold |
 | `apps/server/gather_party_test.odin` | friend party, public queue, clan 3v3 and party leave-rule tests |
 | `apps/server/voice_test.odin` | real-socket voice relay and channel tests |
-| `apps/client/match/ssf3_offline.odin` | offline SSF3 training: local practice-only SSF3 simulation (flat core arena, movement, punches, specials, powers, jet/backflip boost, idle Training Dummy, KO reset) used by the menu's SSF3 page |
-| `apps/client/menu/ssf3.odin` | main-menu SSF3 page: pick a fighter and start offline training (under TRAINING, below Customize) |
-| `apps/server/ssf3_test.odin` | SSF3 real core-Soldat movement (running, jumps, side-jump lift, roll, prone, no-fuel jet/backflip/walls), mouse aim, melee/specials, hand-spawned projectiles, secondary powers, practice, lobby, forfeit, concurrent deathmatch, MMR and wire tests |
+| `apps/client/match/ssf3_offline.odin` | offline Super Soldat Mates practice: local simulation of the same four maps, movement, weapons, kits, shields, ragdolls, sounds and respawn rules against 1–3 simple AI bots, used by the menu's Super Soldat Mates page |
+| `apps/client/menu/ssf3.odin` | main-menu Super Soldat Mates page: current rules, standard and alternate key/mouse bindings, 1–3 bot selector and offline PRACTICE button |
+| `apps/server/ssf3_test.odin` | Super Soldat Mates tests: four maps, core movement at 1.33× speed, jet fuel, stock damage, shield, respawns, weapon/kit drops, lightsaber reach/sound, multi-kill cues, practice, lobby, concurrent deathmatch, MMR and wire |
 | `apps/client/menu/menu.odin` | menu pages and rail, with the Gather tab available in game under Esc → Settings → Gather |
 | `apps/client/menu/account.odin` | account, Gather page and in-game Gather tab: JOIN PUBLIC GATHER first/top, JOIN FRIEND/CLAN QUEUE, invite subviews, mini-game toggles and RETURN TO GAME |
 | `apps/client/menu/social.odin` | social API data and the menu Social page state |
 | `apps/client/menu/social_page.odin` | Faction, Clan and Friends tabs, chat and DM |
 | `apps/client/menu/voice.odin` | Settings Voice tab: mode, devices, gain, volume and help |
 | `apps/client/online/party.odin` | client party/queue rules, public queue line and UI state shared by the Gather pages and the in-match bar |
-| `apps/client/online/ssf3.odin` | client SSF3 state (including `practice`), fighter data (including secondary powers), roles, status, fighter-picker rules and button state |
+| `apps/client/online/ssf3.odin` | client Super Soldat Mates state (including `practice`), fighter data (including secondary powers), roles, status, fighter-picker rules and button state |
 | `apps/client/match/gather.odin` | in-match mini-game bar (public queue state, waiting-room and deathmatch controls), dark modal map picker with pointer/numbers/1-9-0 hotkeys and decider, honour grid and post-gather stats/MVP overlays |
-| `apps/client/match/ssf3.odin` | SSF3 overlay (arcade-neon UI, whole supplied background image contained in the arena, real Soldat animation frames plus the bounded leg-kick POA, Brackeys VFX special/power/projectile/hit effects at the old sizes, jet flames, superpower sounds, primary/secondary power picker, superpower guide, PRACTICE/STOP PRACTICE and Training Dummy UI, gather-queue strip and chat over the fight) |
-| `apps/client/draw/ssf3_art.odin` | The SSF3 Brackeys VFX sheet loader (`data/ssf3/sparks/*.png`: fire_point/fire_blue, wavy_blue, electric_ring/green, big_hit, blood_impact) used for its special/power/hit effects |
+| `apps/client/match/ssf3.odin` | Super Soldat Mates overlay (fighter labels, shield ring, Soldat kit sprites, multi-kill banners, lobby controls, gather-queue strip and chat over the fight) |
+| `apps/client/draw/ssf3_art.odin` | Super Soldat Mates VFX sheet loader (`data/ssf3/sparks/*.png`) and Soldat kit sprite loader (`data/ssf3/kits/berserkerkit.png`, `vestkit.png`, `predatorkit.png`) |
 | `scripts/ssf3_poa.py` | Generator for the bounded leg-kick POA (`ssf3_kick.poa`) |
-| `scripts/ssf3_sparks.py` | Converts the user-supplied Brackeys VFX predrawn sheets into small transparent SSF3 sheets (`assets/data/ssf3/sparks/`) |
-| `apps/client/menu/controls.odin` | Keybinds page, including the dedicated SSF3 section (ten actions: left/right/jump/crouch, jet, prone, light, heavy, block, secondary; mouse/keyboard/wheel bindable) |
-| `apps/client/hud/menus.odin` | Escape, team, weapons (including the rope boots row), kick and map menus, including the dynamic Leave deathmatch / Leave SSF3 row |
-| `apps/client/draw/preview.odin` | gostek preview poses, including SSF3's real Soldat animation frames and its fighting poses |
+| `scripts/ssf3_sparks.py` | Converts the user-supplied Brackeys VFX predrawn sheets into small transparent Super Soldat Mates sheets (`assets/data/ssf3/sparks/`) |
+| `apps/client/menu/controls.odin` | Keybinds page; Super Soldat Mates key/mouse bindings are on the main menu Super Soldat Mates page |
+| `apps/client/hud/menus.odin` | Escape, team, weapons (including the rope boots row), kick and map menus, including the dynamic Leave deathmatch / Leave Super Soldat Mates row |
+| `apps/client/draw/preview.odin` | gostek preview poses, including Super Soldat Mates' real Soldat animation frames and its fighting poses |
 | `apps/client/match/voice.odin` | per-tick voice capture send and received-frame playback |
 | `apps/client/sound/voice.odin` | miniaudio capture/playback engine, device list and mixing |
-| `apps/client/online/line.odin` | line state: gather, party, SSF3 and voice frames |
+| `apps/client/online/line.odin` | line state: gather, party, Super Soldat Mates and voice frames |
 | `apps/client/hud/draw_pause.odin` | the shared pause overlay with the 45-second auto-unpause note and the gather `MAP STARTS IN N` countdown |
-| `assets/data/ssf3/background.png` | supplied Soldat map image (1926×686) used as the SSF3 background, fitted whole with the deck/feet line on the fighter floor |
-| `assets/mods/classic/sfx/ssf3_*.wav` | dedicated arcade sounds for SSF3 superpowers, hits/blocks and KO |
-| `assets/data/ssf3/README.md` | notes the supplied SSF3 background image and that the v0.40 Ash-centre render was replaced |
+| `assets/data/ssf3/background.png` | supplied Soldat map image (1926×686) used as the Super Soldat Mates background, fitted whole with the deck/feet line on the fighter floor |
+| `assets/mods/classic/sfx/ssf3_*.wav` | dedicated arcade sounds for Super Soldat Mates superpowers, hits/blocks and KO |
+| `assets/data/ssf3/README.md` | notes the supplied Super Soldat Mates background image and that the v0.40 Ash-centre render was replaced |

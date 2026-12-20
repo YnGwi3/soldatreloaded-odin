@@ -38,6 +38,7 @@ Weapon :: enum {
 	Shuriken,
 	Frag_Grenade,
 	Thrown_Knife,
+	Lightsaber,
 }
 
 // Weapons, as a set: the guns a server turns off.
@@ -94,6 +95,7 @@ WEAPON_INI_SECTIONS := [Weapon]string {
 	.Shuriken      = "Shuriken",
 	.Frag_Grenade  = "Grenade",
 	.Thrown_Knife  = "",
+	.Lightsaber    = "Lightsaber",
 }
 
 // Soldat's key for each of Weapon_Stats' fields, in their order.
@@ -145,6 +147,7 @@ GATHER_WEAPONS :: Weapon_Table {
 	.Shuriken      = {6.0,    6,   2,   120,   13.33, 0,      0,   0,      0,     0.01,    0,      1,     1,     1},
 	.Frag_Grenade  = {1505,   80,  1,   20,    5,     0,      0,   0,      0,     0,       1,      0.57,  0.5,   1},
 	.Thrown_Knife  = {},
+	.Lightsaber    = {2150,   6,   1,   3,     6,     0,      0,   0,      0,     0.12,    0,      1.15,  1,     0.98},
 }
 
 // The file at `path` over `weapons`: each number it names. Its [Info] Name, if it has one,

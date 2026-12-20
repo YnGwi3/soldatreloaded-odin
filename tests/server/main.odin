@@ -757,6 +757,41 @@ no_grenades :: proc(t: ^testing.T) {
 	testing.expect(t, grenade_kits(other) > 0, "ctf_Ash has its grenade kits")
 }
 
+// A server with sv_downroll on (the default) or off: the setting, the world rule and the
+// Map message the client is told all agree.
+@(private = "file")
+check_downroll_server :: proc(t: ^testing.T, off: bool) {
+	sv := new(server.Server)
+	defer free(sv)
+	config := res.DEFAULT_SERVER_CONFIG
+	config.server.port = PORT
+	if off do config.server.sv_downroll = false
+	if !testing.expect(t, server.server_init(sv, {config = &config, data_dir = game.DATA_DIR, first_map = "ctf_Ash"})) do return
+	defer server.server_destroy(sv)
+	want := !off
+	testing.expect_value(t, sv.game.settings.downroll, want)
+	testing.expect_value(t, sv.game.world.rules.downroll, want)
+
+	c := new(Test_Client)
+	defer free(c)
+	testing.expect(t, client_open(c, "Runner"))
+	defer client_close(c)
+	mapped := pump_until(sv, {c}, proc(cs: []^Test_Client) -> bool { return cs[0].mapped })
+	if !testing.expect(t, mapped, "the client is told the map") do return
+	testing.expect_value(t, c.map_msg.downroll, want)
+}
+
+// sv_downroll, the server config's: on by default for a public server, false reaches the
+// client's Map message too.
+@(test)
+downroll_setting :: proc(t: ^testing.T) {
+	testing.expect(t, net.net_init())
+	defer net.net_shutdown()
+	testing.expect_value(t, res.DEFAULT_SERVER_CONFIG.server.sv_downroll, true)
+	check_downroll_server(t, false)
+	check_downroll_server(t, true)
+}
+
 // sv_healthcooldown, the server config's: seconds before a second medikit, 0 for none.
 @(test)
 medikit_cooldown_set :: proc(t: ^testing.T) {

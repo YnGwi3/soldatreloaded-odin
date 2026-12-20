@@ -72,14 +72,15 @@ bullets_load :: proc(source: Source) -> (art: Bullet_Art) {
 // `trails`, the streaks
 // behind them. `grenade_color` draws the grenades flat in that colour.
 @(private = "package")
-draw_bullets :: proc(art: ^Bullet_Art, world: ^sim.World, alpha: f32, grenade_color: Maybe(utils.Rgba), trails: bool) {
+draw_bullets :: proc(art: ^Bullet_Art, world: ^sim.World, alpha: f32, grenade_color: Maybe(utils.Rgba), trails: bool, visual_scale: f32 = 1) {
+	scale := visual_scale if visual_scale > 0 else 1
 	for &bullet in world.bullets {
-		if bullet.active || (bullet.catch_up > 0 && bullet.style == .Plain) do draw_bullet(art, &bullet, alpha, grenade_color, trails)
+		if bullet.active || (bullet.catch_up > 0 && bullet.style == .Plain) do draw_bullet(art, &bullet, alpha, grenade_color, trails, scale)
 	}
 }
 
 @(private = "file")
-draw_bullet :: proc(art: ^Bullet_Art, bullet: ^sim.Bullet, alpha: f32, grenade_color: Maybe(utils.Rgba), trails: bool) {
+draw_bullet :: proc(art: ^Bullet_Art, bullet: ^sim.Bullet, alpha: f32, grenade_color: Maybe(utils.Rgba), trails: bool, s: f32) {
 	pos := between(bullet.old_pos, bullet.pos, alpha)
 	timeout := f32(bullet.timeout) + 1 - alpha // counting down, it stands in for the age
 	vel := bullet.velocity
@@ -96,58 +97,58 @@ draw_bullet :: proc(art: ^Bullet_Art, bullet: ^sim.Bullet, alpha: f32, grenade_c
 	switch bullet.style {
 	case .Frag_Grenade:
 		if trails && timeout < sim.GRENADE_TIMEOUT - 3 {
-			draw_streak(streak, pos + off - {0, 3}, {speed / 3, 1}, heading, {100, 255, 100, 82})
+			draw_streak(streak, pos + off - {0, 3 * s}, {speed / 3 * s, s}, heading, {100, 255, 100, 82})
 		}
-		draw_grenade(art.shapes[.Frag_Grenade], pos - {1, 4}, 0, grenade_color)
+		draw_grenade(art.shapes[.Frag_Grenade], pos - {1, 4} * s, 0, grenade_color, s)
 	case .M79:
 		if timeout >= sim.BULLET_TIMEOUT - 2 do break
-		draw_sprite(own, pos + {0, 1}, {}, {1, 1}, spin, {255, 255, 255, 252}) // only the M79's round tumbles
+		draw_sprite(own, pos + {0, 1} * s, {}, {s, s}, spin, {255, 255, 255, 252}) // only the M79's round tumbles
 		if trails && timeout < sim.BULLET_TIMEOUT - 4 {
-			draw_streak(streak, pos + off, {speed / 4, 1.3}, heading, {255, 255, 85, BULLET_ALPHA})
+			draw_streak(streak, pos + off, {speed / 4 * s, 1.3 * s}, heading, {255, 255, 85, BULLET_ALPHA})
 		}
 	case .LAW:
 		if timeout >= sim.BULLET_TIMEOUT - 2 do break
-		draw_streak(art.shapes[.Missile], pos + vel, {1, 1}, heading, WHITE)
+		draw_streak(art.shapes[.Missile], pos + vel, {s, s}, heading, WHITE)
 		if trails && timeout < sim.BULLET_TIMEOUT - 7 {
-			draw_streak(streak, pos, {speed / 3, 1}, heading, {255, 255, 255, BULLET_ALPHA / 5})
+			draw_streak(streak, pos, {speed / 3 * s, s}, heading, {255, 255, 255, BULLET_ALPHA / 5})
 		}
 	case .Shotgun:
 		if timeout >= sim.BULLET_TIMEOUT - 2 do break
-		draw_streak(own, pos + vel, {1, 1}, heading, {255, 255, 255, 150})
+		draw_streak(own, pos + vel, {s, s}, heading, {255, 255, 255, 150})
 		if trails && timeout < sim.BULLET_TIMEOUT - 3 {
-			draw_streak(streak, pos, {speed / 9, 1}, heading, {255, 255, 255, BULLET_ALPHA / 5})
+			draw_streak(streak, pos, {speed / 9 * s, s}, heading, {255, 255, 255, BULLET_ALPHA / 5})
 		}
 	case .Thrown_Knife:
 		turn := timeout / math.PI
 		at := pos + vel + {4, 1}
 		if vel.x >= 0 {
-			draw_sprite(art.shapes[.Knife], at, {4, 1}, {1, 1}, -turn, WHITE)
+			draw_sprite(art.shapes[.Knife], at, {4, 1}, {s, s}, -turn, WHITE)
 		} else {
-			draw_sprite(art.shapes[.Knife_Left], at, {4, 1}, {1, 1}, turn, WHITE)
+			draw_sprite(art.shapes[.Knife_Left], at, {4, 1}, {s, s}, turn, WHITE)
 		}
 	case .Shuriken:
-		s := art.shapes[.Shuriken]
+		shuriken := art.shapes[.Shuriken]
 		if !bullet.stuck && !bullet.lost_momentum && trails && timeout < sim.SHURIKEN_AIR_TIME - 2 {
-			draw_streak(streak, pos, {speed / 3, 1}, heading, {255, 255, 255, 110})
+			draw_streak(streak, pos, {speed / 3 * s, s}, heading, {255, 255, 255, 110})
 		}
-		draw_sprite(s, pos, s.size * 0.5, {1, 1}, 0 if bullet.stuck else spin, WHITE)
+		draw_sprite(shuriken, pos, shuriken.size * 0.5, {s, s}, 0 if bullet.stuck else spin, WHITE)
 	case .Punch, .Knife: // a blow has nothing to show
 	case .Plain:
-		draw_round(own, bullet, pos, timeout, trails)
+		draw_round(own, bullet, pos, timeout, trails, s)
 	}
 }
 
 // A plain round: its art ahead of it, as bright as it is strong and fast; and its
 // trail, pink once it has hit someone.
 @(private = "file")
-draw_round :: proc(own: Sprite, bullet: ^sim.Bullet, pos: utils.Vec2, timeout: f32, trails: bool) {
+draw_round :: proc(own: Sprite, bullet: ^sim.Bullet, pos: utils.Vec2, timeout: f32, trails: bool, s: f32) {
 	if timeout >= sim.BULLET_TIMEOUT - 2 do return
 	vel := bullet.velocity
 	speed := utils.length(vel)
 	heading := math.atan2(vel.y, vel.x)
 	stretch := speed / BULLET_TRAIL
 	a := clamp(bullet.damage * stretch * stretch / 4.63 * 255, 50, 230)
-	if bullet.catch_up < 1 do draw_streak(own, pos + vel, {stretch, 1}, heading, {255, 255, 255, u8(a)})
+	if bullet.catch_up < 1 do draw_streak(own, pos + vel, {stretch * s, s}, heading, {255, 255, 255, u8(a)})
 	// a shot heard and run forward: instead of the round, its art stretched back toward
 	// where it was fired over the distance it skipped, shrinking as the run counts down;
 	// fainter still once it is gone
@@ -155,13 +156,13 @@ draw_round :: proc(own: Sprite, bullet: ^sim.Bullet, pos: utils.Vec2, timeout: f
 		run := utils.length(pos - bullet.fired_from)
 		length := run * min(1.0 / BULLET_LENGTH, (f32(bullet.catch_up + 2) / f32(bullet.catch_up_start)) / BULLET_TRAIL)
 		faint := a / 6 if bullet.active else a / 4
-		draw_streak(own, pos + vel, {length, 1}, heading, {255, 255, 255, u8(math.round(faint))})
+		draw_streak(own, pos + vel, {length * s, s}, heading, {255, 255, 255, u8(math.round(faint))})
 	}
 	if trails && timeout < sim.BULLET_TIMEOUT - 7 {
 		if bullet.last_hit != nil {
-			draw_streak(own, pos, {speed / 4, 1}, heading, {255, 222, 222, BULLET_ALPHA / 2})
+			draw_streak(own, pos, {speed / 4 * s, s}, heading, {255, 222, 222, BULLET_ALPHA / 2})
 		} else {
-			draw_streak(own, pos, {speed / 3.5, 1}, heading, {255, 255, 255, BULLET_ALPHA / 2})
+			draw_streak(own, pos, {speed / 3.5 * s, s}, heading, {255, 255, 255, BULLET_ALPHA / 2})
 		}
 	}
 }
@@ -174,10 +175,10 @@ draw_streak :: proc(sprite: Sprite, at, scale: [2]f32, heading: f32, color: util
 
 // A thrown grenade or bomblet: its art, or flat in `color`.
 @(private = "file")
-draw_grenade :: proc(sprite: Sprite, at: [2]f32, angle: f32, color: Maybe(utils.Rgba)) {
+draw_grenade :: proc(sprite: Sprite, at: [2]f32, angle: f32, color: Maybe(utils.Rgba), s: f32 = 1) {
 	if flat, is_flat := color.?; is_flat {
-		draw_sprite_flat(sprite, at, {}, {1, 1}, angle, flat)
+		draw_sprite_flat(sprite, at, {}, {s, s}, angle, flat)
 	} else {
-		draw_sprite(sprite, at, {}, {1, 1}, angle, WHITE)
+		draw_sprite(sprite, at, {}, {s, s}, angle, WHITE)
 	}
 }

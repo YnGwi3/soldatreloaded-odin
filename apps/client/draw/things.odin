@@ -2,6 +2,8 @@ package draw
 
 import "core:math"
 
+import rlgl "vendor:raylib/rlgl"
+
 import res "../../../core/resources"
 import sim "../../../core/game"
 import "../../../core/utils"
@@ -48,6 +50,8 @@ GUN_FILES := #partial [res.Weapon]string {
 	.Knife         = "knife",
 	.Chainsaw      = "chainsaw",
 	.LAW           = "law",
+	.Shuriken      = "shuriken",
+	.Lightsaber    = "lightsaber",
 }
 
 @(private = "file", rodata)
@@ -90,7 +94,7 @@ things_load :: proc(source: Source) -> (art: Thing_Art) {
 // soldier as `figures` has it: moved by the shift of the point the game pins them to,
 // the flag's 8 and the lines' 12 (the head), as the hair is moved by its neck's.
 @(private = "package")
-draw_things :: proc(art: ^Thing_Art, game: ^sim.Game, figures: ^[sim.MAX_PLAYERS]Figure, pass: Thing_Pass, alpha: f32, seconds: f64) {
+draw_things :: proc(art: ^Thing_Art, game: ^sim.Game, figures: ^[sim.MAX_PLAYERS]Figure, pass: Thing_Pass, alpha: f32, seconds: f64, weapon_scale: f32 = 1) {
 	for &thing in game.world.things {
 		if thing.kind == .None || blinked_out(&thing) do continue
 		shift: utils.Vec2
@@ -113,7 +117,21 @@ draw_things :: proc(art: ^Thing_Art, game: ^sim.Game, figures: ^[sim.MAX_PLAYERS
 		case .Sprites:
 			#partial switch thing.kind {
 			case .Alpha_Flag, .Bravo_Flag: draw_flag_pole(art, &thing, p, seconds)
-			case .Weapon:                  draw_dropped_gun(art, &thing, p)
+			case .Weapon:
+				// Super Soldat Mates: a loose gun is drawn at the gosteks' scale; held guns
+				// already scale with the gostek itself.
+				scale := weapon_scale if weapon_scale > 0 else 1
+				if scale != 1 {
+					mid := (p[0] + p[1]) * 0.5
+					rlgl.PushMatrix()
+					rlgl.Translatef(mid.x, mid.y, 0)
+					rlgl.Scalef(scale, scale, 1)
+					rlgl.Translatef(-mid.x, -mid.y, 0)
+					draw_dropped_gun(art, &thing, p)
+					rlgl.PopMatrix()
+				} else {
+					draw_dropped_gun(art, &thing, p)
+				}
 			case .Parachute:               draw_parachute(art, game, &thing, p)
 			}
 		}

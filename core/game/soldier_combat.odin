@@ -16,6 +16,7 @@ import "../utils"
 MAX_INACCURACY :: f32(0.5)
 MELEE_DISTANCE :: f32(12)
 PI :: f32(3.14159265)
+LIGHTSABER_HIT_COOLDOWN :: 80 // ~one real second at Super Soldat Mates' 4/3 simulation speed
 
 // A weapon fresh in the hand: a full clip, its timers at the start. The M79 comes empty
 // and reloads.
@@ -24,7 +25,7 @@ weapon_state :: proc(resources: ^Resources, weapon: res.Weapon) -> Weapon_State 
 	return {
 		weapon        = weapon,
 		ammo          = 0 if weapon == .M79 else stats.ammo,
-		fire_count    = stats.fire_interval,
+		fire_count    = 0 if weapon == .Lightsaber else stats.fire_interval,
 		reload_count  = stats.reload_time,
 		startup_count = stats.start_up_time,
 	}
@@ -77,14 +78,16 @@ combat_control :: proc(world: ^World, resources: ^Resources, id: Soldier_Id, out
 	drop_held := .Drop in buttons
 
 	// a weapon whose counters are past its stats is taken fresh, and empty
-	if weapon.ammo > info.stats.ammo || weapon.fire_count > info.stats.fire_interval || weapon.reload_count > info.stats.reload_time {
+	max_fire := info.stats.fire_interval
+	if weapon.weapon == .Lightsaber do max_fire = max(max_fire, LIGHTSABER_HIT_COOLDOWN)
+	if weapon.ammo > info.stats.ammo || weapon.fire_count > max_fire || weapon.reload_count > info.stats.reload_time {
 		weapon^ = weapon_state(resources, weapon.weapon)
 		weapon.ammo = 0
 	}
 
 	// the rifle butt, standing next to someone standing
 	if soldier.controls.stance == .Stand && fire_held && soldier.vitals.cease_fire < 0 &&
-	   weapon.weapon != .Punch && weapon.weapon != .Knife && weapon.weapon != .Chainsaw && weapon.weapon != .Shuriken {
+	   weapon.weapon != .Punch && weapon.weapon != .Knife && weapon.weapon != .Lightsaber && weapon.weapon != .Chainsaw && weapon.weapon != .Shuriken {
 		for &other, i in world.soldiers {
 			if Soldier_Id(i) == id || !other.active || other.vitals.dead || other.controls.stance != .Stand || other.team == .Spectator do continue
 			if utils.length(soldier.body.pos - other.body.pos) < MELEE_DISTANCE do res.animation_switch(animations, body, .Melee)
@@ -117,7 +120,8 @@ combat_control :: proc(world: ^World, resources: ^Resources, id: Soldier_Id, out
 	}
 
 	// reloading by hand
-	if (weapon.weapon == .Chainsaw || (!rolling(body) && body.id != .Change)) && .Reload in buttons && weapon.ammo != info.stats.ammo && weapon.weapon != .Shuriken {
+	if (weapon.weapon == .Chainsaw || (!rolling(body) && body.id != .Change)) && .Reload in buttons && weapon.ammo != info.stats.ammo && weapon.weapon != .Shuriken &&
+	   !(world.rules.fight_weapons && fight_secondary_no_recharge(weapon.weapon)) {
 		if weapon.weapon == .Spas12 {
 			if weapon.ammo < info.stats.ammo {
 				if weapon.fire_count == 0 {
@@ -223,7 +227,7 @@ combat_reload_animation :: proc(resources: ^Resources, soldier: ^Soldier) {
 }
 
 // The fire and reload timers, after the step.
-weapon_timers :: proc(resources: ^Resources, soldier: ^Soldier) {
+weapon_timers :: proc(world: ^World, resources: ^Resources, soldier: ^Soldier) {
 	animations := resources.animations
 	arsenal := &soldier.arsenal
 	weapon := &arsenal.primary
@@ -240,6 +244,10 @@ weapon_timers :: proc(resources: ^Resources, soldier: ^Soldier) {
 	if .Fire not_in soldier.controls.buttons do arsenal.can_auto_reload_spas = true
 
 	busy := rolling(body) || body.id == .Melee || body.id == .Change || body.id == .Throw || body.id == .Throw_Weapon
+	if world.rules.fight_weapons && fight_secondary_no_recharge(weapon.weapon) {
+		arsenal.burst_count = 0
+		return
+	}
 	if weapon.ammo != 0 || !(weapon.weapon == .Chainsaw || !busy) do return
 
 	if body.id != .Get_Up {
@@ -299,6 +307,11 @@ trigger :: proc(world: ^World, resources: ^Resources, id: Soldier_Id, out: ^Tick
 		res.animation_switch(resources.animations, body, .Punch)
 		return
 	}
+	if weapon.weapon == .Lightsaber {
+		if weapon.fire_count > 0 do return // one hit per cooldown; swings themselves stay punch-fast
+		res.animation_switch(resources.animations, body, .Punch)
+		return
+	}
 	if weapon.weapon == .Shuriken do return // a shuriken is thrown by the throw key, never fired
 	if weapon.fire_count != 0 || weapon.ammo <= 0 do return
 
@@ -346,7 +359,7 @@ soldier_fire :: proc(world: ^World, resources: ^Resources, id: Soldier_Id, out: 
 	shooting := weapon.weapon
 	shotgun := info.bullet_style == .Shotgun
 	plain :=
-		shooting != .Desert_Eagles && shooting != .Spas12 && shooting != .Punch && shooting != .Knife &&
+		shooting != .Desert_Eagles && shooting != .Spas12 && shooting != .Punch && shooting != .Knife && shooting != .Lightsaber &&
 		shooting != .Chainsaw && shooting != .LAW
 	// The mercy antic shoots its shooter's own head: of the shots below, the last is the
 	// one that leaves the shooter alone (none, should the LAW not fire).

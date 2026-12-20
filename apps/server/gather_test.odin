@@ -65,6 +65,7 @@ GTest_Client :: struct {
 	map_limit:   u16,
 	map_time_left: u32,
 	map_rope:    bool,
+	map_downroll: bool,
 	closed:      bool,
 }
 
@@ -117,6 +118,7 @@ gtest_pump_client :: proc(c: ^GTest_Client) {
 				c.map_limit = m.limit
 				c.map_time_left = m.time_left
 				c.map_rope = m.rope
+				c.map_downroll = m.downroll
 			case .Gather_Pool:
 				m: net.Msg_Gather_Pool
 				net.msg_gather_pool(&b, &m)

@@ -57,16 +57,17 @@ soldier_sounds :: proc(s: ^Sound, game: ^sim.Game, id: sim.Soldier_Id) {
 	body_was, legs_was := was.pose.body, was.pose.legs
 
 	// jets: the rocket loop while jetting, except during a jet-assisted backflip
+	glide := sim.glide_roll_active(now)
 	backflip :=
 		.Jet in buttons &&
 		((legs.id == .Jump_Side && ((now.body.direction == -1 && .Right in buttons) || (now.body.direction == 1 && .Left in buttons))) ||
 				(legs.id == .Roll_Back && .Jump in buttons))
-	if !backflip {
-		if .Jet in buttons && now.body.jet_fuel > 0 && now.gear == .Jets {
-			reserved_play(s, &voices[.Jets], "rocketz.wav", at)
-		} else {
-			reserved_stop(s, &voices[.Jets])
-		}
+	if backflip || glide {
+		reserved_stop(s, &voices[.Jets])
+	} else if .Jet in buttons && now.body.jet_fuel > 0 && now.gear == .Jets {
+		reserved_play(s, &voices[.Jets], "rocketz.wav", at)
+	} else {
+		reserved_stop(s, &voices[.Jets])
 	}
 
 	// the rope: its throw's sound a second in, or as it lands — not on every press, so a

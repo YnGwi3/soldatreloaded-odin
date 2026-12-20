@@ -18,6 +18,27 @@ Credits named in the upstream `Credits.md`:
 - **pewpew** ([@BranDougherty](https://github.com/BranDougherty)) — interface
   icons (friend, microphone, connection)
 
+
+## Super Soldat Mates lightsaber sounds
+
+The lightsaber attack (`sfx/lightsaber-swing.wav`) and ignition
+(`sfx/lightsaber-ignition.wav`) samples are converted from CC0 Freesound recordings,
+also distributed on Pixabay:
+
+- **lightsaber3.mp3** by **gyzhor** — <https://freesound.org/people/gyzhor/sounds/47125/>,
+  <https://pixabay.com/sound-effects/film-special-effects-lightsaber3-87667/> — CC0.
+- **Lightsaber Ignition** by **pip_** — <https://freesound.org/people/pip_/sounds/557194/>,
+  <https://pixabay.com/sound-effects/film-special-effects-lightsaber-ignition-6816/> — CC0.
+
+The shuriken-deflection sample (`sfx/sword-deflection.wav`) is converted from
+**Sword Deflection - The Ballad of the Blades** by **VoiceBosch (SoundBiter)**,
+<https://pixabay.com/sound-effects/film-special-effects-sword-deflection-the-ballad-of-the-blades-255962/>
+(the "Deflect" sample from the Ballad of Blades pack), used under the Pixabay Content
+License.
+
+The continuous held-light-saber hum (`sfx/lightsaber-hum.wav`) and the hit sample are
+the project's own synthesised samples.
+
 ## What here is not from base
 
 The soldier's art the community has added since, in `gostek-gfx/`:

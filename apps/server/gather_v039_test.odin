@@ -54,6 +54,7 @@ gather_v039_stats_damage_and_rope :: proc(t: ^testing.T) {
 	gather_tune_settings(&settings)
 	settings.weapons = res.GATHER_WEAPONS
 	testing.expect_value(t, settings.rope, true)
+	testing.expect_value(t, settings.downroll, true)
 
 	g := new(game.Game)
 	defer free(g)
@@ -271,6 +272,7 @@ gather_v039_map_start_hold :: proc(t: ^testing.T) {
 	defer server_destroy(sv)
 	// Gather tuning reaches the server: rope on; weapon damage is untouched.
 	testing.expect_value(t, sv.game.settings.rope, true)
+	testing.expect_value(t, sv.game.settings.downroll, true)
 
 	clients: [6]^GTest_Client
 	for i in 0 ..< 6 {
@@ -316,6 +318,7 @@ gather_v039_map_start_hold :: proc(t: ^testing.T) {
 		testing.expect_value(t, c.pause.by_name.length, u8(0))
 		testing.expectf(t, c.map_mode == .CTF, "%s got the CTF map", c.name)
 		testing.expectf(t, c.map_rope, "%s sees rope enabled on the gather map", c.name)
+		testing.expectf(t, c.map_downroll, "%s sees the glide roll (sv_downroll) enabled on the gather map", c.name)
 		testing.expectf(t, c.state.phase == .Playing && c.state.vote_seconds == u16(10), "%s sees MAP STARTS IN 10", c.name)
 	}
 

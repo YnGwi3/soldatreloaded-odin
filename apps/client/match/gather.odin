@@ -239,7 +239,7 @@ gather_bar_layout :: proc(match: ^Match, state: ^net.Msg_Gather_State, pui_in: o
 		bar.enabled[1] = pui.queue_enabled
 		bar.primary[1] = pui.queue_enabled && !pui.queue_leave
 		bar.action[1] = .Leave_Queue if pui.queue_leave else .Join_Queue
-		bar.caption[2] = "JOIN SSF3"
+		bar.caption[2] = "JOIN MATES"
 		bar.enabled[2] = can_ssf3
 		bar.primary[2] = can_ssf3
 		bar.action[2] = .Join_SSF3
@@ -249,13 +249,13 @@ gather_bar_layout :: proc(match: ^Match, state: ^net.Msg_Gather_State, pui_in: o
 		bar.action[3] = .Gather_Menu
 	} else {
 		bar.title = "MINI-GAME  ·  WAITING ROOM"
-		bar.note = "Mini-games while the queue fills · DM 2+ players · SSF3 1v1 · both can run together · gather at 6 ends them · Esc > Settings > Gather"
+		bar.note = "Mini-games while the queue fills · DM 2+ players · Super Soldat Mates up to 6 · both can run together · gather at 6 ends them · Esc > Settings > Gather"
 		bar.button_count = 3
 		bar.caption[0] = "LEAVE DEATHMATCH" if state.dm_joined else "JOIN DEATHMATCH"
 		bar.enabled[0] = true
 		bar.primary[0] = !state.dm_joined
 		bar.action[0] = .Leave_Deathmatch if state.dm_joined else .Join_Deathmatch
-		bar.caption[1] = "JOIN SSF3"
+		bar.caption[1] = "JOIN MATES"
 		bar.enabled[1] = can_ssf3
 		bar.primary[1] = can_ssf3
 		bar.action[1] = .Join_SSF3

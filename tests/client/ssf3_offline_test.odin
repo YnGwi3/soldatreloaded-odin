@@ -3,76 +3,173 @@ package client_test
 import "core:strings"
 import "core:testing"
 
-import match "../../apps/client/match"
+import sim "../../core/game"
 import net "../../core/network"
-import online "../../apps/client/online"
 import res "../../core/resources"
-import utils "../../core/utils"
+import "../../core/utils"
+import match "../../apps/client/match"
 
-// The offline training character mixes a primary special and a secondary power. Throw /
-// projectile powers use the ranged damage ratio, melee powers the full ratio; the kick is
-// its own low foot hit.
+// Offline Soldat Fight Game training runs on one of the four real fight maps picked at
+// random, with core movement and no spawned things, powers or projectiles.
 @(test)
-ssf3_custom_training_powers_show_mixed_damage :: proc(t: ^testing.T) {
-	hadouken := online.ssf3_primary_power_info(.Hadouken)
-	shoryuken := online.ssf3_primary_power_info(.Shoryuken)
-	testing.expect_value(t, hadouken.kind, online.SSF3_Power_Kind.Throw)
-	testing.expect_value(t, shoryuken.kind, online.SSF3_Power_Kind.Melee)
-	testing.expect(t, hadouken.damage < hadouken.base_damage, "the throw ratio lowers Hadouken")
-	testing.expect_value(t, shoryuken.damage, shoryuken.base_damage)
+ssf3_offline_random_fight_map_movement :: proc(t: ^testing.T) {
+	g := new(sim.Game)
+	defer {
+		sim.game_destroy(g)
+		free(g)
+	}
+	testing.expect(t, sim.game_init(g, sim.DEFAULT_GAME_SETTINGS, authority = false))
 
-	mixed_special := match.ssf3_off_attack_def(.Ryu, .Shoryuken, .Hadouken, .Special)
-	testing.expect(t, mixed_special.range > 0 && !mixed_special.projectile, "Shoryuken is now the primary special")
-	testing.expect_value(t, mixed_special.damage, shoryuken.damage)
-	mixed_power := match.ssf3_off_attack_def(.Ryu, .Shoryuken, .Hadouken, .Secondary)
-	testing.expect(t, mixed_power.projectile, "Hadouken is now the secondary power")
-	testing.expect_value(t, mixed_power.damage, online.ssf3_secondary_power_info(.Hadouken).damage)
+	o := new(match.Ssf3_Offline)
+	testing.expect(t, match.ssf3_offline_start(o, &g.resources, "P1", .Ryu, 0))
+	defer {
+		match.ssf3_offline_destroy(o)
+		free(o)
+	}
 
-	kick := match.ssf3_off_attack_def(.Ryu, .Hadouken, .Shoryuken, net.SSF3_Attack.Kick)
-	testing.expect_value(t, kick.damage, match.ssf3_off_kick_damage(.Ryu))
-	testing.expect(t, kick.hit_height < 100.0, "the kick is low, below body height")
+	testing.expect_value(t, o.arena.ready, true)
+	map_name := utils.short_string_text(&o.state.map_name)
+	info, known := sim.fight_map_by_name(map_name)
+	testing.expectf(t, known, "offline training picks one of the four fight maps, got %q", map_name)
+	testing.expect(t, utils.short_string_text(&o.arena.map_name) == map_name, "the arena loads the picked map")
+	testing.expectf(t, strings.contains(o.arena.polymap.name, info.title) || strings.contains(strings.to_lower(o.arena.polymap.name, context.temp_allocator), strings.to_lower(info.title, context.temp_allocator)),
+		"the loaded map is %s, got %q", info.title, o.arena.polymap.name)
+	testing.expect(t, len(o.arena.polymap.polygons) > 30, "the real map's polygons are loaded")
+	things := 0
+	for &thing in o.arena.world.things do if thing.kind != .None do things += 1
+	testing.expect_value(t, things, 0)
+	testing.expect(t, o.arena.polymap.jet_fuel > 0, "the real map's jet fuel is kept")
+	testing.expect_value(t, o.arena.world.rules.downroll, true)
+	testing.expect_value(t, o.arena.world.motion_scale, f32(1))
+	testing.expect_value(t, o.arena.world.jump_scale, f32(1))
+	testing.expect_value(t, o.arena.world.side_jump_scale, f32(1))
+
+	// Both gosteks start on the picked map's stage starts, and the frame carries map coordinates.
+	frame := match.ssf3_offline_frame_of(o)
+	testing.expect(t, o.frame.fighters[0].slot == 0 && !o.frame.fighters[1].active, "the player starts alone with zero bots")
+	testing.expect(t, frame.fighters[0].x != 500, "not the old flat 0..2000 stage")
+	testing.expectf(t, abs(frame.fighters[0].x - info.starts[0].x) < 80.0, "the player starts at %s's stage start", info.title)
+
+	// Core movement on the map.
+	for _ in 0 ..< 120 {
+		match.ssf3_offline_step(o)
+		if o.fighters[0].grounded do break
+	}
+	testing.expect(t, o.fighters[0].grounded, "the champion lands on the fight map's polygons")
+	x0 := o.fighters[0].x
+	o.fighters[0].input = {dir = net.SSF3_INPUT_RIGHT}
+	for _ in 0 ..< 25 do match.ssf3_offline_step(o)
+	testing.expect(t, o.fighters[0].x != x0, "the champion moves across the map")
+	o.fighters[0].input = {}
+
+	// Old attack/power buttons do nothing: no attack state, no deaths, no projectiles.
+	o.fighters[0].input = {
+		dir     = net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN,
+		buttons = net.SSF3_INPUT_LIGHT | net.SSF3_INPUT_HEAVY | net.SSF3_INPUT_BLOCK | net.SSF3_INPUT_SECONDARY,
+		extra   = net.SSF3_INPUT_JET | net.SSF3_INPUT_KICK,
+	}
+	for _ in 0 ..< 12 do match.ssf3_offline_step(o)
+	testing.expect_value(t, o.fighters[0].health, i32(100))
+	frame = match.ssf3_offline_frame_of(o)
+	for &ff in frame.fighters do testing.expect_value(t, ff.attack, net.SSF3_Attack.None)
+	for &p in frame.projectiles do testing.expect(t, !p.active, "offline Fight Game has no projectiles")
+
+	// The Bloody_Deadly floor kills like Soldat; a stock is lost and the player respawns
+	// in the sky over the map centre under a parachute, with the 5s spawn shield.
+	deadly: Maybe(res.Polygon) = nil
+	for poly in o.arena.polymap.polygons {
+		if poly.type == .Bloody_Deadly {
+			deadly = poly
+			break
+		}
+	}
+	testing.expect(t, deadly != nil, "the fight map has a Bloody_Deadly floor")
+	if poly, ok := deadly.?; ok {
+		centre := (poly.vertices[0] + poly.vertices[1] + poly.vertices[2]) / 3
+		core := &o.arena.world.soldiers[0]
+		core.body.pos = centre
+		core.body.old_pos = centre
+		core.body.velocity = {}
+		core.body.on_ground = false
+		o.fighters[0].health = 100
+		match.ssf3_offline_step(o)
+		testing.expect_value(t, o.fighters[0].health, i32(0))
+		testing.expect_value(t, o.fighters[0].lives, u8(2))
+		testing.expect_value(t, o.fighters[0].respawn_ticks, sim.FIGHT_RESPAWN_TICKS)
+		// Five seconds pass before the sky respawn.
+		for _ in 0 ..< sim.FIGHT_RESPAWN_TICKS {
+			match.ssf3_offline_step(o)
+			if o.fighters[0].respawn_ticks == 0 do break
+		}
+		testing.expect_value(t, o.fighters[0].respawn_ticks, 0)
+		testing.expect_value(t, o.fighters[0].health, i32(100))
+		testing.expectf(t, o.fighters[0].y < info.starts[0].y - 150.0, "the player respawns high in the sky, not at the stage start")
+		testing.expect_value(t, o.fighters[0].shield_ticks, sim.FIGHT_RESPAWN_SHIELD_TICKS)
+		testing.expect(t, o.fighters[0].state != .KO, "practice carries on after the KO")
+		parachutes := 0
+		for &thing in o.arena.world.things {
+			if thing.kind == .Parachute do parachutes += 1
+		}
+		testing.expect(t, parachutes > 0, "the respawn has a parachute")
+		testing.expect(t, o.fighters[0].parachute, "the frame carries the parachute flag")
+	}
 }
 
-// Online SSF3 shows and sends the custom primary/secondary powers, never named
-// characters; the kick uses the leg kick POA and the attacks use their own POA poses.
+// The Fight Game camera auto-zooms from the distance between the two fighters: close
+// fighters give a much larger gostek (high zoom, no upper cap), far ones a smaller one.
 @(test)
-ssf3_online_custom_powers_and_poa_poses :: proc(t: ^testing.T) {
-	state: net.Msg_SSF3_State
-	state.active = true
-	state.phase = .Waiting
-	state.champion = {slot = 1, fighter = .Ryu, name = utils.short_string(net.NAME_LEN, "P1"), primary_power = .Shoryuken, secondary_power = .Yoga_Flame}
-	got_primary, got_secondary := online.ssf3_selected_powers(&state, true, 1)
-	testing.expect_value(t, got_primary, net.SSF3_Primary_Power.Shoryuken)
-	testing.expect_value(t, got_secondary, net.SSF3_Secondary_Power.Yoga_Flame)
-	testing.expect(t, !strings.contains(online.ssf3_status(&state, false, nil), "Ryu"), "the status names no legacy character")
-	testing.expect(t, strings.contains(online.ssf3_status(&state, false, nil), "Shoryuken"), "the status names the chosen powers")
-	testing.expect_value(t, online.ssf3_primary_chip_label(.Hadouken), "Hadouken 9")
-	testing.expect_value(t, online.ssf3_secondary_chip_label(.Hadouken), "Hadouken 10")
+ssf3_auto_zoom_follows_fighter_distance :: proc(t: ^testing.T) {
+	base_w, base_h, base_zoom: f32 = 640, 480, 1.0
+	close := match.ssf3_auto_zoom(base_w, base_h, base_zoom, 0, 0)
+	near := match.ssf3_auto_zoom(base_w, base_h, base_zoom, 100, 0)
+	mid := match.ssf3_auto_zoom(base_w, base_h, base_zoom, 700, 0)
+	far := match.ssf3_auto_zoom(base_w, base_h, base_zoom, 1600, 100)
+	testing.expect(t, close > near && near > mid && mid > far, "zoom falls as the fighters move apart")
+	testing.expectf(t, close > 4.0, "fighters at the same spot zoom in tight for detail, got %v", close)
+	testing.expectf(t, near > 2.0, "fighters close together stay zoomed right in, got %v", near)
+	testing.expectf(t, far < 0.35, "far fighters pull the view far back, got %v", far)
+	// Vertical separation alone also drives the zoom through the same distance.
+	vertical := match.ssf3_auto_zoom(base_w, base_h, base_zoom, 0, 300)
+	horizontal := match.ssf3_auto_zoom(base_w, base_h, base_zoom, 300, 0)
+	testing.expect_value(t, vertical, horizontal)
+}
 
-	frame: net.SSF3_Fighter_Frame
-	frame.attack = .Kick
-	_, _, legs, kick_override := match.ssf3_attack_pose(&frame)
-	testing.expect_value(t, legs, res.Animation_Id.SSF3_Kick)
-	testing.expect(t, kick_override, "the kick overrides the legs animation with the leg kick")
-	// Light/heavy and the power bodies keep Soldat's old animations; only the kick differs.
-	frame.attack = .Light
-	body, _, _, _ := match.ssf3_attack_pose(&frame)
-	testing.expect_value(t, body, res.Animation_Id.Punch)
-	frame.attack = .Heavy
-	body, _, _, _ = match.ssf3_attack_pose(&frame)
-	testing.expect_value(t, body, res.Animation_Id.Melee)
-	frame.attack = .Special
-	frame.primary_power = .Shoryuken
-	body, _, _, _ = match.ssf3_attack_pose(&frame)
-	testing.expect_value(t, body, res.Animation_Id.Melee)
-	frame.primary_power = .Electric_Thunder
-	body, _, _, _ = match.ssf3_attack_pose(&frame)
-	testing.expect_value(t, body, res.Animation_Id.Melee)
-	frame.primary_power = .Yoga_Fire
-	body, _, _, _ = match.ssf3_attack_pose(&frame)
-	testing.expect_value(t, body, res.Animation_Id.Punch)
-	frame.attack = .Secondary
-	frame.secondary_power = .Hadouken
-	body, _, _, _ = match.ssf3_attack_pose(&frame)
-	testing.expect_value(t, body, res.Animation_Id.Punch)
+// Practice's bots are active fighters, join the frame and fight: they move from their
+// starts and someone takes damage or loses a stock.
+@(test)
+ssf3_offline_practice_bots_fight :: proc(t: ^testing.T) {
+	g := new(sim.Game)
+	defer {
+		sim.game_destroy(g)
+		free(g)
+	}
+	testing.expect(t, sim.game_init(g, sim.DEFAULT_GAME_SETTINGS, authority = false))
+	o := new(match.Ssf3_Offline)
+	testing.expect(t, match.ssf3_offline_start(o, &g.resources, "P1", .Ryu, 3))
+	defer {
+		match.ssf3_offline_destroy(o)
+		free(o)
+	}
+	testing.expect_value(t, o.bot_count, 3)
+	testing.expect_value(t, o.state.roster_count, u8(4))
+	frame := match.ssf3_offline_frame_of(o)
+	for i in 0 ..< 4 {
+		testing.expectf(t, frame.fighters[i].active, "fighter %d is active in practice", i)
+		testing.expect_value(t, frame.fighters[i].slot, u8(i))
+	}
+	start: [4]f32
+	for i in 0 ..< 4 do start[i] = o.fighters[i].x
+	moved, hurt := false, false
+	for _ in 0 ..< 1800 {
+		match.ssf3_offline_step(o)
+		for i in 1 ..< 4 {
+			if abs(o.fighters[i].x - start[i]) > 20 do moved = true
+		}
+		for i in 0 ..< 4 {
+			if o.fighters[i].health < 100 || o.fighters[i].lives < 3 do hurt = true
+		}
+		if moved && hurt do break
+	}
+	testing.expect(t, moved, "bots move from their starts")
+	testing.expect(t, hurt, "bots and/or the player take damage")
 }

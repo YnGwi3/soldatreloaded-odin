@@ -77,6 +77,7 @@ type leaderboardData struct {
 	Base
 	Entries    []leaderEntry
 	Deathmatch []store.DeathmatchEntry
+	SSF3       []store.SSF3Entry
 }
 
 func (s *Server) pageLeaderboard(w http.ResponseWriter, r *http.Request) {
@@ -100,10 +101,17 @@ func (s *Server) pageLeaderboard(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not read the deathmatch leaderboard", http.StatusInternalServerError)
 		return
 	}
+	ssf3, err := s.store.SSF3Leaderboard(r.Context(), 50)
+	if err != nil {
+		s.log.Error("Super Soldat Mates leaderboard", "err", err)
+		http.Error(w, "could not read the Super Soldat Mates leaderboard", http.StatusInternalServerError)
+		return
+	}
 	s.render(w, r, "leaderboard", http.StatusOK, leaderboardData{
-		Base:       s.baseFor(w, r, "Leaderboard — Soldat Reloaded", "The Soldat Reloaded gather ladder, ordered by MMR, and the waiting-room deathmatch ranking by rounds won, kills, deaths and K/D."),
+		Base:       s.baseFor(w, r, "Leaderboard — Soldat Reloaded", "The Soldat Reloaded gather ladder, ordered by MMR, and the waiting-room deathmatch and Super Soldat Mates rankings by rounds won, kills, deaths and K/D."),
 		Entries:    entries,
 		Deathmatch: deathmatch,
+		SSF3:       ssf3,
 	})
 }
 
@@ -121,11 +129,11 @@ func (s *Server) pageSSF3(w http.ResponseWriter, r *http.Request) {
 	entries, err := s.store.SSF3Leaderboard(r.Context(), 50)
 	if err != nil {
 		s.log.Error("ssf3 leaderboard", "err", err)
-		http.Error(w, "could not read the SSF3 leaderboard", http.StatusInternalServerError)
+		http.Error(w, "could not read the Super Soldat Mates leaderboard", http.StatusInternalServerError)
 		return
 	}
 	s.render(w, r, "ssf3", http.StatusOK, ssf3Data{
-		Base:    s.baseFor(w, r, "SSF3 — Soldat Reloaded", "The Soldat Reloaded SSF3 (Street Fighter 3 style 1v1) leaderboard: a separate rating with games, wins, losses and win rate for the waiting-room fighting mode."),
+		Base:    s.baseFor(w, r, "Super Soldat Mates — Soldat Reloaded", "The Soldat Reloaded Super Soldat Mates leaderboard (SSF3 in code and wire): a separate waiting-room free-for-all TrueSkill rating with rounds, wins, kills, deaths and K/D, the same leaderboard mechanic as deathmatch."),
 		Entries: entries,
 	})
 }

@@ -48,7 +48,7 @@ jobs:
       # tests/compare is left out: it needs the C game and a C toolchain (docs/porting.md).
       - name: test
         run: |
-          for suite in air-animation bots configs launcher lists lobby mods network poahair script; do
+          for suite in air-animation bots configs glide-roll launcher lists lobby mods network poahair script; do
             odin test tests/$suite ${ODIN_FLAGS:+"$ODIN_FLAGS"}
           done
           odin test apps/server -define:ODIN_TEST_THREADS=1 ${ODIN_FLAGS:+"$ODIN_FLAGS"} # the gather flow, with a real database and sockets

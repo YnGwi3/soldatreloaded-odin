@@ -452,7 +452,7 @@ func TestSchemaUpgradesExistingDatabase(t *testing.T) {
 		t.Fatalf("SSF3 board after upgrade: %+v %v", ssf3Board, err)
 	}
 	ssf3Profile, err := st.ProfileByID(ctx, alice.ID)
-	if err != nil || ssf3Profile.SSF3.MMR != 1016 || ssf3Profile.SSF3.Games != 1 || ssf3Profile.SSF3.Wins != 1 || ssf3Profile.SSF3.WinRate != 1 {
+	if err != nil || ssf3Profile.SSF3.MMR != 1016 || ssf3Profile.SSF3.Rounds != 1 || ssf3Profile.SSF3.Wins != 1 || ssf3Profile.SSF3.WinRate != 1 {
 		t.Fatalf("SSF3 profile after upgrade: %+v %v", ssf3Profile.SSF3, err)
 	}
 }

@@ -28,8 +28,8 @@ func TestSSF3LeaderboardProfileAndMatchContract(t *testing.T) {
 	zero := mk("Zero")
 	grace := mk("Grace")
 
-	// Before anyone plays: the board is empty, and an account with no rating row reads as
-	// 1000 MMR with zero games and win rate, in both the store and the profile JSON.
+	// Before anyone plays: the board is empty, and an account with no row reads as the
+	// default 1000 MMR with a zero career in both the store and the profile JSON.
 	empty, err := st.SSF3Leaderboard(ctx, 50)
 	if err != nil || empty == nil || len(empty) != 0 {
 		t.Fatalf("empty SSF3 leaderboard: %#v %v", empty, err)
@@ -45,8 +45,13 @@ func TestSSF3LeaderboardProfileAndMatchContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(raw), `"ssf3":{"mmr":1000,"games":0,"wins":0,"losses":0,"win_rate":0}`) {
-		t.Fatalf("default ssf3 JSON: %s", raw)
+	for _, want := range []string{
+		`"ssf3":{"rounds":0,"kills":0,"deaths":0,"wins":0`,
+		`"kd_ratio":0,"win_rate":0`, `"damage_ratio":0`, `"accuracy":0`, `"headshot_ratio":0,"mmr":1000}`,
+	} {
+		if !strings.Contains(string(raw), want) {
+			t.Fatalf("default ssf3 JSON missing %q: %s", want, raw)
+		}
 	}
 
 	exec := func(sql string, args ...any) {
@@ -55,61 +60,41 @@ func TestSSF3LeaderboardProfileAndMatchContract(t *testing.T) {
 			t.Fatalf("%s: %v", sql, err)
 		}
 	}
-	// Gather MMR is different from SSF3 MMR, and Bob has an honour, so the entries show
-	// the normal gather Account joined to the SSF3 rating.
 	exec(`UPDATE accounts SET mmr = 1250 WHERE id = ?`, bob.ID)
 	exec(`UPDATE accounts SET mmr = 900 WHERE id = ?`, alice.ID)
 	exec(`INSERT INTO matches (id, started_at, ended_at, status) VALUES (1, ?, ?, 'completed')`, now, now+1800)
 	exec(`INSERT INTO gather_honours (match_id, voter_account_id, target_account_id, kind, created_at) VALUES (1, ?, ?, 'honour', ?)`,
 		alice.ID, bob.ID, now+1801)
 
-	// Ratings as the gather server leaves them after completed matches, written with the
-	// same upsert the server uses. Grace has no row and Zero has a row with games = 0;
-	// neither may appear on the board.
-	upsert := `INSERT INTO ssf3_ratings (account_id, mmr, games, wins, losses, updated_at) VALUES (?, ?, ?, ?, ?, ?)
-		ON CONFLICT(account_id) DO UPDATE SET
-			mmr = excluded.mmr, games = excluded.games,
-			wins = excluded.wins, losses = excluded.losses, updated_at = excluded.updated_at`
-	for _, r := range []struct {
-		a            Account
-		mmr, games   int
-		wins, losses int
-	}{
-		{alice, 1080, 3, 2, 1},
-		{bob, 1080, 5, 4, 1},
-		{carol, 1050, 2, 1, 1},
-		{dave, 1000, 2, 1, 1},
-		{eve, 1100, 1, 1, 0},
-		{frank, 1000, 2, 1, 1},
-		{zero, 1000, 0, 0, 0},
-	} {
-		exec(upsert, r.a.ID, r.mmr, r.games, r.wins, r.losses, now+10)
+	// The gather server upserts these rows: the free-for-all TrueSkill rating plus the
+	// deathmatch-style career counters. Zero has a games = 0 row and Grace has none;
+	// neither appears on the board.
+	upsert := `INSERT OR REPLACE INTO ssf3_ratings (
+		account_id, mmr, mu, sigma, games, wins, losses,
+		kills, deaths, damage_dealt, damage_taken, headshots, shots_fired, shots_hit, updated_at)
+		VALUES (?, ?, 25.0, 8.333333333333334, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	type row struct {
+		a                       Account
+		mmr, games, wins, kills int
+		deaths                  int
 	}
-	// A completed match row exactly as the server writes it in the same transaction.
-	exec(`INSERT INTO ssf3_matches (winner_account_id, loser_account_id, winner_fighter, loser_fighter,
-			winner_mmr_before, winner_mmr_after, loser_mmr_before, loser_mmr_after, winner_rounds, loser_rounds, ended_at)
-		VALUES (?, ?, 'Ryu', 'Ken', 1084, 1100, 1066, 1050, 2, 1, ?)`, eve.ID, carol.ID, now+500)
-	var (
-		winnerFighter, loserFighter                        string
-		wBefore, wAfter, lBefore, lAfter, wRounds, lRounds int
-		endedAt                                            int64
-	)
-	if err := st.DB().QueryRowContext(ctx, `
-		SELECT winner_fighter, loser_fighter, winner_mmr_before, winner_mmr_after,
-		       loser_mmr_before, loser_mmr_after, winner_rounds, loser_rounds, ended_at
-		FROM ssf3_matches WHERE winner_account_id = ? AND loser_account_id = ?`, eve.ID, carol.ID).Scan(
-		&winnerFighter, &loserFighter, &wBefore, &wAfter, &lBefore, &lAfter, &wRounds, &lRounds, &endedAt); err != nil {
-		t.Fatal(err)
+	rows := []row{
+		{alice, 1080, 3, 2, 18, 6},
+		{bob, 1080, 5, 4, 21, 9},
+		{carol, 1050, 2, 1, 8, 4},
+		{dave, 1000, 2, 1, 7, 2},
+		{eve, 1100, 1, 1, 5, 1},
+		{frank, 1000, 2, 1, 7, 2},
+		{zero, 1000, 0, 0, 0, 0},
 	}
-	if winnerFighter != "Ryu" || loserFighter != "Ken" || wBefore != 1084 || wAfter != 1100 ||
-		lBefore != 1066 || lAfter != 1050 || wRounds != 2 || lRounds != 1 || endedAt != now+500 {
-		t.Fatalf("ssf3 match row: %q/%q %d->%d %d->%d rounds %d/%d at %d",
-			winnerFighter, loserFighter, wBefore, wAfter, lBefore, lAfter, wRounds, lRounds, endedAt)
+	for _, r := range rows {
+		exec(upsert, r.a.ID, r.mmr, r.games, r.wins, r.games-r.wins,
+			r.kills, r.deaths, 1000, 500, 2, 40, 15, now+10)
 	}
 
-	// Order: SSF3 MMR desc, wins desc, username NOCASE. dave and Frank tie on 1000 MMR and
-	// one win, so dave comes before Frank (a binary sort would put "Frank" first). Zero
-	// (games 0) and Grace (no row) are left out.
+	// Order: MMR desc, wins desc, kills desc, fewer deaths, username NOCASE. dave and
+	// Frank tie on every counter except the name, so dave comes first. Zero and Grace are
+	// left out.
 	entries, err := st.SSF3Leaderboard(ctx, 50)
 	if err != nil {
 		t.Fatal(err)
@@ -123,13 +108,15 @@ func TestSSF3LeaderboardProfileAndMatchContract(t *testing.T) {
 			t.Fatalf("entry %d: got %q want %q (%+v)", i, entries[i].Account.Username, want, entries)
 		}
 	}
-	// Eve: 1/1 (100%). Bob: 4/5, SSF3 MMR 1080 while gather MMR is 1250, honour joined in.
-	if entries[0].Account.Username != "Eve" || entries[0].MMR != 1100 || entries[0].Games != 1 ||
-		entries[0].Wins != 1 || entries[0].Losses != 0 || entries[0].WinRate != 1 {
+	if entries[0].MMR != 1100 || entries[0].Rounds != 1 || entries[0].Wins != 1 ||
+		entries[0].Kills != 5 || entries[0].Deaths != 1 || entries[0].WinRate != 1 ||
+		entries[0].KDRatio != 5 {
 		t.Fatalf("Eve entry: %+v", entries[0])
 	}
 	bobEntry := entries[1]
-	if bobEntry.MMR != 1080 || bobEntry.Games != 5 || bobEntry.Wins != 4 || bobEntry.Losses != 1 || bobEntry.WinRate != 4.0/5.0 {
+	if bobEntry.MMR != 1080 || bobEntry.Rounds != 5 || bobEntry.Wins != 4 ||
+		bobEntry.Kills != 21 || bobEntry.Deaths != 9 || bobEntry.WinRate != 4.0/5.0 ||
+		bobEntry.KDRatio != 21.0/9.0 {
 		t.Fatalf("Bob entry: %+v", bobEntry)
 	}
 	if bobEntry.Account.ID != bob.ID || bobEntry.Account.MMR != 1250 ||
@@ -137,19 +124,10 @@ func TestSSF3LeaderboardProfileAndMatchContract(t *testing.T) {
 		t.Fatalf("Bob account fields: %+v", bobEntry.Account)
 	}
 	aliceEntry := entries[2]
-	if aliceEntry.MMR != 1080 || aliceEntry.Games != 3 || aliceEntry.Wins != 2 || aliceEntry.Losses != 1 ||
-		aliceEntry.WinRate != 2.0/3.0 || aliceEntry.Account.MMR != 900 {
+	if aliceEntry.MMR != 1080 || aliceEntry.Rounds != 3 || aliceEntry.Wins != 2 ||
+		aliceEntry.Kills != 18 || aliceEntry.Deaths != 6 || aliceEntry.WinRate != 2.0/3.0 ||
+		aliceEntry.Account.MMR != 900 {
 		t.Fatalf("Alice entry: %+v", aliceEntry)
-	}
-	if entries[3].Account.Username != "carol" || entries[3].MMR != 1050 || entries[3].Games != 2 ||
-		entries[3].Wins != 1 || entries[3].Losses != 1 || entries[3].WinRate != 1.0/2.0 {
-		t.Fatalf("carol entry: %+v", entries[3])
-	}
-	for _, i := range []int{4, 5} {
-		if entries[i].MMR != 1000 || entries[i].Games != 2 || entries[i].Wins != 1 ||
-			entries[i].Losses != 1 || entries[i].WinRate != 1.0/2.0 {
-			t.Fatalf("tied entry %d: %+v", i, entries[i])
-		}
 	}
 	// Limit and default limit.
 	top, err := st.SSF3Leaderboard(ctx, 2)
@@ -161,13 +139,17 @@ func TestSSF3LeaderboardProfileAndMatchContract(t *testing.T) {
 		t.Fatalf("default-limit leaderboard: %d %v", len(all), err)
 	}
 
-	// SSF3For: a rated row, a games=0 row, and no row at all.
+	// SSF3For: a played row, a games=0 row, and no row.
 	for _, tc := range []struct {
 		a    Account
 		want SSF3Rating
 	}{
-		{alice, SSF3Rating{MMR: 1080, Games: 3, Wins: 2, Losses: 1, WinRate: 2.0 / 3.0}},
-		{eve, SSF3Rating{MMR: 1100, Games: 1, Wins: 1, Losses: 0, WinRate: 1}},
+		{alice, SSF3Rating{
+			MMR: 1080, Rounds: 3, Kills: 18, Deaths: 6, Wins: 2,
+			KDRatio: 3, WinRate: 2.0 / 3.0, DamageDealt: 1000, DamageTaken: 500,
+			Headshots: 2, ShotsFired: 40, ShotsHit: 15, DamageRatio: 2,
+			Accuracy: 15.0 / 40.0, HeadshotRatio: 2.0 / 15.0,
+		}},
 		{zero, SSF3Rating{MMR: 1000}},
 		{grace, SSF3Rating{MMR: 1000}},
 	} {
@@ -177,10 +159,14 @@ func TestSSF3LeaderboardProfileAndMatchContract(t *testing.T) {
 		}
 	}
 
-	// Profile carries the ssf3 block alongside the existing fields, for both a rated and an
-	// unrated player.
+	// Profile carries the ssf3 block alongside the existing fields.
 	profile, err = st.ProfileByID(ctx, alice.ID)
-	if err != nil || profile.SSF3 != (SSF3Rating{MMR: 1080, Games: 3, Wins: 2, Losses: 1, WinRate: 2.0 / 3.0}) {
+	if err != nil || profile.SSF3 != (SSF3Rating{
+		MMR: 1080, Rounds: 3, Kills: 18, Deaths: 6, Wins: 2,
+		KDRatio: 3, WinRate: 2.0 / 3.0, DamageDealt: 1000, DamageTaken: 500,
+		Headshots: 2, ShotsFired: 40, ShotsHit: 15, DamageRatio: 2,
+		Accuracy: 15.0 / 40.0, HeadshotRatio: 2.0 / 15.0,
+	}) {
 		t.Fatalf("Alice profile ssf3: %+v %v", profile.SSF3, err)
 	}
 	raw, err = json.Marshal(profile)
@@ -188,7 +174,8 @@ func TestSSF3LeaderboardProfileAndMatchContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		`"ssf3":{"mmr":1080,"games":3,"wins":2,"losses":1,"win_rate":`,
+		`"ssf3":{"rounds":3,"kills":18,"deaths":6,"wins":2`,
+		`"kd_ratio":3,"win_rate":0.6666666666666666`,
 		`"deathmatch":{`, `"faction":`, `"clan":`, `"recent":`,
 	} {
 		if !strings.Contains(string(raw), want) {
@@ -200,11 +187,10 @@ func TestSSF3LeaderboardProfileAndMatchContract(t *testing.T) {
 		t.Fatalf("Grace profile ssf3: %+v %v", byName.SSF3, err)
 	}
 
-	// Upsert contract: the server's ON CONFLICT update changes the row and the board
-	// reorders (Alice 1090 passes Bob 1080).
-	exec(upsert, alice.ID, 1090, 4, 3, 1, now+50)
+	// Upsert contract: the board reorders when Alice's rating rises past Bob's.
+	exec(upsert, alice.ID, 1090, 4, 3, 1, 24, 8, 1200, 600, 3, 50, 20, now+50)
 	got, err := st.SSF3For(ctx, alice.ID)
-	if err != nil || got != (SSF3Rating{MMR: 1090, Games: 4, Wins: 3, Losses: 1, WinRate: 3.0 / 4.0}) {
+	if err != nil || got.MMR != 1090 || got.Rounds != 4 || got.Wins != 3 || got.Kills != 24 || got.Deaths != 8 {
 		t.Fatalf("upserted Alice: %+v %v", got, err)
 	}
 	entries, err = st.SSF3Leaderboard(ctx, 50)
@@ -230,13 +216,7 @@ func TestSSF3SchemaConstraintsAndCascade(t *testing.T) {
 	if _, err := st.DB().ExecContext(ctx, `INSERT INTO ssf3_ratings (account_id, mmr) VALUES (999, 1000)`); err == nil {
 		t.Fatal("rating for a missing account accepted")
 	}
-	if _, err := st.DB().ExecContext(ctx, `
-		INSERT INTO ssf3_matches (winner_account_id, loser_account_id, winner_fighter, loser_fighter,
-			winner_mmr_before, winner_mmr_after, loser_mmr_before, loser_mmr_after, ended_at)
-		VALUES (?, 999, 'Ryu', 'Ken', 1000, 1016, 1000, 984, ?)`, alice.ID, now); err == nil {
-		t.Fatal("match with a missing loser accepted")
-	}
-	// A bare rating row takes the documented defaults: 1000 MMR, zero games and win rate.
+	// A bare rating row takes the documented defaults: 1000 MMR, zero career.
 	if _, err := st.DB().ExecContext(ctx, `INSERT INTO ssf3_ratings (account_id) VALUES (?)`, alice.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -255,12 +235,13 @@ func TestSSF3SchemaConstraintsAndCascade(t *testing.T) {
 	if err := st.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM ssf3_ratings WHERE account_id = ?`, alice.ID).Scan(&count); err != nil || count != 0 {
 		t.Fatalf("rating after account delete: %d %v", count, err)
 	}
-	// Once Bob has played, he appears.
-	if _, err := st.DB().ExecContext(ctx, `INSERT INTO ssf3_ratings (account_id, mmr, games, wins, losses, updated_at) VALUES (?, 1016, 1, 1, 0, ?)`, bob.ID, now); err != nil {
+	// Once Bob has played, he appears with the deathmatch-style counters.
+	if _, err := st.DB().ExecContext(ctx, `INSERT INTO ssf3_ratings (account_id, mmr, games, wins, kills, deaths, updated_at) VALUES (?, 1016, 1, 1, 5, 1, ?)`, bob.ID, now); err != nil {
 		t.Fatal(err)
 	}
 	entries, err := st.SSF3Leaderboard(ctx, 50)
-	if err != nil || len(entries) != 1 || entries[0].Account.ID != bob.ID || entries[0].MMR != 1016 || entries[0].WinRate != 1 {
+	if err != nil || len(entries) != 1 || entries[0].Account.ID != bob.ID || entries[0].MMR != 1016 ||
+		entries[0].WinRate != 1 || entries[0].Kills != 5 || entries[0].Deaths != 1 {
 		t.Fatalf("board with one rated player: %+v %v", entries, err)
 	}
 }

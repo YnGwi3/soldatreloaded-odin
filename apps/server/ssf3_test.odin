@@ -1,6 +1,8 @@
 package server
 
+import sa "core:container/small_array"
 import "core:os"
+import "core:strings"
 import "core:testing"
 import "core:time"
 
@@ -9,16 +11,13 @@ import net "../../core/network"
 import res "../../core/resources"
 import "../../core/utils"
 
-// SSF3 tests: direct simulation of the fighting mechanics and real-socket tests of the
-// lobby, queue, concurrent deathmatch, forfeits, ratings and the state/frame wire.
+// Super Soldat Mates (SSF3 in the code) tests: the four real fight maps and core movement,
+// no spawned things, no powers/specials, random map choice, the round timer, and a
+// real-socket lobby flow.
 //
 //   odin test apps/server -define:ODIN_TEST_THREADS=1
 
 SSF3_TEST_PORT_1 :: 40052
-SSF3_TEST_PORT_2 :: 40053
-SSF3_TEST_PORT_3 :: 40056
-SSF3_TEST_PORT_4 :: 40057
-SSF3_TEST_PORT_5 :: 40058 // concurrent deathmatch + SSF3 round rotation
 
 // ── Direct simulation helpers (no sockets, no DB) ─────────────────────────────────
 
@@ -38,26 +37,52 @@ ssf3_test_server :: proc() -> ^Server {
 	if !game.game_init(sv.game, game.DEFAULT_GAME_SETTINGS, authority = false) do panic("SSF3 test resources")
 	sv.gather.enabled = true
 	sv.gather.phase = .Idle
-	sv.players[0].joined = true
-	sv.players[1].joined = true
-	utils.short_string_set(&sv.players[0].name, "P1")
-	utils.short_string_set(&sv.players[1].name, "P2")
+	for i in 0 ..< 2 {
+		sv.players[i].joined = true
+		utils.short_string_set(&sv.players[i].name, "P1" if i == 0 else "P2")
+	}
 	return sv
 }
 
-// Put two fighters in a fresh Fighting round (0 = champion, 1 = challenger).
-ssf3_test_match :: proc(sv: ^Server, f0, f1: net.SSF3_Fighter) {
+// An active, idle SSF3 lobby with one waiting champion and nothing else.
+ssf3_test_lobby :: proc(sv: ^Server, champion: game.Soldier_Id) {
 	s := &sv.gather.ssf3
 	s^ = {}
 	s.active = true
 	s.phase = .Waiting
 	s.round = 1
-	s.champion = net.SSF3_Player{slot = 0, fighter = f0, name = sv.players[0].name, primary_power = ssf3_primary_power_of(f0), secondary_power = ssf3_secondary_power_of(f0)}
-	s.challenger = net.SSF3_Player{slot = 1, fighter = f1, name = sv.players[1].name, primary_power = ssf3_primary_power_of(f1), secondary_power = ssf3_secondary_power_of(f1)}
-	ssf3_clear_result(s)
-	ssf3_begin_match(sv)
-	s.timer = 1
-	ssf3_tick(sv) // Countdown -> Fighting
+	ssf3_clear_roles(s)
+	ssf3_roster_add(sv, champion, .Hadouken, .Shoryuken)
+	ssf3_sync_legacy(s)
+	for i in 0 ..< SSF3_QUEUE_MAX do s.queue[i] = ssf3_player_empty()
+	s.queue_count = 0
+}
+
+// Put the server straight into a live two-player Fighting phase, on `map_name` or on a
+// random fight map when it is empty.
+ssf3_test_match_map :: proc(sv: ^Server, map_name: string) {
+	s := &sv.gather.ssf3
+	s^ = {}
+	sv.gather.enabled = true
+	sv.gather.phase = .Idle
+	sv.gather.active = false
+	s.active = true
+	s.phase = .Fighting
+	s.round = 1
+	s.timer = u16(SSF3_ROUND_SECONDS * game.TICK_RATE)
+	ssf3_clear_roles(s)
+	ssf3_roster_add(sv, 0, .Hadouken, .Shoryuken)
+	ssf3_roster_add(sv, 1, .Hadouken, .Shoryuken)
+	for i in 0 ..< game.FIGHT_MAX_FIGHTERS do s.round_wins[i] = 0
+	ssf3_sync_legacy(s)
+	for i in 0 ..< game.FIGHT_MAX_FIGHTERS do s.total_health[i] = 0
+	s.queue_count = 0
+	if map_name != "" do utils.short_string_set(&s.map_name, map_name)
+	ssf3_setup_fighters(sv)
+}
+
+ssf3_test_match :: proc(sv: ^Server) {
+	ssf3_test_match_map(sv, "")
 }
 
 ssf3_test_step :: proc(sv: ^Server, dir0, btn0, dir1, btn1: u8, extra0: u8 = 0, extra1: u8 = 0) {
@@ -67,1467 +92,287 @@ ssf3_test_step :: proc(sv: ^Server, dir0, btn0, dir1, btn1: u8, extra0: u8 = 0, 
 	ssf3_tick(sv)
 }
 
-// An active, idle SSF3 lobby with one waiting champion and nothing else (no game/DM state
-// needed for the direct practice tests).
-ssf3_test_lobby :: proc(sv: ^Server, champion: game.Soldier_Id, fighter: net.SSF3_Fighter = .Ryu) {
-	s := &sv.gather.ssf3
-	s^ = {}
-	s.active = true
-	s.phase = .Waiting
-	s.round = 1
-	s.champion = net.SSF3_Player{slot = u8(champion), fighter = fighter, name = sv.players[champion].name, primary_power = ssf3_primary_power_of(fighter), secondary_power = ssf3_secondary_power_of(fighter)}
-	s.challenger = ssf3_player_empty()
-	for i in 0 ..< SSF3_QUEUE_MAX do s.queue[i] = ssf3_player_empty()
-	ssf3_clear_result(s)
-}
+// ── Fight maps and movement ──────────────────────────────────────────────────────
 
-ssf3_test_ready_pair :: proc(s: ^SSF3) {
-	s.fighters[0].x = 400.0
-	s.fighters[1].x = 450.0
-	for i in 0 ..< 2 {
-		f := &s.fighters[i]
-		f.vx = 0.0
-		f.y = 0.0
-		f.vy = 0.0
-		f.grounded = true
-		f.crouching = false
-		f.jetting = false
-		f.attack_dir = 0.0
-		f.secondary_cd = 0
-		f.health = SSF3_START_HEALTH
-		f.state = .Idle
-		f.attack = .None
-		f.attack_frame = 0
-		f.attack_hit = false
-		f.attack_spawned = false
-		f.hitstun = 0
-		f.blockstun = 0
-		f.blocking = false
-		f.combo = 0
-		f.input = {}
-		f.prev_input = {}
-		f.hist_len = 0
-	}
-	s.projectiles = {}
-}
-
-// ── Simulation tests ──────────────────────────────────────────────────────────────
-
-// Movement, jump, crouch, a light hit, block (20% chip, blockstun, pushback), and a
-// light -> heavy chain counting as a two-hit combo that resets when the hitstun ends.
+// The Super Soldat Mates runs on a real fight map with normal core movement: no things on the
+// map, real spawns, walking, jumping, jet fuel and the airborne glide roll. Attack/power
+// inputs do nothing and no projectiles appear. Dream Land's flat main stage is used here
+// for the movement sequence; every map's loading and settling is checked separately.
 @(test)
-ssf3_sim_movement_block_attack_combo :: proc(t: ^testing.T) {
+ssf3_fight_map_movement :: proc(t: ^testing.T) {
 	sv := ssf3_test_server()
 	defer ssf3_test_release(sv)
-	ssf3_test_match(sv, .Ryu, .Ken)
+	ssf3_test_match_map(sv, "SMB_DreamLand")
 	s := &sv.gather.ssf3
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Fighting)
-	testing.expect_value(t, s.timer, u16(SSF3_ROUND_SECONDS * game.TICK_RATE))
-	testing.expect_value(t, s.fighters[0].x, SSF3_START_X_0)
-	testing.expect_value(t, s.fighters[1].x, SSF3_START_X_1)
+	arena := &sv.ssf3_arena
+	testing.expect(t, arena.ready, "the fight map is loaded")
+	testing.expect_value(t, utils.short_string_text(&arena.map_name), "SMB_DreamLand")
+	testing.expect_value(t, utils.short_string_text(&s.map_name), "SMB_DreamLand")
+	testing.expectf(t, strings.contains(strings.to_lower(arena.polymap.name, context.temp_allocator), "dream land"), "the map is Dream Land, got %q", arena.polymap.name)
+	testing.expect(t, len(arena.polymap.polygons) > 30, "the arena has the real map's polygons")
+	things := 0
+	for &thing in arena.world.things do if thing.kind != .None do things += 1
+	testing.expect_value(t, things, 0)
+	info, known := game.fight_map_by_name("SMB_DreamLand")
+	testing.expect(t, known && arena.spawns[0] == info.spawns[0] && arena.spawns[1] == info.spawns[1], "the map's two stage starts")
+	testing.expect(t, arena.spawns[0] != arena.spawns[1], "two different starts")
+	testing.expect(t, arena.spawns[0].x != SSF3_START_X_0 && arena.spawns[1].x != SSF3_START_X_1, "spawns are the map's, not the old flat stage's")
 
-	// Walking in either direction moves each fighter.
-	for _ in 0 ..< 5 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, net.SSF3_INPUT_LEFT, 0)
-	testing.expect(t, s.fighters[0].x > SSF3_START_X_0 && s.fighters[0].state == .Walk, "P1 walks right")
-	testing.expect(t, s.fighters[1].x < SSF3_START_X_1 && s.fighters[1].state == .Walk, "P2 walks left")
-	// Auto-facing: P1 faces right (toward P2), P2 faces left.
-	testing.expect(t, !s.fighters[0].facing_left && s.fighters[1].facing_left, "fighters auto-face each other")
-
-	// Jump: Soldat's jump has its wind-up frames before it leaves the ground; holding W
-	// gives the full arc and gravity brings it back down.
-	ssf3_test_step(sv, 0, 0, 0, 0)
-	for _ in 0 ..< 12 do ssf3_test_step(sv, net.SSF3_INPUT_UP, 0, 0, 0)
-	testing.expect(t, s.fighters[0].y > 0.0 && !s.fighters[0].grounded, "jump leaves the ground")
-	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Jump)
-	for _ in 0 ..< 220 {
+	// Settle on the map's ground; the frame carries map coordinates.
+	for _ in 0 ..< 240 {
 		ssf3_test_step(sv, 0, 0, 0, 0)
-		if s.fighters[0].grounded && s.fighters[0].state == .Idle && s.fighters[0].y <= 0.01 do break
+		if s.fighters[0].grounded do break
 	}
-	testing.expect(t, s.fighters[0].grounded && s.fighters[0].y <= 0.01, "the jump lands")
-	// A jump keeps horizontal momentum; let friction bring P1 to a stop before crouching
-	// (a fresh S while still sliding would be a roll, tested separately).
-	for _ in 0 ..< 30 {
-		if abs(s.fighters[0].vx) == 0.0 do break
-		ssf3_test_step(sv, 0, 0, 0, 0)
-	}
-	testing.expect_value(t, s.fighters[0].vx, f32(0.0))
+	sol0 := &arena.world.soldiers[0]
+	testing.expect(t, s.fighters[0].grounded, "P1 stands on the fight map's ground")
+	testing.expect_value(t, s.fighters[0].x, sol0.body.pos.x)
+	testing.expect_value(t, s.fighters[0].y, sol0.body.pos.y)
+	testing.expect_value(t, sol0.body.jet_fuel, game.jet_cap(&arena.world))
+	testing.expect(t, game.jet_cap(&arena.world) == max(i32(f32(arena.polymap.jet_fuel) * game.FIGHT_JET_SCALE + 0.5), 1), "the Super Soldat Mates caps the map jet tank at 25%")
+	testing.expect(t, arena.polymap.jet_fuel > 0, "the map brings real jet fuel")
 
-	// Crouch: holding down while standing still crouches and does not walk.
-	ssf3_test_step(sv, 0, 0, 0, 0)
-	ssf3_test_step(sv, net.SSF3_INPUT_DOWN, 0, 0, 0)
-	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Crouch)
+	// Running on the map.
+	x0 := s.fighters[0].x
+	for _ in 0 ..< 20 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
+	testing.expect(t, s.fighters[0].x > x0 + 5.0, "P1 runs right on the fight map")
+	testing.expect(t, s.fighters[0].state == .Walk || s.fighters[0].state == .Jump, "running state")
 
-	// Light attack: Ryu's light does 5, hitstuns, and counts as a one-hit combo.
-	ssf3_test_step(sv, 0, 0, 0, 0)
-	ssf3_test_ready_pair(s)
-	ssf3_test_step(sv, 0, net.SSF3_INPUT_LIGHT, 0, 0)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Light)
-	for _ in 0 ..< 12 {
-		if s.fighters[1].health < 100 do break
-		ssf3_test_step(sv, 0, 0, 0, 0)
-	}
-	testing.expect_value(t, s.fighters[1].health, i32(95))
-	testing.expect(t, s.fighters[1].hitstun > 0 && s.fighters[1].state == .Hit, "the light hit stuns")
-	testing.expect(t, s.fighters[1].x > 450.0, "the hit pushes the target back")
-	testing.expect_value(t, s.fighters[0].combo, u8(1))
-	testing.expect_value(t, s.fighters[1].combo, u8(1))
-	frame := ssf3_frame_of(sv)
-	testing.expect_value(t, frame.fighters[1].health, u16(95))
-	testing.expect(t, frame.fighters[1].hitstun > 0, "the frame carries hitstun")
-	testing.expect_value(t, frame.fighters[0].combo, u8(1))
-
-	// Block: holding block turns the same light into 20% chip (min 1), blockstun and
-	// pushback, with no combo.
-	for _ in 0 ..< 30 do ssf3_test_step(sv, 0, 0, 0, 0)
-	ssf3_test_ready_pair(s)
-	ssf3_test_step(sv, 0, net.SSF3_INPUT_LIGHT, 0, net.SSF3_INPUT_BLOCK)
-	for _ in 0 ..< 12 {
-		if s.fighters[1].health < 100 do break
-		ssf3_test_step(sv, 0, 0, 0, net.SSF3_INPUT_BLOCK)
-	}
-	testing.expect_value(t, s.fighters[1].health, i32(99)) // 20% of 5, rounded, at least 1
-	testing.expect(t, s.fighters[1].blockstun > 0 && s.fighters[1].state == .Block, "the block stuns")
-	testing.expect(t, s.fighters[1].x > 450.0, "the block pushes back")
-	testing.expect_value(t, s.fighters[0].combo, u8(0))
-	testing.expect_value(t, s.fighters[1].combo, u8(0))
-
-	// Light -> heavy chain: press heavy after the light's recovery; both hits land while
-	// the target is in hitstun, so the combo counter reaches 2 and resets after hitstun.
-	for _ in 0 ..< 30 do ssf3_test_step(sv, 0, 0, 0, 0)
-	ssf3_test_ready_pair(s)
-	ssf3_test_step(sv, 0, net.SSF3_INPUT_LIGHT, 0, 0)
-	for _ in 0 ..< 12 {
-		if s.fighters[1].hitstun > 0 do break
-		ssf3_test_step(sv, 0, 0, 0, 0)
-	}
-	testing.expect_value(t, s.fighters[0].combo, u8(1))
-	for _ in 0 ..< 30 {
-		if s.fighters[0].attack == .None do break
-		ssf3_test_step(sv, 0, 0, 0, 0)
-	}
-	ssf3_test_step(sv, 0, net.SSF3_INPUT_HEAVY, 0, 0)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Heavy)
-	for _ in 0 ..< 20 {
-		if s.fighters[0].combo >= 2 do break
-		ssf3_test_step(sv, 0, 0, 0, 0)
-	}
-	testing.expect_value(t, s.fighters[0].combo, u8(2))
-	testing.expect_value(t, s.fighters[1].combo, u8(2))
-	testing.expect_value(t, s.fighters[1].health, i32(85))
-	for _ in 0 ..< 60 {
-		if s.fighters[1].hitstun == 0 do break
-		ssf3_test_step(sv, 0, 0, 0, 0)
-	}
-	testing.expect_value(t, s.fighters[0].combo, u8(0))
-	testing.expect_value(t, s.fighters[1].combo, u8(0))
-}
-
-// Vertical hurtboxes: a crouching gostek ducks a standing punch and a high Hadouken; a
-// low kick still connects with a croucher, but a jumping gostek clears the low kick.
-@(test)
-ssf3_sim_vertical_hurtboxes_and_kick :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	ssf3_test_match(sv, .Ryu, .Ken)
-	s := &sv.gather.ssf3
-
-	// Crouch under a light punch.
-	ssf3_test_ready_pair(s)
-	for _ in 0 ..< 8 do ssf3_test_step(sv, 0, 0, net.SSF3_INPUT_DOWN, 0)
-	testing.expect_value(t, s.fighters[1].state, net.SSF3_Fighter_State.Crouch)
-	ssf3_test_step(sv, 0, net.SSF3_INPUT_LIGHT, net.SSF3_INPUT_DOWN, 0)
-	for _ in 0 ..< 16 do ssf3_test_step(sv, 0, 0, net.SSF3_INPUT_DOWN, 0)
-	testing.expect_value(t, s.fighters[1].health, i32(100))
-
-	// A crouching target still gets hit by the low foot kick.
-	ssf3_test_ready_pair(s)
-	for _ in 0 ..< 8 do ssf3_test_step(sv, 0, 0, net.SSF3_INPUT_DOWN, 0)
-	ssf3_test_step(sv, 0, 0, net.SSF3_INPUT_DOWN, 0, extra0 = net.SSF3_INPUT_KICK)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Kick)
-	for _ in 0 ..< 16 do ssf3_test_step(sv, 0, 0, net.SSF3_INPUT_DOWN, 0)
-	testing.expect_value(t, s.fighters[1].health, i32(100) - ssf3_kick_damage(.Ryu))
-
-	// A jump clears the low kick.
-	ssf3_test_ready_pair(s)
-	for _ in 0 ..< 28 {
-		ssf3_test_step(sv, 0, 0, net.SSF3_INPUT_UP, 0)
-		if s.fighters[1].y > 90 do break
-	}
-	testing.expect(t, s.fighters[1].y > 90, "the target is high enough to clear the kick")
-	ssf3_test_step(sv, 0, 0, 0, 0, extra0 = net.SSF3_INPUT_KICK)
-	for _ in 0 ..< 16 do ssf3_test_step(sv, 0, 0, 0, 0)
-	testing.expect_value(t, s.fighters[1].health, i32(100))
-
-	// Crouching also ducks under a standing Hadouken at chest height.
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 1500.0
-	for _ in 0 ..< 8 do ssf3_test_step(sv, 0, 0, net.SSF3_INPUT_DOWN, 0)
-	ssf3_test_step(sv, net.SSF3_INPUT_DOWN, 0, net.SSF3_INPUT_DOWN, 0)
-	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, net.SSF3_INPUT_LIGHT, net.SSF3_INPUT_DOWN, 0)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Special)
-	for _ in 0 ..< 150 do ssf3_test_step(sv, 0, 0, net.SSF3_INPUT_DOWN, 0)
-	testing.expect_value(t, s.fighters[1].health, i32(100))
-}
-
-// Each character's special triggers from its facing-relative direction sequence plus the
-// right attack button: Hadouken, Shoryuken, Electric Thunder and Yoga Fire.
-@(test)
-ssf3_sim_specials :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	s := &sv.gather.ssf3
-
-	// Ryu: Down, Forward + Light -> Hadouken projectile (11).
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_step(sv, net.SSF3_INPUT_DOWN, 0, 0, 0)
-	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, net.SSF3_INPUT_LIGHT, 0, 0)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Special)
-	spawned, hit := false, false
-	projectile_frame_ok := false
-	for _ in 0 ..< 180 {
-		ssf3_test_step(sv, 0, 0, 0, 0)
-		if s.projectiles[0].active {
-			spawned = true
-			if !projectile_frame_ok {
-				fp := ssf3_frame_of(sv)
-				testing.expect_value(t, fp.projectiles[0].active, true)
-				testing.expect_value(t, fp.projectiles[0].owner, u8(0))
-				testing.expect_value(t, fp.projectiles[0].kind, u8(net.SSF3_Fighter.Ryu))
-				testing.expect_value(t, fp.projectiles[0].y, f32(SSF3_PROJECTILE_Y))
-				projectile_frame_ok = true
-			}
-		}
-		if s.fighters[1].health < 100 {
-			hit = true
-			break
-		}
-	}
-	testing.expect(t, spawned, "Hadouken spawns a projectile")
-	testing.expect(t, projectile_frame_ok, "the frame carries the projectile")
-	testing.expect(t, hit, "Hadouken hits")
-	testing.expect_value(t, s.fighters[1].health, i32(91)) // 100 - 9 (Hadouken 11 x 0.8)
-	testing.expect_value(t, s.projectiles[0].active, false)
-
-	// Ken: Forward, Down + Heavy -> Shoryuken (14) in close range.
-	ssf3_test_match(sv, .Ken, .Ryu)
-	ssf3_test_ready_pair(s)
-	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
-	ssf3_test_step(sv, net.SSF3_INPUT_DOWN, net.SSF3_INPUT_HEAVY, 0, 0)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Special)
-	for _ in 0 ..< 20 {
-		if s.fighters[1].health < 100 do break
-		ssf3_test_step(sv, 0, 0, 0, 0)
-	}
-	testing.expect_value(t, s.fighters[1].health, i32(86)) // 100 - 14
-
-	// Blanka: Down, Down + Light -> Electric Thunder (10) in close range.
-	ssf3_test_match(sv, .Blanka, .Ryu)
-	ssf3_test_ready_pair(s)
-	ssf3_test_step(sv, net.SSF3_INPUT_DOWN, 0, 0, 0)
-	ssf3_test_step(sv, net.SSF3_INPUT_DOWN, net.SSF3_INPUT_LIGHT, 0, 0)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Special)
-	for _ in 0 ..< 20 {
-		if s.fighters[1].health < 100 do break
-		ssf3_test_step(sv, 0, 0, 0, 0)
-	}
-	testing.expect_value(t, s.fighters[1].health, i32(90)) // 100 - 10
-
-	// Dhalsim: Back, Down + Heavy -> Yoga Fire projectile (12 base, 10 after the throw ratio); he has the longest reach.
-	ssf3_test_match(sv, .Dhalsim, .Ryu)
-	ssf3_test_step(sv, net.SSF3_INPUT_LEFT, 0, 0, 0) // back (facing right)
-	ssf3_test_step(sv, net.SSF3_INPUT_DOWN, net.SSF3_INPUT_HEAVY, 0, 0)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Special)
-	spawned = false
-	hit = false
-	for _ in 0 ..< 180 {
-		ssf3_test_step(sv, 0, 0, 0, 0)
-		for i in 0 ..< SSF3_PROJECTILES_MAX {
-			if s.projectiles[i].active do spawned = true
-		}
-		if s.fighters[1].health < 100 {
-			hit = true
-			break
-		}
-	}
-	testing.expect(t, spawned, "Yoga Fire spawns a projectile")
-	testing.expect(t, hit, "Yoga Fire reaches across the stage")
-	testing.expect_value(t, s.fighters[1].health, i32(90)) // 100 - 10 (Yoga Fire 12 x 0.8)
-	testing.expect(t, ssf3_reach(.Dhalsim) > ssf3_reach(.Ryu), "Dhalsim has longer normal reach")
-
-	// The special inputs are forgiving in real play: Ken works with the directions in
-	// the other order and from the right-hand fighter (facing left), and Blanka's two
-	// Down inputs count when both are pressed with Light on the same tick.
-	ssf3_test_match(sv, .Ken, .Ryu)
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 1500.0
-	ssf3_test_step(sv, net.SSF3_INPUT_DOWN, 0, 0, 0)
-	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
-	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, net.SSF3_INPUT_HEAVY, 0, 0)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Special)
-
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	ssf3_test_step(sv, 0, 0, net.SSF3_INPUT_LEFT, 0) // P2's Forward is left
-	ssf3_test_step(sv, 0, 0, net.SSF3_INPUT_LEFT | net.SSF3_INPUT_DOWN, net.SSF3_INPUT_HEAVY)
-	testing.expect_value(t, s.fighters[1].attack, net.SSF3_Attack.Special)
-
-	ssf3_test_match(sv, .Blanka, .Ryu)
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 1500.0
-	ssf3_test_step(sv, net.SSF3_INPUT_DOWN, net.SSF3_INPUT_LIGHT, 0, 0)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Special)
-
-	// Projectiles leave from the gostek's hand height: standing at the chest, and higher
-	// while airborne (the same hand height above the fighter's current y).
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 1500.0
-	ssf3_test_step(sv, net.SSF3_INPUT_DOWN, 0, 0, 0)
-	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, net.SSF3_INPUT_LIGHT, 0, 0)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Special)
-	y_stand := f32(0)
-	for _ in 0 ..< 30 {
-		ssf3_test_step(sv, 0, 0, 0, 0)
-		for i in 0 ..< SSF3_PROJECTILES_MAX {
-			if s.projectiles[i].active do y_stand = s.projectiles[i].y
-		}
-		if y_stand != 0 do break
-	}
-	testing.expect(t, y_stand > 140.0 && y_stand < 190.0, "standing projectile leaves at hand height")
-
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 1500.0
-	for _ in 0 ..< 15 do ssf3_test_step(sv, net.SSF3_INPUT_UP, 0, 0, 0)
-	testing.expect(t, !s.fighters[0].grounded, "airborne before the air special")
-	ssf3_test_step(sv, net.SSF3_INPUT_DOWN | net.SSF3_INPUT_RIGHT, net.SSF3_INPUT_LIGHT, 0, 0)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Special)
-	y_air := f32(0)
-	for _ in 0 ..< 30 {
-		ssf3_test_step(sv, 0, 0, 0, 0)
-		for i in 0 ..< SSF3_PROJECTILES_MAX {
-			if s.projectiles[i].active do y_air = s.projectiles[i].y
-		}
-		if y_air != 0 do break
-	}
-	testing.expect(t, y_air > y_stand + 30.0, "an airborne projectile leaves from the airborne hand")
-}
-
-// Rounds, match end and the tie-breaks: best of three, the 3/2/4-second pauses, the
-// total-health tie-break after three rounds, and a drawn match returning the challenger
-// to the queue with no result.
-@(test)
-ssf3_sim_rounds_tiebreak_draw :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	s := &sv.gather.ssf3
-
-	// Decisive 2-0 match: two KO rounds with the champion winning; Match_End holds the
-	// result with the champion staying and the loser out, then Waiting clears it.
-	ssf3_test_match(sv, .Ryu, .Ken)
-	s.fighters[1].health = 0
-	ssf3_tick(sv)
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Round_End)
-	testing.expect_value(t, s.champion_rounds, u8(1))
-	testing.expect_value(t, s.challenger_rounds, u8(0))
-	testing.expect_value(t, s.fighters[1].state, net.SSF3_Fighter_State.KO)
-	f := ssf3_frame_of(sv)
-	testing.expect_value(t, f.phase, net.SSF3_Phase.Round_End)
-	testing.expect_value(t, f.timer_ticks, u16(SSF3_ROUND_END_TICKS))
-	// Round_End pause -> next Countdown -> Fighting.
-	s.timer = 1
-	ssf3_tick(sv)
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Countdown)
-	testing.expect_value(t, s.round, 2)
-	testing.expect_value(t, s.champion_rounds, u8(1))
-	s.timer = 1
-	ssf3_tick(sv)
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Fighting)
-	s.fighters[1].health = 0
-	ssf3_tick(sv)
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Round_End)
-	testing.expect_value(t, s.champion_rounds, u8(2))
-	s.timer = 1
-	ssf3_tick(sv)
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Match_End)
-	testing.expect_value(t, s.winner_slot, u8(0))
-	testing.expect_value(t, utils.short_string_text(&s.winner_name), "P1")
-	testing.expect_value(t, s.winner_fighter, net.SSF3_Fighter.Ryu)
-	testing.expect_value(t, utils.short_string_text(&s.loser_name), "P2")
-	testing.expect_value(t, s.loser_fighter, net.SSF3_Fighter.Ken)
-	testing.expect_value(t, s.champion.slot, u8(0))
-	testing.expect_value(t, s.challenger.slot, u8(SSF3_NO_SLOT))
-	testing.expect_value(t, s.champion_rounds, u8(2))
-	testing.expect_value(t, s.challenger_rounds, u8(0))
-	testing.expect_value(t, s.winner_mmr, u32(0)) // no accounts -> no rating, result kept
-	testing.expect_value(t, s.timer, u16(SSF3_MATCH_END_TICKS))
-	st := ssf3_state_of(sv)
-	testing.expect_value(t, st.phase, net.SSF3_Phase.Match_End)
-	testing.expect_value(t, st.winner_slot, u8(0))
-	testing.expect_value(t, st.winner_fighter, net.SSF3_Fighter.Ryu)
-	// Match_End pause -> Waiting alone, result cleared.
-	s.timer = 1
-	ssf3_tick(sv)
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Waiting)
-	testing.expect_value(t, s.winner_slot, u8(SSF3_NO_SLOT))
-	testing.expect_value(t, s.winner_name.length, u8(0))
-	testing.expect_value(t, s.champion.slot, u8(0))
-	testing.expect_value(t, s.challenger.slot, u8(SSF3_NO_SLOT))
-	testing.expect_value(t, s.champion_rounds, u8(0))
-	testing.expect_value(t, s.round, 1)
-
-	// Tie-break after three rounds: champion takes round 1 on health (100 vs 80),
-	// challenger takes round 2 (100 vs 50), round 3 is a drawn timeout (100 vs 100).
-	// Round wins are 1-1, total health is 250 vs 280, so the challenger wins the match.
-	ssf3_test_match(sv, .Ryu, .Ken)
-	s.fighters[0].health = 100
-	s.fighters[1].health = 80
-	s.timer = 1
-	ssf3_tick(sv)
-	testing.expect_value(t, s.champion_rounds, u8(1))
-	testing.expect_value(t, s.total_health[0], i32(100))
-	testing.expect_value(t, s.total_health[1], i32(80))
-	s.timer = 1
-	ssf3_tick(sv) // Round_End -> round 2 Countdown
-	s.timer = 1
-	ssf3_tick(sv) // Countdown -> Fighting
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Fighting)
-	s.fighters[0].health = 50
-	s.fighters[1].health = 100
-	s.timer = 1
-	ssf3_tick(sv)
-	testing.expect_value(t, s.challenger_rounds, u8(1))
-	testing.expect_value(t, s.total_health[0], i32(150))
-	testing.expect_value(t, s.total_health[1], i32(180))
-	s.timer = 1
-	ssf3_tick(sv) // Round_End -> round 3 Countdown
-	s.timer = 1
-	ssf3_tick(sv) // Countdown -> Fighting
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Fighting)
-	s.fighters[0].health = 100
-	s.fighters[1].health = 100
-	s.timer = 1
-	ssf3_tick(sv)
-	testing.expect_value(t, s.total_health[0], i32(250))
-	testing.expect_value(t, s.total_health[1], i32(280))
-	s.timer = 1
-	ssf3_tick(sv) // Round_End -> Match_End decided on total health
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Match_End)
-	testing.expect_value(t, s.winner_slot, u8(1)) // the challenger, on total health
-	testing.expect_value(t, s.champion.slot, u8(1))
-	testing.expect_value(t, s.challenger.slot, u8(SSF3_NO_SLOT))
-	testing.expect_value(t, utils.short_string_text(&s.winner_name), "P2")
-	testing.expect_value(t, utils.short_string_text(&s.loser_name), "P1")
-	testing.expect_value(t, s.winner_fighter, net.SSF3_Fighter.Ken)
-	testing.expect_value(t, s.loser_fighter, net.SSF3_Fighter.Ryu)
-
-	// Drawn match: three equal-health timeouts, no winner, no rating, champion stays and
-	// the challenger goes to the back of the queue (queue was empty, so a rematch next).
-	ssf3_test_match(sv, .Ryu, .Ken)
-	for round in 1 ..= 3 {
-		s.timer = 1
-		ssf3_tick(sv) // timeout with equal health: drawn round
-		testing.expect_value(t, s.phase, net.SSF3_Phase.Round_End)
-		testing.expect_value(t, s.champion_rounds, u8(0))
-		testing.expect_value(t, s.challenger_rounds, u8(0))
-		testing.expect_value(t, s.total_health[0], i32(100 * round))
-		testing.expect_value(t, s.total_health[1], i32(100 * round))
-		s.timer = 1
-		ssf3_tick(sv) // Round_End -> next Countdown or Match_End
-		if round < 3 {
-			testing.expect_value(t, s.phase, net.SSF3_Phase.Countdown)
-			s.timer = 1
-			ssf3_tick(sv) // Countdown -> Fighting
-			testing.expect_value(t, s.phase, net.SSF3_Phase.Fighting)
-		}
-	}
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Match_End)
-	testing.expect_value(t, s.winner_slot, u8(SSF3_NO_SLOT))
-	testing.expect_value(t, s.winner_name.length, u8(0))
-	testing.expect_value(t, s.champion.slot, u8(0)) // champion stays
-	testing.expect_value(t, s.challenger.slot, u8(SSF3_NO_SLOT))
-	testing.expect_value(t, s.queue_count, 1) // the drawn challenger is back in the queue
-	testing.expect_value(t, s.queue[0].slot, u8(1))
-	testing.expect_value(t, s.winner_mmr, u32(0))
-	s.timer = 1
-	ssf3_tick(sv) // Match_End -> next match from the queue
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Countdown)
-	testing.expect_value(t, s.champion.slot, u8(0))
-	testing.expect_value(t, s.challenger.slot, u8(1))
-	testing.expect_value(t, s.queue_count, 0)
-	testing.expect_value(t, s.winner_slot, u8(SSF3_NO_SLOT))
-}
-
-// Forfeits over the direct path: either fighter leaving disconnected during an undecided
-// match gives the opponent the result; a champion leaving alone empties SSF3.
-@(test)
-ssf3_sim_forfeit_and_empty :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	s := &sv.gather.ssf3
-
-	// Champion disconnects during Fighting: challenger wins by forfeit.
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_player_left(sv, 0)
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Match_End)
-	testing.expect_value(t, s.winner_slot, u8(1))
-	testing.expect_value(t, utils.short_string_text(&s.winner_name), "P2")
-	testing.expect_value(t, utils.short_string_text(&s.loser_name), "P1")
-	testing.expect_value(t, s.champion.slot, u8(1))
-	testing.expect_value(t, s.challenger.slot, u8(SSF3_NO_SLOT))
-	testing.expect_value(t, s.champion_rounds, u8(0))
-	testing.expect_value(t, s.challenger_rounds, u8(0))
-	testing.expect_value(t, s.winner_mmr, u32(0)) // no accounts: result kept, no rating
-	f := ssf3_frame_of(sv)
-	testing.expect_value(t, f.phase, net.SSF3_Phase.Match_End)
-	testing.expect_value(t, f.fighters[0].slot, u8(0)) // the frame still shows both fighters
-	testing.expect_value(t, f.fighters[1].slot, u8(1))
-	// Match_End -> Waiting with only the winner; then the winner leaves -> inactive.
-	s.timer = 1
-	ssf3_tick(sv)
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Waiting)
-	testing.expect_value(t, s.champion.slot, u8(1))
-	testing.expect_value(t, s.winner_slot, u8(SSF3_NO_SLOT))
-	ssf3_player_left(sv, 1)
-	testing.expect(t, !s.active, "the last fighter leaving empties SSF3")
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Inactive)
-	testing.expect_value(t, s.champion.slot, u8(SSF3_NO_SLOT))
-
-	// Challenger disconnects during the Countdown: the champion wins by forfeit.
-	s^ = {}
-	s.active = true
-	s.phase = .Waiting
-	s.round = 1
-	s.champion = net.SSF3_Player{slot = 0, fighter = .Ryu, name = sv.players[0].name, primary_power = .Hadouken, secondary_power = .Shoryuken}
-	s.challenger = net.SSF3_Player{slot = 1, fighter = .Ken, name = sv.players[1].name, primary_power = .Shoryuken, secondary_power = .Hadouken}
-	ssf3_clear_result(s)
-	ssf3_begin_match(sv)
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Countdown)
-	ssf3_player_left(sv, 1)
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Match_End)
-	testing.expect_value(t, s.winner_slot, u8(0))
-	testing.expect_value(t, s.champion.slot, u8(0))
-	testing.expect_value(t, s.challenger.slot, u8(SSF3_NO_SLOT))
-	testing.expect_value(t, utils.short_string_text(&s.winner_name), "P1")
-	testing.expect_value(t, utils.short_string_text(&s.loser_name), "P2")
-}
-
-// The challenger queue holds at most eight; the ninth challenger is turned away.
-@(test)
-ssf3_sim_queue_cap :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	for i in 2 ..< 11 {
-		sv.players[i].joined = true
-		utils.short_string_set(&sv.players[i].name, "Q")
-	}
-	ssf3_test_match(sv, .Ryu, .Ken)
-	s := &sv.gather.ssf3
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Fighting)
-	for i in 2 ..< 10 {
-		ssf3_join(sv, game.Soldier_Id(i), ssf3_primary_power_of(.Ryu), ssf3_secondary_power_of(.Ryu))
-	}
-	testing.expect_value(t, s.queue_count, SSF3_QUEUE_MAX)
-	testing.expect_value(t, s.queue[0].slot, u8(2))
-	testing.expect_value(t, s.queue[7].slot, u8(9))
-	ssf3_join(sv, game.Soldier_Id(10), ssf3_primary_power_of(.Ken), ssf3_secondary_power_of(.Ken)) // the ninth challenger
-	testing.expect_value(t, s.queue_count, SSF3_QUEUE_MAX)
-	testing.expect_value(t, s.queue[7].slot, u8(9))
-	testing.expect(t, !ssf3_is_participant(s, 10), "the ninth challenger is not in SSF3")
-}
-
-// Soldat ground and air movement on the core simulation: run acceleration, stopping,
-// hold-W full jump, early-release short hop, air control and solid stage walls.
-@(test)
-ssf3_sim_momentum_jump_bounds :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	s := &sv.gather.ssf3
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 1500.0
-
-	// Run: acceleration builds, the fighter moves, state is Walk.
-	before := s.fighters[0].x
-	peak_vx := f32(0)
-	for _ in 0 ..< 30 {
-		ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
-		peak_vx = max(peak_vx, s.fighters[0].vx)
-	}
-	testing.expect(t, s.fighters[0].x > before + 30.0, "running moves the fighter")
-	testing.expect(t, peak_vx > 1.5, "run speed builds up")
-	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Walk)
-	// Releasing the key stops on the ground.
-	for _ in 0 ..< 5 do ssf3_test_step(sv, 0, 0, 0, 0)
-	testing.expect(t, abs(s.fighters[0].vx) < 0.01, "ground friction stops the run")
-	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Idle)
-
-	// Full jump: holding W through the wind-up launches, gravity brings it back down.
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 1500.0
-	full_peak := f32(0)
-	for _ in 0 ..< 15 {
-		ssf3_test_step(sv, net.SSF3_INPUT_UP, 0, 0, 0)
-		full_peak = max(full_peak, s.fighters[0].y)
-	}
-	testing.expect(t, !s.fighters[0].grounded && s.fighters[0].y > 0.0, "the jump leaves the ground")
-	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Jump)
-	for _ in 0 ..< 220 {
-		ssf3_test_step(sv, 0, 0, 0, 0)
-		full_peak = max(full_peak, s.fighters[0].y)
-		if s.fighters[0].grounded && s.fighters[0].state == .Idle && s.fighters[0].y <= 0.01 do break
-	}
-	testing.expect(t, s.fighters[0].grounded, "the full jump lands")
-	testing.expect(t, full_peak > 60.0, "holding W gives Soldat's full jump")
-
-	// Short hop: releasing W right after the launch cuts the rise.
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 1500.0
-	short_peak := f32(0)
-	for k in 0 ..< 220 {
-		ssf3_test_step(sv, net.SSF3_INPUT_UP if k < 11 else 0, 0, 0, 0)
-		short_peak = max(short_peak, s.fighters[0].y)
-	}
-	testing.expect(t, short_peak > 0.0 && short_peak < full_peak * 0.5, "releasing W early gives a short hop")
-
-	// Air control: holding a direction in the air builds horizontal speed.
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 1500.0
-	for _ in 0 ..< 15 do ssf3_test_step(sv, net.SSF3_INPUT_UP, 0, 0, 0)
-	air_x := s.fighters[0].x
-	air_vx := s.fighters[0].vx
-	for _ in 0 ..< 25 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
-	testing.expect(t, s.fighters[0].vx > air_vx + 0.2, "air control speeds the fighter toward the held direction")
-	testing.expect(t, s.fighters[0].x > air_x + 5.0, "air drift moves the fighter")
-
-	// Solid core-map walls stop the soldier inside the 0..2000 stage.
-	ssf3_test_ready_pair(s)
-	s.fighters[0].x = 10.0
-	s.fighters[1].x = 1500.0
-	for _ in 0 ..< 50 do ssf3_test_step(sv, net.SSF3_INPUT_LEFT, 0, 0, 0)
-	testing.expect(t, s.fighters[0].x < 10.0 && s.fighters[0].x >= 0.0, "the left wall stops the fighter")
-	testing.expect(t, abs(s.fighters[0].vx) < 0.2, "the wall kills leftward momentum")
-	ssf3_test_ready_pair(s)
-	s.fighters[0].x = 1990.0
-	s.fighters[1].x = 1500.0
-	for _ in 0 ..< 50 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
-	testing.expect(t, s.fighters[0].x > 1990.0 && s.fighters[0].x <= 2000.0, "the right wall stops the fighter")
-	testing.expect(t, abs(s.fighters[0].vx) < 0.2, "the wall kills rightward momentum")
-}
-
-// Soldat's crouch-run roll: standing still with S stays a crouch; moving with S + a
-// direction rolls; attacks/block/secondary are ignored during it; a hit still cancels it.
-@(test)
-ssf3_sim_roll :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	s := &sv.gather.ssf3
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 1500.0
-
-	// Standing still with S: crouch, never a roll.
-	for _ in 0 ..< 10 do ssf3_test_step(sv, net.SSF3_INPUT_DOWN, 0, 0, 0)
-	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Crouch)
-	testing.expect_value(t, s.fighters[0].x, f32(400.0))
-	ssf3_test_step(sv, 0, 0, 0, 0)
-
-	// Running and pressing S + direction starts Soldat's roll: it travels right.
-	for _ in 0 ..< 30 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
-	x_before := s.fighters[0].x
-	roll_ticks := 0
+	// Jumping, then the glide roll in the air: Crouch + Right + Jet, normal low glide
+	// speed, Roll_Back? Facing right and rolling right is Roll. No flame, no backflip burst.
+	y0 := s.fighters[0].y
+	jumped := false
 	for _ in 0 ..< 40 {
-		ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN, 0, 0, 0)
-		if s.fighters[0].state == .Roll do roll_ticks += 1
+		ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_UP, 0, 0, 0)
+		if !s.fighters[0].grounded && s.fighters[0].y < y0 - 4.0 {
+			jumped = true
+			break
+		}
+	}
+	testing.expect(t, jumped, "P1 jumps on the fight map")
+	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN, 0, 0, 0, net.SSF3_INPUT_JET)
+	core0 := &arena.world.soldiers[0]
+	testing.expect(t, game.glide_roll_active(core0), "airborne Crouch + direction + Jet starts the glide roll")
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Roll)
+	testing.expect(t, s.fighters[0].legs == u8(res.Animation_Id.Roll) || s.fighters[0].legs == u8(res.Animation_Id.Roll_Back) || s.fighters[0].body_anim == u8(res.Animation_Id.Roll_Back),
+		"the glide roll plays a roll animation")
+	testing.expectf(t, abs(s.fighters[0].vx) <= game.GLIDE_ROLL_SPEED + 0.5, "the glide cuts momentum to the low glide speed, got %v", s.fighters[0].vx)
+	testing.expect(t, !s.fighters[0].jetting, "the glide roll has no jet flame")
+	for _ in 0 ..< 4 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN, 0, 0, 0, net.SSF3_INPUT_JET)
+	testing.expectf(t, abs(s.fighters[0].vx) <= game.GLIDE_ROLL_SPEED + 0.5, "holding the glide keeps the low speed, got %v", s.fighters[0].vx)
+
+	// No powers, specials or projectiles remain: attack/power bits do nothing.
+	ssf3_test_match(sv)
+	s = &sv.gather.ssf3
+	for k in 0 ..< 12 {
+		ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN, net.SSF3_INPUT_LIGHT | net.SSF3_INPUT_HEAVY | net.SSF3_INPUT_BLOCK | net.SSF3_INPUT_SECONDARY, 0, 0, net.SSF3_INPUT_JET | net.SSF3_INPUT_KICK | net.SSF3_INPUT_PRONE)
 		testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.None)
-		testing.expect(t, !s.fighters[0].blocking && s.fighters[0].secondary_cd == 0, "no block or power in a roll")
+		testing.expect_value(t, s.fighters[0].health, i32(100))
+		testing.expect_value(t, s.fighters[1].health, i32(100))
+		for &p in s.projectiles do testing.expect(t, !p.active, "no projectiles with powers removed")
+		_ = k
 	}
-	testing.expect(t, roll_ticks > 10, "the roll plays through Soldat's roll animation")
-	testing.expect(t, s.fighters[0].x > x_before + 30.0, "the roll covers ground")
-
-	// Powers and punches combine with a roll: the attack starts, the roll keeps moving
-	// underneath it, and the state is Attack while the attack plays.
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 1500.0
-	for _ in 0 ..< 25 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
-	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN, 0, 0, 0)
-	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Roll)
-	roll_x := s.fighters[0].x
-	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN, net.SSF3_INPUT_SECONDARY, 0, 0)
-	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Attack)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Secondary)
-	testing.expect_value(t, s.fighters[0].secondary_cd, SSF3_SECONDARY_COOLDOWN)
-	testing.expect_value(t, s.fighters[0].legs, u8(res.Animation_Id.Roll))
-	for _ in 0 ..< 5 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN, 0, 0, 0)
-	testing.expect(t, s.fighters[0].x > roll_x + 5.0, "the roll keeps moving during the attack")
-
-	// A roll is not invulnerable: the opponent's low foot kick hits and cancels it.
-	ssf3_test_ready_pair(s)
-	s.fighters[0].x = 450.0
-	s.fighters[1].x = 510.0
-	for _ in 0 ..< 8 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
-	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN, 0, 0, 0)
-	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Roll)
-	for _ in 0 ..< 30 {
-		if s.fighters[0].health < 100 do break
-		ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN, 0, 0, 0, 0, net.SSF3_INPUT_KICK)
-	}
-	testing.expect(t, s.fighters[0].health < 100, "the low kick hits the rolling fighter")
-	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Hit)
-}
-
-// Punches (light/heavy) and powers combine with movement: running, rolling and airborne
-// attacks start without cancelling the core movement, and the fighter keeps moving.
-@(test)
-ssf3_sim_attack_movement_combo :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	s := &sv.gather.ssf3
-
-	// Running + Heavy: speed keeps going while the attack plays.
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 1500.0
-	for _ in 0 ..< 20 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
-	x_before := s.fighters[0].x
-	vx_before := abs(s.fighters[0].vx)
-	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, net.SSF3_INPUT_HEAVY, 0, 0)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Heavy)
-	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Attack)
-	testing.expect(t, abs(s.fighters[0].vx) > vx_before * 0.8, "running momentum is not cancelled by an attack")
-	for _ in 0 ..< 5 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
-	testing.expect(t, s.fighters[0].x > x_before + 5.0, "the fighter keeps running during the attack")
-	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Attack)
-
-	// Airborne + Light: the attack starts in the air and air movement continues.
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 1500.0
-	for _ in 0 ..< 15 do ssf3_test_step(sv, net.SSF3_INPUT_UP, 0, 0, 0)
-	testing.expect(t, !s.fighters[0].grounded, "P1 is airborne")
-	x_air := s.fighters[0].x
-	ssf3_test_step(sv, 0, net.SSF3_INPUT_LIGHT, 0, 0)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Light)
-	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Attack)
-	testing.expect(t, !s.fighters[0].grounded, "the airborne attack keeps the fighter airborne")
-	for _ in 0 ..< 8 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
-	testing.expect(t, s.fighters[0].vx > 0.2 && s.fighters[0].x > x_air + 0.5, "air control continues during an airborne attack")
-	testing.expect(t, s.fighters[0].state == .Attack && !s.fighters[0].grounded, "the air attack still plays")
-
-	// Roll + Light (Ken): the roll animation and travel continue under the punch.
-	ssf3_test_match(sv, .Ken, .Ryu)
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 1500.0
-	for _ in 0 ..< 25 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
-	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN, 0, 0, 0)
-	x_roll := s.fighters[0].x
-	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN, net.SSF3_INPUT_LIGHT, 0, 0)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Light)
-	testing.expect_value(t, s.fighters[0].legs, u8(res.Animation_Id.Roll))
-	for _ in 0 ..< 4 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN, 0, 0, 0)
-	testing.expect(t, s.fighters[0].x > x_roll + 5.0, "the roll keeps travelling during the light punch")
-
-	// Roll + Heavy (Ryu).
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 1500.0
-	for _ in 0 ..< 25 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
-	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN, 0, 0, 0)
-	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN, net.SSF3_INPUT_HEAVY, 0, 0)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Heavy)
-	testing.expect_value(t, s.fighters[0].legs, u8(res.Animation_Id.Roll))
-
-	// Roll + Secondary (Ryu): the power starts and the roll still moves.
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 1500.0
-	for _ in 0 ..< 25 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
-	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN, 0, 0, 0)
-	roll_x := s.fighters[0].x
-	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN, net.SSF3_INPUT_SECONDARY, 0, 0)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Secondary)
-	for _ in 0 ..< 4 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN, 0, 0, 0)
-	testing.expect(t, s.fighters[0].x > roll_x + 5.0, "the roll keeps travelling during the power")
-}
-
-// Final SSF3 tuning: 2x horizontal motion, 6x gravity, 4x side-jump lift. The jet has no
-// fuel, so it cannot fly; the normal Soldat jet/backflip move (jet against a side jump)
-// keeps its core animation and gets its horizontal speed burst.
-@(test)
-ssf3_sim_cannonball :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	s := &sv.gather.ssf3
-
-	// Ground jet: no fuel, no flight, no flames.
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 1500.0
-	f := &s.fighters[0]
-	testing.expect_value(t, f.fuel, u8(0))
-	lit := false
-	for _ in 0 ..< 60 {
-		ssf3_test_step(sv, 0, 0, 0, 0, net.SSF3_INPUT_JET)
-		if f.jetting do lit = true
-	}
-	testing.expect(t, f.grounded && f.y <= 0.01, "holding jet on the ground cannot fly")
-	testing.expect(t, !lit && f.fuel == 0, "there is no fuel to thrust or flame")
 	frame := ssf3_frame_of(sv)
-	testing.expect_value(t, frame.fighters[0].jetting, false)
-	testing.expect_value(t, frame.fighters[0].fuel, u8(0))
-	testing.expect(t, frame.fighters[0].legs <= u8(res.Animation_Id.Yeah), "the frame carries a real Soldat legs animation")
-
-	// Normal running top speed with the final 2x horizontal motion forces.
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 1500.0
-	f = &s.fighters[0]
-	peak_run := f32(0)
-	for _ in 0 ..< 80 {
-		ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
-		peak_run = max(peak_run, f.vx)
-	}
-	testing.expect(t, peak_run > 5.0 && peak_run < 6.0, "normal running follows the tuned 2x motion")
-
-	// No invented air cannonball: a fresh jet press without Up just does nothing.
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 1500.0
-	f = &s.fighters[0]
-	for _ in 0 ..< 15 do ssf3_test_step(sv, net.SSF3_INPUT_UP, 0, 0, 0)
-	testing.expect(t, !f.grounded && f.y > 0.0, "airborne before the jet press")
-	x_before := f.x
-	for _ in 0 ..< 5 do ssf3_test_step(sv, 0, 0, 0, 0, net.SSF3_INPUT_JET)
-	testing.expect(t, f.state != .Cannon && !f.jetting, "no custom cannonball state or flame")
-	testing.expect(t, abs(f.vx) < 0.5 && f.x < x_before + 3.0, "no custom horizontal burst")
-
-	// The normal Soldat side-jump + jet backflip gets the tuned speed burst.
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 1500.0
-	f = &s.fighters[0]
-	for _ in 0 ..< 30 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_UP, 0, 0, 0)
-	testing.expect(t, !f.grounded, "airborne in the side jump")
-	testing.expect_value(t, f.legs, u8(res.Animation_Id.Jump_Side))
-	ssf3_test_step(sv, net.SSF3_INPUT_LEFT | net.SSF3_INPUT_UP, 0, 0, 0, net.SSF3_INPUT_JET)
-	testing.expect(t, f.legs == u8(res.Animation_Id.Roll_Back) || f.body_anim == u8(res.Animation_Id.Roll_Back),
-		"the jet press plays Soldat's Roll_Back backflip")
-	testing.expect(t, f.jetting, "the backflip flames")
-	testing.expect(t, f.vx < -peak_run * 2.7, "the normal backflip gets its speed boost")
-	testing.expect(t, f.state != .Cannon, "the backflip is the normal core move, not a custom state")
+	for &p in frame.projectiles do testing.expect(t, !p.active, "the frame carries no projectiles")
 }
 
-// Regression: Ryu's Down,Forward+Light and Blanka's Down,Down+Light must still come out
-// while running, where the fresh S starts a roll: a fresh light/heavy press matching the
-// primary special cancels the roll into the primary Special (normal attacks/secondary
-// remain ignored during a roll).
+// All four fight maps load, give the two fighters their stage starts and settle them on
+// their own polygons, with no things; repeated picks cover the four maps at random.
 @(test)
-ssf3_sim_special_cancels_roll :: proc(t: ^testing.T) {
+ssf3_four_maps_random_and_playable :: proc(t: ^testing.T) {
 	sv := ssf3_test_server()
 	defer ssf3_test_release(sv)
 	s := &sv.gather.ssf3
 
-	// Ryu: run right, S + Right (the Soldat roll), then Forward + Light cancels it.
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 600.0
-	for _ in 0 ..< 20 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
-	testing.expect(t, s.fighters[0].vx > 1.0, "Ryu is running")
-	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN, 0, 0, 0) // S while moving -> roll
-	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Roll)
-	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, net.SSF3_INPUT_LIGHT, 0, 0) // Forward + Light cancels the roll
-	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Attack)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Special)
-	for _ in 0 ..< 80 {
-		if s.fighters[1].health < 100 do break
-		ssf3_test_step(sv, 0, 0, 0, 0)
+	seen: [game.FIGHT_MAP_COUNT]bool
+	for _ in 0 ..< 64 {
+		ssf3_pick_map(sv)
+		name := utils.short_string_text(&s.map_name)
+		for info, i in game.FIGHT_MAPS do if info.name == name do seen[i] = true
+		testing.expect(t, utils.short_string_text(&s.map_name) != "", "a map is picked")
 	}
-	testing.expect_value(t, s.fighters[1].health, i32(91)) // Hadouken 9 (11 x 0.8)
+	found_count := 0
+	for on in seen {
+		if on do found_count += 1
+	}
+	testing.expectf(t, found_count == game.FIGHT_MAP_COUNT, "64 random picks cover all four maps, saw %d", found_count)
 
-	// Blanka: run right, S + Right into a roll, then Down, Down + Light cancels it.
-	ssf3_test_match(sv, .Blanka, .Ryu)
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 500.0
-	for _ in 0 ..< 14 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
-	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN, 0, 0, 0)
-	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Roll)
-	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN, 0, 0, 0)
-	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Roll)
-	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, net.SSF3_INPUT_LIGHT, 0, 0) // Light cancels the roll
-	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Attack)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Special)
-	for _ in 0 ..< 25 {
-		if s.fighters[1].health < 100 do break
-		ssf3_test_step(sv, 0, 0, 0, 0)
+	for info in game.FIGHT_MAPS {
+		ssf3_test_match_map(sv, info.name)
+		arena := &sv.ssf3_arena
+		testing.expect(t, arena.ready && utils.short_string_text(&arena.map_name) == info.name, "the chosen map loads")
+		testing.expect(t, len(arena.polymap.polygons) > 30, "real polygons")
+		things := 0
+		for &thing in arena.world.things do if thing.kind != .None do things += 1
+		testing.expect_value(t, things, 0)
+		for _ in 0 ..< 240 {
+			ssf3_test_step(sv, 0, 0, 0, 0)
+			if s.fighters[0].grounded && s.fighters[1].grounded do break
+		}
+		testing.expectf(t, s.fighters[0].grounded, "%s: the champion stands on the map", info.name)
+		testing.expectf(t, s.fighters[1].grounded, "%s: the challenger stands on the map", info.name)
+		testing.expectf(t, abs(s.fighters[0].x - info.spawns[0].x) < 80.0, "%s: the champion starts at its stage start", info.name)
+		testing.expectf(t, abs(s.fighters[1].x - info.spawns[1].x) < 80.0, "%s: the challenger starts at its stage start", info.name)
+		x0 := s.fighters[0].x
+		for _ in 0 ..< 20 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
+		testing.expectf(t, s.fighters[0].x > x0 + 4.0, "%s: the champion can move right", info.name)
 	}
-	testing.expect_value(t, s.fighters[1].health, i32(90)) // Electric Thunder 10
 }
 
-// Mouse aim: exactly one AIM_LEFT/AIM_RIGHT bit in Msg_SSF3_Input.dir overrides the
-// automatic facing that way; neither bit (or both) keeps facing the opponent. The aim bits
-// are ignored by movement and by the direction-symbol/special history.
+// The Bloody_Deadly floor kills instantly, like Soldat; each death takes one of the
+// three stocks, and after the third the other fighter takes the round.
 @(test)
-ssf3_sim_aim_facing :: proc(t: ^testing.T) {
+ssf3_deadly_floor_stock_losses :: proc(t: ^testing.T) {
 	sv := ssf3_test_server()
 	defer ssf3_test_release(sv)
+	ssf3_test_match_map(sv, "SMB_DreamLand")
 	s := &sv.gather.ssf3
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	s.fighters[0].x = 400.0
-	s.fighters[1].x = 450.0
-
-	// Normally P1 (left of P2) faces right.
-	ssf3_test_step(sv, 0, 0, 0, 0)
-	testing.expect(t, !s.fighters[0].facing_left, "P1 auto-faces the opponent on the right")
-	testing.expect(t, s.fighters[1].facing_left, "P2 auto-faces the opponent on the left")
-
-	// AIM_LEFT overrides the facing, without moving.
-	ssf3_test_step(sv, net.SSF3_INPUT_AIM_LEFT, 0, 0, 0)
-	testing.expect(t, s.fighters[0].facing_left, "AIM_LEFT turns P1 away from the opponent")
-	testing.expect_value(t, s.fighters[0].x, f32(400.0))
-	// AIM_RIGHT on P2 (right of P1) turns P2 away too.
-	ssf3_test_step(sv, net.SSF3_INPUT_AIM_LEFT, 0, net.SSF3_INPUT_AIM_RIGHT, 0)
-	testing.expect(t, s.fighters[0].facing_left && !s.fighters[1].facing_left, "both aim overrides hold")
-
-	// Movement bits still work alongside an aim bit: RIGHT + AIM_LEFT moves right while
-	// facing left. (Movement ignores the aim bits; the core integrates the force next tick.)
-	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_AIM_LEFT, 0, 0, 0)
-	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_AIM_LEFT, 0, 0, 0)
-	testing.expect(t, s.fighters[0].facing_left, "the aim override stays while moving")
-	testing.expect(t, s.fighters[0].x > 400.0, "movement still follows the low direction bits")
-
-	// Neither aim bit falls back to auto-facing.
-	ssf3_test_step(sv, 0, 0, 0, 0)
-	testing.expect(t, !s.fighters[0].facing_left, "no aim bit falls back to facing the opponent")
-	testing.expect(t, s.fighters[1].facing_left, "P2 falls back too")
-
-	// Both aim bits at once are ambiguous and fall back to auto-facing.
-	ssf3_test_step(sv, net.SSF3_INPUT_AIM_LEFT | net.SSF3_INPUT_AIM_RIGHT, 0, 0, 0)
-	testing.expect(t, !s.fighters[0].facing_left, "both aim bits fall back to auto-facing")
-
-	// With P1 on the right of P2, auto-facing is left; AIM_RIGHT overrides it to right.
-	s.fighters[0].x = 500.0
-	s.fighters[1].x = 400.0
-	ssf3_test_step(sv, 0, 0, 0, 0)
-	testing.expect(t, s.fighters[0].facing_left, "auto-facing turns left after crossing over")
-	ssf3_test_step(sv, net.SSF3_INPUT_AIM_RIGHT, 0, 0, 0)
-	testing.expect(t, !s.fighters[0].facing_left, "AIM_RIGHT overrides the left auto-facing")
-	ssf3_test_step(sv, 0, 0, 0, 0)
-	testing.expect(t, s.fighters[0].facing_left, "releasing the aim falls back to auto-facing")
-
-	// The direction-symbol history ignores the aim bits: with facing right, RIGHT +
-	// AIM_LEFT is still Forward (not Back), and DOWN + AIM_RIGHT is still Down.
-	f := &s.fighters[0]
-	f.facing_left = false
-	testing.expect_value(t, ssf3_dir_symbol(f, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_AIM_LEFT), u8(SSF3_Dir.Forward))
-	testing.expect_value(t, ssf3_dir_symbol(f, net.SSF3_INPUT_DOWN | net.SSF3_INPUT_AIM_RIGHT), u8(SSF3_Dir.Down))
-	testing.expect_value(t, ssf3_dir_symbol(f, net.SSF3_INPUT_AIM_LEFT), u8(SSF3_Dir.Neutral))
-}
-
-// Solo practice: dummy opponent, no timer/round/match end/rating, continuous KO resets,
-// champion-only toggle, live fighter switching, real challenger ending practice and
-// champion leave/disconnect leaving SSF3 without a dummy forfeit.
-@(test)
-ssf3_sim_practice :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	sv.players[2].joined = true
-	utils.short_string_set(&sv.players[2].name, "P3")
-	s := &sv.gather.ssf3
-
-	// A non-champion cannot start practice from the waiting room.
-	ssf3_test_lobby(sv, 0, .Ryu)
-	ssf3_practice_action(sv, 1, ssf3_primary_power_of(.Ken), ssf3_secondary_power_of(.Ken))
-	testing.expect(t, !s.practice && s.phase == .Waiting && s.active, "a non-champion can't start practice")
-	testing.expect_value(t, s.champion.slot, u8(0))
-	testing.expect_value(t, s.challenger.slot, u8(SSF3_NO_SLOT))
-	testing.expect_value(t, s.challenger.name.length, u8(0))
-
-	// The waiting champion starts practice: dummy challenger, countdown, no rounds/result.
-	ssf3_practice_action(sv, 0, ssf3_primary_power_of(.Ryu), ssf3_secondary_power_of(.Ryu))
-	testing.expect(t, s.practice, "the waiting champion starts practice")
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Countdown)
-	testing.expect_value(t, s.champion.slot, u8(0))
-	testing.expect_value(t, s.champion.fighter, net.SSF3_Fighter.Ryu)
-	testing.expect_value(t, s.challenger.slot, u8(SSF3_NO_SLOT))
-	testing.expect_value(t, s.challenger.fighter, net.SSF3_Fighter.Ryu)
-	testing.expect_value(t, utils.short_string_text(&s.challenger.name), SSF3_DUMMY_NAME)
-	testing.expect_value(t, s.round, 1)
-	testing.expect_value(t, s.champion_rounds, u8(0))
-	testing.expect_value(t, s.challenger_rounds, u8(0))
-	testing.expect_value(t, s.winner_slot, u8(SSF3_NO_SLOT))
-	testing.expect_value(t, s.timer, u16(SSF3_COUNTDOWN_TICKS))
-	st := ssf3_state_of(sv)
-	testing.expect_value(t, st.practice, true)
-	testing.expect_value(t, st.phase, net.SSF3_Phase.Countdown)
-	testing.expect_value(t, st.challenger.slot, u8(SSF3_NO_SLOT))
-	testing.expect_value(t, utils.short_string_text(&st.challenger.name), SSF3_DUMMY_NAME)
-
-	// Non-champion cannot toggle/stop practice either.
-	ssf3_practice_action(sv, 1, ssf3_primary_power_of(.Ken), ssf3_secondary_power_of(.Ken))
-	testing.expect(t, s.practice && s.phase == .Countdown && s.champion.slot == 0, "a non-champion can't stop practice")
-
-	// Champion may switch fighter during the practice countdown; the live fighter follows.
-	ssf3_select_powers(sv, 0, .Shoryuken, .Hadouken)
-	testing.expect_value(t, s.champion.fighter, net.SSF3_Fighter.Ken)
-	testing.expect_value(t, s.fighters[0].character, net.SSF3_Fighter.Ken)
-	fr := ssf3_frame_of(sv)
-	testing.expect_value(t, fr.phase, net.SSF3_Phase.Countdown)
-	testing.expect_value(t, fr.fighters[0].slot, u8(0))
-	testing.expect_value(t, fr.fighters[0].character, net.SSF3_Fighter.Ken)
-	testing.expect_value(t, fr.fighters[1].slot, u8(SSF3_NO_SLOT))
-	testing.expect_value(t, fr.fighters[1].character, net.SSF3_Fighter.Ryu)
-	testing.expect_value(t, fr.fighters[1].state, net.SSF3_Fighter_State.Idle)
-
-	// Countdown -> Fighting; the practice clock stays full and the dummy stays idle.
-	s.timer = 1
-	ssf3_tick(sv)
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Fighting)
-	testing.expect(t, s.practice, "practice is still on in Fighting")
-	testing.expect_value(t, s.timer, u16(SSF3_ROUND_SECONDS * game.TICK_RATE))
-	for _ in 0 ..< 12 do ssf3_test_step(sv, 0, 0, 0, 0)
-	testing.expect_value(t, s.fighters[1].x, SSF3_START_X_1)
-	testing.expect_value(t, s.fighters[1].y, f32(0.0))
-	testing.expect_value(t, s.fighters[1].state, net.SSF3_Fighter_State.Idle)
-	testing.expect_value(t, s.fighters[1].attack, net.SSF3_Attack.None)
-	testing.expect_value(t, s.fighters[1].health, i32(100))
-	testing.expect_value(t, s.fighters[1].vx, f32(0.0))
-	testing.expect(t, s.fighters[1].facing_left, "the dummy auto-faces the champion")
-	testing.expect_value(t, s.timer, u16(SSF3_ROUND_SECONDS * game.TICK_RATE))
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Fighting)
-
-	// The champion's light hit reduces the dummy's health; no round result is recorded.
-	s.fighters[0].x = 1450.0
-	s.fighters[1].x = 1500.0
-	ssf3_test_step(sv, 0, net.SSF3_INPUT_LIGHT, 0, 0)
-	for _ in 0 ..< 12 {
-		if s.fighters[1].health < 100 do break
+	for _ in 0 ..< 120 {
 		ssf3_test_step(sv, 0, 0, 0, 0)
+		if s.fighters[0].grounded && s.fighters[1].grounded do break
 	}
-	testing.expect_value(t, s.fighters[1].health, i32(96)) // Ken light 4
-	testing.expect(t, s.fighters[1].state == .Hit || s.fighters[1].hitstun > 0, "the dummy reacts to the hit")
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Fighting)
-	testing.expect_value(t, s.practice, true)
-	testing.expect_value(t, s.champion_rounds, u8(0))
-	testing.expect_value(t, s.challenger_rounds, u8(0))
-	testing.expect_value(t, s.timer, u16(SSF3_ROUND_SECONDS * game.TICK_RATE))
-
-	// Switching fighter during practice updates the live character and cancels a running
-	// attack from the old fighter; the dummy keeps its health and position.
-	dummy_health := s.fighters[1].health
-	for _ in 0 ..< 20 {
-		if s.fighters[1].hitstun == 0 do break
-		ssf3_test_step(sv, 0, 0, 0, 0)
-	}
-	s.fighters[0].x = 1400.0
-	s.fighters[1].x = 1450.0
-	ssf3_test_step(sv, 0, net.SSF3_INPUT_LIGHT, 0, 0)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Light)
-	ssf3_select_powers(sv, 0, .Electric_Thunder, .Rolling_Attack)
-	testing.expect_value(t, s.champion.fighter, net.SSF3_Fighter.Blanka)
-	testing.expect_value(t, s.fighters[0].character, net.SSF3_Fighter.Blanka)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.None)
-	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Idle)
-	testing.expect_value(t, s.fighters[0].secondary_cd, 0)
-	testing.expect_value(t, s.fighters[1].health, dummy_health)
-	testing.expect_value(t, s.fighters[1].x, f32(1450.0))
-	testing.expect_value(t, s.fighters[1].character, net.SSF3_Fighter.Ryu)
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Fighting)
-	testing.expect_value(t, s.practice, true)
-
-	// A KO in practice resets both fighters immediately and keeps Fighting: health,
-	// positions, cooldowns and projectiles reset; no round win, timer back to full.
-	s.fighters[0].secondary_cd = 77
-	s.fighters[0].x = 1400.0
-	s.fighters[1].x = 1450.0
-	s.fighters[1].health = 1
-	ssf3_test_step(sv, 0, net.SSF3_INPUT_LIGHT, 0, 0) // Blanka light 4 -> KO at frame 4
-	for _ in 0 ..< 12 {
-		if s.fighters[1].health == SSF3_START_HEALTH do break
-		ssf3_test_step(sv, 0, 0, 0, 0)
-	}
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Fighting)
-	testing.expect_value(t, s.practice, true)
-	testing.expect_value(t, s.fighters[0].health, i32(100))
-	testing.expect_value(t, s.fighters[1].health, i32(100))
-	testing.expect_value(t, s.fighters[0].x, SSF3_START_X_0)
-	testing.expect_value(t, s.fighters[1].x, SSF3_START_X_1)
-	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Idle)
-	testing.expect_value(t, s.fighters[1].state, net.SSF3_Fighter_State.Idle)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.None)
-	testing.expect_value(t, s.fighters[0].secondary_cd, 0)
-	testing.expect_value(t, s.fighters[0].character, net.SSF3_Fighter.Blanka)
-	testing.expect_value(t, s.fighters[1].slot, u8(SSF3_NO_SLOT))
-	testing.expect_value(t, utils.short_string_text(&s.fighters[1].name), SSF3_DUMMY_NAME)
-	testing.expect_value(t, s.timer, u16(SSF3_ROUND_SECONDS * game.TICK_RATE))
-	testing.expect_value(t, s.champion_rounds, u8(0))
-	testing.expect_value(t, s.challenger_rounds, u8(0))
-	testing.expect_value(t, s.winner_slot, u8(SSF3_NO_SLOT))
-	testing.expect_value(t, s.round, 1)
-	testing.expect_value(t, s.active, true)
-
-	// The practice timer never runs out and practice never enters Round_End/Match_End.
-	for _ in 0 ..< 3700 do ssf3_test_step(sv, 0, 0, 0, 0)
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Fighting)
-	testing.expect_value(t, s.practice, true)
-	testing.expect_value(t, s.timer, u16(SSF3_ROUND_SECONDS * game.TICK_RATE))
-	testing.expect_value(t, ssf3_frame_of(sv).timer_ticks, u16(SSF3_ROUND_SECONDS * game.TICK_RATE))
-	testing.expect_value(t, s.champion_rounds, u8(0))
-	testing.expect_value(t, s.challenger_rounds, u8(0))
-
-	// .Practice again stops it: champion waits alone, dummy and rounds cleared.
-	ssf3_practice_action(sv, 0, ssf3_primary_power_of(.Ryu), ssf3_secondary_power_of(.Ryu))
-	testing.expect(t, !s.practice && s.phase == .Waiting, "the champion's second .Practice stops practice")
-	testing.expect_value(t, s.champion.slot, u8(0))
-	testing.expect_value(t, s.champion.fighter, net.SSF3_Fighter.Blanka)
-	testing.expect_value(t, s.challenger.slot, u8(SSF3_NO_SLOT))
-	testing.expect_value(t, s.challenger.name.length, u8(0))
-	testing.expect_value(t, s.champion_rounds, u8(0))
-	testing.expect_value(t, s.challenger_rounds, u8(0))
-	testing.expect_value(t, s.winner_slot, u8(SSF3_NO_SLOT))
-	testing.expect_value(t, s.timer, u16(0))
-	testing.expect_value(t, ssf3_state_of(sv).practice, false)
-
-	// A real challenger joining during practice ends it and starts a normal rated match;
-	// the champion's switched fighter is kept.
-	ssf3_practice_action(sv, 0, ssf3_primary_power_of(.Ryu), ssf3_secondary_power_of(.Ryu))
-	testing.expect(t, s.practice && s.phase == .Countdown, "practice started again")
-	testing.expect_value(t, s.champion.fighter, net.SSF3_Fighter.Blanka) // action fighter ignored for the waiting champion
-	ssf3_join(sv, 1, ssf3_primary_power_of(.Ken), ssf3_secondary_power_of(.Ken))
-	testing.expect(t, !s.practice, "a real challenger ends practice")
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Countdown)
-	testing.expect_value(t, s.champion.slot, u8(0))
-	testing.expect_value(t, s.champion.fighter, net.SSF3_Fighter.Blanka)
-	testing.expect_value(t, s.challenger.slot, u8(1))
-	testing.expect_value(t, s.challenger.fighter, net.SSF3_Fighter.Ken)
-	testing.expect_value(t, utils.short_string_text(&s.challenger.name), "P2")
-	testing.expect_value(t, s.timer, u16(SSF3_COUNTDOWN_TICKS))
-	testing.expect_value(t, s.round, 1)
-	testing.expect_value(t, s.champion_rounds, u8(0))
-	testing.expect_value(t, s.challenger_rounds, u8(0))
-	rf := ssf3_frame_of(sv)
-	testing.expect_value(t, rf.fighters[0].character, net.SSF3_Fighter.Blanka)
-	testing.expect_value(t, rf.fighters[1].slot, u8(1))
-	testing.expect_value(t, rf.fighters[1].character, net.SSF3_Fighter.Ken)
-	s.timer = 1
-	ssf3_tick(sv)
-	ssf3_test_step(sv, 0, 0, 0, 0)
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Fighting)
-	testing.expect_value(t, s.practice, false)
-	testing.expect_value(t, s.timer, u16(SSF3_ROUND_SECONDS * game.TICK_RATE - 1))
-	// Neither the champion nor the challenger can start practice during a rated match.
-	ssf3_practice_action(sv, 0, ssf3_primary_power_of(.Ryu), ssf3_secondary_power_of(.Ryu))
-	ssf3_practice_action(sv, 1, ssf3_primary_power_of(.Ryu), ssf3_secondary_power_of(.Ryu))
-	testing.expect(t, !s.practice && s.phase == .Fighting && s.champion.slot == 0 && s.challenger.slot == 1, "practice is unavailable during a rated match")
-
-	// Champion .Leave during practice leaves SSF3 normally: no dummy forfeit, no result,
-	// no rating state; the lobby goes inactive and the idle deathmatch can restart.
-	ssf3_test_lobby(sv, 0, .Ryu)
-	ssf3_practice_action(sv, 0, ssf3_primary_power_of(.Ryu), ssf3_secondary_power_of(.Ryu))
-	s.timer = 1
-	ssf3_tick(sv)
-	ssf3_leave(sv, 0)
-	testing.expect(t, !s.active, "the champion leaving practice empties SSF3")
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Inactive)
-	testing.expect_value(t, s.practice, false)
-	testing.expect_value(t, s.champion.slot, u8(SSF3_NO_SLOT))
-	testing.expect_value(t, s.challenger.slot, u8(SSF3_NO_SLOT))
-	testing.expect_value(t, s.winner_slot, u8(SSF3_NO_SLOT))
-	testing.expect_value(t, s.winner_name.length, u8(0))
-	testing.expect_value(t, s.loser_name.length, u8(0))
-	testing.expect_value(t, s.champion_rounds, u8(0))
-	testing.expect_value(t, s.challenger_rounds, u8(0))
-
-	// Champion disconnecting during practice promotes the queued challenger instead:
-	// still no forfeit, dummy win or practice left behind.
-	ssf3_test_lobby(sv, 0, .Ryu)
-	s.queue[0] = net.SSF3_Player{slot = 1, fighter = .Ken, name = sv.players[1].name, primary_power = .Shoryuken, secondary_power = .Hadouken}
-	s.queue_count = 1
-	ssf3_practice_action(sv, 0, ssf3_primary_power_of(.Ryu), ssf3_secondary_power_of(.Ryu))
-	s.timer = 1
-	ssf3_tick(sv)
-	ssf3_player_left(sv, 0)
-	testing.expect(t, s.active && !s.practice, "disconnecting in practice leaves SSF3 normally")
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Waiting)
-	testing.expect_value(t, s.champion.slot, u8(1))
-	testing.expect_value(t, s.champion.fighter, net.SSF3_Fighter.Ken)
-	testing.expect_value(t, s.challenger.slot, u8(SSF3_NO_SLOT))
-	testing.expect_value(t, s.queue_count, 0)
-	testing.expect_value(t, s.winner_slot, u8(SSF3_NO_SLOT))
-	testing.expect_value(t, s.champion_rounds, u8(0))
-	testing.expect_value(t, s.challenger_rounds, u8(0))
-	testing.expect_value(t, ssf3_state_of(sv).practice, false)
-
-	// Active with no champion (defensive): the sender becomes champion and starts practice.
-	s^ = {}
-	s.active = true
-	s.phase = .Waiting
-	s.round = 1
-	s.champion = ssf3_player_empty()
-	s.challenger = ssf3_player_empty()
-	for i in 0 ..< SSF3_QUEUE_MAX do s.queue[i] = ssf3_player_empty()
-	ssf3_clear_result(s)
-	ssf3_practice_action(sv, 1, ssf3_primary_power_of(.Ken), ssf3_secondary_power_of(.Ken))
-	testing.expect(t, s.active && s.practice, "a sender becomes champion and starts practice when there was none")
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Countdown)
-	testing.expect_value(t, s.champion.slot, u8(1))
-	testing.expect_value(t, s.champion.fighter, net.SSF3_Fighter.Ken)
-	testing.expect_value(t, s.challenger.slot, u8(SSF3_NO_SLOT))
-	testing.expect_value(t, utils.short_string_text(&s.challenger.name), SSF3_DUMMY_NAME)
-}
-
-// Secondary powers: per-character hit/range/damage, 180-tick cooldown with secondary_cd in
-// the frame, a second press during cooldown refused and ready again at 0, and the cooldown
-// reset by a new round.
-@(test)
-ssf3_sim_secondary :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	s := &sv.gather.ssf3
-
-	// Ryu: rising Shoryuken, 15 damage, strong hitstun, ~75 close range.
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	ssf3_test_step(sv, 0, net.SSF3_INPUT_SECONDARY, 0, 0)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Secondary)
-	testing.expect_value(t, s.fighters[0].secondary_cd, SSF3_SECONDARY_COOLDOWN)
-	testing.expect(t, !s.fighters[0].grounded && s.fighters[0].y > 0.0, "Ryu's Shoryuken hops upward")
-	f := ssf3_frame_of(sv)
-	testing.expect_value(t, f.fighters[0].state, net.SSF3_Fighter_State.Attack)
-	testing.expect_value(t, f.fighters[0].attack, net.SSF3_Attack.Secondary)
-	testing.expect_value(t, f.fighters[0].secondary_cd, u16(SSF3_SECONDARY_COOLDOWN))
-	testing.expect_value(t, f.fighters[0].timer, u16(0))
-	cd_start := s.fighters[0].secondary_cd
-	for _ in 0 ..< 20 {
-		if s.fighters[1].health < 100 do break
-		ssf3_test_step(sv, 0, 0, 0, 0)
-	}
-	testing.expect_value(t, s.fighters[1].health, i32(85)) // 100 - 15
-	testing.expect_value(t, s.fighters[1].hitstun, 32) // strong hitstun at the hit tick
-	testing.expect(t, s.fighters[0].secondary_cd < cd_start && s.fighters[0].secondary_cd > 0, "the cooldown counts down")
-	// Out of its ~75 reach: no damage, but the attempt still spends the cooldown.
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 500.0 // 100 away from P1 at 400
-	ssf3_test_step(sv, 0, net.SSF3_INPUT_SECONDARY, 0, 0)
-	for _ in 0 ..< 25 do ssf3_test_step(sv, 0, 0, 0, 0)
-	testing.expect_value(t, s.fighters[1].health, i32(100))
-	testing.expect(t, s.fighters[0].secondary_cd > 0, "the missed Shoryuken spent its cooldown")
-
-	// Ken: fast Hadouken projectile, 12 damage, kind = Ken.
-	ssf3_test_match(sv, .Ken, .Ryu)
-	ssf3_test_ready_pair(s)
-	s.fighters[0].x = 400.0
-	s.fighters[1].x = 600.0
-	ssf3_test_step(sv, 0, net.SSF3_INPUT_SECONDARY, 0, 0)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Secondary)
-	testing.expect_value(t, s.fighters[0].secondary_cd, SSF3_SECONDARY_COOLDOWN)
-	kf := ssf3_frame_of(sv)
-	testing.expect_value(t, kf.fighters[0].state, net.SSF3_Fighter_State.Attack)
-	testing.expect_value(t, kf.fighters[0].attack, net.SSF3_Attack.Secondary)
-	proj_seen := false
-	for _ in 0 ..< 40 {
-		ssf3_test_step(sv, 0, 0, 0, 0)
-		pf := ssf3_frame_of(sv)
-		for p in pf.projectiles {
-			if p.active && p.owner == 0 {
-				testing.expect_value(t, p.kind, u8(net.SSF3_Fighter.Ken))
-				proj_seen = true
+	testing.expect_value(t, s.fighters[0].lives, u8(3))
+	for death in 0 ..< 3 {
+		// Wait for the previous 5s respawn wait to finish before killing again.
+		if death > 0 {
+			for _ in 0 ..< game.FIGHT_RESPAWN_TICKS + 10 {
+				ssf3_test_step(sv, 0, 0, 0, 0)
+				if s.fighters[0].respawn_ticks == 0 do break
 			}
 		}
-		if s.fighters[1].health < 100 do break
+		core0 := &sv.ssf3_arena.world.soldiers[0]
+		core0.body.pos = {-500, 290}
+		core0.body.old_pos = core0.body.pos
+		core0.body.velocity = {0, 4}
+		core0.body.on_ground = false
+		before := s.fighters[0].lives
+		for _ in 0 ..< 180 {
+			ssf3_test_step(sv, 0, 0, 0, 0)
+			if s.fighters[0].lives < before || s.phase == .Round_End do break
+		}
+		testing.expectf(t, s.fighters[0].lives == u8(3 - death - 1), "death %d takes a stock", death)
+		if death < 2 {
+			testing.expect_value(t, s.phase, net.SSF3_Phase.Fighting)
+			testing.expect_value(t, s.fighters[0].health, i32(0))
+			testing.expect_value(t, s.fighters[0].respawn_ticks, game.FIGHT_RESPAWN_TICKS)
+		}
 	}
-	testing.expect(t, proj_seen, "Ken's second power is a Hadouken projectile")
-	testing.expect_value(t, s.fighters[1].health, i32(90)) // 100 - 10 (Hadouken 12 x 0.8)
-
-	// Blanka: Rolling Attack, 13 damage, moves forward into its ~85 range.
-	ssf3_test_match(sv, .Blanka, .Ryu)
-	ssf3_test_ready_pair(s)
-	s.fighters[0].x = 400.0
-	s.fighters[1].x = 500.0
-	ssf3_test_step(sv, 0, net.SSF3_INPUT_SECONDARY, 0, 0)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Secondary)
-	testing.expect_value(t, s.fighters[0].secondary_cd, SSF3_SECONDARY_COOLDOWN)
-	for _ in 0 ..< 25 {
-		if s.fighters[1].health < 100 do break
-		ssf3_test_step(sv, 0, 0, 0, 0)
-	}
-	testing.expect_value(t, s.fighters[1].health, i32(87)) // 100 - 13
-	testing.expect(t, s.fighters[0].x > 410.0, "the Rolling Attack moved forward")
-
-	// Dhalsim: Yoga Flame, 13 damage, ~150 range; missed at 200.
-	ssf3_test_match(sv, .Dhalsim, .Ryu)
-	ssf3_test_ready_pair(s)
-	s.fighters[0].x = 400.0
-	s.fighters[1].x = 540.0
-	ssf3_test_step(sv, 0, net.SSF3_INPUT_SECONDARY, 0, 0)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Secondary)
-	for _ in 0 ..< 25 {
-		if s.fighters[1].health < 100 do break
-		ssf3_test_step(sv, 0, 0, 0, 0)
-	}
-	testing.expect_value(t, s.fighters[1].health, i32(87)) // 100 - 13
-	ssf3_test_match(sv, .Dhalsim, .Ryu)
-	ssf3_test_ready_pair(s)
-	s.fighters[0].x = 400.0
-	s.fighters[1].x = 600.0 // 200 away, beyond ~150
-	ssf3_test_step(sv, 0, net.SSF3_INPUT_SECONDARY, 0, 0)
-	for _ in 0 ..< 25 do ssf3_test_step(sv, 0, 0, 0, 0)
-	testing.expect_value(t, s.fighters[1].health, i32(100))
-	testing.expect(t, s.fighters[0].secondary_cd > 0, "the missed Yoga Flame spent its cooldown")
-
-	// Cooldown: U during the cooldown is refused, the cooldown keeps counting, and the
-	// power is ready again at 0.
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	ssf3_test_step(sv, 0, net.SSF3_INPUT_SECONDARY, 0, 0)
-	testing.expect_value(t, s.fighters[0].secondary_cd, SSF3_SECONDARY_COOLDOWN)
-	for _ in 0 ..< 40 {
-		if s.fighters[0].attack == .None do break
-		ssf3_test_step(sv, 0, 0, 0, 0)
-	}
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.None)
-	testing.expect(t, s.fighters[0].secondary_cd > 0, "the cooldown is still running after the attack")
-	cd_before := s.fighters[0].secondary_cd
-	ssf3_test_step(sv, 0, net.SSF3_INPUT_SECONDARY, 0, 0)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.None) // refused while cooling down
-	testing.expect_value(t, s.fighters[0].secondary_cd, cd_before - 1)
-	testing.expect_value(t, s.fighters[1].health, i32(85))
-	for _ in 0 ..< 200 {
-		if s.fighters[0].secondary_cd == 0 do break
-		ssf3_test_step(sv, 0, 0, 0, 0)
-	}
-	testing.expect_value(t, s.fighters[0].secondary_cd, 0)
-	testing.expect_value(t, ssf3_frame_of(sv).fighters[0].secondary_cd, u16(0))
-	// Close the distance (the first hit pushed P2 back) and use it again.
-	s.fighters[0].x = 400.0
-	s.fighters[1].x = 450.0
-	ssf3_test_step(sv, 0, net.SSF3_INPUT_SECONDARY, 0, 0)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Secondary)
-	testing.expect_value(t, s.fighters[0].secondary_cd, SSF3_SECONDARY_COOLDOWN)
-	for _ in 0 ..< 20 {
-		if s.fighters[1].health < 85 do break
-		ssf3_test_step(sv, 0, 0, 0, 0)
-	}
-	testing.expect_value(t, s.fighters[1].health, i32(70)) // 85 - 15
-
-	// A new round resets the cooldown to 0.
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	ssf3_test_step(sv, 0, net.SSF3_INPUT_SECONDARY, 0, 0)
-	testing.expect_value(t, s.fighters[0].secondary_cd, SSF3_SECONDARY_COOLDOWN)
-	s.fighters[1].health = 0
-	ssf3_tick(sv)
 	testing.expect_value(t, s.phase, net.SSF3_Phase.Round_End)
-	testing.expect_value(t, s.fighters[0].secondary_cd, 0)
-	testing.expect_value(t, ssf3_frame_of(sv).fighters[0].secondary_cd, u16(0))
-	s.timer = 1
-	ssf3_tick(sv) // Round_End -> round 2 Countdown
-	s.timer = 1
-	ssf3_tick(sv) // Countdown -> Fighting
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Fighting)
-	testing.expect_value(t, s.fighters[0].secondary_cd, 0)
-	ssf3_test_ready_pair(s)
-	ssf3_test_step(sv, 0, net.SSF3_INPUT_SECONDARY, 0, 0)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Secondary)
-	testing.expect_value(t, s.fighters[0].secondary_cd, SSF3_SECONDARY_COOLDOWN)
+	testing.expect_value(t, s.fighters[0].lives, u8(0))
+	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.KO)
+	testing.expect_value(t, s.champion_rounds, u8(0))
+	testing.expect_value(t, s.challenger_rounds, u8(1))
+	testing.expect_value(t, s.fighters[1].health, i32(100))
 }
 
-// The secondary power can start while running, rolling, prone or airborne (combining
-// with the movement), but not while another attack, hitstun, block or blockstun locks it.
+// The 90-second clock's tie-break: more stocks wins; with equal stocks, less damage
+// taken wins.
 @(test)
-ssf3_sim_secondary_locked_states :: proc(t: ^testing.T) {
+ssf3_stock_tiebreak_more_lives_then_less_damage :: proc(t: ^testing.T) {
+	// More stocks.
 	sv := ssf3_test_server()
 	defer ssf3_test_release(sv)
+	ssf3_test_match_map(sv, "SMB_DreamLand")
 	s := &sv.gather.ssf3
+	s.fighters[0].lives = 3
+	s.fighters[1].lives = 2
+	s.timer = 1
+	ssf3_test_step(sv, 0, 0, 0, 0)
+	testing.expect_value(t, s.phase, net.SSF3_Phase.Round_End)
+	testing.expect_value(t, s.champion_rounds, u8(1))
+	testing.expect_value(t, s.challenger_rounds, u8(0))
 
-	// During an attack.
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	ssf3_test_step(sv, 0, net.SSF3_INPUT_LIGHT, 0, 0)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Light)
-	ssf3_test_step(sv, 0, net.SSF3_INPUT_LIGHT | net.SSF3_INPUT_SECONDARY, 0, 0)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Light)
-	testing.expect_value(t, s.fighters[0].secondary_cd, 0)
+	// Equal stocks: less damage taken.
+	sv2 := ssf3_test_server()
+	defer ssf3_test_release(sv2)
+	ssf3_test_match_map(sv2, "SMB_DreamLand")
+	s2 := &sv2.gather.ssf3
+	s2.fighters[0].damage_taken = 80
+	s2.fighters[1].damage_taken = 20
+	s2.timer = 1
+	ssf3_test_step(sv2, 0, 0, 0, 0)
+	testing.expect_value(t, s2.phase, net.SSF3_Phase.Round_End)
+	testing.expect_value(t, s2.champion_rounds, u8(0))
+	testing.expect_value(t, s2.challenger_rounds, u8(1))
+}
 
-	// During a Soldat roll (S + direction while running): the power starts and the roll
-	// keeps going underneath it.
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 1500.0
-	for _ in 0 ..< 25 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
-	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN, 0, 0, 0)
-	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Roll)
-	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN, net.SSF3_INPUT_SECONDARY, 0, 0)
-	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Attack)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Secondary)
-	testing.expect_value(t, s.fighters[0].secondary_cd, SSF3_SECONDARY_COOLDOWN)
-	testing.expect_value(t, s.fighters[0].legs, u8(res.Animation_Id.Roll))
-
-	// Airborne: the power starts in the air, combining with the jump.
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 1500.0
-	for _ in 0 ..< 15 do ssf3_test_step(sv, net.SSF3_INPUT_UP, 0, 0, 0)
-	testing.expect(t, !s.fighters[0].grounded && s.fighters[0].state == .Jump, "P1 is airborne")
-	ssf3_test_step(sv, 0, net.SSF3_INPUT_SECONDARY, 0, 0)
-	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Attack)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Secondary)
-	testing.expect_value(t, s.fighters[0].secondary_cd, SSF3_SECONDARY_COOLDOWN)
-	testing.expect(t, !s.fighters[0].grounded, "the airborne attack does not ground the fighter")
-
-	// Holding block.
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	ssf3_test_step(sv, 0, net.SSF3_INPUT_BLOCK | net.SSF3_INPUT_SECONDARY, 0, 0)
-	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Block)
-	testing.expect_value(t, s.fighters[0].secondary_cd, 0)
-
-
-	// During hitstun: P2's light hits P1; P1's fresh U is ignored.
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	s.fighters[0].x = 450.0
-	s.fighters[1].x = 400.0
-	ssf3_test_step(sv, 0, 0, 0, net.SSF3_INPUT_LIGHT)
-	for _ in 0 ..< 12 {
-		if s.fighters[0].health < 100 do break
+// The shield blocks all attack damage while it is up.
+@(test)
+ssf3_shield_blocks_damage :: proc(t: ^testing.T) {
+	sv := ssf3_test_server()
+	defer ssf3_test_release(sv)
+	ssf3_test_match_map(sv, "SMB_DreamLand")
+	s := &sv.gather.ssf3
+	for _ in 0 ..< 120 {
 		ssf3_test_step(sv, 0, 0, 0, 0)
+		if s.fighters[0].grounded && s.fighters[1].grounded do break
 	}
-	testing.expect_value(t, s.fighters[0].health, i32(96)) // Ken's light
-	testing.expect(t, s.fighters[0].hitstun > 0, "P1 is in hitstun")
-	ssf3_test_step(sv, 0, net.SSF3_INPUT_SECONDARY, 0, 0)
-	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Hit)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.None)
-	testing.expect_value(t, s.fighters[0].secondary_cd, 0)
-
-	// During blockstun: P1 blocks P2's light, then releases block and presses U while
-	// still in blockstun; the U is ignored.
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	s.fighters[0].x = 400.0
-	s.fighters[1].x = 450.0
-	ssf3_test_step(sv, 0, net.SSF3_INPUT_BLOCK, 0, net.SSF3_INPUT_LIGHT)
-	for _ in 0 ..< 12 {
-		if s.fighters[0].blockstun > 0 do break
-		ssf3_test_step(sv, 0, net.SSF3_INPUT_BLOCK, 0, 0)
-	}
-	testing.expect(t, s.fighters[0].blockstun > 0, "P1 is in blockstun")
-	testing.expect_value(t, s.fighters[0].health, i32(99)) // 20% of Ken's 4 -> min 1
-	ssf3_test_step(sv, 0, net.SSF3_INPUT_SECONDARY, 0, 0)
-	testing.expect(t, s.fighters[0].state == .Block && s.fighters[0].blockstun > 0, "still in blockstun")
-	testing.expect_value(t, s.fighters[0].secondary_cd, 0)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.None)
+	core0, core1 := &sv.ssf3_arena.world.soldiers[0], &sv.ssf3_arena.world.soldiers[1]
+	core1.body.pos = {core0.body.pos.x + 55, core0.body.pos.y}
+	core1.body.old_pos = core1.body.pos
+	s.fighters[1].x, s.fighters[1].y = core1.body.pos.x, core1.body.pos.y
+	core1.arsenal.primary = game.weapon_state(sv.ssf3_arena.resources, .USSOCOM)
+	core1.arsenal.primary.ammo = 6
+	s.fighters[0].input = {buttons = net.SSF3_INPUT_BLOCK, aim_x = -1, aim_y = -0.05}
+	s.fighters[1].input = {buttons = net.SSF3_INPUT_LIGHT, aim_x = -1, aim_y = -0.05}
+	ssf3_tick(sv)
+	testing.expect(t, s.fighters[0].shield_ticks > 0, "Block raises the shield")
+	s.fighters[0].input = {aim_x = -1, aim_y = -0.05}
+	for _ in 0 ..< 20 do ssf3_tick(sv)
+	testing.expect_value(t, s.fighters[0].lives, u8(3))
+	testing.expect_value(t, s.fighters[0].damage_taken, i32(0))
+	testing.expect(t, s.fighters[0].health == 100, "the shield blocked every shot")
 }
 
-// ── Real-socket helpers ───────────────────────────────────────────────────────────
-
-ssf3_test_dm_count :: proc(sv: ^Server) -> int {
-	n := 0
-	for &player in sv.players do if player.joined && player.dm_joined do n += 1
-	return n
+// The shield lasts 0.5s and cannot be raised again until its 2s cooldown has passed.
+@(test)
+ssf3_shield_cooldown :: proc(t: ^testing.T) {
+	sv := ssf3_test_server()
+	defer ssf3_test_release(sv)
+	ssf3_test_match_map(sv, "SMB_DreamLand")
+	s := &sv.gather.ssf3
+	s.fighters[0].input = {buttons = net.SSF3_INPUT_BLOCK}
+	ssf3_tick(sv)
+	testing.expect_value(t, s.fighters[0].shield_ticks, game.FIGHT_SHIELD_TICKS)
+	testing.expect_value(t, s.fighters[0].shield_cd, game.FIGHT_SHIELD_COOLDOWN_TICKS)
+	s.fighters[0].input = {}
+	for _ in 0 ..< 10 do ssf3_tick(sv)
+	testing.expect_value(t, s.fighters[0].shield_ticks, game.FIGHT_SHIELD_TICKS - 10)
+	// A fresh press while the cooldown runs does not refresh the shield.
+	s.fighters[0].input = {buttons = net.SSF3_INPUT_BLOCK}
+	ssf3_tick(sv)
+	testing.expect_value(t, s.fighters[0].shield_ticks, game.FIGHT_SHIELD_TICKS - 11)
+	s.fighters[0].input = {}
+	for _ in 0 ..< 30 do ssf3_tick(sv)
+	testing.expect_value(t, s.fighters[0].shield_ticks, 0)
+	// Wait out the 2 seconds from the first use; then a fresh press raises it again.
+	for _ in 0 ..< 120 {
+		if s.fighters[0].shield_cd == 0 do break
+		ssf3_tick(sv)
+	}
+	s.fighters[0].input = {buttons = net.SSF3_INPUT_BLOCK}
+	ssf3_tick(sv)
+	testing.expect(t, s.fighters[0].shield_ticks > 0, "the shield is ready again after 2 seconds")
 }
+
+// The round clock ends a movement-only round with both fighters level: a draw round,
+// with no KO or health loss and positions kept on the map.
+@(test)
+ssf3_round_clock_draw :: proc(t: ^testing.T) {
+	sv := ssf3_test_server()
+	defer ssf3_test_release(sv)
+	ssf3_test_match(sv)
+	s := &sv.gather.ssf3
+	for _ in 0 ..< 10 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
+	s.timer = 1
+	ssf3_test_step(sv, 0, 0, 0, 0)
+	testing.expect_value(t, s.phase, net.SSF3_Phase.Round_End)
+	testing.expect_value(t, s.champion_rounds, u8(0))
+	testing.expect_value(t, s.challenger_rounds, u8(0))
+	testing.expect_value(t, s.fighters[0].health, i32(100))
+	testing.expect(t, s.fighters[0].state != .KO, "a time-out draw is not a KO")
+}
+
+// ── Real-socket lobby smoke test ──────────────────────────────────────────────────
 
 ssf3_clients_ready :: proc(sv: ^Server, live: []^GTest_Client) -> bool {
 	for _ in 0 ..< 300 {
@@ -1547,35 +392,21 @@ ssf3_wait_phase :: proc(sv: ^Server, live: []^GTest_Client, phase: net.SSF3_Phas
 	return sv.gather.ssf3.phase == phase
 }
 
-// Skip the current Countdown (or Round_End/Match_End pause) by running out its timer, then
-// pump until `phase` is reached.
-ssf3_skip_to :: proc(sv: ^Server, live: []^GTest_Client, phase: net.SSF3_Phase) -> bool {
-	sv.gather.ssf3.timer = 1
-	return ssf3_wait_phase(sv, live, phase, 20)
-}
-
-// ── Lobby, wiring, winner-stays and ratings over real sockets ─────────────────────
-
-// Join/queue/champion/winner-stays/next challenger with the full wire: concurrent
-// deathmatch (joins allowed, only the joiner's place left), state and frame messages to
-// players and spectators, input accepted only from the two fighters, fighter selection
-// rules, Match_End result and MMR rows, loser rejoin, champion select and queue promotion.
+// Two players join the Super Soldat Mates over the real wire, count down into a match on a
+// random fight map, move on the map, and the challenger leaving forfeits the match to
+// the champion.
 @(test)
-ssf3_lobby_queue_match_mmr :: proc(t: ^testing.T) {
+ssf3_lobby_fight_game_forfeit :: proc(t: ^testing.T) {
 	gather_test_enter_assets()
 	testing.expect(t, net.net_init())
 	defer net.net_shutdown()
 
-	dir, db_path, db, db_ok := gtest_temp_db(t, "soldatreloaded_ssf3_lobby_test")
+	dir, db_path, db, db_ok := gtest_temp_db(t, "soldatreloaded_ssf3_fight_game_test")
 	if !db_ok do return
 	defer os.remove_all(dir)
 	now := i64(time.to_unix_seconds(time.now()))
-	names := [6]string{"P1", "P2", "P3", "P4", "P5", "P6"}
-	tokens := [6]string{"ss1", "ss2", "ss3", "ss4", "ss5", "ss6"}
-	ids: [6]i64
-	for i in 0 ..< 6 {
-		ids[i] = gtest_seed_account(&db, names[i], tokens[i], 1000, now)
-		testing.expectf(t, ids[i] != 0, "seed %s", names[i])
+	for info in ([2]struct{name, token: string}{{"P1", "ss1"}, {"P2", "ss2"}}) {
+		testing.expect(t, gtest_seed_account(&db, info.name, info.token, 1000, now) != 0)
 	}
 	gather_db_close(&db)
 
@@ -1584,1126 +415,700 @@ ssf3_lobby_queue_match_mmr :: proc(t: ^testing.T) {
 	defer free(sv)
 	defer server_destroy(sv)
 
-	clients: [5]^GTest_Client
-	for i in 0 ..< 5 {
-		c := new(GTest_Client)
-		clients[i] = c
-		testing.expectf(t, gtest_open(c, names[i], tokens[i], SSF3_TEST_PORT_1), "connect %s", names[i])
-	}
-	defer for c in clients do free(c)
-	defer for c in clients do if c.link.host != nil do net.net_close(&c.link)
-	live := make([dynamic]^GTest_Client)
-	defer delete(live)
-	for c in clients do append(&live, c)
-	testing.expect(t, ssf3_clients_ready(sv, live[:]), "all five connected")
-	p1, p2, p3, p4, p5 := clients[0], clients[1], clients[2], clients[3], clients[4]
+	p1, p2 := new(GTest_Client), new(GTest_Client)
+	testing.expect(t, gtest_open(p1, "P1", "ss1", SSF3_TEST_PORT_1))
+	defer free(p1)
+	defer if p1.link.host != nil do net.net_close(&p1.link)
+	testing.expect(t, gtest_open(p2, "P2", "ss2", SSF3_TEST_PORT_1))
+	defer free(p2)
+	defer if p2.link.host != nil do net.net_close(&p2.link)
+	live := [2]^GTest_Client{p1, p2}
+	testing.expect(t, ssf3_clients_ready(sv, live[:]), "both clients are connected")
 
-	// SSF3 starts inactive and is told to the joining players.
-	for c in live {
-		testing.expectf(t, c.has_ssf3_state && !c.ssf3_state.active && c.ssf3_state.phase == .Inactive, "%s starts with SSF3 inactive", c.name)
-	}
-
-	// Two players in the idle deathmatch; P1's SSF3 join leaves only P1's deathmatch
-	// place, so SSF3 starts while the deathmatch round stays alive for P2.
-	gtest_action(p1, .Join_Deathmatch, 0)
-	gtest_action(p2, .Join_Deathmatch, 0)
-	for _ in 0 ..< 60 {
-		gtest_pump(sv, live[:], 1)
-		if !server_paused(sv) do break
-	}
-	testing.expect(t, !server_paused(sv), "the idle deathmatch plays")
-	testing.expect(t, sv.players[p1.slot].dm_joined && sv.players[p2.slot].dm_joined, "P1 and P2 are in the deathmatch")
+	// P1 joins as waiting champion; P2 joins as challenger and starts the Countdown.
 	gtest_ssf3_action(p1, .Join, .Ryu)
 	for _ in 0 ..< 60 {
 		gtest_pump(sv, live[:], 1)
 		if sv.gather.ssf3.active do break
 	}
-	testing.expect(t, sv.gather.ssf3.active, "the first SSF3 join activates SSF3")
-	testing.expect_value(t, sv.gather.ssf3.phase, net.SSF3_Phase.Waiting)
-	testing.expect_value(t, sv.gather.ssf3.champion.slot, u8(p1.slot))
-	testing.expect_value(t, sv.gather.ssf3.champion.fighter, net.SSF3_Fighter.Ryu)
-	testing.expect_value(t, sv.gather.ssf3.challenger.slot, u8(SSF3_NO_SLOT))
-	testing.expect(t, !sv.players[p1.slot].dm_joined && sv.players[p2.slot].dm_joined, "only the SSF3 joiner left the deathmatch")
-	gtest_action(p1, .Join_Deathmatch, 0)
-	gtest_pump(sv, live[:], 8)
-	testing.expect(t, !sv.players[p1.slot].dm_joined && gtest_chat_text_has(p1, "Leave SSF3 before joining the deathmatch"), "an SSF3 player is refused a deathmatch join")
-	testing.expect_value(t, ssf3_test_dm_count(sv), 1)
-	testing.expect_value(t, sv.gather.dm_recorded, false)
-	_, dm_ended := sv.game.round.phase.(game.Ended)
-	testing.expect(t, !dm_ended, "the idle deathmatch round was not stopped")
-	testing.expect(t, server_paused(sv), "the deathmatch pauses with one player left")
-	dm_rounds, _, dm_rounds_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM deathmatch_rounds", nil)
-	testing.expect(t, dm_rounds_ok)
-	testing.expect_value(t, dm_rounds, i64(0)) // the round is still running, not saved yet
-	// The state reached every client, including the spectators.
-	gtest_pump(sv, live[:], 6)
-	for c in live {
-		testing.expectf(t, c.ssf3_state.active && c.ssf3_state.phase == .Waiting && c.ssf3_state.champion.slot == u8(p1.slot), "%s saw SSF3 waiting with P1", c.name)
-		testing.expect_value(t, c.ssf3_state.champion.fighter, net.SSF3_Fighter.Ryu)
-	}
-	// Deathmatch joins keep working while SSF3 runs; two more players resume the round.
-	gtest_action(p3, .Join_Deathmatch, 0)
-	gtest_pump(sv, live[:], 10)
-	testing.expect(t, sv.players[p3.slot].dm_joined, "deathmatch joins work while SSF3 runs")
-	gtest_action(p5, .Join_Deathmatch, 0)
-	gtest_pump(sv, live[:], 10)
-	testing.expect(t, sv.players[p5.slot].dm_joined, "a third deathmatch player joins alongside SSF3")
-	testing.expect(t, !server_paused(sv) && sv.gather.ssf3.active, "SSF3 and the deathmatch are both live")
-
-	// P2 joins as the challenger: P2 leaves the deathmatch, while P3 and P5 keep it
-	// playing through the SSF3 Countdown and match.
+	testing.expect(t, sv.gather.ssf3.active && sv.gather.ssf3.phase == .Waiting, "P1 opens SSF3")
 	gtest_ssf3_action(p2, .Join, .Ken)
-	testing.expect(t, ssf3_wait_phase(sv, live[:], .Countdown, 60), "the second join starts the Countdown")
-	testing.expect(t, !sv.players[p2.slot].dm_joined, "the SSF3 challenger left the deathmatch")
-	testing.expect_value(t, ssf3_test_dm_count(sv), 2)
-	_, dm_playing := sv.game.round.phase.(game.Playing)
-	testing.expect(t, dm_playing, "the deathmatch keeps playing while SSF3 counts down")
-	testing.expect_value(t, sv.gather.ssf3.champion.slot, u8(p1.slot))
-	testing.expect_value(t, sv.gather.ssf3.challenger.slot, u8(p2.slot))
-	testing.expect_value(t, sv.gather.ssf3.challenger.fighter, net.SSF3_Fighter.Ken)
-	testing.expect_value(t, sv.gather.ssf3.round, 1)
+	testing.expect(t, ssf3_wait_phase(sv, live[:], .Countdown, 60), "P2 starts the Countdown")
 	gtest_pump(sv, live[:], 4)
-	for c in live {
-		testing.expectf(t, c.ssf3_state.phase == .Countdown && c.ssf3_state.challenger.slot == u8(p2.slot), "%s saw the Countdown", c.name)
-		testing.expectf(t, c.has_ssf3_frame && c.ssf3_frame.phase == .Countdown, "%s gets Countdown frames", c.name)
-		testing.expect_value(t, c.ssf3_frame.fighters[0].slot, u8(p1.slot))
-		testing.expect_value(t, c.ssf3_frame.fighters[1].slot, u8(p2.slot))
-		testing.expect_value(t, c.ssf3_frame.fighters[0].character, net.SSF3_Fighter.Ryu)
-		testing.expect_value(t, c.ssf3_frame.fighters[1].character, net.SSF3_Fighter.Ken)
-		testing.expect_value(t, c.ssf3_frame.fighters[0].health, u16(100))
-		testing.expect_value(t, c.ssf3_frame.fighters[0].x, f32(SSF3_START_X_0))
-		testing.expect_value(t, c.ssf3_frame.fighters[1].x, f32(SSF3_START_X_1))
-		testing.expect_value(t, c.ssf3_frame.fighters[0].secondary_cd, u16(0))
-	}
-	// Wire frame fields round-trip with non-zero values (Countdown frames read the sim
-	// state directly; cooldown does not count down until Fighting). Wait for the frame to
-	// reach every client instead of assuming a fixed network delay (Windows runners can be
-	// slower than three pumped ticks).
-	sv.gather.ssf3.fighters[0].secondary_cd = 42
-	for _ in 0 ..< 60 {
-		gtest_pump(sv, live[:], 1)
-		seen := true
-		for c in live do seen &&= c.ssf3_frame.fighters[0].secondary_cd == 42
-		if seen do break
-	}
-	for c in live {
-		testing.expect_value(t, c.ssf3_frame.fighters[0].secondary_cd, u16(42))
-		testing.expect_value(t, c.ssf3_frame.fighters[1].secondary_cd, u16(0))
-	}
-	sv.gather.ssf3.fighters[0].secondary_cd = 0
-	for _ in 0 ..< 60 {
-		gtest_pump(sv, live[:], 1)
-		seen := true
-		for c in live do seen &&= c.ssf3_frame.fighters[0].secondary_cd == 0
-		if seen do break
-	}
+	testing.expect(t, p1.has_ssf3_frame && p1.ssf3_frame.phase == .Countdown, "frames arrive during the Countdown")
+	chosen := utils.short_string_text(&sv.gather.ssf3.map_name)
+	_, chosen_known := game.fight_map_by_name(chosen)
+	testing.expectf(t, chosen_known, "the chosen fight map is one of the four, got %q", chosen)
+	testing.expect_value(t, utils.short_string_text(&p1.ssf3_state.map_name), chosen)
+	testing.expect(t, p1.ssf3_frame.fighters[0].x != SSF3_START_X_0 || p1.ssf3_frame.fighters[1].x != SSF3_START_X_1, "frames carry map coordinates, not the old flat stage")
 
-	// A player who connects while the match is already counting down is told the current
-	// state on hello and then receives the frames too.
-	p6 := new(GTest_Client)
-	testing.expect(t, gtest_open(p6, names[5], tokens[5], SSF3_TEST_PORT_1), "connect P6 late")
-	defer free(p6)
-	defer if p6.link.host != nil do net.net_close(&p6.link)
-	append(&live, p6)
-	for _ in 0 ..< 200 {
-		gtest_pump(sv, live[:], 1)
-		if p6.welcomed && p6.has_ssf3_state do break
-	}
-	testing.expect(t, p6.welcomed && p6.has_ssf3_state, "the late joiner is told the SSF3 state")
-	testing.expect_value(t, p6.ssf3_state.active, true)
-	testing.expect_value(t, p6.ssf3_state.phase, net.SSF3_Phase.Countdown)
-	testing.expect_value(t, p6.ssf3_state.champion.slot, u8(p1.slot))
-	testing.expect_value(t, p6.ssf3_state.challenger.slot, u8(p2.slot))
-	for _ in 0 ..< 10 {
-		gtest_pump(sv, live[:], 1)
-		if p6.has_ssf3_frame do break
-	}
-	testing.expect(t, p6.has_ssf3_frame && p6.ssf3_frame.phase == .Countdown, "the late joiner gets frames")
-	testing.expect_value(t, p6.ssf3_frame.fighters[0].slot, u8(p1.slot))
-	testing.expect_value(t, p6.ssf3_frame.fighters[1].slot, u8(p2.slot))
-	// The late joiner can enter the deathmatch while SSF3 runs; with P5 it makes two
-	// players, so the deathmatch stays live.
-	gtest_action(p6, .Join_Deathmatch, 0)
-	gtest_pump(sv, live[:], 10)
-	testing.expect(t, sv.players[p6.slot].dm_joined, "the late joiner joined the deathmatch while SSF3 runs")
-	testing.expect(t, ssf3_test_dm_count(sv) >= 2 && !server_paused(sv), "the deathmatch keeps playing with P3, P5 and P6")
+	sv.gather.ssf3.timer = 1
+	testing.expect(t, ssf3_wait_phase(sv, live[:], .Fighting, 30), "the round starts")
+	testing.expect_value(t, utils.short_string_text(&sv.ssf3_arena.map_name), chosen)
 
-	// P3 and P4 join the challenger queue (P2 is the challenger, not in the queue).
-	gtest_ssf3_action(p3, .Join, .Blanka)
-	gtest_pump(sv, live[:], 6)
-	gtest_ssf3_action(p4, .Join, .Dhalsim)
-	gtest_pump(sv, live[:], 6)
-	testing.expect_value(t, sv.gather.ssf3.queue_count, 2)
-	testing.expect_value(t, sv.gather.ssf3.queue[0].slot, u8(p3.slot))
-	testing.expect_value(t, sv.gather.ssf3.queue[0].fighter, net.SSF3_Fighter.Blanka)
-	testing.expect_value(t, sv.gather.ssf3.queue[1].slot, u8(p4.slot))
-	testing.expect_value(t, sv.gather.ssf3.queue[1].fighter, net.SSF3_Fighter.Dhalsim)
-	testing.expect_value(t, p5.ssf3_state.queue_count, u8(2))
-
-	// Power selection: a queue member may change loadout; fighters in the match may not;
-	// a spectator can't pick yet.
-	gtest_ssf3_action(p3, .Select_Fighter, .Dhalsim)
-	gtest_pump(sv, live[:], 6)
-	testing.expect_value(t, sv.gather.ssf3.queue[0].fighter, net.SSF3_Fighter.Dhalsim)
-	gtest_ssf3_action(p2, .Select_Fighter, .Ryu)
-	gtest_ssf3_action(p1, .Select_Fighter, .Blanka)
-	gtest_pump(sv, live[:], 6)
-	testing.expect_value(t, sv.gather.ssf3.challenger.fighter, net.SSF3_Fighter.Ken)
-	testing.expect_value(t, sv.gather.ssf3.champion.fighter, net.SSF3_Fighter.Ryu)
-	testing.expect(t, gtest_chat_text_has(p2, "can't change powers during a match"), "the challenger can't switch loadout mid-match")
-	testing.expect(t, gtest_chat_text_has(p1, "can't change powers during a match"), "the champion can't switch loadout mid-match")
-	gtest_ssf3_action(p5, .Select_Fighter, .Ken)
-	gtest_pump(sv, live[:], 6)
-	testing.expect(t, gtest_chat_text_has(p5, "Choose your powers when you join SSF3."), "a spectator can't pick powers")
-	// Input is accepted only from the two fighters.
-	gtest_ssf3_input(p1, net.SSF3_INPUT_RIGHT, 0)
-	gtest_ssf3_input(p2, net.SSF3_INPUT_LEFT, net.SSF3_INPUT_BLOCK)
-	gtest_ssf3_input(p3, net.SSF3_INPUT_RIGHT, net.SSF3_INPUT_LIGHT)
-	gtest_pump(sv, live[:], 3)
-	testing.expect_value(t, sv.gather.ssf3.fighters[0].input.dir, net.SSF3_INPUT_RIGHT)
-	testing.expect_value(t, sv.gather.ssf3.fighters[1].input.dir, net.SSF3_INPUT_LEFT)
-	testing.expect_value(t, sv.gather.ssf3.fighters[1].input.buttons, net.SSF3_INPUT_BLOCK)
-
-	// Run out the Countdown: Fighting starts with the full 60-second clock.
-	testing.expect(t, ssf3_skip_to(sv, live[:], .Fighting), "the Countdown ends in Fighting")
-	testing.expect_value(t, sv.gather.ssf3.timer, u16(SSF3_ROUND_SECONDS * game.TICK_RATE))
-	_, dm_playing_while_fighting := sv.game.round.phase.(game.Playing)
-	testing.expect(t, dm_playing_while_fighting, "the deathmatch plays alongside the SSF3 Fighting round")
-	// Clear held inputs and let the match finish: champion takes rounds 1 and 2 by KO.
-	gtest_ssf3_input(p1, 0, 0)
-	gtest_ssf3_input(p2, 0, 0)
-	gtest_pump(sv, live[:], 3)
-	sv.gather.ssf3.fighters[1].health = 0
-	gtest_pump(sv, live[:], 3)
-	testing.expect_value(t, sv.gather.ssf3.phase, net.SSF3_Phase.Round_End)
-	testing.expect_value(t, sv.gather.ssf3.champion_rounds, u8(1))
-	testing.expect(t, ssf3_skip_to(sv, live[:], .Countdown), "Round_End returns to Countdown for round 2")
-	testing.expect_value(t, sv.gather.ssf3.round, 2)
-	testing.expect(t, ssf3_skip_to(sv, live[:], .Fighting), "round 2 starts Fighting")
-	sv.gather.ssf3.fighters[1].health = 0
-	gtest_pump(sv, live[:], 3)
-	testing.expect_value(t, sv.gather.ssf3.phase, net.SSF3_Phase.Round_End)
-	testing.expect_value(t, sv.gather.ssf3.champion_rounds, u8(2))
-	testing.expect(t, ssf3_skip_to(sv, live[:], .Match_End), "the second round win ends the match")
-
-	// Match_End: the champion stays, the loser is out, the result and MMR reach everyone.
-	gtest_pump(sv, live[:], 6)
-	testing.expect_value(t, sv.gather.ssf3.winner_slot, u8(p1.slot))
-	testing.expect_value(t, sv.gather.ssf3.champion.slot, u8(p1.slot))
-	testing.expect_value(t, sv.gather.ssf3.challenger.slot, u8(SSF3_NO_SLOT))
-	testing.expect_value(t, utils.short_string_text(&sv.gather.ssf3.winner_name), "P1")
-	testing.expect_value(t, utils.short_string_text(&sv.gather.ssf3.loser_name), "P2")
-	testing.expect_value(t, sv.gather.ssf3.winner_fighter, net.SSF3_Fighter.Ryu)
-	testing.expect_value(t, sv.gather.ssf3.loser_fighter, net.SSF3_Fighter.Ken)
-	testing.expect_value(t, sv.gather.ssf3.winner_mmr, u32(1016)) // 1000 + 32*(1-0.5)
-	testing.expect_value(t, sv.gather.ssf3.loser_mmr, u32(984))
-	testing.expect_value(t, sv.gather.ssf3.winner_gain, i32(16))
-	for c in live {
-		testing.expectf(t, c.ssf3_state.phase == .Match_End && c.ssf3_state.winner_slot == u8(p1.slot), "%s saw the Match_End result", c.name)
-		testing.expect_value(t, c.ssf3_state.winner_mmr, u32(1016))
-		testing.expect_value(t, c.ssf3_state.loser_mmr, u32(984))
-		testing.expect_value(t, c.ssf3_state.winner_gain, i32(16))
-		testing.expect_value(t, utils.short_string_text(&c.ssf3_state.winner_name), "P1")
-		testing.expect_value(t, utils.short_string_text(&c.ssf3_state.loser_name), "P2")
-		testing.expect(t, c.ssf3_frame.phase == .Match_End, "frames continue through Match_End")
-	}
-	// The database has both rating rows (games/wins/losses) and the match row.
-	w_mmr, _, w_mmr_ok := gtest_scalar(&sv.gather.db, "SELECT mmr FROM ssf3_ratings WHERE account_id = ?", []i64{ids[0]})
-	testing.expect(t, w_mmr_ok)
-	testing.expect_value(t, w_mmr, i64(1016))
-	w_rec, _, w_rec_ok := gtest_scalar(&sv.gather.db, "SELECT games * 1000000 + wins * 1000 + losses FROM ssf3_ratings WHERE account_id = ?", []i64{ids[0]})
-	testing.expect(t, w_rec_ok)
-	testing.expect_value(t, w_rec, i64(1001000)) // games 1, wins 1, losses 0
-	l_mmr, _, l_mmr_ok := gtest_scalar(&sv.gather.db, "SELECT mmr FROM ssf3_ratings WHERE account_id = ?", []i64{ids[1]})
-	testing.expect(t, l_mmr_ok)
-	testing.expect_value(t, l_mmr, i64(984))
-	l_rec, _, l_rec_ok := gtest_scalar(&sv.gather.db, "SELECT games * 1000000 + wins * 1000 + losses FROM ssf3_ratings WHERE account_id = ?", []i64{ids[1]})
-	testing.expect(t, l_rec_ok)
-	testing.expect_value(t, l_rec, i64(1000001)) // games 1, wins 0, losses 1
-	match_count, _, match_count_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM ssf3_matches", nil)
-	testing.expect(t, match_count_ok)
-	testing.expect_value(t, match_count, i64(1))
-	row_w, _, row_w_ok := gtest_scalar(&sv.gather.db, "SELECT winner_account_id FROM ssf3_matches", nil)
-	testing.expect(t, row_w_ok)
-	testing.expect_value(t, row_w, ids[0])
-	row_l, _, row_l_ok := gtest_scalar(&sv.gather.db, "SELECT loser_account_id FROM ssf3_matches", nil)
-	testing.expect(t, row_l_ok)
-	testing.expect_value(t, row_l, ids[1])
-	_, row_wf, row_wf_ok := gtest_scalar(&sv.gather.db, "SELECT winner_fighter FROM ssf3_matches", nil)
-	testing.expect(t, row_wf_ok)
-	testing.expect_value(t, row_wf, "Ryu")
-	_, row_lf, row_lf_ok := gtest_scalar(&sv.gather.db, "SELECT loser_fighter FROM ssf3_matches", nil)
-	testing.expect(t, row_lf_ok)
-	testing.expect_value(t, row_lf, "Ken")
-	row_rounds, _, row_rounds_ok := gtest_scalar(&sv.gather.db, "SELECT winner_rounds * 100 + loser_rounds FROM ssf3_matches", nil)
-	testing.expect(t, row_rounds_ok)
-	testing.expect_value(t, row_rounds, i64(200)) // 2-0
-	row_mmr, _, row_mmr_ok := gtest_scalar(&sv.gather.db, "SELECT winner_mmr_before * 1000000 + winner_mmr_after * 1000 + (loser_mmr_before - 1000) FROM ssf3_matches", nil)
-	testing.expect(t, row_mmr_ok)
-	testing.expect_value(t, row_mmr, i64(1000 * 1000000 + 1016 * 1000 + 0))
-	row_lmmr, _, row_lmmr_ok := gtest_scalar(&sv.gather.db, "SELECT loser_mmr_after FROM ssf3_matches", nil)
-	testing.expect(t, row_lmmr_ok)
-	testing.expect_value(t, row_lmmr, i64(984))
-	row_ended, _, row_ended_ok := gtest_scalar(&sv.gather.db, "SELECT ended_at FROM ssf3_matches", nil)
-	testing.expect(t, row_ended_ok)
-	testing.expect(t, row_ended > 0, "the match row has an ended_at")
-
-	// The loser may rejoin the queue during Match_End; the champion may change fighter.
-	gtest_ssf3_action(p2, .Join, .Ryu)
-	gtest_pump(sv, live[:], 6)
-	testing.expect_value(t, sv.gather.ssf3.queue_count, 3)
-	testing.expect_value(t, sv.gather.ssf3.queue[2].slot, u8(p2.slot))
-	gtest_ssf3_action(p1, .Select_Fighter, .Blanka)
-	gtest_pump(sv, live[:], 6)
-	testing.expect_value(t, sv.gather.ssf3.champion.fighter, net.SSF3_Fighter.Blanka)
-
-	// Match_End ends: the champion stays (with the new fighter), P3 is the next challenger
-	// (with the fighter picked while queued), and the queue is P4 then the rejoined P2.
-	testing.expect(t, ssf3_skip_to(sv, live[:], .Countdown), "Match_End starts the next match")
-	testing.expect_value(t, sv.gather.ssf3.champion.slot, u8(p1.slot))
-	testing.expect_value(t, sv.gather.ssf3.champion.fighter, net.SSF3_Fighter.Blanka)
-	testing.expect_value(t, sv.gather.ssf3.challenger.slot, u8(p3.slot))
-	testing.expect_value(t, sv.gather.ssf3.challenger.fighter, net.SSF3_Fighter.Dhalsim)
-	testing.expect_value(t, sv.gather.ssf3.queue_count, 2)
-	testing.expect_value(t, sv.gather.ssf3.queue[0].slot, u8(p4.slot))
-	testing.expect_value(t, sv.gather.ssf3.queue[1].slot, u8(p2.slot))
-	testing.expect_value(t, sv.gather.ssf3.winner_slot, u8(SSF3_NO_SLOT))
-	testing.expect_value(t, sv.gather.ssf3.winner_name.length, u8(0))
-	testing.expect_value(t, sv.gather.ssf3.winner_mmr, u32(0))
-	testing.expect_value(t, sv.gather.ssf3.champion_rounds, u8(0))
-	testing.expect_value(t, sv.gather.ssf3.challenger_rounds, u8(0))
-	gtest_pump(sv, live[:], 4)
-	testing.expect(t, p5.ssf3_frame.phase == .Countdown, "frames show the next match's Countdown")
-	testing.expect_value(t, p5.ssf3_frame.fighters[0].character, net.SSF3_Fighter.Blanka)
-	testing.expect_value(t, p5.ssf3_frame.fighters[1].character, net.SSF3_Fighter.Dhalsim)
-}
-
-// Forfeits count for rating, champion promotion, the deathmatch staying untouched when
-// SSF3 empties, and a gather starting cancelling an unfinished SSF3 with no rating.
-@(test)
-ssf3_forfeit_promotion_cancel :: proc(t: ^testing.T) {
-	gather_test_enter_assets()
-	testing.expect(t, net.net_init())
-	defer net.net_shutdown()
-
-	dir, db_path, db, db_ok := gtest_temp_db(t, "soldatreloaded_ssf3_forfeit_test")
-	if !db_ok do return
-	defer os.remove_all(dir)
-	now := i64(time.to_unix_seconds(time.now()))
-	names := [7]string{"P1", "P2", "P3", "P4", "P5", "P6", "P7"}
-	tokens := [7]string{"sf1", "sf2", "sf3", "sf4", "sf5", "sf6", "sf7"}
-	ids: [7]i64
-	for i in 0 ..< 7 {
-		ids[i] = gtest_seed_account(&db, names[i], tokens[i], 1000, now)
-		testing.expectf(t, ids[i] != 0, "seed %s", names[i])
-	}
-	gather_db_close(&db)
-
-	config: res.Server_Config
-	sv := gtest_start_gather(t, &config, SSF3_TEST_PORT_2, db_path)
-	defer free(sv)
-	defer server_destroy(sv)
-
-	clients: [7]^GTest_Client
-	for i in 0 ..< 7 {
-		c := new(GTest_Client)
-		clients[i] = c
-		testing.expectf(t, gtest_open(c, names[i], tokens[i], SSF3_TEST_PORT_2), "connect %s", names[i])
-	}
-	defer for c in clients do free(c)
-	defer for c in clients do if c.link.host != nil do net.net_close(&c.link)
-	live := make([dynamic]^GTest_Client)
-	defer delete(live)
-	for c in clients do append(&live, c)
-	testing.expect(t, ssf3_clients_ready(sv, live[:]), "all seven connected")
-	p1, p2, p3, p4, p5, p6 := clients[0], clients[1], clients[2], clients[3], clients[4], clients[5]
-	p7 := clients[6]
-
-	// P1 champion, P2 challenger, P3 queued; run to Fighting and let the champion take
-	// round 1, then P2 disconnects in round 2: P1 wins by forfeit, with rating.
-	gtest_ssf3_action(p1, .Join, .Ryu)
-	gtest_pump(sv, live[:], 6)
-	gtest_ssf3_action(p2, .Join, .Ken)
-	testing.expect(t, ssf3_wait_phase(sv, live[:], .Countdown, 60), "P2 becomes the challenger")
-	gtest_ssf3_action(p3, .Join, .Blanka)
-	gtest_pump(sv, live[:], 6)
-	testing.expect(t, ssf3_skip_to(sv, live[:], .Fighting), "Fighting starts")
-	sv.gather.ssf3.fighters[1].health = 0
-	gtest_pump(sv, live[:], 3)
-	testing.expect_value(t, sv.gather.ssf3.phase, net.SSF3_Phase.Round_End)
-	testing.expect_value(t, sv.gather.ssf3.champion_rounds, u8(1))
-	testing.expect(t, ssf3_skip_to(sv, live[:], .Countdown), "round 2 countdown")
-	testing.expect(t, ssf3_skip_to(sv, live[:], .Fighting), "round 2 fighting")
-	p2_slot := p2.slot
-	net.net_close(&p2.link)
-	testing.expect(t, ssf3_wait_phase(sv, live[:], .Match_End, 60), "the challenger leaving forfeits the match")
-	testing.expect(t, !sv.players[p2_slot].joined, "P2 left the server")
-	testing.expect_value(t, sv.gather.ssf3.winner_slot, u8(p1.slot))
-	testing.expect_value(t, utils.short_string_text(&sv.gather.ssf3.winner_name), "P1")
-	testing.expect_value(t, utils.short_string_text(&sv.gather.ssf3.loser_name), "P2")
-	testing.expect_value(t, sv.gather.ssf3.winner_mmr, u32(1016))
-	testing.expect_value(t, sv.gather.ssf3.loser_mmr, u32(984))
-	testing.expect_value(t, sv.gather.ssf3.winner_gain, i32(16))
-	testing.expect_value(t, sv.gather.ssf3.champion.slot, u8(p1.slot))
-	testing.expect_value(t, sv.gather.ssf3.challenger.slot, u8(SSF3_NO_SLOT))
-	forfeit_matches, _, fm_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM ssf3_matches WHERE winner_rounds = 1 AND loser_rounds = 0", nil)
-	testing.expect(t, fm_ok)
-	testing.expect_value(t, forfeit_matches, i64(1))
-	p2_mmr, _, p2_mmr_ok := gtest_scalar(&sv.gather.db, "SELECT mmr FROM ssf3_ratings WHERE account_id = ?", []i64{ids[1]})
-	testing.expect(t, p2_mmr_ok)
-	testing.expect_value(t, p2_mmr, i64(984))
-
-	// The champion leaves during Match_End: P3 is promoted from the queue and waits alone.
-	gtest_pump(sv, live[:], 3)
-	gtest_ssf3_action(p1, .Leave)
-	gtest_pump(sv, live[:], 8)
-	testing.expect_value(t, sv.gather.ssf3.phase, net.SSF3_Phase.Waiting)
-	testing.expect_value(t, sv.gather.ssf3.champion.slot, u8(p3.slot))
-	testing.expect_value(t, utils.short_string_text(&sv.gather.ssf3.champion.name), "P3")
-	testing.expect_value(t, sv.gather.ssf3.challenger.slot, u8(SSF3_NO_SLOT))
-	testing.expect_value(t, sv.gather.ssf3.queue_count, 0)
-	testing.expect_value(t, sv.gather.ssf3.winner_slot, u8(SSF3_NO_SLOT))
-	matches_after_promote, _, map_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM ssf3_matches", nil)
-	testing.expect(t, map_ok)
-	testing.expect_value(t, matches_after_promote, i64(1)) // no rating for the abandoned result
-
-	// P3 (the last participant) leaves: SSF3 goes inactive; the idle deathmatch round was
-	// never stopped and stays paused with nobody in it.
-	gtest_ssf3_action(p3, .Leave)
+	// P1 runs right on the chosen map; the server frame and P1's client frame show the move.
+	gtest_ssf3_input(p1, net.SSF3_INPUT_RIGHT)
 	for _ in 0 ..< 30 {
 		gtest_pump(sv, live[:], 1)
-		if !sv.gather.ssf3.active do break
+		if sv.gather.ssf3.fighters[0].state == .Walk do break
 	}
-	testing.expect(t, !sv.gather.ssf3.active, "SSF3 is inactive with nobody left")
-	testing.expect_value(t, sv.gather.ssf3.phase, net.SSF3_Phase.Inactive)
-	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Idle)
-	testing.expect(t, server_paused(sv), "the idle deathmatch round stays paused with nobody in")
-	_, dm_paused := sv.game.round.phase.(game.Paused)
-	testing.expect(t, dm_paused, "the idle round is still the paused deathmatch")
-	gtest_pump(sv, live[:], 8)
-	testing.expect(t, p4.ssf3_state.phase == .Inactive && !p4.ssf3_state.active, "clients saw SSF3 inactive")
-	// Deathmatch joins work again.
-	gtest_action(p4, .Join_Deathmatch, 0)
-	gtest_pump(sv, live[:], 8)
-	testing.expect(t, sv.players[p4.slot].dm_joined, "deathmatch joins work after SSF3 ends")
-	// Joining SSF3 again drops only the joiner's DM place; the deathmatch round stays
-	// paused and is not cancelled.
-	gtest_ssf3_action(p4, .Join, .Ryu)
-	for _ in 0 ..< 40 {
-		gtest_pump(sv, live[:], 1)
-		if sv.gather.ssf3.active do break
-	}
-	testing.expect(t, sv.gather.ssf3.active, "SSF3 activates again")
-	testing.expect(t, !sv.players[p4.slot].dm_joined, "the SSF3 joiner's own deathmatch state is dropped")
-	testing.expect_value(t, ssf3_test_dm_count(sv), 0)
-	testing.expect(t, sv.pause_dm && sv.pause_owner == nil, "the deathmatch waits paused for players")
-	_, dm_still_paused := sv.game.round.phase.(game.Paused)
-	testing.expect(t, dm_still_paused, "the deathmatch round was not stopped by SSF3")
-	gtest_ssf3_action(p5, .Join, .Ken)
-	testing.expect(t, ssf3_wait_phase(sv, live[:], .Countdown, 60), "P5 becomes challenger")
-	gtest_ssf3_action(p6, .Join, .Blanka)
-	gtest_pump(sv, live[:], 6)
-	testing.expect_value(t, sv.gather.ssf3.queue_count, 1)
+	testing.expect(t, sv.gather.ssf3.fighters[0].state == .Walk, "P1 walks on the fight map from the client input")
+	testing.expect(t, p1.ssf3_frame.fighters[0].slot == u8(p1.slot), "P1 sees its fighter in the frame")
+	gtest_ssf3_input(p1, 0)
 
-	// Six online players queue the public gather while SSF3 is mid-match: the gather
-	// starts, cancels SSF3 with no rating for the unfinished match, and resets it.
-	match_rows_before, _, mrb_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM ssf3_matches", nil)
-	testing.expect(t, mrb_ok)
-	for c in ([6]^GTest_Client{p1, p3, p4, p5, p6, p7}) do gtest_action(c, .Join_Queue, 0)
+	// Challenger leaves: champion wins by forfeit and the state reports it.
+	gtest_ssf3_action(p2, .Leave, .Ken)
 	for _ in 0 ..< 120 {
 		gtest_pump(sv, live[:], 1)
-		if sv.gather.active do break
+		if sv.gather.ssf3.phase == .Match_End do break
 	}
-	testing.expect(t, sv.gather.active, "the public queue starts the gather")
-	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Vote)
-	testing.expect(t, !sv.gather.ssf3.active, "the gather start cancels SSF3")
-	testing.expect_value(t, sv.gather.ssf3.phase, net.SSF3_Phase.Inactive)
-	testing.expect_value(t, sv.gather.ssf3.champion.slot, u8(SSF3_NO_SLOT))
-	testing.expect_value(t, sv.gather.ssf3.queue_count, 0)
-	match_rows_after, _, mra_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM ssf3_matches", nil)
-	testing.expect(t, mra_ok)
-	testing.expect_value(t, match_rows_after, match_rows_before) // no rating for the cancelled match
-	gtest_pump(sv, live[:], 10)
-	testing.expect(t, p5.ssf3_state.phase == .Inactive && !p5.ssf3_state.active, "clients saw SSF3 cancelled by the gather")
+	testing.expect_value(t, sv.gather.ssf3.phase, net.SSF3_Phase.Match_End)
+	testing.expect_value(t, sv.gather.ssf3.winner_slot, u8(p1.slot))
+	testing.expect_value(t, utils.short_string_text(&sv.gather.ssf3.winner_name), "P1")
 }
 
-// Solo practice over real sockets and the database: `.Practice` from inactive leaves the
-// practicing player's deathmatch place (same path as `.Join`) while the round stays alive for others, the state/frame wire carries the practice
-// flag and Training Dummy, non-champions are refused, live fighter switching works,
-// champion leave ends practice with no dummy result, and a real `.Join` ends practice and
-// starts a normal rated match. The rating/match tables stay empty throughout.
+// Up to six players can join the same Super Soldat Mates match; extra joiners during the
+// Countdown become active fighters in the same round and frame.
 @(test)
-ssf3_practice_wire_and_db :: proc(t: ^testing.T) {
-	gather_test_enter_assets()
-	testing.expect(t, net.net_init())
-	defer net.net_shutdown()
-
-	dir, db_path, db, db_ok := gtest_temp_db(t, "soldatreloaded_ssf3_practice_test")
-	if !db_ok do return
-	defer os.remove_all(dir)
-	now := i64(time.to_unix_seconds(time.now()))
-	names := [2]string{"P1", "P2"}
-	tokens := [2]string{"pr1", "pr2"}
-	for i in 0 ..< 2 {
-		testing.expectf(t, gtest_seed_account(&db, names[i], tokens[i], 1000, now) != 0, "seed %s", names[i])
+ssf3_six_players_in_one_match :: proc(t: ^testing.T) {
+	sv := ssf3_test_server()
+	defer ssf3_test_release(sv)
+	for i in 0 ..< game.FIGHT_MAX_FIGHTERS {
+		sv.players[game.Soldier_Id(i)].joined = true
+		utils.short_string_set(&sv.players[game.Soldier_Id(i)].name, "P")
 	}
-	gather_db_close(&db)
-
-	config: res.Server_Config
-	sv := gtest_start_gather(t, &config, SSF3_TEST_PORT_3, db_path)
-	defer free(sv)
-	defer server_destroy(sv)
-
-	clients: [2]^GTest_Client
-	for i in 0 ..< 2 {
-		c := new(GTest_Client)
-		clients[i] = c
-		testing.expectf(t, gtest_open(c, names[i], tokens[i], SSF3_TEST_PORT_3), "connect %s", names[i])
-	}
-	defer for c in clients do free(c)
-	defer for c in clients do if c.link.host != nil do net.net_close(&c.link)
-	live := make([dynamic]^GTest_Client)
-	defer delete(live)
-	for c in clients do append(&live, c)
-	testing.expect(t, ssf3_clients_ready(sv, live[:]), "both connected")
-	p1, p2 := clients[0], clients[1]
-
-	// Both in the idle deathmatch first; P1's practice leaves only P1's deathmatch place
-	// while P2 stays in the paused deathmatch.
-	gtest_action(p1, .Join_Deathmatch, 0)
-	gtest_action(p2, .Join_Deathmatch, 0)
-	for _ in 0 ..< 60 {
-		gtest_pump(sv, live[:], 1)
-		if !server_paused(sv) do break
-	}
-	testing.expect(t, !server_paused(sv), "the idle deathmatch plays")
-	testing.expect(t, sv.players[p1.slot].dm_joined && sv.players[p2.slot].dm_joined, "both are in the deathmatch")
-
-	// P1's .Practice from inactive joins as champion and starts practice while the DM
-	// round stays alive for P2.
-	gtest_ssf3_action(p1, .Practice, .Ryu)
-	for _ in 0 ..< 60 {
-		gtest_pump(sv, live[:], 1)
-		if sv.gather.ssf3.practice do break
-	}
-	testing.expect(t, sv.gather.ssf3.active && sv.gather.ssf3.practice, "P1's .Practice starts solo practice")
+	ssf3_join(sv, 0, .Hadouken, .Shoryuken)
+	ssf3_join(sv, 1, .Hadouken, .Shoryuken)
 	testing.expect_value(t, sv.gather.ssf3.phase, net.SSF3_Phase.Countdown)
-	testing.expect_value(t, sv.gather.ssf3.champion.slot, u8(p1.slot))
-	testing.expect_value(t, sv.gather.ssf3.champion.fighter, net.SSF3_Fighter.Ryu)
-	testing.expect_value(t, sv.gather.ssf3.challenger.slot, u8(SSF3_NO_SLOT))
-	testing.expect_value(t, utils.short_string_text(&sv.gather.ssf3.challenger.name), SSF3_DUMMY_NAME)
-	testing.expect_value(t, sv.gather.ssf3.champion_rounds, u8(0))
-	testing.expect_value(t, sv.gather.ssf3.challenger_rounds, u8(0))
-	testing.expect_value(t, sv.gather.ssf3.winner_slot, u8(SSF3_NO_SLOT))
-	testing.expect(t, !sv.players[p1.slot].dm_joined && sv.players[p2.slot].dm_joined, "only the practicing player left the deathmatch")
-	testing.expect(t, sv.gather.dm_recorded == false, "the deathmatch round has not been saved")
-	_, dm_ended := sv.game.round.phase.(game.Ended)
-	testing.expect(t, !dm_ended, "the idle deathmatch round was not stopped")
-	testing.expect(t, server_paused(sv), "the deathmatch waits paused with one player left")
-	dm_rounds, _, dm_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM deathmatch_rounds", nil)
-	testing.expect(t, dm_ok)
-	testing.expect_value(t, dm_rounds, i64(0))
-
-	// Wire round-trip: state.practice, the Training Dummy challenger and frames reach everyone.
-	gtest_pump(sv, live[:], 8)
-	for c in live {
-		testing.expectf(t, c.ssf3_state.active && c.ssf3_state.practice, "%s sees practice active", c.name)
-		testing.expect_value(t, c.ssf3_state.phase, net.SSF3_Phase.Countdown)
-		testing.expect_value(t, c.ssf3_state.champion.slot, u8(p1.slot))
-		testing.expect_value(t, c.ssf3_state.challenger.slot, u8(SSF3_NO_SLOT))
-		testing.expect_value(t, c.ssf3_state.challenger.fighter, net.SSF3_Fighter.Ryu)
-		testing.expect_value(t, utils.short_string_text(&c.ssf3_state.challenger.name), "Training Dummy")
-		testing.expect(t, c.has_ssf3_frame && c.ssf3_frame.phase == .Countdown, "%s gets practice frames", c.name)
-		testing.expect_value(t, c.ssf3_frame.fighters[0].slot, u8(p1.slot))
-		testing.expect_value(t, c.ssf3_frame.fighters[1].slot, u8(SSF3_NO_SLOT))
-		testing.expect_value(t, c.ssf3_frame.fighters[1].character, net.SSF3_Fighter.Ryu)
-		testing.expect_value(t, c.ssf3_frame.fighters[1].state, net.SSF3_Fighter_State.Idle)
+	testing.expect_value(t, sv.gather.ssf3.roster_count, 2)
+	for slot in 2 ..< game.FIGHT_MAX_FIGHTERS {
+		ssf3_join(sv, game.Soldier_Id(slot), .Hadouken, .Shoryuken)
 	}
-
-	// Champion Select_Fighter during practice works over the wire; the frames follow.
-	gtest_ssf3_action(p1, .Select_Fighter, .Blanka)
-	gtest_pump(sv, live[:], 8)
-	testing.expect_value(t, sv.gather.ssf3.champion.fighter, net.SSF3_Fighter.Blanka)
-	testing.expect_value(t, sv.gather.ssf3.fighters[0].character, net.SSF3_Fighter.Blanka)
-	for c in live {
-		testing.expectf(t, c.ssf3_state.practice && c.ssf3_state.champion.fighter == .Blanka, "%s sees the practice fighter switch", c.name)
-		testing.expect_value(t, c.ssf3_frame.phase, net.SSF3_Phase.Countdown)
-		testing.expect_value(t, c.ssf3_frame.fighters[0].character, net.SSF3_Fighter.Blanka)
-		testing.expect_value(t, c.ssf3_frame.fighters[1].slot, u8(SSF3_NO_SLOT))
-		testing.expect_value(t, c.ssf3_frame.fighters[1].character, net.SSF3_Fighter.Ryu)
-	}
-
-	// P2 is a spectator, not the champion: .Practice is refused, input is ignored and the
-	// dummy stays idle.
-	gtest_ssf3_action(p2, .Practice, .Ken)
-	gtest_ssf3_input(p2, net.SSF3_INPUT_RIGHT, net.SSF3_INPUT_LIGHT)
-	gtest_pump(sv, live[:], 8)
-	testing.expect(t, sv.gather.ssf3.practice && sv.gather.ssf3.phase == .Countdown && sv.gather.ssf3.champion.slot == u8(p1.slot), "a non-champion can't toggle practice")
-	testing.expect(t, gtest_chat_text_has(p2, "Practice is unavailable"), "the non-champion is told practice is unavailable")
-	testing.expect_value(t, sv.gather.ssf3.fighters[1].x, SSF3_START_X_1)
-	testing.expect_value(t, sv.gather.ssf3.fighters[1].health, i32(100))
-	testing.expect_value(t, sv.gather.ssf3.fighters[1].state, net.SSF3_Fighter_State.Idle)
-	testing.expect_value(t, sv.gather.ssf3.fighters[1].attack, net.SSF3_Attack.None)
-	testing.expect_value(t, sv.gather.ssf3.fighters[1].input.dir, u8(0))
-	testing.expect_value(t, sv.gather.ssf3.fighters[1].input.buttons, u8(0))
-
-	// No rating or match rows from practice, ever.
-	matches, _, m_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM ssf3_matches", nil)
-	testing.expect(t, m_ok)
-	testing.expect_value(t, matches, i64(0))
-	ratings, _, r_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM ssf3_ratings", nil)
-	testing.expect(t, r_ok)
-	testing.expect_value(t, ratings, i64(0))
-
-	// Countdown -> Fighting: the practice clock stays full.
+	testing.expect_value(t, sv.gather.ssf3.roster_count, game.FIGHT_MAX_FIGHTERS)
+	active := 0
+	for f in sv.gather.ssf3.fighters do if f.active do active += 1
+	testing.expect_value(t, active, game.FIGHT_MAX_FIGHTERS)
+	frame := ssf3_frame_of(sv)
+	frame_active := 0
+	for f in frame.fighters do if f.active do frame_active += 1
+	testing.expect_value(t, frame_active, game.FIGHT_MAX_FIGHTERS)
 	sv.gather.ssf3.timer = 1
-	for _ in 0 ..< 20 {
-		gtest_pump(sv, live[:], 1)
-		if sv.gather.ssf3.phase == .Fighting do break
-	}
-	testing.expect_value(t, sv.gather.ssf3.phase, net.SSF3_Phase.Fighting)
-	testing.expect(t, sv.gather.ssf3.practice, "practice continues into Fighting")
-	testing.expect_value(t, sv.gather.ssf3.timer, u16(SSF3_ROUND_SECONDS * game.TICK_RATE))
-	gtest_pump(sv, live[:], 8)
-	for c in live {
-		testing.expectf(t, c.ssf3_state.practice && c.ssf3_state.phase == .Fighting, "%s sees practice Fighting", c.name)
-		testing.expect_value(t, c.ssf3_frame.timer_ticks, u16(SSF3_ROUND_SECONDS * game.TICK_RATE))
-		testing.expect_value(t, c.ssf3_frame.fighters[1].slot, u8(SSF3_NO_SLOT))
-	}
-	matches, _, m_ok = gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM ssf3_matches", nil)
-	testing.expect(t, m_ok)
-	testing.expect_value(t, matches, i64(0))
-	ratings, _, r_ok = gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM ssf3_ratings", nil)
-	testing.expect(t, r_ok)
-	testing.expect_value(t, ratings, i64(0))
-
-	// Champion .Leave during practice leaves SSF3 normally: no dummy forfeit/result/rating.
-	gtest_ssf3_action(p1, .Leave, .Ryu)
-	for _ in 0 ..< 60 {
-		gtest_pump(sv, live[:], 1)
-		if !sv.gather.ssf3.active do break
-	}
-	testing.expect(t, !sv.gather.ssf3.active, "champion leave ends practice and SSF3")
-	testing.expect_value(t, sv.gather.ssf3.phase, net.SSF3_Phase.Inactive)
-	testing.expect_value(t, sv.gather.ssf3.practice, false)
-	testing.expect_value(t, sv.gather.ssf3.winner_slot, u8(SSF3_NO_SLOT))
-	testing.expect_value(t, sv.gather.ssf3.winner_name.length, u8(0))
-	testing.expect_value(t, sv.gather.ssf3.loser_name.length, u8(0))
-	testing.expect_value(t, sv.gather.ssf3.champion_rounds, u8(0))
-	testing.expect_value(t, sv.gather.ssf3.challenger_rounds, u8(0))
-	gtest_pump(sv, live[:], 8)
-	for c in live {
-		testing.expectf(t, !c.ssf3_state.active && !c.ssf3_state.practice, "%s sees practice ended with SSF3", c.name)
-	}
-	matches, _, m_ok = gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM ssf3_matches", nil)
-	testing.expect(t, m_ok)
-	testing.expect_value(t, matches, i64(0))
-	ratings, _, r_ok = gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM ssf3_ratings", nil)
-	testing.expect(t, r_ok)
-	testing.expect_value(t, ratings, i64(0))
-
-	// P1 starts practice again from the idle waiting room; a real P2 .Join ends practice
-	// and starts a normal rated Countdown with P2 as the challenger.
-	gtest_ssf3_action(p1, .Practice, .Ryu)
-	for _ in 0 ..< 60 {
-		gtest_pump(sv, live[:], 1)
-		if sv.gather.ssf3.practice do break
-	}
-	testing.expect(t, sv.gather.ssf3.practice && sv.gather.ssf3.champion.slot == u8(p1.slot), "practice restarts from idle")
-	gtest_ssf3_action(p2, .Join, .Ken)
-	for _ in 0 ..< 60 {
-		gtest_pump(sv, live[:], 1)
-		if !sv.gather.ssf3.practice && sv.gather.ssf3.phase == .Countdown && sv.gather.ssf3.challenger.slot == u8(p2.slot) do break
-	}
-	testing.expect(t, !sv.gather.ssf3.practice, "a real challenger ends practice")
-	testing.expect_value(t, sv.gather.ssf3.phase, net.SSF3_Phase.Countdown)
-	testing.expect_value(t, sv.gather.ssf3.champion.slot, u8(p1.slot))
-	testing.expect_value(t, sv.gather.ssf3.challenger.slot, u8(p2.slot))
-	testing.expect_value(t, sv.gather.ssf3.challenger.fighter, net.SSF3_Fighter.Ken)
-	testing.expect_value(t, utils.short_string_text(&sv.gather.ssf3.challenger.name), "P2")
-	testing.expect(t, sv.gather.ssf3.timer > 0 && sv.gather.ssf3.timer <= u16(SSF3_COUNTDOWN_TICKS), "the rated Countdown is running")
-	gtest_pump(sv, live[:], 8)
-	for c in live {
-		testing.expectf(t, !c.ssf3_state.practice && c.ssf3_state.challenger.slot == u8(p2.slot), "%s sees the rated match", c.name)
-		testing.expect_value(t, c.ssf3_frame.fighters[1].slot, u8(p2.slot))
-		testing.expect_value(t, c.ssf3_frame.fighters[1].character, net.SSF3_Fighter.Ken)
-	}
-	// Practice is unavailable during the rated match; the match is still unrated rows.
-	gtest_ssf3_action(p1, .Practice, .Ryu)
-	gtest_pump(sv, live[:], 8)
-	testing.expect(t, !sv.gather.ssf3.practice && sv.gather.ssf3.phase == .Countdown && sv.gather.ssf3.challenger.slot == u8(p2.slot), "practice is unavailable during a rated match")
-	testing.expect(t, gtest_chat_text_has(p1, "Practice is unavailable"), "the champion is told practice is unavailable in a rated match")
-	matches, _, m_ok = gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM ssf3_matches", nil)
-	testing.expect(t, m_ok)
-	testing.expect_value(t, matches, i64(0))
-	ratings, _, r_ok = gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM ssf3_ratings", nil)
-	testing.expect(t, r_ok)
-	testing.expect_value(t, ratings, i64(0))
-}
-
-// Real Soldat jump/roll moves: side jumps in both directions (with the 4x side-jump
-// vertical force), the crouch-run roll, and the jet with Up held adding no thrust.
-@(test)
-ssf3_sim_jet_jumps_rolls :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	s := &sv.gather.ssf3
-
-	// Side jump right moves right and leaves the ground with Soldat's side-jump arc.
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 1500.0
-	before := s.fighters[0].x
-	peak := f32(0)
-	for k in 0 ..< 80 {
-		ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_UP if k < 20 else 0, 0, 0, 0)
-		peak = max(peak, s.fighters[0].y)
-	}
-	testing.expect(t, s.fighters[0].x > before + 20.0, "the side jump travels right")
-	testing.expect(t, peak > 5.0, "the side jump leaves the ground")
-
-	// Side jump left moves left.
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 1500.0
-	before = s.fighters[0].x
-	for k in 0 ..< 80 {
-		ssf3_test_step(sv, net.SSF3_INPUT_LEFT | net.SSF3_INPUT_UP if k < 20 else 0, 0, 0, 0)
-	}
-	testing.expect(t, s.fighters[0].x < before - 20.0, "the side jump travels left")
-
-	// Run then S + direction: the roll triggers from Soldat's run animation.
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 1500.0
-	for _ in 0 ..< 25 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
-	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN, 0, 0, 0)
-	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Roll)
-	testing.expect_value(t, s.fighters[0].legs, u8(res.Animation_Id.Roll))
-
-	// A fresh jet press in the air with Up still held is not a cannonball (no flight).
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 1500.0
-	for _ in 0 ..< 15 do ssf3_test_step(sv, net.SSF3_INPUT_UP, 0, 0, 0)
-	testing.expect(t, !s.fighters[0].grounded, "airborne before the jet press")
-	for _ in 0 ..< 20 do ssf3_test_step(sv, net.SSF3_INPUT_UP, 0, 0, 0, net.SSF3_INPUT_JET)
-	testing.expect(t, !s.fighters[0].jetting && s.fighters[0].fuel == 0, "the jet has no fuel to thrust or flame")
-}
-
-// Air jet moves: the backflip (jet against a side jump) plays Soldat's Roll_Back
-// animation and gets its speed burst; a fresh jet press without Up adds nothing.
-@(test)
-ssf3_sim_jet_air :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	s := &sv.gather.ssf3
-
-	// Backflip: side jump right, then hold left + jump + jet while in Jump_Side.
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 1500.0
-	for _ in 0 ..< 30 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_UP, 0, 0, 0)
-	testing.expect(t, !s.fighters[0].grounded, "airborne before the backflip")
-	testing.expect_value(t, s.fighters[0].legs, u8(res.Animation_Id.Jump_Side))
-	ssf3_test_step(sv, net.SSF3_INPUT_LEFT | net.SSF3_INPUT_UP, 0, 0, 0, net.SSF3_INPUT_JET)
-	testing.expect(t, s.fighters[0].legs == u8(res.Animation_Id.Roll_Back) || s.fighters[0].body_anim == u8(res.Animation_Id.Roll_Back),
-		"the backflip plays Soldat's Roll_Back animation")
-	testing.expect(t, s.fighters[0].jetting, "the backflip flames")
-	testing.expect(t, ssf3_frame_of(sv).fighters[0].jetting, "the frame carries jetting=true for the backflip")
-	fuel0 := s.fighters[0].fuel
-	for _ in 0 ..< 5 do ssf3_test_step(sv, net.SSF3_INPUT_LEFT | net.SSF3_INPUT_UP, 0, 0, 0, net.SSF3_INPUT_JET)
-	testing.expect(t, s.fighters[0].legs == u8(res.Animation_Id.Roll_Back) || s.fighters[0].body_anim == u8(res.Animation_Id.Roll_Back),
-		"holding the backflip keeps the animation")
-	testing.expect(t, s.fighters[0].fuel <= fuel0, "the backflip does not burn extra jet fuel")
-
-	// A fresh jet press without Up in the air adds no movement of its own and no flame.
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 1500.0
-	for _ in 0 ..< 15 do ssf3_test_step(sv, net.SSF3_INPUT_UP, 0, 0, 0)
-	for _ in 0 ..< 20 do ssf3_test_step(sv, 0, 0, 0, 0, net.SSF3_INPUT_JET)
-	testing.expect(t, s.fighters[0].fuel == 0, "the jet uses no fuel")
-	testing.expect(t, !s.fighters[0].jetting && !ssf3_frame_of(sv).fighters[0].jetting, "no jet thrust or flame")
-	testing.expect(t, abs(s.fighters[0].vx) < 0.5, "no custom air burst")
-	for _ in 0 ..< 300 {
-		ssf3_test_step(sv, 0, 0, 0, 0)
-		if s.fighters[0].grounded do break
-	}
-	testing.expect(t, s.fighters[0].grounded, "the soldier lands")
-}
-
-// Real Soldat prone and no-fuel jet: X lies down, A/D crawls slowly, a fresh X gets up,
-// an attack from prone combines with it, prone + jet has no fuel to glide, and practice's
-// dummy stays idle.
-@(test)
-ssf3_sim_jet_prone_no_fuel :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	s := &sv.gather.ssf3
-
-	// Prone toggle: X lays down, A/D crawls slowly, state/frame say Prone.
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 1500.0
-	ssf3_test_step(sv, 0, 0, 0, 0, net.SSF3_INPUT_PRONE)
-	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Prone)
-	testing.expect(t, s.fighters[0].grounded && s.fighters[0].y <= 0.01 && !s.fighters[0].jetting, "prone lies on the ground without jetting")
-	prone_x := s.fighters[0].x
-	for _ in 0 ..< 60 do ssf3_test_step(sv, net.SSF3_INPUT_LEFT, 0, 0, 0)
-	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Prone)
-	testing.expect(t, s.fighters[0].x < prone_x - 3.0, "prone crawls left")
-	testing.expect(t, abs(s.fighters[0].vx) < 1.0, "the crawl is slower than running")
-	prone_frame := ssf3_frame_of(sv).fighters[0]
-	testing.expect_value(t, prone_frame.state, net.SSF3_Fighter_State.Prone)
-	testing.expect_value(t, prone_frame.jetting, false)
-
-	// Fresh X while prone stands back up after the get-up animation.
-	ssf3_test_step(sv, 0, 0, 0, 0)
-	ssf3_test_step(sv, 0, 0, 0, 0, net.SSF3_INPUT_PRONE)
-	for _ in 0 ..< 40 do ssf3_test_step(sv, 0, 0, 0, 0)
-	testing.expect(t, s.fighters[0].state == .Idle && s.fighters[0].grounded, "the soldier gets back up")
-
-	// An attack from prone cancels it into the standing attack.
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 1500.0
-	ssf3_test_step(sv, 0, 0, 0, 0, net.SSF3_INPUT_PRONE)
-	for _ in 0 ..< 30 do ssf3_test_step(sv, 0, 0, 0, 0)
-	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Prone)
-	ssf3_test_step(sv, 0, net.SSF3_INPUT_LIGHT, 0, 0)
-	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Attack)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Light)
-	testing.expect(t, s.fighters[0].grounded, "an attack from prone stands on the ground")
-
-	// No fuel means no superman glide: prone + jet stays on the floor, unlit.
-	ssf3_test_match(sv, .Ryu, .Ken)
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 1500.0
-	ssf3_test_step(sv, 0, 0, 0, 0, net.SSF3_INPUT_PRONE)
-	for _ in 0 ..< 40 do ssf3_test_step(sv, 0, 0, 0, 0)
-	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Prone)
-	super_x := s.fighters[0].x
-	for _ in 0 ..< 60 do ssf3_test_step(sv, 0, 0, 0, 0, net.SSF3_INPUT_JET)
-	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Prone)
-	testing.expect(t, !s.fighters[0].jetting && !ssf3_frame_of(sv).fighters[0].jetting, "prone + jet has no fuel to glide")
-	testing.expect(t, s.fighters[0].fuel == 0 && ssf3_frame_of(sv).fighters[0].fuel == 0, "the frame carries the zero fuel")
-	testing.expect(t, s.fighters[0].grounded && s.fighters[0].y <= 0.01, "the prone fighter stays on the floor")
-	testing.expect(t, abs(s.fighters[0].x - super_x) < 3.0, "there is no glide movement without fuel")
-
-	// Practice: the champion moves and jumps against the Training Dummy; the dummy stays
-	// idle, untouched, and the practice clock stays full.
-	ssf3_test_lobby(sv, 0, .Ryu)
-	ssf3_practice_action(sv, 0, ssf3_primary_power_of(.Ryu), ssf3_secondary_power_of(.Ryu))
-	s.timer = 1
 	ssf3_tick(sv)
-	testing.expect(t, s.practice && s.phase == .Fighting, "practice is fighting")
-	dummy_x := s.fighters[1].x
-	start_x := s.fighters[0].x
-	for _ in 0 ..< 30 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
-	testing.expect(t, s.fighters[0].x > start_x + 20.0, "the champion moves in practice")
-	for _ in 0 ..< 15 do ssf3_test_step(sv, net.SSF3_INPUT_UP, 0, 0, 0)
-	testing.expect(t, s.fighters[0].y > 0.0, "the champion jumps in practice")
-	testing.expect(t, s.fighters[1].x == dummy_x && s.fighters[1].state == .Idle && s.fighters[1].health == 100 && !s.fighters[1].jetting, "the dummy stays idle and untouched")
-	testing.expect(t, s.practice && s.phase == .Fighting && s.timer == u16(SSF3_ROUND_SECONDS * game.TICK_RATE), "practice keeps its full clock")
+	testing.expect_value(t, sv.gather.ssf3.phase, net.SSF3_Phase.Fighting)
+	testing.expect_value(t, ssf3_active_fighter_count(&sv.gather.ssf3), game.FIGHT_MAX_FIGHTERS)
+	// All six step and frame together for a second without a crash.
+	for _ in 0 ..< 60 do ssf3_tick(sv)
+	testing.expect(t, ssf3_active_fighter_count(&sv.gather.ssf3) == game.FIGHT_MAX_FIGHTERS, "all six stay alive and in the round")
+	testing.expect_value(t, ssf3_frame_of(sv).fighters[5].active, true)
 }
 
-// Jet/prone input bits and the frame fields over real sockets: the extra byte reaches
-// the core Soldat simulation, the no-fuel jet still triggers the backflip, and fuel and
-// animation ids travel on the wire.
+// The timed sky drops: a secondary weapon (with its Super Soldat Mates ammo) every 5 seconds
+// and a Berserk -> Vest -> Predator kit every 30 seconds.
 @(test)
-ssf3_jet_wire_socket :: proc(t: ^testing.T) {
-	gather_test_enter_assets()
-	testing.expect(t, net.net_init())
-	defer net.net_shutdown()
-
-	dir, db_path, db, db_ok := gtest_temp_db(t, "soldatreloaded_ssf3_jet_test")
-	if !db_ok do return
-	defer os.remove_all(dir)
-	now := i64(time.to_unix_seconds(time.now()))
-	names := [2]string{"P1", "P2"}
-	tokens := [2]string{"jt1", "jt2"}
-	for i in 0 ..< 2 {
-		testing.expectf(t, gtest_seed_account(&db, names[i], tokens[i], 1000, now) != 0, "seed %s", names[i])
-	}
-	gather_db_close(&db)
-
-	config: res.Server_Config
-	sv := gtest_start_gather(t, &config, SSF3_TEST_PORT_4, db_path)
-	defer free(sv)
-	defer server_destroy(sv)
-
-	clients: [2]^GTest_Client
-	for i in 0 ..< 2 {
-		c := new(GTest_Client)
-		clients[i] = c
-		testing.expectf(t, gtest_open(c, names[i], tokens[i], SSF3_TEST_PORT_4), "connect %s", names[i])
-	}
-	defer for c in clients do free(c)
-	defer for c in clients do if c.link.host != nil do net.net_close(&c.link)
-	live := make([dynamic]^GTest_Client)
-	defer delete(live)
-	for c in clients do append(&live, c)
-	testing.expect(t, ssf3_clients_ready(sv, live[:]), "both connected")
-	p1, p2 := clients[0], clients[1]
-
-	gtest_ssf3_action(p1, .Join, .Ryu)
-	for _ in 0 ..< 40 {
-		gtest_pump(sv, live[:], 1)
-		if sv.gather.ssf3.active do break
-	}
-	gtest_ssf3_action(p2, .Join, .Ken)
-	testing.expect(t, ssf3_wait_phase(sv, live[:], .Countdown, 60), "the match enters Countdown")
-	sv.gather.ssf3.timer = 1
-	testing.expect(t, ssf3_wait_phase(sv, live[:], .Fighting, 30), "the match enters Fighting")
-	gtest_pump(sv, live[:], 6)
-
-	// No fuel: holding jet on the ground cannot lift off; the frame carries fuel 0.
-	f := &sv.gather.ssf3.fighters[0]
-	testing.expect_value(t, f.fuel, u8(0))
-	gtest_ssf3_input(p1, 0, 0, net.SSF3_INPUT_JET)
-	gtest_pump(sv, live[:], 12)
-	testing.expect(t, f.grounded && !f.jetting && f.fuel == 0, "jet on the ground cannot fly with no fuel")
-	testing.expect_value(t, p1.ssf3_frame.fighters[0].fuel, u8(0))
-	testing.expect_value(t, p1.ssf3_frame.fighters[0].jetting, false)
-	gtest_ssf3_input(p1, 0, 0, 0)
-	gtest_pump(sv, live[:], 2)
-
-	// Hold W for the jump wind-up; the fighter leaves the ground and the frame carries
-	// real Soldat legs animation ids and frames.
-	gtest_ssf3_input(p1, net.SSF3_INPUT_UP)
-	gtest_pump(sv, live[:], 16)
-	testing.expect(t, !f.grounded && f.y > 0.0, "the jump leaves the ground")
-	testing.expect(t, p1.ssf3_frame.fighters[0].legs <= u8(res.Animation_Id.Yeah), "the client frame carries a Soldat legs animation")
-	testing.expect(t, p1.ssf3_frame.fighters[0].legs_frame > 0, "the client frame carries a legs animation frame")
-	gtest_ssf3_input(p1, 0)
-	gtest_pump(sv, live[:], 2)
-	for _ in 0 ..< 300 {
-		gtest_pump(sv, live[:], 1)
-		if f.grounded do break
-	}
-	testing.expect(t, f.grounded, "the soldier lands")
-	gtest_pump(sv, live[:], 3)
-
-	// The extra jet bit still reaches the simulation as the no-fuel movement trigger:
-	// side jump right, then jet + left + up plays Soldat's Roll_Back backflip and flames.
-	gtest_ssf3_input(p1, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_UP)
-	gtest_pump(sv, live[:], 30)
-	testing.expect(t, !f.grounded && f.legs == u8(res.Animation_Id.Jump_Side), "airborne in a side jump")
-	gtest_ssf3_input(p1, net.SSF3_INPUT_LEFT | net.SSF3_INPUT_UP, 0, net.SSF3_INPUT_JET)
-	gtest_pump(sv, live[:], 2)
-	testing.expect(t, f.legs == u8(res.Animation_Id.Roll_Back) || f.body_anim == u8(res.Animation_Id.Roll_Back), "the jet extra bit triggers the backflip")
-	testing.expect(t, f.jetting, "the backflip animation flames")
-	testing.expect(t, ssf3_frame_of(sv).fighters[0].jetting, "the server frame says jetting for the backflip")
-	gtest_pump(sv, live[:], 2)
-	for c in live {
-		testing.expect(t, c.ssf3_frame.fighters[0].jetting, "the client frame sees the backflip flame")
-		testing.expect_value(t, c.ssf3_frame.fighters[0].fuel, u8(0))
-		testing.expect(t, c.ssf3_frame.fighters[0].legs == u8(res.Animation_Id.Roll_Back) || c.ssf3_frame.fighters[0].body == u8(res.Animation_Id.Roll_Back),
-			"the client frame carries the Roll_Back animation")
-	}
-
-	// Release and land, then prone via the extra bit; prone + jet stays on the floor (no fuel).
-	gtest_ssf3_input(p1, 0, 0, 0)
-	for _ in 0 ..< 300 {
-		gtest_pump(sv, live[:], 1)
-		if f.grounded && f.state == .Idle do break
-	}
-	testing.expect(t, f.grounded, "the backflip lands")
-	gtest_pump(sv, live[:], 3)
-	gtest_ssf3_input(p1, 0, 0, net.SSF3_INPUT_PRONE)
-	gtest_pump(sv, live[:], 3)
-	testing.expect_value(t, f.state, net.SSF3_Fighter_State.Prone)
-	testing.expect(t, !f.jetting, "lying down without jet is not jetting")
-	testing.expect_value(t, p1.ssf3_frame.fighters[0].state, net.SSF3_Fighter_State.Prone)
-	testing.expect_value(t, p1.ssf3_frame.fighters[0].jetting, false)
-	gtest_ssf3_input(p1, 0, 0, net.SSF3_INPUT_PRONE | net.SSF3_INPUT_JET)
-	gtest_pump(sv, live[:], 12)
-	testing.expect(t, f.state == .Prone && f.grounded && !f.jetting, "prone + jet has no fuel to glide")
-	testing.expect(t, p1.ssf3_frame.fighters[0].state == .Prone && !p1.ssf3_frame.fighters[0].jetting, "the client sees Prone without a glide flame")
-	testing.expect(t, p2.ssf3_frame.fighters[0].state == .Prone && !p2.ssf3_frame.fighters[0].jetting, "the spectator sees Prone without a glide flame")
-	testing.expect_value(t, p2.ssf3_frame.fighters[0].fuel, u8(0))
-	testing.expect(t, p2.ssf3_frame.fighters[1].state == .Idle && !p2.ssf3_frame.fighters[1].jetting, "the idle opponent is untouched")
-}
-
-// Gather players show their clan tag plus a space plus their account name; the tag may
-// hold special characters and spaces, and an account without a clan keeps its username.
-@(test)
-ssf3_gather_clan_tag_name :: proc(t: ^testing.T) {
-	dir, _, db, db_ok := gtest_temp_db(t, "soldatreloaded_clan_name_test")
-	if !db_ok do return
-	defer os.remove_all(dir)
-	defer gather_db_close(&db)
-	now := i64(time.to_unix_seconds(time.now()))
-
-	tag1 := "NT \\"
-	id1 := gtest_seed_account(&db, "Soldier", "tok1", 1000, now)
-	testing.expect(t, id1 != 0)
-	_, ok1 := gtest_seed_clan(&db, "Night Team", tag1, id1, []i64{id1}, now)
-	testing.expect(t, ok1)
-	a1, a1_ok := gather_db_authenticate(&db, "tok1")
-	testing.expect(t, a1_ok && a1.clan_tag == tag1 && a1.username == "Soldier")
-	testing.expect_value(t, gather_display_name(a1), "NT \\ Soldier")
-
-	tag2 := "> K <"
-	id2 := gtest_seed_account(&db, "Fighter", "tok2", 1000, now)
-	testing.expect(t, id2 != 0)
-	_, ok2 := gtest_seed_clan(&db, "Angle Clan", tag2, id2, []i64{id2}, now)
-	testing.expect(t, ok2)
-	a2, a2_ok := gather_db_authenticate(&db, "tok2")
-	testing.expect(t, a2_ok && a2.clan_tag == tag2)
-	testing.expect_value(t, gather_display_name(a2), "> K < Fighter")
-
-	id3 := gtest_seed_account(&db, "Solo", "tok3", 1000, now)
-	testing.expect(t, id3 != 0)
-	a3, a3_ok := gather_db_authenticate(&db, "tok3")
-	testing.expect(t, a3_ok && a3.clan_tag == "" && gather_display_name(a3) == "Solo")
-}
-
-
-// SSF3 and the deathmatch run side by side: two players stay in the deathmatch while two
-// others fight in SSF3, both rounds play at once, and the deathmatch still times out,
-// writes its statistics and rotates to a new map while the SSF3 round is in progress.
-@(test)
-ssf3_and_deathmatch_concurrent_round_rotation :: proc(t: ^testing.T) {
-	gather_test_enter_assets()
-	testing.expect(t, net.net_init())
-	defer net.net_shutdown()
-
-	dir, db_path, db, db_ok := gtest_temp_db(t, "soldatreloaded_ssf3_concurrent_test")
-	if !db_ok do return
-	defer os.remove_all(dir)
-	now := i64(time.to_unix_seconds(time.now()))
-	names := [4]string{"P1", "P2", "P3", "P4"}
-	tokens := [4]string{"cc1", "cc2", "cc3", "cc4"}
-	for i in 0 ..< 4 {
-		testing.expectf(t, gtest_seed_account(&db, names[i], tokens[i], 1000, now) != 0, "seed %s", names[i])
-	}
-	gather_db_close(&db)
-
-	config: res.Server_Config
-	sv := gtest_start_gather(t, &config, SSF3_TEST_PORT_5, db_path)
-	defer free(sv)
-	defer server_destroy(sv)
-
-	clients: [4]^GTest_Client
-	for i in 0 ..< 4 {
-		c := new(GTest_Client)
-		clients[i] = c
-		testing.expectf(t, gtest_open(c, names[i], tokens[i], SSF3_TEST_PORT_5), "connect %s", names[i])
-	}
-	defer for c in clients do free(c)
-	defer for c in clients do if c.link.host != nil do net.net_close(&c.link)
-	live := make([dynamic]^GTest_Client)
-	defer delete(live)
-	for c in clients do append(&live, c)
-	testing.expect(t, ssf3_clients_ready(sv, live[:]), "all four connected")
-	p1, p2, p3, p4 := clients[0], clients[1], clients[2], clients[3]
-
-	// P1 and P2 start the idle deathmatch; P3 and P4 start SSF3.
-	gtest_action(p1, .Join_Deathmatch, 0)
-	gtest_action(p2, .Join_Deathmatch, 0)
-	for _ in 0 ..< 60 {
-		gtest_pump(sv, live[:], 1)
-		if !server_paused(sv) do break
-	}
-	testing.expect(t, !server_paused(sv), "the deathmatch plays with P1 and P2")
-	gtest_ssf3_action(p3, .Join, .Ryu)
-	gtest_pump(sv, live[:], 6)
-	gtest_ssf3_action(p4, .Join, .Ken)
-	testing.expect(t, ssf3_wait_phase(sv, live[:], .Countdown, 60), "P4 starts the SSF3 Countdown")
-	testing.expect(t, ssf3_skip_to(sv, live[:], .Fighting), "SSF3 Fighting starts")
-	testing.expect(t, sv.gather.ssf3.active && sv.gather.ssf3.phase == .Fighting, "SSF3 is fighting")
-	_, dm_playing := sv.game.round.phase.(game.Playing)
-	testing.expect(t, dm_playing, "the deathmatch plays while SSF3 fights")
-	testing.expect(t, ssf3_test_dm_count(sv) == 2, "P1 and P2 are still in the deathmatch")
-	dm_map := sv.map_name
-
-	// The deathmatch map times out and rotates during the SSF3 round.
-	sv.game.round.time_left = 2
-	for _ in 0 ..< 10 {
-		gtest_pump(sv, live[:], 1)
-		if _, ended := sv.game.round.phase.(game.Ended); ended do break
-	}
-	_, dm_ended := sv.game.round.phase.(game.Ended)
-	testing.expect(t, dm_ended, "the deathmatch map ends on time while SSF3 fights")
-	testing.expect(t, sv.gather.ssf3.phase == .Fighting, "SSF3 keeps fighting while the deathmatch round ends")
-	gtest_pump(sv, live[:], game.ROUND_END_TICKS + 35)
-	testing.expect(t, sv.gather.ssf3.phase == .Fighting, "SSF3 keeps fighting through the deathmatch map change")
-	testing.expect(t, utils.short_string_text(&sv.map_name) != utils.short_string_text(&dm_map), "the deathmatch moved to its next map")
-	_, dm_next_playing := sv.game.round.phase.(game.Playing)
-	testing.expect(t, dm_next_playing && sv.game.settings.mode == .Deathmatch, "the next deathmatch map plays alongside SSF3")
-	rounds, _, rounds_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM deathmatch_rounds", nil)
-	testing.expect(t, rounds_ok)
-	testing.expect(t, rounds == i64(1), "the timed-out deathmatch round was saved while SSF3 ran")
-	matches, _, matches_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM ssf3_matches", nil)
-	testing.expect(t, matches_ok)
-	testing.expect_value(t, matches, i64(0)) // the SSF3 match is still unfinished
-}
-
-// Online SSF3 now uses the chosen primary and secondary powers rather than a named
-// character: the frame carries the loadout, the melee/throw ratios apply, and the
-// legacy gostek archetype (and DB history) follows the primary power.
-@(test)
-ssf3_sim_custom_power_loadout :: proc(t: ^testing.T) {
+ssf3_weapon_and_kit_drops :: proc(t: ^testing.T) {
 	sv := ssf3_test_server()
 	defer ssf3_test_release(sv)
+	ssf3_test_match_map(sv, "SMB_DreamLand")
+	s := &sv.gather.ssf3
+	// Ammo policy.
+	usso := game.weapon_state(sv.ssf3_arena.resources, .Punch)
+	_ = usso
+	testing.expect_value(t, game.fight_secondary_ammo(.USSOCOM, sv.ssf3_arena.resources), i32(6))
+	testing.expect_value(t, game.fight_secondary_ammo(.LAW, sv.ssf3_arena.resources), i32(0))
+	testing.expect_value(t, game.fight_secondary_ammo(.Chainsaw, sv.ssf3_arena.resources), i32(50))
+	testing.expect_value(t, game.fight_secondary_ammo(.Knife, sv.ssf3_arena.resources), sv.ssf3_arena.resources.weapons[.Knife].stats.ammo)
+	testing.expect_value(t, game.fight_secondary_ammo(.Shuriken, sv.ssf3_arena.resources), sv.ssf3_arena.resources.weapons[.Shuriken].stats.ammo)
+	testing.expect(t, !game.fight_secondary_no_recharge(.Knife) && !game.fight_secondary_no_recharge(.Shuriken), "knife and shuriken keep normal recharge")
+
+	// One weapon drop and the first kit.
+	s.weapon_drop_timer = 1
+	s.kit_drop_timer = 1
+	ssf3_test_step(sv, 0, 0, 0, 0)
+	weapons := 0
+	for &thing in sv.ssf3_arena.world.things {
+		if thing.kind != .Weapon do continue
+		weapons += 1
+		found := false
+		for w in game.FIGHT_SECONDARY_WEAPONS do if w == thing.weapon do found = true
+		testing.expect(t, found, "the falling gun is one of the secondary weapons")
+		testing.expect_value(t, thing.ammo, game.fight_secondary_ammo(thing.weapon, sv.ssf3_arena.resources))
+	}
+	testing.expect_value(t, weapons, 1)
+	kits := 0
+	first_kind: game.Fight_Kit_Kind
+	for &d in s.kit_drops {
+		if d.active {
+			kits += 1
+			first_kind = d.kind
+		}
+	}
+	testing.expect_value(t, kits, 1)
+	testing.expect_value(t, first_kind, game.Fight_Kit_Kind.Berserk)
+	testing.expect_value(t, s.weapon_drop_timer, game.FIGHT_WEAPON_DROP_TICKS - 0) // already reset to 5s
+	testing.expect_value(t, s.kit_drop_timer, game.FIGHT_KIT_DROP_TICKS - 0)
+}
+
+// USSOCOM fire damages the opponent; six bullets and then no more, with no reload.
+@(test)
+ssf3_usso_fire_damage_and_no_recharge :: proc(t: ^testing.T) {
+	sv := ssf3_test_server()
+	defer ssf3_test_release(sv)
+	ssf3_test_match_map(sv, "SMB_DreamLand")
+	s := &sv.gather.ssf3
+	arena := &sv.ssf3_arena
+	// Put the two fighters close together on the flat stage.
+	core0, core1 := &arena.world.soldiers[0], &arena.world.soldiers[1]
+	core1.body.pos = {core0.body.pos.x + 70, core0.body.pos.y}
+	core1.body.old_pos = core1.body.pos
+	s.fighters[1].x, s.fighters[1].y = core1.body.pos.x, core1.body.pos.y
+	core0.arsenal.primary = game.weapon_state(arena.resources, .USSOCOM)
+	core0.arsenal.primary.ammo = 6
+	s.fighters[0].input = {buttons = net.SSF3_INPUT_LIGHT, aim_x = 1, aim_y = -0.05}
+	for _ in 0 ..< 120 {
+		ssf3_tick(sv)
+		if s.fighters[1].health < 100 do break
+	}
+	testing.expectf(t, s.fighters[1].health < 100, "USSOCOM bullets damage the opponent, health %d", s.fighters[1].health)
+	// Let the rest of the clip go (aimed up, away from the target), then check no reload.
+	s.fighters[0].input = {buttons = net.SSF3_INPUT_LIGHT, aim_x = 0, aim_y = -1}
+	for _ in 0 ..< 240 do ssf3_tick(sv)
+	core0 = &arena.world.soldiers[0]
+	testing.expect_value(t, core0.arsenal.primary.weapon, res.Weapon.Punch) // empty guns disappear
+	for _ in 0 ..< 180 do ssf3_tick(sv)
+	testing.expect_value(t, core0.arsenal.primary.weapon, res.Weapon.Punch)
+}
+
+// Kit timers set the core damage multipliers and a pickup starts its effect.
+@(test)
+ssf3_kit_effects :: proc(t: ^testing.T) {
+	sv := ssf3_test_server()
+	defer ssf3_test_release(sv)
+	ssf3_test_match_map(sv, "SMB_DreamLand")
+	s := &sv.gather.ssf3
+	s.fighters[0].berserk_ticks = game.FIGHT_BERSERK_TICKS
+	s.fighters[1].vest_ticks = game.FIGHT_VEST_TICKS
+	ssf3_test_step(sv, 0, 0, 0, 0)
+	testing.expect_value(t, sv.ssf3_arena.world.rules.damage_dealt[0], f32(4))
+	testing.expect_value(t, sv.ssf3_arena.world.rules.damage_taken[1], f32(0.5))
+
+	// Drop a Vest kit on the champion and step once: it is taken and starts its timer.
+	core0 := &sv.ssf3_arena.world.soldiers[0]
+	s.fighters[0].berserk_ticks = 0
+	s.kit_drops[0] = {active = true, kind = .Vest, x = core0.body.pos.x, y = core0.body.pos.y, resting = true, timeout = 1000}
+	ssf3_test_step(sv, 0, 0, 0, 0)
+	testing.expect(t, s.fighters[0].vest_ticks > 0, "the Vest kit is picked up")
+	testing.expect(t, !s.kit_drops[0].active, "the taken kit is gone")
+}
+
+// A player joining during a live Super Soldat Mates round becomes a fighter in that round.
+@(test)
+ssf3_join_during_fighting :: proc(t: ^testing.T) {
+	sv := ssf3_test_server()
+	defer ssf3_test_release(sv)
+	for i in 0 ..< 3 {
+		sv.players[game.Soldier_Id(i)].joined = true
+		utils.short_string_set(&sv.players[game.Soldier_Id(i)].name, "P")
+	}
+	ssf3_join(sv, 0, .Hadouken, .Shoryuken)
+	ssf3_join(sv, 1, .Hadouken, .Shoryuken)
+	sv.gather.ssf3.timer = 1
+	ssf3_tick(sv)
+	testing.expect_value(t, sv.gather.ssf3.phase, net.SSF3_Phase.Fighting)
+	ssf3_join(sv, 2, .Hadouken, .Shoryuken)
+	testing.expect_value(t, sv.gather.ssf3.roster_count, 3)
+	active := 0
+	for f in sv.gather.ssf3.fighters do if f.active do active += 1
+	testing.expect_value(t, active, 3)
+	for _ in 0 ..< 30 do ssf3_tick(sv)
+	frame := ssf3_frame_of(sv)
+	testing.expect_value(t, frame.fighters[2].active, true)
+	testing.expect_value(t, frame.fighters[2].slot, u8(2))
+}
+
+// Weapon slots and Soldat's change key: the first pickup is in hand, a second goes to
+// the other slot, and Change (Q) swaps primary and secondary.
+@(test)
+ssf3_weapon_swap_primary_secondary :: proc(t: ^testing.T) {
+	sv := ssf3_test_server()
+	defer ssf3_test_release(sv)
+	ssf3_test_match_map(sv, "SMB_DreamLand")
+	s := &sv.gather.ssf3
+	arena := &sv.ssf3_arena
+	core0 := &arena.world.soldiers[0]
+	// First pickup: USSOCOM, into the hand.
+	id, made := game.thing_create(&arena.world, arena.resources, .Weapon, core0.body.pos, .USSOCOM)
+	testing.expect(t, made)
+	arena.world.things[id].ammo = 6
+	arena.world.things[id].interest = 100
+	ssf3_test_step(sv, 0, 0, 0, 0)
+	testing.expect_value(t, core0.arsenal.primary.weapon, res.Weapon.USSOCOM)
+	testing.expect_value(t, core0.arsenal.primary.ammo, i32(6))
+	// Second pickup: Knife, into the secondary slot.
+	id, made = game.thing_create(&arena.world, arena.resources, .Weapon, core0.body.pos, .Knife)
+	testing.expect(t, made)
+	arena.world.things[id].ammo = 1
+	arena.world.things[id].interest = 100
+	ssf3_test_step(sv, 0, 0, 0, 0)
+	testing.expect_value(t, core0.arsenal.primary.weapon, res.Weapon.USSOCOM)
+	testing.expect_value(t, core0.arsenal.secondary.weapon, res.Weapon.Knife)
+	// Q (Change): fresh press, then wait for the change animation to swap the guns.
+	s.fighters[0].input = {extra = net.SSF3_INPUT_CHANGE, aim_x = 1, aim_y = -0.05}
+	ssf3_tick(sv)
+	s.fighters[0].input = {aim_x = 1, aim_y = -0.05}
+	for _ in 0 ..< 120 {
+		ssf3_tick(sv)
+		if core0.arsenal.primary.weapon == .Knife do break
+	}
+	testing.expect_value(t, core0.arsenal.primary.weapon, res.Weapon.Knife)
+	testing.expect_value(t, core0.arsenal.secondary.weapon, res.Weapon.USSOCOM)
+}
+
+// LAW comes uncharged and can be charged with Reload; it then fires while crouched
+// ("sitting") and while prone, as Soldat's LAW does.
+@(test)
+ssf3_law_charge_and_crouch_or_prone_fire :: proc(t: ^testing.T) {
+	for prone in ([2]bool{false, true}) {
+		sv := ssf3_test_server()
+		defer ssf3_test_release(sv)
+		ssf3_test_match_map(sv, "SMB_DreamLand")
+		s := &sv.gather.ssf3
+		arena := &sv.ssf3_arena
+		core0, core1 := &arena.world.soldiers[0], &arena.world.soldiers[1]
+		core1.body.pos = {core0.body.pos.x + 70, core0.body.pos.y}
+		core1.body.old_pos = core1.body.pos
+		s.fighters[1].x, s.fighters[1].y = core1.body.pos.x, core1.body.pos.y
+		core0.arsenal.primary = game.weapon_state(arena.resources, .LAW)
+		core0.arsenal.primary.ammo = 0
+		testing.expect_value(t, core0.arsenal.primary.ammo, i32(0))
+		testing.expect(t, !game.fight_secondary_no_recharge(.LAW), "LAW can be charged")
+		// One Reload press starts the charge; hold crouch or go prone, aim and fire.
+		extra: u8 = net.SSF3_INPUT_RELOAD | net.SSF3_INPUT_PRONE if prone else net.SSF3_INPUT_RELOAD
+		s.fighters[0].input = {dir = net.SSF3_INPUT_DOWN if !prone else 0, extra = extra, aim_x = 1, aim_y = -0.02}
+		ssf3_tick(sv)
+		s.fighters[0].input = {dir = net.SSF3_INPUT_DOWN if !prone else 0, buttons = net.SSF3_INPUT_LIGHT, aim_x = 1, aim_y = -0.02}
+		for _ in 0 ..< 520 {
+			ssf3_tick(sv)
+			if s.fighters[1].lives < game.FIGHT_LIVES || s.fighters[1].health < 100 do break
+		}
+		testing.expectf(t, s.fighters[1].lives < game.FIGHT_LIVES || s.fighters[1].health < 100, "LAW fires and hurts the opponent (prone=%v, lives %d, health %d)", prone, s.fighters[1].lives, s.fighters[1].health)
+	}
+}
+
+// Super Soldat Mates stock damage: punch 35% of a life, knife 50%, chainsaw 9% a hit; head
+// shots are 1.5x, legs and feet 0.5x, torso 1x. Other weapons keep their numbers and
+// the shield blocks non-polygon hits.
+@(test)
+ssf3_stock_damage_numbers_and_shield_rule :: proc(t: ^testing.T) {
+	sv := ssf3_test_server()
+	defer ssf3_test_release(sv)
+	ssf3_test_match_map(sv, "SMB_DreamLand")
+	arena := &sv.ssf3_arena
+	torso, legs, head := u8(10), u8(1), u8(12)
+	hit := game.Hit{shooter = 0, target = 1, weapon = .Punch, amount = 10, part = torso}
+	testing.expect_value(t, game.hit_damage(&arena.world, hit), f32(35))
+	hit.weapon = .Knife
+	testing.expect_value(t, game.hit_damage(&arena.world, hit), f32(50))
+	hit.weapon = .Thrown_Knife
+	testing.expect_value(t, game.hit_damage(&arena.world, hit), f32(50))
+	hit.weapon = .Chainsaw
+	testing.expect_value(t, game.hit_damage(&arena.world, hit), f32(9))
+	hit.weapon = .USSOCOM
+	testing.expect_value(t, game.hit_damage(&arena.world, hit), f32(2))
+
+	hit.part = legs
+	hit.weapon = .USSOCOM
+	testing.expect_value(t, game.hit_damage(&arena.world, hit), f32(1))
+	hit.part = head
+	testing.expect_value(t, game.hit_damage(&arena.world, hit), f32(3))
+	hit.weapon = .Chainsaw
+	hit.part = head
+	testing.expect_value(t, game.hit_damage(&arena.world, hit), f32(13.5))
+
+	// The shield blocks an attack but not a deadly-polygon hit.
+	hit.part = torso
+	hit.weapon = .Punch
+	hit.amount = 10
+	arena.world.rules.shield[1] = true
+	testing.expect_value(t, game.hit_damage(&arena.world, hit), f32(0))
+	hit.part = game.POLYGON_HIT_PART
+	hit.shooter = 1 // a special polygon hits the soldier with itself
+	hit.amount = 450
+	testing.expect_value(t, game.hit_damage(&arena.world, hit), f32(450))
+}
+
+// The drop/throw key throws a gun like Soldat (it is not re-picked in the same instant),
+// and ground weapons expire after 10 seconds; knives are the melee exception.
+@(test)
+ssf3_throw_weapon_and_ground_lifetime :: proc(t: ^testing.T) {
+	sv := ssf3_test_server()
+	defer ssf3_test_release(sv)
+	ssf3_test_match_map(sv, "SMB_DreamLand")
+	s := &sv.gather.ssf3
+	arena := &sv.ssf3_arena
+	s.weapon_drop_timer = 1_000_000
+	s.kit_drop_timer = 1_000_000
+	core0 := &arena.world.soldiers[0]
+	core0.arsenal.primary = game.weapon_state(arena.resources, .USSOCOM)
+	core0.arsenal.primary.ammo = 6
+	s.fighters[0].input = {buttons = net.SSF3_INPUT_HEAVY, aim_x = 1, aim_y = -0.05}
+	thrown := false
+	for _ in 0 ..< 90 {
+		ssf3_tick(sv)
+		if core0.arsenal.primary.weapon == .Punch {
+			thrown = true
+			break
+		}
+	}
+	testing.expect(t, thrown, "Drop/throw releases the held gun")
+	s.fighters[0].input = {aim_x = 1, aim_y = -0.05}
+	gun_thing := -1
+	for &thing, i in arena.world.things {
+		if thing.kind == .Weapon && thing.weapon == .USSOCOM do gun_thing = i
+	}
+	testing.expect(t, gun_thing >= 0, "the thrown gun lies on the map")
+	// For the half-second pickup resistance it cannot be taken straight back.
+	for _ in 0 ..< 10 do ssf3_tick(sv)
+	testing.expect_value(t, arena.world.things[game.Thing_Id(gun_thing)].kind, game.Thing_Kind.Weapon)
+
+	// A loose gun vanishes after 10 seconds; a knife stays.
+	gun_id, made := game.thing_create(&arena.world, arena.resources, .Weapon, {core0.body.pos.x + 120, core0.body.pos.y}, .USSOCOM)
+	testing.expect(t, made)
+	knife_id, knife_made := game.thing_create(&arena.world, arena.resources, .Weapon, {core0.body.pos.x - 120, core0.body.pos.y}, .Knife)
+	testing.expect(t, knife_made)
+	for _ in 0 ..< 620 do ssf3_tick(sv)
+	testing.expect_value(t, arena.world.things[gun_id].kind, game.Thing_Kind.None)
+	testing.expect_value(t, arena.world.things[knife_id].kind, game.Thing_Kind.Weapon)
+}
+
+// A stock loss respawns high over the map centre under a core parachute, with the 5s
+// spawn shield, and the fighter floats down rather than falling at the stage start.
+@(test)
+ssf3_respawn_sky_parachute_and_shield :: proc(t: ^testing.T) {
+	sv := ssf3_test_server()
+	defer ssf3_test_release(sv)
+	ssf3_test_match_map(sv, "SMB_DreamLand")
+	s := &sv.gather.ssf3
+	arena := &sv.ssf3_arena
+	for _ in 0 ..< 120 {
+		ssf3_test_step(sv, 0, 0, 0, 0)
+		if s.fighters[0].grounded && s.fighters[1].grounded do break
+	}
+	core0 := &arena.world.soldiers[0]
+	core0.body.pos = {-500, 290}
+	core0.body.old_pos = core0.body.pos
+	core0.body.velocity = {0, 4}
+	core0.body.on_ground = false
+	for _ in 0 ..< 120 {
+		ssf3_tick(sv)
+		if s.fighters[0].lives < game.FIGHT_LIVES do break
+	}
+	testing.expect_value(t, s.fighters[0].lives, u8(2))
+	testing.expect_value(t, s.fighters[0].health, i32(0))
+	testing.expect_value(t, s.fighters[0].respawn_ticks, game.FIGHT_RESPAWN_TICKS)
+	// Five seconds pass before the sky respawn.
+	for _ in 0 ..< game.FIGHT_RESPAWN_TICKS {
+		ssf3_tick(sv)
+		if s.fighters[0].respawn_ticks == 0 do break
+	}
+	testing.expect_value(t, s.fighters[0].respawn_ticks, 0)
+	testing.expect_value(t, s.fighters[0].shield_ticks, game.FIGHT_RESPAWN_SHIELD_TICKS)
+	testing.expectf(t, s.fighters[0].y < arena.ground_y - 150, "respawn is above the stage, y=%v", s.fighters[0].y)
+	testing.expectf(t, abs(s.fighters[0].x - s.fighters[1].x) < 120, "respawn is near the living opponent, x=%v vs %v", s.fighters[0].x, s.fighters[1].x)
+	held := core0.carrying.held
+	parachute := false
+	if id, has := held.?; has && arena.world.things[id].kind == .Parachute do parachute = true
+	testing.expect(t, parachute, "the respawned fighter hangs from a parachute")
+	y_before := s.fighters[0].y
+	for _ in 0 ..< 30 do ssf3_tick(sv)
+	testing.expect(t, s.fighters[0].y > y_before, "the parachute slows the fall")
+	testing.expect(t, arena.world.rules.shield[0], "spawn shield is up after respawn")
+}
+
+// Weapons collide with the Smash-style Only_Player platforms too, not just the main
+// stage: a gun dropped over Peach's Castle's top platform lands on it.
+@(test)
+ssf3_weapon_collides_with_player_platforms :: proc(t: ^testing.T) {
+	sv := ssf3_test_server()
+	defer ssf3_test_release(sv)
+	ssf3_test_match_map(sv, "SMB_PeachsCastle")
+	s := &sv.gather.ssf3
+	arena := &sv.ssf3_arena
+	s.weapon_drop_timer = 1_000_000
+	s.kit_drop_timer = 1_000_000
+	id, made := game.thing_create(&arena.world, arena.resources, .Weapon, {40, -220}, .USSOCOM)
+	testing.expect(t, made)
+	for _ in 0 ..< 220 do ssf3_tick(sv)
+	thing := &arena.world.things[id]
+	testing.expect_value(t, thing.kind, game.Thing_Kind.Weapon)
+	mid := (thing.points[0] + thing.points[1]) * 0.5
+	testing.expectf(t, mid.y < -50, "the gun rests on the Only_Player platform, y=%v", mid.y)
+}
+
+// The Super Soldat Mates hit tests use the drawn 2x gostek: a shot at the visual head lands on
+// the head, with the head damage modifier, not at the old 1x skeleton position.
+@(test)
+ssf3_hitboxes_scale_with_gostek :: proc(t: ^testing.T) {
+	sv := ssf3_test_server()
+	defer ssf3_test_release(sv)
+	ssf3_test_match_map(sv, "SMB_DreamLand")
+	arena := &sv.ssf3_arena
+	testing.expect_value(t, arena.world.rules.hitbox_scale, game.FIGHT_GOSTEK_SCALE)
+	core1 := &arena.world.soldiers[1]
+	joints := game.soldier_pose(arena.resources.animations, core1, core1.body.pos)
+	anchor := (joints[0] + joints[1]) * 0.5
+	visual := joints
+	game.hitbox_joints(&visual, anchor, game.FIGHT_GOSTEK_SCALE)
+	head_point := visual[11]
+	testing.expect_value(t, game.hit_label(&visual, head_point, head_point, true, {}, game.FIGHT_GOSTEK_SCALE), 11)
+	// The 1x head point does not equal the visual head point any more.
+	testing.expect(t, game.hit_label(&visual, joints[11], joints[11], true, {}, game.FIGHT_GOSTEK_SCALE) != 11 ||
+		utils.length(joints[11] - head_point) < 0.001, "the 2x head sits away from the 1x one")
+}
+
+// The server turns core shots/hits/deaths into compact sound cues for the clients.
+@(test)
+ssf3_sound_cues_from_shots_and_deaths :: proc(t: ^testing.T) {
+	sv := ssf3_test_server()
+	defer ssf3_test_release(sv)
+	ssf3_test_match_map(sv, "SMB_DreamLand")
+	s := &sv.gather.ssf3
+	arena := &sv.ssf3_arena
+	for _ in 0 ..< 120 {
+		ssf3_test_step(sv, 0, 0, 0, 0)
+		if s.fighters[0].grounded && s.fighters[1].grounded do break
+	}
+	core0 := &arena.world.soldiers[0]
+	core0.arsenal.primary = game.weapon_state(arena.resources, .USSOCOM)
+	core0.arsenal.primary.ammo = 6
+	s.fighters[0].input = {buttons = net.SSF3_INPUT_LIGHT, aim_x = 1, aim_y = -0.05}
+	found_fire := false
+	for _ in 0 ..< 40 {
+		ssf3_tick(sv)
+		for i in 0 ..< s.sfx_count {
+			if s.sfx[i].kind == .Fire do found_fire = true
+		}
+		if found_fire do break
+	}
+	testing.expect(t, found_fire, "a shot produces a Fire sound cue")
+	// A death queued in the same frame becomes a Death cue.
+	s.fighters[0].input = {aim_x = 1, aim_y = -0.05}
+	core0.body.pos = {-500, 290}
+	core0.body.old_pos = core0.body.pos
+	core0.body.velocity = {0, 4}
+	core0.body.on_ground = false
+	for _ in 0 ..< 120 {
+		ssf3_tick(sv)
+		if s.fighters[0].lives < game.FIGHT_LIVES do break
+	}
+	found_death := false
+	for i in 0 ..< s.sfx_count {
+		if s.sfx[i].kind == .Death do found_death = true
+	}
+	testing.expect(t, found_death, "a stock loss produces a Death sound cue")
+}
+
+// The lightsaber is a knife-like melee weapon with triple reach; its throw/drop is a
+// harmless normal weapon drop, never a thrown damaging blade.
+@(test)
+ssf3_lightsaber_reach_and_harmless_throw :: proc(t: ^testing.T) {
+	sv := ssf3_test_server()
+	defer ssf3_test_release(sv)
+	ssf3_test_match_map(sv, "SMB_HyruleCastle")
+	s := &sv.gather.ssf3
+	arena := &sv.ssf3_arena
+	for _ in 0 ..< 120 {
+		ssf3_test_step(sv, 0, 0, 0, 0)
+		if s.fighters[0].grounded && s.fighters[1].grounded do break
+	}
+	core0, core1 := &arena.world.soldiers[0], &arena.world.soldiers[1]
+	// Knife reach measured at ~32; a 3x sword lands from 70.
+	core1.body.pos = {core0.body.pos.x + 70, core0.body.pos.y}
+	core1.body.old_pos = core1.body.pos
+	s.fighters[1].x, s.fighters[1].y = core1.body.pos.x, core1.body.pos.y
+	core0.arsenal.primary = game.weapon_state(arena.resources, .Knife)
+	s.fighters[0].input = {buttons = net.SSF3_INPUT_LIGHT, aim_x = 1, aim_y = 0}
+	for _ in 0 ..< 90 do ssf3_tick(sv)
+	testing.expect_value(t, s.fighters[1].health, i32(100))
+	s.fighters[0].input = {aim_x = 1, aim_y = 0}
+	for _ in 0 ..< 20 do ssf3_tick(sv)
+	core0.arsenal.primary = game.weapon_state(arena.resources, .Lightsaber)
+	s.fighters[0].input = {buttons = net.SSF3_INPUT_LIGHT, aim_x = 1, aim_y = 0}
+	hit := false
+	for _ in 0 ..< 90 {
+		ssf3_tick(sv)
+		if s.fighters[1].health < 100 do hit = true
+		if hit do break
+	}
+	testing.expect(t, hit, "the lightsaber's triple reach lands from 70 units")
+	found_saber, found_hit := false, false
+	for i in 0 ..< s.sfx_count {
+		if s.sfx[i].kind == .Lightsaber_Hit do found_saber = true
+		if s.sfx[i].kind == .Hit do found_hit = true
+	}
+	testing.expect(t, found_saber, "a lightsaber hit queues its own lightsaber cue")
+	testing.expect(t, !found_hit, "the generic hit sample is not played for a lightsaber hit")
+	testing.expect(t, game.hit_damage(&arena.world, game.Hit{shooter = 0, target = 1, weapon = .Lightsaber, amount = 10, part = 10}) == 50, "lightsaber hits for the knife's 50%")
+	testing.expect(t, core0.arsenal.primary.fire_count > 0, "a lightsaber hit starts its cooldown")
+	// A held swing cannot land again during the one-second hit cooldown.
+	health_after, lives_after := s.fighters[1].health, s.fighters[1].lives
+	for _ in 0 ..< 20 do ssf3_tick(sv)
+	testing.expect(t, core0.arsenal.primary.fire_count > 0, "the lightsaber cooldown is still running after 20 ticks")
+	testing.expect_value(t, s.fighters[1].health, health_after)
+	testing.expect_value(t, s.fighters[1].lives, lives_after)
+
+	// Dropping it throws the weapon like a normal gun, with no damage at all.
+	s.fighters[0].input = {aim_x = 1, aim_y = 0}
+	core0.arsenal.primary = game.weapon_state(arena.resources, .Lightsaber)
+	core0.arsenal.primary.ammo = 1
+	health_before := s.fighters[1].health
+	s.fighters[0].input = {buttons = net.SSF3_INPUT_HEAVY, aim_x = 1, aim_y = 0}
+	dropped := false
+	for _ in 0 ..< 100 {
+		ssf3_tick(sv)
+		for &thing in arena.world.things {
+			if thing.kind == .Weapon && thing.weapon == .Lightsaber do dropped = true
+		}
+		if dropped do break
+	}
+	testing.expect(t, dropped, "the lightsaber is dropped as a weapon thing")
+	testing.expect_value(t, s.fighters[1].health, health_before)
+}
+
+// Fast consecutive kills earn the Double/Triple/Multi kill cues for the killer.
+@(test)
+ssf3_multi_kill_cues :: proc(t: ^testing.T) {
+	sv := ssf3_test_server()
+	defer ssf3_test_release(sv)
+	ssf3_test_match_map(sv, "SMB_DreamLand")
+	s := &sv.gather.ssf3
+	for target in 1 ..= 3 {
+		sa.push_back(&sv.ssf3_arena.output.rulings, game.Kill{killer = 0, target = game.Soldier_Id(target), weapon = .Punch, pos = {f32(target), 0}})
+	}
+	ssf3_collect_sfx(sv)
+	double, triple := false, false
+	for i in 0 ..< s.sfx_count {
+		switch s.sfx[i].kind {
+		case .Double_Kill: double = true
+		case .Triple_Kill: triple = true
+		case .None, .Fire, .Hit, .Shield, .Death, .Explosion, .Wall, .Pickup, .Spawn, .Lightsaber_Hit, .Multi_Kill, .Deflect, .Kill:
+		}
+	}
+	testing.expect(t, double, "the second fast kill queues DOUBLE KILL")
+	testing.expect(t, triple, "the third fast kill queues TRIPLE KILL")
+}
+
+// A shuriken turning a bullet or grenade aside uses the sword-deflection cue.
+@(test)
+ssf3_shuriken_deflect_cue :: proc(t: ^testing.T) {
+	sv := ssf3_test_server()
+	defer ssf3_test_release(sv)
+	ssf3_test_match_map(sv, "SMB_DreamLand")
+	s := &sv.gather.ssf3
+	game.emit(&sv.ssf3_arena.output, game.Ricochet{deflected = true, pos = {4, 5}})
+	ssf3_collect_sfx(sv)
+	found := false
+	for i in 0 ..< s.sfx_count {
+		if s.sfx[i].kind == .Deflect do found = true
+	}
+	testing.expect(t, found, "a shuriken deflection queues the Deflect cue")
+}
+
+// A three-player Super Soldat Mates match records every account's free-for-all stats and
+// updates their TrueSkill ratings from their kills (the deathmatch mechanic), and its
+// frame carries the kill cues behind "You killed X" and DOUBLE KILL.
+@(test)
+ssf3_ffa_match_records_stats_and_trueskill :: proc(t: ^testing.T) {
+	dir, _, db, db_ok := gtest_temp_db(t, "soldatreloaded_ssf3_ffa_rating_test")
+	if !db_ok do return
+	defer os.remove_all(dir)
+	now := i64(time.to_unix_seconds(time.now()))
+	names := [3]string{"P1", "P2", "P3"}
+	tokens := [3]string{"ss1", "ss2", "ss3"}
+	ids: [3]i64
+	for i in 0 ..< 3 {
+		ids[i] = gtest_seed_account(&db, names[i], tokens[i], 1000, now)
+		testing.expectf(t, ids[i] != 0, "seed account %s", names[i])
+	}
+	sv := ssf3_test_server()
+	defer ssf3_test_release(sv)
+	sv.gather.db = db
+	defer gather_db_close(&sv.gather.db)
+	sv.gather.enabled = true
+	sv.gather.phase = .Idle
+	sv.gather.active = false
+	sv.players[2].joined = true
+	utils.short_string_set(&sv.players[2].name, "P3")
+	for i in 0 ..< 3 {
+		sv.players[game.Soldier_Id(i)].name = utils.short_string(net.NAME_LEN, names[i])
+		sv.players[game.Soldier_Id(i)].account_id = ids[i]
+	}
 	s := &sv.gather.ssf3
 	s^ = {}
 	s.active = true
-	s.phase = .Waiting
+	s.phase = .Fighting
 	s.round = 1
-	s.champion = net.SSF3_Player{slot = 0, fighter = .Ken, name = sv.players[0].name, primary_power = .Shoryuken, secondary_power = .Yoga_Flame}
-	s.challenger = net.SSF3_Player{slot = 1, fighter = .Ryu, name = sv.players[1].name, primary_power = .Hadouken, secondary_power = .Rolling_Attack}
-	ssf3_clear_result(s)
-	ssf3_begin_match(sv)
-	s.timer = 1
-	ssf3_tick(sv)
-	f := ssf3_frame_of(sv)
-	testing.expect_value(t, f.fighters[0].primary_power, net.SSF3_Primary_Power.Shoryuken)
-	testing.expect_value(t, f.fighters[0].secondary_power, net.SSF3_Secondary_Power.Yoga_Flame)
-	testing.expect_value(t, f.fighters[1].primary_power, net.SSF3_Primary_Power.Hadouken)
-	testing.expect_value(t, f.fighters[1].secondary_power, net.SSF3_Secondary_Power.Rolling_Attack)
-	testing.expect_value(t, s.champion.fighter, net.SSF3_Fighter.Ken) // legacy archetype follows primary
-	testing.expect_value(t, s.challenger.fighter, net.SSF3_Fighter.Ryu)
+	s.timer = u16(SSF3_ROUND_SECONDS * game.TICK_RATE)
+	ssf3_clear_roles(s)
+	for i in 0 ..< 3 do _ = ssf3_roster_add(sv, game.Soldier_Id(i), .Hadouken, .Shoryuken)
+	ssf3_sync_legacy(s)
+	s.queue_count = 0
+	utils.short_string_set(&s.map_name, "SMB_DreamLand")
+	s.match_players = {}
+	s.match_player_count = 0
+	s.match_recorded = false
+	s.match_started_at = now
+	ssf3_setup_fighters(sv)
 
-	// P1's secondary Yoga Flame (melee, 13 damage) hits P2 at 450.
-	ssf3_test_ready_pair(s)
-	ssf3_test_step(sv, 0, net.SSF3_INPUT_SECONDARY, 0, 0)
-	testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.Secondary)
-	for _ in 0 ..< 25 {
-		if s.fighters[1].health < 100 do break
-		ssf3_test_step(sv, 0, 0, 0, 0)
+	// P2 headshots P1 and body-shots P3, then kills both in quick succession.
+	out := &sv.ssf3_arena.output
+	sa.append(&out.rulings, game.Ruling(game.Damage{attacker = 1, target = 0, weapon = .AK74, amount = 60, part = 12, pos = {0, 0}, health_before = 100}))
+	sa.append(&out.rulings, game.Ruling(game.Damage{attacker = 1, target = 2, weapon = .AK74, amount = 30, part = 5, pos = {0, 0}, health_before = 100}))
+	sa.append(&out.rulings, game.Ruling(game.Kill{killer = 1, target = 0, weapon = .AK74, pos = {0, 0}, part = 12, kills = 1}))
+	sa.append(&out.rulings, game.Ruling(game.Kill{killer = 1, target = 2, weapon = .AK74, pos = {0, 0}, part = 5, kills = 2}))
+	ssf3_collect_sfx(sv)
+
+	kill_cues, double_cues := 0, 0
+	for i in 0 ..< s.sfx_count {
+		e := &s.sfx[i]
+		switch e.kind {
+		case .Kill:
+			if e.owner == 1 && (e.victim == 0 || e.victim == 2) do kill_cues += 1
+		case .Double_Kill:
+			if e.owner == 1 do double_cues += 1
+		case .None, .Fire, .Hit, .Shield, .Death, .Explosion, .Wall, .Pickup, .Spawn, .Lightsaber_Hit, .Triple_Kill, .Multi_Kill, .Deflect:
+		}
 	}
-	testing.expect_value(t, s.fighters[1].health, i32(87))
+	testing.expect_value(t, kill_cues, 2)
+	testing.expect_value(t, double_cues, 1)
 
-	// P2's primary Hadouken (throw, 11 base -> 9) hits P1 from 600.
-	ssf3_test_ready_pair(s)
-	s.fighters[1].x = 600.0
-	ssf3_test_step(sv, 0, 0, net.SSF3_INPUT_DOWN, 0)
-	ssf3_test_step(sv, 0, 0, net.SSF3_INPUT_LEFT, net.SSF3_INPUT_LIGHT)
-	testing.expect_value(t, s.fighters[1].attack, net.SSF3_Attack.Special)
-	for _ in 0 ..< 80 {
-		if s.fighters[0].health < 100 do break
-		ssf3_test_step(sv, 0, 0, 0, 0)
-	}
-	testing.expect_value(t, s.fighters[0].health, i32(91))
-}
+	ssf3_finish_decisive(sv, 1)
+	testing.expect_value(t, s.phase, net.SSF3_Phase.Match_End)
+	testing.expect(t, s.winner_mmr > 0 && s.winner_gain > 0, "the FFA winner's MMR rose and is in the result")
 
-// Choosing a loadout updates a queued player's powers and legacy archetype; a live
-// fighter's selection is refused.
-@(test)
-ssf3_custom_power_selection :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	sv.players[2].joined = true
-	utils.short_string_set(&sv.players[2].name, "P3")
-	s := &sv.gather.ssf3
-	ssf3_test_lobby(sv, 0, .Ryu)
-	s.queue[0] = ssf3_player_of(sv, 2, .Hadouken, .Shoryuken)
-	s.queue_count = 1
-	ssf3_select_powers(sv, 2, .Yoga_Fire, .Rolling_Attack)
-	testing.expect_value(t, s.queue[0].primary_power, net.SSF3_Primary_Power.Yoga_Fire)
-	testing.expect_value(t, s.queue[0].secondary_power, net.SSF3_Secondary_Power.Rolling_Attack)
-	testing.expect_value(t, s.queue[0].fighter, net.SSF3_Fighter.Dhalsim)
+	// All three accounts have one match and their own stats.
+	count, _, count_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM ssf3_ratings", nil)
+	testing.expect(t, count_ok)
+	testing.expect_value(t, count, i64(3))
+	wins, _, _ := gtest_scalar(&sv.gather.db, "SELECT wins FROM ssf3_ratings WHERE account_id = ?", []i64{ids[1]})
+	testing.expect_value(t, wins, i64(1))
+	games0, _, _ := gtest_scalar(&sv.gather.db, "SELECT games FROM ssf3_ratings WHERE account_id = ?", []i64{ids[0]})
+	testing.expect_value(t, games0, i64(1))
+	kills1, _, _ := gtest_scalar(&sv.gather.db, "SELECT kills FROM ssf3_ratings WHERE account_id = ?", []i64{ids[1]})
+	testing.expect_value(t, kills1, i64(2))
+	deaths0, _, _ := gtest_scalar(&sv.gather.db, "SELECT deaths FROM ssf3_ratings WHERE account_id = ?", []i64{ids[0]})
+	testing.expect_value(t, deaths0, i64(1))
+	damage1, _, _ := gtest_scalar(&sv.gather.db, "SELECT damage_dealt FROM ssf3_ratings WHERE account_id = ?", []i64{ids[1]})
+	testing.expect_value(t, damage1, i64(90))
+	head1, _, _ := gtest_scalar(&sv.gather.db, "SELECT headshots FROM ssf3_ratings WHERE account_id = ?", []i64{ids[1]})
+	testing.expect_value(t, head1, i64(1))
+	hit1, _, _ := gtest_scalar(&sv.gather.db, "SELECT shots_hit FROM ssf3_ratings WHERE account_id = ?", []i64{ids[1]})
+	testing.expect_value(t, hit1, i64(2))
+	taken0, _, _ := gtest_scalar(&sv.gather.db, "SELECT damage_taken FROM ssf3_ratings WHERE account_id = ?", []i64{ids[0]})
+	testing.expect_value(t, taken0, i64(60))
+
+	// Free-for-all TrueSkill: the killer rises, both others fall.
+	mmr0, _, _ := gtest_scalar(&sv.gather.db, "SELECT mmr FROM ssf3_ratings WHERE account_id = ?", []i64{ids[0]})
+	mmr1, _, _ := gtest_scalar(&sv.gather.db, "SELECT mmr FROM ssf3_ratings WHERE account_id = ?", []i64{ids[1]})
+	mmr2, _, _ := gtest_scalar(&sv.gather.db, "SELECT mmr FROM ssf3_ratings WHERE account_id = ?", []i64{ids[2]})
+	testing.expect(t, mmr1 > 1000 && mmr0 < 1000 && mmr2 < 1000, "the multi-kill winner's TrueSkill rises while the others fall")
 }

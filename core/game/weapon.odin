@@ -131,7 +131,7 @@ first_on :: proc(first, last: res.Weapon, off: res.Weapon_Set) -> res.Weapon {
 
 // Whether it can be let go of, to lie on the ground as a thing.
 weapon_droppable :: proc(weapon: res.Weapon) -> bool {
-	return weapon_is_primary(weapon) || weapon_is_secondary(weapon)
+	return weapon_is_primary(weapon) || weapon_is_secondary(weapon) || weapon == .Lightsaber
 }
 
 // The weapon of a name, in any case; of two that share one, the first. The hands for
@@ -179,6 +179,7 @@ WEAPON_BASES := [res.Weapon]Weapon_Base {
 	.Shuriken      = {"Shuriken", false, false, .Shuriken},
 	.Frag_Grenade  = {"Frag Grenade", false, false, .Frag_Grenade},
 	.Thrown_Knife  = {"Combat Knife", false, false, .Thrown_Knife},
+	.Lightsaber    = {"Lightsaber", false, false, .Knife},
 }
 
 // The game's own weapons, Soldat 1.7.1's, which is also OpenSoldat's built-in table: what
@@ -204,4 +205,5 @@ SOLDAT_WEAPONS :: res.Weapon_Table {
 	.Punch          = {330.0,  6,   1,   3,     5.0,  0,      0,   0.0,    0.0,   0.0,     0.0,    1.15, 1.0,  0.9},
 	.Frag_Grenade   = {1500.0, 80,  1,   20,    5.0,  0,      0,   0.0,    0.0,   0.0,     1.0,    0.63, 0.63, 1.0},
 	.Thrown_Knife   = {},
+	.Lightsaber     = {2150.0, 6, 1, 3, 6.0, 0, 0, 0.0, 0.0, 0.12, 0.0, 1.15, 1.0, 0.98},
 }

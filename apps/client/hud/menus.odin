@@ -376,8 +376,8 @@ escape_caption :: proc(menus: ^Menus, choice: Escape_Choice) -> string {
 	case .Leave_Minigame:
 		switch menus.minigame_leave {
 		case .Deathmatch:   return "6 Leave deathmatch"
-		case .SSF3:         return "6 Leave SSF3"
-		case .SSF3_Forfeit: return "6 Leave SSF3 (forfeit)"
+		case .SSF3:         return "6 Leave Super Soldat Mates"
+		case .SSF3_Forfeit: return "6 Leave Super Soldat Mates (forfeit)"
 		case .None:
 		}
 	}

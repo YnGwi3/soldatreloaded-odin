@@ -32,6 +32,21 @@ SOLDIER_RADIUS :: f32(16) // a crouched teammate counts as cover this near
 
 MAX_VELOCITY :: f32(11) // the safety clamp on a soldier's speed, each way
 
+// ---------------------------------------------------------------------------------
+// Glide roll tuning
+//
+// In the air, Crouch + a direction + Jet starts one glide roll per airtime: the roll
+// plays forward (Roll) or backward (Roll_Back) and cuts the soldier's momentum to a
+// low sideways drift and a gentle fall. It resets when the feet touch the ground.
+//
+// Edit these four numbers to calibrate the move (world units per tick, 60 ticks a
+// second). For scale: running levels off near 11.7, a free fall near 5.9, and a jump
+// leaves the ground at almost 4.
+GLIDE_ROLL_SPEED :: f32(1.0) // sideways glide speed (times world.motion_scale)
+GLIDE_ROLL_START_FALL :: f32(1.2) // downward speed the instant the roll starts (times world.jump_scale)
+GLIDE_ROLL_GRAVITY_SCALE :: f32(0.25) // share of gravity that still pulls during the glide (0 none, 1 all)
+GLIDE_ROLL_MAX_FALL :: f32(1.8) // cap on the fall speed during the glide (times world.jump_scale)
+
 // The sniper view (Control.pas AimDistCoef): how far the camera leads toward the aim.
 SNIPER_AIM_DISTANCE :: f32(3.5) // scoped prone
 CROUCH_AIM_DISTANCE :: f32(4.5) // scoped crouching
@@ -53,9 +68,22 @@ soldier_control :: proc(world: ^World, resources: ^Resources, id: Soldier_Id, au
 	if soldier.pose.body.speed < 1 do soldier.pose.body.speed = 1
 	soldier.arsenal.fired = false // set again by the weapon if a shot goes off this tick
 
+	// A glide roll is spent for this airtime once started; touching the ground with
+	// the feet gives it back. A pose taken over by something else ends the glide.
+	if soldier.body.on_ground {
+		soldier.controls.glide_roll_used = false
+		soldier.controls.glide_roll_dir = 0
+	} else if soldier.controls.glide_roll_dir != 0 && !glide_roll_active(soldier) {
+		soldier.controls.glide_roll_dir = 0
+	}
+
 	input := resolve_left_right(soldier)
-	if soldier.gear == .Rope do rope_control(world, resources, id, soldier, out)
-	else do jets_control(world, resources, soldier, input)
+	if soldier.gear == .Rope {
+		rope_control(world, resources, id, soldier, out)
+	} else if !glide_roll_start(world, resources.animations, soldier, input) && !glide_roll_active(soldier) {
+		// A glide roll owns the jet button (no thrust, no backflip); otherwise the jets run.
+		jets_control(world, resources, soldier, input)
+	}
 	if armed do combat_control(world, resources, id, out)
 	// A rope out takes the locomotion away: hung, reeled, or throwing, the soldier
 	// doesn't lie down, cover-check, walk or roll (the weapon still works). Each step
@@ -74,6 +102,48 @@ soldier_control :: proc(world: ^World, resources: ^Resources, id: Soldier_Id, au
 	if afoot do roll_control(resources, soldier, input)
 	body_pose_control(resources, soldier)
 	sniper_view(soldier)
+}
+
+// Whether a glide roll is in progress: its state is set and both machines still play
+// the roll (a hit or another action that took the pose over ends the glide).
+glide_roll_active :: proc(soldier: ^Soldier) -> bool {
+	if soldier.controls.glide_roll_dir == 0 do return false
+	legs_rolling := soldier.pose.legs.id == .Roll || soldier.pose.legs.id == .Roll_Back
+	body_rolling := soldier.pose.body.id == .Roll || soldier.pose.body.id == .Roll_Back
+	return legs_rolling && body_rolling
+}
+
+// Airborne Crouch + a direction + Jet: the one glide roll of this airtime. The held
+// direction is the roll's way; toward the facing it is Roll, away from it Roll_Back.
+@(private = "file")
+glide_roll_start :: proc(world: ^World, animations: ^res.Animations, soldier: ^Soldier, input: Control_Input) -> bool {
+	controls := &soldier.controls
+	body := &soldier.body
+	if !world.rules.downroll do return false
+	if controls.glide_roll_used || body.on_ground do return false
+	if !input.jet || !input.down || input.left == input.right do return false
+	if controls.stance == .Prone || soldier.carrying.parachuting do return false
+
+	legs, body_anim := soldier.pose.legs.id, soldier.pose.body.id
+	if legs == .Roll || legs == .Roll_Back || body_anim == .Roll || body_anim == .Roll_Back do return false
+	if legs == .Prone || legs == .Prone_Move || legs == .Get_Up do return false
+	#partial switch body_anim {
+	case .Take_Off, .Piss, .Mercy, .Mercy2, .Victory, .Own, .Breakdown, .Dab, .Yeah:
+		return false
+	}
+
+	right := input.right
+	roll: res.Animation_Id = .Roll if (body.direction == 1) == right else .Roll_Back
+	res.animation_start(animations, &soldier.pose.legs, roll)
+	res.animation_start(animations, &soldier.pose.body, roll)
+	controls.glide_roll_used = true
+	controls.glide_roll_dir = 1 if right else -1
+
+	// Cut the momentum at once: low sideways speed in the roll's direction, and a
+	// gentle fall whatever the soldier was doing before (even rising from a jump).
+	body.velocity.x = f32(controls.glide_roll_dir) * GLIDE_ROLL_SPEED * world.motion_scale
+	body.velocity.y = GLIDE_ROLL_START_FALL * world.jump_scale
+	return true
 }
 
 // A move of the legs, unless lying down: only the get-up leaves Prone.
@@ -298,6 +368,11 @@ move_rolling :: proc(world: ^World, soldier: ^Soldier, input: Control_Input) {
 	body := &soldier.body
 	dir := f32(body.direction)
 
+	if glide_roll_active(soldier) {
+		move_glide_rolling(world, soldier)
+		return
+	}
+
 	if legs.id == .Roll {
 		body.forces.x = dir * ROLL_SPEED * world.motion_scale if body.on_ground else dir * 2.0 * FLY_SPEED * world.motion_scale
 	} else if legs.id == .Roll_Back {
@@ -308,6 +383,20 @@ move_rolling :: proc(world: ^World, soldier: ^Soldier, input: Control_Input) {
 			body.velocity.x *= 0.8
 		}
 	}
+}
+
+// The glide roll's physics: low, locked sideways speed, and a lightened gravity with
+// a cap on the fall. The sideways speed is written straight so the pre-roll momentum
+// stays cut for the whole roll; gravity is lightened through next tick's force.
+@(private = "file")
+move_glide_rolling :: proc(world: ^World, soldier: ^Soldier) {
+	body := &soldier.body
+	fall_cap := GLIDE_ROLL_MAX_FALL * world.jump_scale
+	body.velocity.x = f32(soldier.controls.glide_roll_dir) * GLIDE_ROLL_SPEED * world.motion_scale
+	if body.velocity.y > fall_cap do body.velocity.y = fall_cap
+	if body.on_ground do return
+	gravity := world.gravity * SOLDIER_GRAVITY
+	body.forces.y -= gravity * (1.0 - clamp(GLIDE_ROLL_GRAVITY_SCALE, 0.0, 1.0))
 }
 
 // Crouching while running: a roll out of a run or a fall, else the crouch-run.
@@ -436,8 +525,13 @@ roll_control :: proc(resources: ^Resources, soldier: ^Soldier, input: Control_In
 	}
 
 	if rolling && body.frame == animations[body.id].frame_count {
-		backflip := !soldier.body.on_ground && body.id == .Roll_Back && input.up
-		if backflip {
+		gliding := glide_roll_active(soldier)
+		backflip := !gliding && !soldier.body.on_ground && body.id == .Roll_Back && input.up
+		if gliding && !soldier.body.on_ground {
+			// Spent in the air: back to a normal fall, still unable to glide again
+			// until the feet touch the ground.
+			soldier_legs_switch(animations, soldier, .Fall)
+		} else if backflip {
 			if input.left || input.right {
 				soldier_legs_switch(animations, soldier, run_animation(soldier, !input.left))
 			} else {
@@ -449,6 +543,10 @@ roll_control :: proc(resources: ^Resources, soldier: ^Soldier, input: Control_In
 			} else {
 				soldier_legs_switch(animations, soldier, .Crouch, 15)
 			}
+		}
+		if gliding {
+			soldier.controls.glide_roll_dir = 0
+			soldier.body.forces.y = 0
 		}
 		res.animation_switch(animations, body, .Stand)
 	}

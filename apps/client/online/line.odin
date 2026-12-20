@@ -79,6 +79,7 @@ Line :: struct {
 	grenades:    i32, // the grenades a soldier carries at most, as the Map said
 	guns_off:    res.Weapon_Set, // the guns the server gives nobody, as the Map said
 	rope:        bool, // the rope gear is allowed, as the Map said
+	downroll:    bool, // the glide roll is allowed, as the Map said (sv_downroll)
 	time_left:   i32, // the round's clock in ticks, as the Map said
 	paused:      bool, // the server's Pause message: a player or an admin paused the game
 	pause_by_slot: u8, // who paused, or network.PAUSE_NO_PLAYER for an admin
@@ -105,7 +106,7 @@ Line :: struct {
 	gather_summary_known: bool, // a Gather_Summary has come
 	gather_party: network.Msg_Gather_Party, // the waiting-room party, invites and candidates
 	gather_party_known: bool, // a Gather_Party has come
-	ssf3:        network.Msg_SSF3_State, // the waiting room's 1v1 fighting minigame, as the server last said
+	ssf3:        network.Msg_SSF3_State, // the waiting room's Super Soldat Mates state, as the server last said
 	ssf3_known:  bool, // an SSF3_State has come: this server runs SSF3
 	ssf3_frame:  network.Msg_SSF3_Frame, // the latest fighting frame, while a match exists
 	ssf3_frame_known: bool, // an SSF3_Frame has come
@@ -517,6 +518,7 @@ heard :: proc(n: ^Line, game: ^sim.Game, data: []u8) {
 		n.grenades = i32(m.grenades)
 		n.guns_off = m.guns_off
 		n.rope = m.rope
+		n.downroll = m.downroll
 		n.time_left = i32(min(m.time_left, u32(max(i32))))
 		n.texts = {} // the new world has none of the old's
 		line_voice_clear(n) // nor the old round's voices
@@ -645,23 +647,19 @@ line_gather_action :: proc(n: ^Line, action: network.Gather_Action, map_index: u
 	return network.net_send_message(n.link.peer, .Gather_Action, network.msg_gather_action, &m)
 }
 
-// An SSF3 action to the server: join, leave, or choose a fighter while not fighting.
-// Reliable; only while joined to a real server (not before the Welcome, not in a demo).
-line_ssf3_action :: proc(n: ^Line, action: network.SSF3_Action_Kind, primary: network.SSF3_Primary_Power = .Hadouken, secondary: network.SSF3_Secondary_Power = .Shoryuken) -> bool {
+// An SSF3 action to the server: join, leave or toggle practice. Reliable; only while
+// joined to a real server (not before the Welcome, not in a demo). SSF3 is movement-only,
+// so the old fighter/power fields ride as their defaults and are ignored by the server.
+line_ssf3_action :: proc(n: ^Line, action: network.SSF3_Action_Kind) -> bool {
 	if !line_live(n) do return false
-	m := network.Msg_SSF3_Action{
-		action = action,
-		fighter = ssf3_primary_power_character(primary), // legacy gostek archetype
-		primary_power = primary,
-		secondary_power = secondary,
-	}
+	m := network.Msg_SSF3_Action{action = action}
 	return network.net_send_message(n.link.peer, .SSF3_Action, network.msg_ssf3_action, &m)
 }
 
 // One tick's fighting input (the held direction, button and extra jet/prone bits),
 // unreliable. Only while joined, while a match is being fought, and only for the two
 // fighters of that match: spectators, the waiting champion and the queue send nothing.
-line_ssf3_input :: proc(n: ^Line, dir, buttons: u8, extra := u8(0)) -> bool {
+line_ssf3_input :: proc(n: ^Line, dir, buttons: u8, extra := u8(0), aim_x := f32(0), aim_y := f32(0)) -> bool {
 	if !line_live(n) || !n.ssf3_known || !n.ssf3.active do return false
 	#partial switch n.ssf3.phase {
 	case .Countdown, .Fighting:
@@ -669,8 +667,15 @@ line_ssf3_input :: proc(n: ^Line, dir, buttons: u8, extra := u8(0)) -> bool {
 		return false
 	}
 	slot := u8(n.slot)
-	if slot != n.ssf3.champion.slot && slot != n.ssf3.challenger.slot do return false
-	m := network.Msg_SSF3_Input{dir = dir, buttons = buttons, extra = extra}
+	participant := slot == n.ssf3.champion.slot || slot == n.ssf3.challenger.slot
+	if n.ssf3.roster_count > 0 {
+		participant = false
+		for i in 0 ..< min(int(n.ssf3.roster_count), network.SSF3_MAX_FIGHTERS) {
+			if n.ssf3.roster[i].slot == slot do participant = true
+		}
+	}
+	if !participant do return false
+	m := network.Msg_SSF3_Input{dir = dir, buttons = buttons, extra = extra, aim_x = aim_x, aim_y = aim_y}
 	return network.net_send_message(n.link.peer, .SSF3_Input, network.msg_ssf3_input, &m)
 }
 

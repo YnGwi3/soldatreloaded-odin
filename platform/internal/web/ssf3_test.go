@@ -11,11 +11,13 @@ import (
 
 type ssf3EntryView struct {
 	Account store.Account `json:"account"`
-	MMR     int           `json:"mmr"`
-	Games   int           `json:"games"`
+	Kills   int           `json:"kills"`
+	Deaths  int           `json:"deaths"`
+	Rounds  int           `json:"rounds"`
+	KDRatio float64       `json:"kd_ratio"`
 	Wins    int           `json:"wins"`
-	Losses  int           `json:"losses"`
 	WinRate float64       `json:"win_rate"`
+	MMR     int           `json:"mmr"`
 }
 
 type ssf3ListView struct {
@@ -52,11 +54,10 @@ func TestSSF3APILeaderboardAndProfile(t *testing.T) {
 		t.Error("empty /ssf3 template output looks unfinished")
 	}
 	for _, want := range []string{
-		"<title>SSF3 — Soldat Reloaded</title>",
-		"<h1>SSF3 leaderboard</h1>",
-		`<a href="/ssf3" aria-current="page">SSF3</a>`,
-		"Street Fighter 3", "separate", "gather MMR",
-		"No SSF3 matches yet.",
+		"<title>Super Soldat Mates — Soldat Reloaded</title>",
+		"<h1>Super Soldat Mates</h1>",
+		`<a href="/super-soldat-mates" aria-current="page">Super Soldat Mates</a>`,
+		"No Super Soldat Mates matches yet.",
 	} {
 		if !strings.Contains(empty, want) {
 			t.Errorf("empty /ssf3 missing %q", want)
@@ -70,7 +71,7 @@ func TestSSF3APILeaderboardAndProfile(t *testing.T) {
 	dave := registerAccount(t, ts, "dave", "correct horse battery")
 	eve := registerAccount(t, ts, "Eve", "correct horse battery")
 	frank := registerAccount(t, ts, "Frank", "correct horse battery")
-	registerAccount(t, ts, "Zero", "correct horse battery")
+	zero := registerAccount(t, ts, "Zero", "correct horse battery")
 	registerAccount(t, ts, "Grace", "correct horse battery")
 	exec := func(sql string, args ...any) {
 		t.Helper()
@@ -78,42 +79,31 @@ func TestSSF3APILeaderboardAndProfile(t *testing.T) {
 			t.Fatalf("%s: %v", sql, err)
 		}
 	}
-	// Gather MMR is deliberately different from SSF3 MMR to prove the two ratings are
-	// separate.
 	exec(`UPDATE accounts SET mmr = 1250 WHERE id = ?`, bob.Account.ID)
 	exec(`UPDATE accounts SET mmr = 900 WHERE id = ?`, alice.Account.ID)
 	now := int64(1_800_000_000)
-	upsert := `INSERT INTO ssf3_ratings (account_id, mmr, games, wins, losses, updated_at) VALUES (?, ?, ?, ?, ?, ?)
-		ON CONFLICT(account_id) DO UPDATE SET
-			mmr = excluded.mmr, games = excluded.games,
-			wins = excluded.wins, losses = excluded.losses, updated_at = excluded.updated_at`
+	upsert := `INSERT OR REPLACE INTO ssf3_ratings (
+		account_id, mmr, mu, sigma, games, wins, losses,
+		kills, deaths, damage_dealt, damage_taken, headshots, shots_fired, shots_hit, updated_at)
+		VALUES (?, ?, 25.0, 8.333333333333334, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	for _, r := range []struct {
-		a            store.Account
-		mmr, games   int
-		wins, losses int
+		a                       store.Account
+		mmr, games, wins, kills int
+		deaths                  int
 	}{
-		{alice.Account, 1080, 3, 2, 1},
-		{bob.Account, 1080, 5, 4, 1},
-		{carol.Account, 1050, 2, 1, 1},
-		{dave.Account, 1000, 2, 1, 1},
-		{eve.Account, 1100, 1, 1, 0},
-		{frank.Account, 1000, 2, 1, 1},
+		{alice.Account, 1080, 3, 2, 18, 6},
+		{bob.Account, 1080, 5, 4, 21, 9},
+		{carol.Account, 1050, 2, 1, 8, 4},
+		{dave.Account, 1000, 2, 1, 7, 2},
+		{eve.Account, 1100, 1, 1, 5, 1},
+		{frank.Account, 1000, 2, 1, 7, 2},
 	} {
-		exec(upsert, r.a.ID, r.mmr, r.games, r.wins, r.losses, now+10)
+		exec(upsert, r.a.ID, r.mmr, r.games, r.wins, r.games-r.wins,
+			r.kills, r.deaths, 1000, 500, 2, 40, 15, now+10)
 	}
-	// A row with games = 0 is not on the board either.
-	var zeroID int64
-	if err := st.DB().QueryRow(`SELECT id FROM accounts WHERE username = 'Zero'`).Scan(&zeroID); err != nil {
-		t.Fatal(err)
-	}
-	exec(upsert, zeroID, 1000, 0, 0, 0, now+10)
-	// A completed match row as the server writes it in the same transaction (K=32).
-	exec(`INSERT INTO ssf3_matches (winner_account_id, loser_account_id, winner_fighter, loser_fighter,
-			winner_mmr_before, winner_mmr_after, loser_mmr_before, loser_mmr_after, winner_rounds, loser_rounds, ended_at)
-		VALUES (?, ?, 'Ryu', 'Ken', 1084, 1100, 1066, 1050, 2, 1, ?)`,
-		eve.Account.ID, carol.Account.ID, now+500)
+	exec(upsert, zero.Account.ID, 1000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, now+10)
 
-	// --- /api/ssf3: rating order, account fields, separate MMR, games > 0 only ---
+	// --- /api/ssf3: deathmatch-style FFA ordering and career fields ---
 	resp = get(t, guest, base+"/api/ssf3")
 	text = body(t, resp)
 	if resp.StatusCode != http.StatusOK {
@@ -133,28 +123,32 @@ func TestSSF3APILeaderboardAndProfile(t *testing.T) {
 		}
 	}
 	eveEntry := board.Entries[0]
-	if eveEntry.MMR != 1100 || eveEntry.Games != 1 || eveEntry.Wins != 1 || eveEntry.Losses != 0 || eveEntry.WinRate != 1 {
+	if eveEntry.MMR != 1100 || eveEntry.Rounds != 1 || eveEntry.Wins != 1 ||
+		eveEntry.Kills != 5 || eveEntry.Deaths != 1 || eveEntry.WinRate != 1 || eveEntry.KDRatio != 5 {
 		t.Fatalf("Eve entry: %+v", eveEntry)
 	}
 	bobEntry := board.Entries[1]
-	if bobEntry.Account.ID != bob.Account.ID || bobEntry.Account.MMR != 1250 || // gather MMR, not SSF3
-		bobEntry.MMR != 1080 || bobEntry.Games != 5 || bobEntry.Wins != 4 || bobEntry.Losses != 1 || bobEntry.WinRate != 4.0/5.0 {
+	if bobEntry.Account.ID != bob.Account.ID || bobEntry.Account.MMR != 1250 ||
+		bobEntry.MMR != 1080 || bobEntry.Rounds != 5 || bobEntry.Wins != 4 ||
+		bobEntry.Kills != 21 || bobEntry.Deaths != 9 || bobEntry.WinRate != 4.0/5.0 ||
+		bobEntry.KDRatio != 21.0/9.0 {
 		t.Fatalf("Bob entry: %+v account=%+v", bobEntry, bobEntry.Account)
 	}
 	aliceEntry := board.Entries[2]
-	if aliceEntry.Account.MMR != 900 || aliceEntry.MMR != 1080 || aliceEntry.Games != 3 ||
-		aliceEntry.Wins != 2 || aliceEntry.Losses != 1 || aliceEntry.WinRate != 2.0/3.0 {
+	if aliceEntry.Account.MMR != 900 || aliceEntry.MMR != 1080 || aliceEntry.Rounds != 3 ||
+		aliceEntry.Wins != 2 || aliceEntry.Kills != 18 || aliceEntry.Deaths != 6 ||
+		aliceEntry.WinRate != 2.0/3.0 {
 		t.Fatalf("Alice entry: %+v account=%+v", aliceEntry, aliceEntry.Account)
 	}
-	// Zero (row, games=0) and Grace (no row) are absent.
 	for _, e := range board.Entries {
 		if e.Account.Username == "Zero" || e.Account.Username == "Grace" {
-			t.Fatalf("unplayed account %s on the SSF3 board", e.Account.Username)
+			t.Fatalf("unplayed account %s on the Super Soldat Mates board", e.Account.Username)
 		}
 	}
 	for _, want := range []string{
 		`"entries":[{"account":{"id":`,
-		`"mmr":1080,"games":5,"wins":4,"losses":1,"win_rate":0.8`,
+		`"kills":21,"deaths":9,"rounds":5,"kd_ratio":`,
+		`"wins":4,"win_rate":0.8,"mmr":1080`,
 		`"honour_score":`,
 	} {
 		if !strings.Contains(text, want) {
@@ -162,7 +156,7 @@ func TestSSF3APILeaderboardAndProfile(t *testing.T) {
 		}
 	}
 
-	// --- Public /ssf3 page ---
+	// --- Public /ssf3 page: the same columns and order as the deathmatch ladder ---
 	resp = get(t, guest, base+"/ssf3")
 	page := body(t, resp)
 	if resp.StatusCode != http.StatusOK {
@@ -172,26 +166,24 @@ func TestSSF3APILeaderboardAndProfile(t *testing.T) {
 		t.Error("/ssf3 template output looks unfinished")
 	}
 	for _, want := range []string{
-		"<title>SSF3 — Soldat Reloaded</title>",
-		"<h1>SSF3 leaderboard</h1>",
-		`<a href="/ssf3" aria-current="page">SSF3</a>`,
-		"Street Fighter 3", "separate", "gather MMR", "1000", "K=32",
-		"<th class=\"num\">MMR</th>", "<th class=\"num\">Games</th>",
-		"<th class=\"num\">W–L</th>", "<th class=\"num\">Win rate</th>",
+		"<title>Super Soldat Mates — Soldat Reloaded</title>",
+		"<h1>Super Soldat Mates</h1>",
+		"<th class=\"num\">MMR</th>", "<th class=\"num\">Wins</th>",
+		"<th class=\"num\">Rounds</th>", "<th class=\"num\">Win%</th>",
+		"<th class=\"num\">Kills</th>", "<th class=\"num\">Deaths</th>",
+		"<th class=\"num\">K/D</th>",
 		">100.0%<", ">80.0%<", ">66.7%<", ">50.0%<",
-		">4–1<", ">2–1<", ">1–0<", ">1–1<",
 		">1100<", ">1080<", ">1050<",
+		"free-for-all TrueSkill", "same mechanic as the",
 		"/player/Eve", "/player/Bob", "/player/Alice", "/player/carol", "/player/dave", "/player/Frank",
-		"Only players who have finished at least one SSF3 match",
 	} {
 		if !strings.Contains(page, want) {
-			t.Errorf("/ssf3 page missing %q", want)
+			t.Errorf("Super Soldat Mates page missing %q", want)
 		}
 	}
 	if strings.Contains(page, "/player/Zero") || strings.Contains(page, "/player/Grace") {
 		t.Error("/ssf3 page lists an account that has not played")
 	}
-	// Rank order: Eve, Bob, Alice, carol, dave, Frank.
 	order := []string{"Eve", "Bob", "Alice", "carol", "dave", "Frank"}
 	last := -1
 	for _, name := range order {
@@ -202,42 +194,52 @@ func TestSSF3APILeaderboardAndProfile(t *testing.T) {
 		last = at
 	}
 
-	// --- Profile page: SSF3 record when games > 0, subtle line otherwise ---
+	// --- Profile page: SSF3 career when rounds > 0, empty line otherwise ---
 	resp = get(t, guest, base+"/player/Alice")
 	profilePage := body(t, resp)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("/player/Alice: %d", resp.StatusCode)
 	}
 	for _, want := range []string{
-		"<h2>SSF3</h2>", "SSF3 MMR", ">1080<", "Separate from gather MMR",
-		"Games played", ">66.7%<", ">2–1<", `href="/ssf3"`,
+		"<h2>Super Soldat Mates</h2>", "Super Soldat Mates MMR", ">1080<",
+		"Rounds played", "66.7% win rate", "18 kills", "6 deaths",
+		`href="/super-soldat-mates"`,
 	} {
 		if !strings.Contains(profilePage, want) {
 			t.Errorf("/player/Alice SSF3 section missing %q", want)
 		}
 	}
-	if strings.Contains(profilePage, "No SSF3 games yet.") {
-		t.Error("/player/Alice shows the no-SSF3-games line")
+	if strings.Contains(profilePage, "No Super Soldat Mates matches yet.") {
+		t.Error("/player/Alice shows the no-SSF3-matches line")
 	}
-	for _, name := range []string{"Grace", "Zero"} {
-		resp = get(t, guest, base+"/player/"+name)
+	for _, account := range []struct {
+		name string
+		acc  store.Account
+	}{{"Grace", store.Account{}}, {"Zero", zero.Account}} {
+		resp = get(t, guest, base+"/player/"+account.name)
 		page := body(t, resp)
-		if resp.StatusCode != http.StatusOK || !strings.Contains(page, "No SSF3 games yet.") {
-			t.Errorf("/player/%s: %d missing no-SSF3-games line", name, resp.StatusCode)
+		if resp.StatusCode != http.StatusOK || !strings.Contains(page, "No Super Soldat Mates matches yet.") {
+			t.Errorf("/player/%s: %d missing no-SSF3-matches line", account.name, resp.StatusCode)
 		}
-		if strings.Contains(page, "SSF3 MMR") {
-			t.Errorf("/player/%s shows SSF3 metrics without games", name)
+		if strings.Contains(page, "Super Soldat Mates MMR") {
+			t.Errorf("/player/%s shows SSF3 metrics without rounds", account.name)
 		}
 	}
 	resp = get(t, guest, base+"/player/Bob")
 	bobPage := body(t, resp)
-	for _, want := range []string{"<h2>SSF3</h2>", ">1080<", ">80.0%<", ">4–1<"} {
+	for _, want := range []string{"<h2>Super Soldat Mates</h2>", ">1080<", "80.0% win rate", "21 kills"} {
 		if !strings.Contains(bobPage, want) {
 			t.Errorf("/player/Bob SSF3 section missing %q", want)
 		}
 	}
 
-	// --- Profile JSON: ssf3 block plus all the old fields ---
+	// --- Profile JSON: the ssf3 career block, same shape as deathmatch ---
+	aliceWant := store.SSF3Rating{
+		Rounds: 3, Kills: 18, Deaths: 6, Wins: 2,
+		DamageDealt: 1000, DamageTaken: 500, Headshots: 2, ShotsFired: 40, ShotsHit: 15,
+		KDRatio: 3, WinRate: 2.0 / 3.0, DamageRatio: 2,
+		Accuracy: 15.0 / 40.0, HeadshotRatio: 2.0 / 15.0, MMR: 1080,
+	}
 	resp = get(t, guest, base+"/api/players/Alice")
 	text = body(t, resp)
 	if resp.StatusCode != http.StatusOK {
@@ -247,11 +249,11 @@ func TestSSF3APILeaderboardAndProfile(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &aliceProfile); err != nil {
 		t.Fatalf("/api/players/Alice JSON: %v: %s", err, text)
 	}
-	if aliceProfile.Account.Username != "Alice" || aliceProfile.SSF3 != (store.SSF3Rating{MMR: 1080, Games: 3, Wins: 2, Losses: 1, WinRate: 2.0 / 3.0}) {
+	if aliceProfile.Account.Username != "Alice" || aliceProfile.SSF3 != aliceWant {
 		t.Fatalf("/api/players/Alice ssf3: %+v account=%+v", aliceProfile.SSF3, aliceProfile.Account)
 	}
 	for _, want := range []string{
-		`"ssf3":{"mmr":1080,"games":3,"wins":2,"losses":1,"win_rate":`,
+		`"ssf3":{"rounds":3,"kills":18,"deaths":6,"wins":2`,
 		`"account":{`, `"stats":{`, `"deathmatch":{`, `"recent":`,
 	} {
 		if !strings.Contains(text, want) {
@@ -265,10 +267,9 @@ func TestSSF3APILeaderboardAndProfile(t *testing.T) {
 		t.Fatalf("/api/players/Grace JSON: %v: %s", err, graceText)
 	}
 	if resp.StatusCode != http.StatusOK || graceProfile.SSF3 != (store.SSF3Rating{MMR: 1000}) ||
-		!strings.Contains(graceText, `"ssf3":{"mmr":1000,"games":0,"wins":0,"losses":0,"win_rate":0}`) {
+		!strings.Contains(graceText, `"ssf3":{"rounds":0,"kills":0,"deaths":0,"wins":0`) {
 		t.Fatalf("/api/players/Grace ssf3: %d %+v %s", resp.StatusCode, graceProfile.SSF3, graceText)
 	}
-	// /api/me carries the same block for the signed-in player.
 	req, _ := http.NewRequest("GET", base+"/api/me", nil)
 	req.Header.Set("Authorization", "Bearer "+alice.Token)
 	meResp, err := guest.Do(req)
@@ -276,31 +277,31 @@ func TestSSF3APILeaderboardAndProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	meText := body(t, meResp)
-	if meResp.StatusCode != http.StatusOK || !strings.Contains(meText, `"ssf3":{"mmr":1080,"games":3,"wins":2,"losses":1,"win_rate":`) {
+	if meResp.StatusCode != http.StatusOK || !strings.Contains(meText, `"ssf3":{"rounds":3,"kills":18,"deaths":6,"wins":2`) {
 		t.Fatalf("/api/me ssf3: %d %s", meResp.StatusCode, meText)
 	}
 
-	// --- Nav and footer ---
+	// --- Nav, footer and the main leaderboard's SSM ranking ---
 	resp = get(t, guest, base+"/")
 	home := body(t, resp)
-	if got := strings.Count(home, `href="/ssf3"`); got != 2 {
-		t.Errorf("home page has %d SSF3 links, want header and footer", got)
+	if got := strings.Count(home, `href="/super-soldat-mates"`); got != 2 {
+		t.Errorf("home page has %d Super Soldat Mates links, want header and footer", got)
 	}
-	lbAt := strings.Index(home, `href="/leaderboard"`)
-	ssf3At := strings.Index(home, `href="/ssf3"`)
-	clansAt := strings.Index(home, `href="/clans"`)
-	factionsAt := strings.Index(home, `href="/factions"`)
-	socialAt := strings.Index(home, `href="/social"`)
-	if !(lbAt >= 0 && lbAt < ssf3At && ssf3At < clansAt && clansAt < factionsAt && factionsAt < socialAt) {
-		t.Errorf("nav order: leaderboard=%d ssf3=%d clans=%d factions=%d social=%d", lbAt, ssf3At, clansAt, factionsAt, socialAt)
-	}
-	if strings.Contains(home, `aria-current="page">SSF3`) {
-		t.Error("home page marks SSF3 as the current page")
+	if strings.Contains(home, `aria-current="page">Super Soldat Mates`) {
+		t.Error("home page marks Super Soldat Mates as the current page")
 	}
 	resp = get(t, guest, base+"/leaderboard")
 	lbPage := body(t, resp)
-	if !strings.Contains(lbPage, `href="/ssf3"`) || strings.Contains(lbPage, `aria-current="page">SSF3`) {
-		t.Error("leaderboard page SSF3 link/current marker is wrong")
+	for _, want := range []string{
+		"Super Soldat Mates ranking", "href=\"/super-soldat-mates\"",
+		">1100<", "/player/Eve", "/player/Bob",
+	} {
+		if !strings.Contains(lbPage, want) {
+			t.Errorf("/leaderboard missing Super Soldat Mates entry %q", want)
+		}
+	}
+	if strings.Contains(lbPage, `aria-current="page">Super Soldat Mates`) {
+		t.Error("leaderboard page marks Super Soldat Mates as the current page")
 	}
 
 	// --- Existing APIs stay compatible ---

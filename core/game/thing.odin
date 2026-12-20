@@ -387,7 +387,11 @@ map_collide :: proc(world: ^World, thing: ^Thing, k: int, at: utils.Vec2, out: ^
 		type := polygon.type
 		team := res.object_collides(type, owner.team) if owner != nil else true
 		if flag && type > .Lava && type < .Bouncy do team = false // the flags pass every team's polygons
-		if !team || type == .Only_Bullets || type == .Only_Player || type == .Doesnt || type == .Only_Flaggers || type == .Not_Flaggers {
+		if thing.kind == .Weapon {
+			// Fight Game guns land on every solid polygon, the Smash-style platform-only
+			// (Only_Player) platforms included; pure backdrop art still lets them through.
+			if !team || type == .Doesnt || type == .Background || type == .Background_Transition do continue
+		} else if !team || type == .Only_Bullets || type == .Only_Player || type == .Doesnt || type == .Only_Flaggers || type == .Not_Flaggers {
 			continue
 		}
 		if !res.point_in_polygon_edges(pos, polygon) do continue
@@ -423,7 +427,15 @@ verlet :: proc(world: ^World, resources: ^Resources, thing: ^Thing) {
 	for k in 0 ..< thing.point_count {
 		thing.forces[k].y += gravity * world.gravity
 		p := thing.points[k]
-		thing.points[k] = p * (1.0 + damping) - thing.old_points[k] * damping + thing.forces[k]
+		next := p * (1.0 + damping) - thing.old_points[k] * damping + thing.forces[k]
+		// Loose weapons can fall far and fast; cap their step so they can't pass clean
+		// through a thin platform (the Fight Game's Only_Player platforms are ~13 deep).
+		if thing.kind == .Weapon && next.y - p.y > GUN_MAX_STEP {
+			// Loose weapons can fall far and fast; cap only the downward step so they
+			// can't pass clean through a thin platform.
+			next.y = p.y + GUN_MAX_STEP
+		}
+		thing.points[k] = next
 		thing.old_points[k] = p
 		thing.forces[k] = {}
 	}
@@ -546,6 +558,7 @@ Gun_Body :: struct {
 	gravity: f32,
 }
 
+GUN_MAX_STEP :: f32(6) // per tick, so falling guns cannot tunnel through thin platforms
 @(rodata)
 GUN_BODIES := #partial [res.Weapon]Gun_Body {
 	.USSOCOM       = {1.0, 0.994, 1.05},
@@ -560,6 +573,7 @@ GUN_BODIES := #partial [res.Weapon]Gun_Body {
 	.Minimi        = {3.9, 0.993, 1.2},
 	.Minigun       = {5.5, 0.991, 1.4},
 	.Knife         = {1.8, 0.994, 1.15},
+	.Lightsaber    = {1.8, 0.994, 1.15},
 	.Chainsaw      = {2.8, 0.994, 1.15},
 	.LAW           = {2.8, 0.994, 1.15},
 	.Shuriken      = {1.0, 0.994, 1.15},

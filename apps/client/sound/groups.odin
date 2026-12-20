@@ -38,7 +38,7 @@ GROUPS := [?]struct {
 	{"ric.wav", .Ricochets}, {"ric2.wav", .Ricochets}, {"ric3.wav", .Ricochets}, {"ric4.wav", .Ricochets},
 	{"ric5.wav", .Ricochets}, {"ric6.wav", .Ricochets}, {"ric7.wav", .Ricochets}, {"bulletby.wav", .Ricochets},
 	{"bulletby2.wav", .Ricochets}, {"bulletby3.wav", .Ricochets}, {"bulletby4.wav", .Ricochets}, {"bulletby5.wav", .Ricochets},
-	{"colliderhit.wav", .Ricochets}, {"weaponhit.wav", .Ricochets}, {"bounce.wav", .Ricochets},
+	{"colliderhit.wav", .Ricochets}, {"weaponhit.wav", .Ricochets}, {"bounce.wav", .Ricochets}, {"sword-deflection.wav", .Ricochets},
 	{"spawn.wav", .Spawns}, {"wermusic.wav", .Spawns},
 	{"capture.wav", .Flags}, {"ctf.wav", .Flags}, {"infilt-point.wav", .Flags}, {"flag.wav", .Flags}, {"flag2.wav", .Flags},
 	{"takegun.wav", .Pickups}, {"takemedikit.wav", .Pickups}, {"pickupgun.wav", .Pickups}, {"kit-fall.wav", .Pickups}, {"kit-fall2.wav", .Pickups},

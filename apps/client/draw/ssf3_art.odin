@@ -28,8 +28,9 @@ Ssf3_Sheet :: struct {
 }
 
 Ssf3_Art :: struct {
-	sheets: [Ssf3_Fx]Ssf3_Sheet,
-	loaded: bool,
+	sheets:  [Ssf3_Fx]Ssf3_Sheet,
+	kit_tex: [3]rl.Texture2D, // Soldat's Berserk, Vest and Predator kit sprites
+	loaded:  bool,
 }
 
 @(private = "file", rodata)
@@ -59,6 +60,15 @@ ssf3_art_load :: proc(art: ^Ssf3_Art) {
 		}
 		art.sheets[fx] = {texture = tex, cols = info.cols, rows = info.rows, frames = info.frames, cell = info.cell}
 	}
+	kit_paths := [3]string{"berserkerkit.png", "vestkit.png", "predatorkit.png"}
+	for path, i in kit_paths {
+		tex := rl.LoadTexture(fmt.ctprintf("data/ssf3/kits/%s", path))
+		if tex.id != 0 {
+			rl.SetTextureFilter(tex, .POINT)
+			rl.SetTextureWrap(tex, .CLAMP)
+		}
+		art.kit_tex[i] = tex
+	}
 	art.loaded = true
 }
 
@@ -69,6 +79,9 @@ ssf3_art_destroy :: proc(art: ^Ssf3_Art) {
 	}
 	for &sheet in art.sheets {
 		if sheet.texture.id != 0 do rl.UnloadTexture(sheet.texture)
+	}
+	for tex in art.kit_tex {
+		if tex.id != 0 do rl.UnloadTexture(tex)
 	}
 	art^ = {}
 }
@@ -86,4 +99,15 @@ ssf3_draw_fx_px :: proc(art: ^Ssf3_Art, fx: Ssf3_Fx, frame: int, at: [2]f32, siz
 	src := rl.Rectangle{f32(col) * sheet.cell, f32(row) * sheet.cell, sheet.cell, sheet.cell}
 	dst := rl.Rectangle{at.x, at.y, size, size}
 	rl.DrawTexturePro(sheet.texture, src, dst, {size / 2, size / 2}, angle * 180 / 3.141592653589793, tint)
+}
+
+// Draw one of Soldat's kit sprites (0 Berserk, 1 Vest, 2 Predator) centred on window-pixel
+// `at`, at `size` pixels square, in the overlay's translated window coordinates.
+ssf3_draw_kit_px :: proc(art: ^Ssf3_Art, kit: int, at: [2]f32, size: f32) {
+	if !art.loaded || kit < 0 || kit >= len(art.kit_tex) || size <= 0 do return
+	tex := art.kit_tex[kit]
+	if tex.id == 0 do return
+	src := rl.Rectangle{0, 0, f32(tex.width), f32(tex.height)}
+	dst := rl.Rectangle{at.x, at.y, size, size}
+	rl.DrawTexturePro(tex, src, dst, {size / 2, size / 2}, 0, rl.WHITE)
 }

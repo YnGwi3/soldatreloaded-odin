@@ -115,6 +115,8 @@ blast_soldier :: proc(
 	stats := &resources.weapons[explosion_weapon(kind)].stats
 	radius := explosion_radius(kind)
 	joints := soldier_pose(resources.animations, soldier, soldier.body.pos)
+	hit_scale := world.rules.hitbox_scale if world.rules.hitbox_scale > 1 else 1.0
+	hitbox_joints(&joints, soldier.body.pos, hit_scale)
 
 	part := hit_part
 	struck, direct := hit_soldier.?
@@ -137,12 +139,19 @@ blast_soldier :: proc(
 	// health); anything else's by the part of the drawn body it struck
 	frag := bullet.style == .Frag_Grenade
 	modifier := hitbox_modifier(stats, hit_label if direct && hit_label >= 0 && !frag else part)
+	if world.rules.fight_flat_damage {
+		// Fight Game gostek part damage: head 1.5x, feet/legs 0.5x, torso 1x.
+		lapar := hit_label if direct && hit_label >= 0 && !frag else part
+		if lapar == 11 do modifier = 1.5
+		else if lapar >= 0 && lapar <= 3 do modifier = 0.5
+		else do modifier = 1.0
+	}
 
 	// a frag struck on the body went off on the edge of the circle it crossed into first
 	// (grenade_circle): measured to that circle's point as the collision has it, two pixels
 	// off as the sprites sit, so the part struck takes the same blast every time
 	center := joints[part]
-	if direct && frag do center.x -= 2.0
+	if direct && frag do center.x -= 2.0 * hit_scale
 	a := bullet.pos - center
 	distance2 := a.x * a.x + a.y * a.y
 	if distance2 >= radius * radius do return

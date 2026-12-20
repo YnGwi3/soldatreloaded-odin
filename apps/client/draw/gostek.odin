@@ -356,7 +356,7 @@ part_shown :: proc(part: Part, outfit: Outfit) -> bool {
 // hangs on the rope instead, so no flame burns.
 @(private = "package")
 soldier_jetting :: proc(soldier: ^sim.Soldier) -> bool {
-	return soldier.gear == .Jets && .Jet in soldier.controls.buttons && soldier.body.jet_fuel > 0
+	return soldier.gear == .Jets && .Jet in soldier.controls.buttons && soldier.body.jet_fuel > 0 && !sim.glide_roll_active(soldier)
 }
 
 // The shirt, worn over the player's own: the team's (the original's ApplyShirtColorFromTeam).

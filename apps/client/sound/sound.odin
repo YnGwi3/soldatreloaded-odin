@@ -61,6 +61,11 @@ Sound :: struct {
 	listener:   utils.Vec2, // where I hear from
 	camera:     utils.Vec2, // the view's centre, where the wind is
 	reserved:   [sim.MAX_PLAYERS][Soldier_Voice]Reserved,
+	ssf3_chain: [sim.MAX_PLAYERS]Reserved,
+	ssf3_jet:   [sim.MAX_PLAYERS]Reserved,
+	ssf3_saber: [sim.MAX_PLAYERS]Reserved,
+	ssf3_chain_hold: [sim.MAX_PLAYERS]i32,
+	ssf3_shield_hold: i32,
 	wind:       Reserved,
 	before:     [sim.MAX_PLAYERS]sim.Soldier, // everyone as of the tick before
 	whizzed:    [sim.MAX_BULLETS]bool,        // the bullets that have already whizzed past me
@@ -143,6 +148,11 @@ sound_flat :: proc(s: ^Sound, name: string) {
 sound_silence :: proc(s: ^Sound) {
 	for &voice in s.voices do voice_end(&voice)
 	s.reserved = {}
+	s.ssf3_chain = {}
+	s.ssf3_jet = {}
+	s.ssf3_saber = {}
+	s.ssf3_chain_hold = {}
+	s.ssf3_shield_hold = 0
 	s.wind = {}
 	s.before = {}
 	s.whizzed = {}
