@@ -170,28 +170,26 @@ hit_damage :: proc(world: ^World, hit: Hit) -> f32 {
 	if world.rules.shield[hit.target] && !polygon_hit do return 0
 	amount := hit.amount
 	// The Fight Game's stock damage: a landed punch takes 35% of one life, the knife
-	// (thrown or held) 50%, the chainsaw 9% a hit; every Fight Game hit is then cut to
-	// one fifth, so a punch takes 7% and a knife 10%. Head shots take 1.5x, legs and feet
-	// half; the torso and other parts are 1x. Map polygons keep their own lethal hits.
+	// (thrown or held) 50%, the chainsaw 9% a hit; those hits are then cut to one fifth,
+	// so a punch takes 7% and a knife 10%. M79 and LAW blasts are full-force hits capped
+	// at 50% of a life. Head shots take 1.5x, legs and feet half for guns; map polygons
+	// keep their own lethal hits.
 	if world.rules.fight_flat_damage && !polygon_hit {
 		#partial switch hit.weapon {
 		case .Punch:                    amount = 35.0
 		case .Knife, .Thrown_Knife, .Lightsaber: amount = 50.0
 		case .Chainsaw:                 amount = 9.0
+		case .M79, .LAW:                amount = FIGHT_DAMAGE_CAP
 		}
-		if hit.weapon == .USSOCOM do amount *= FIGHT_USSOCOM_DAMAGE_SCALE
-		if hit.weapon == .M79 {
-			amount *= FIGHT_M79_DAMAGE_SCALE
-			amount *= FIGHT_M79_BLAST_BOOST
-		} else if hit.weapon == .LAW {
-			amount *= FIGHT_EXPLOSION_DAMAGE_BOOST
+		if hit.weapon != .M79 && hit.weapon != .LAW {
+			if hit.weapon == .USSOCOM do amount *= FIGHT_USSOCOM_DAMAGE_SCALE
+			if hit.part == 12 {
+				amount *= 1.5
+			} else if hit.part >= 1 && hit.part <= 4 {
+				amount *= 0.5
+			}
+			amount *= FIGHT_DAMAGE_SCALE
 		}
-		if hit.part == 12 {
-			amount *= 1.5
-		} else if hit.part >= 1 && hit.part <= 4 {
-			amount *= 0.5
-		}
-		amount *= FIGHT_DAMAGE_SCALE
 	}
 	if scale := world.rules.damage_dealt[hit.shooter]; scale > 0 do amount *= scale
 	if scale := world.rules.damage_taken[hit.target]; scale > 0 do amount *= scale

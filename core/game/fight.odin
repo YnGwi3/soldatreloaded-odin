@@ -27,10 +27,7 @@ FIGHT_RESPAWN_ABOVE :: f32(300) // respawn this far above the living fighters
 FIGHT_GOSTEK_SCALE :: f32(2) // the Fight Game draws (and hit-tests) gosteks twice up
 FIGHT_DAMAGE_SCALE :: f32(0.2) // all Super Soldat Mates damage is one fifth of its weapon/base value
 FIGHT_USSOCOM_DAMAGE_SCALE :: f32(0.2) // USSOCOM is one fifth of normal, before FIGHT_DAMAGE_SCALE
-FIGHT_EXPLOSION_DAMAGE_BOOST :: f32(1.5) // LAW blasts are 50% stronger...
-FIGHT_M79_DAMAGE_SCALE :: f32(1.3) // ...the M79 base damage is 30% higher...
-FIGHT_M79_BLAST_BOOST :: f32(1.6) // ...and its 1.6x blast boost is 60% stronger
-FIGHT_DAMAGE_CAP :: f32(50.0) // ...but one M79/LAW hit can never take more than 50% of a life
+FIGHT_DAMAGE_CAP :: f32(50.0) // M79 and LAW blasts hit for (and are capped at) 50% of a life
 FIGHT_WEAPON_PICKUP_RADIUS :: f32(18)
 FIGHT_KIT_PICKUP_RADIUS :: f32(26)
 FIGHT_WEAPON_LIFETIME_TICKS :: 10 * TICK_RATE

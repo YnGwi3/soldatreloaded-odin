@@ -716,7 +716,7 @@ ssf3_law_charge_and_crouch_or_prone_fire :: proc(t: ^testing.T) {
 			if s.fighters[1].lives < game.FIGHT_LIVES || s.fighters[1].health < 100 do break
 		}
 		testing.expectf(t, s.fighters[1].lives < game.FIGHT_LIVES || s.fighters[1].health < 100, "LAW fires and hurts the opponent (prone=%v, lives %d, health %d)", prone, s.fighters[1].lives, s.fighters[1].health)
-		testing.expectf(t, s.fighters[1].lives == game.FIGHT_LIVES && s.fighters[1].health >= 50, "one LAW hit leaves at least half a life (prone=%v, lives %d, health %d)", prone, s.fighters[1].lives, s.fighters[1].health)
+		testing.expectf(t, s.fighters[1].lives == game.FIGHT_LIVES && s.fighters[1].health == 50, "one LAW hit takes exactly half a life (prone=%v, lives %d, health %d)", prone, s.fighters[1].lives, s.fighters[1].health)
 	}
 }
 
@@ -769,9 +769,9 @@ ssf3_m79_and_spas_single_use :: proc(t: ^testing.T) {
 
 // Super Soldat Mates stock damage, all cut to one fifth: punch 7% of a life, knife
 // 10%, chainsaw 1.8% a hit; head shots are 1.5x, legs and feet 0.5x, torso 1x. Other
-// weapons keep their numbers apart from the same one-fifth cut; M79 gets 30% more base
-// damage and a 60% blast boost, LAW a 50% boost, both capped at 50% of a life per hit;
-// the shield blocks non-polygon hits.
+// weapons keep their numbers apart from the same one-fifth cut; M79 and LAW blasts hit
+// for a flat 50% of a life (50 HP on a full 100-HP fighter) and are capped there; the
+// shield blocks non-polygon hits.
 @(test)
 ssf3_stock_damage_numbers_and_shield_rule :: proc(t: ^testing.T) {
 	sv := ssf3_test_server()
@@ -799,21 +799,21 @@ ssf3_stock_damage_numbers_and_shield_rule :: proc(t: ^testing.T) {
 	hit.part = head
 	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(2.7)) < 0.0001, "chainsaw head damage %v", game.hit_damage(&arena.world, hit))
 
-	// M79 and LAW blasts are boosted by 50%, but no hit can take more than half a life.
+	// M79 and LAW blasts are flat 50% of a full life (50 damage), wherever they strike.
 	hit.weapon = .M79
 	hit.amount = 178
 	hit.part = torso
-	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(50)) < 0.0001, "M79 torso is capped at 50%%, %v", game.hit_damage(&arena.world, hit))
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(50)) < 0.0001, "M79 torso is 50%%, %v", game.hit_damage(&arena.world, hit))
 	hit.weapon = .LAW
 	hit.amount = 300
-	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(50)) < 0.0001, "LAW torso is capped at 50%%, %v", game.hit_damage(&arena.world, hit))
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(50)) < 0.0001, "LAW torso is 50%%, %v", game.hit_damage(&arena.world, hit))
 	hit.part = legs
 	hit.weapon = .M79
 	hit.amount = 178
-	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(37.024)) < 0.0001, "M79 legs are 37.024%%, %v", game.hit_damage(&arena.world, hit))
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(50)) < 0.0001, "M79 legs are 50%%, %v", game.hit_damage(&arena.world, hit))
 	hit.weapon = .LAW
 	hit.amount = 300
-	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(45)) < 0.0001, "LAW legs are 45%%, %v", game.hit_damage(&arena.world, hit))
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(50)) < 0.0001, "LAW legs are 50%%, %v", game.hit_damage(&arena.world, hit))
 	hit.part = torso
 	hit.weapon = .Spas12
 	hit.amount = 10

@@ -104,9 +104,9 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   like a normal gun instead of throwing a damaging blade). All Super Soldat Mates damage is
   cut to one fifth: Punch takes 7% of a life, knife and Lightsaber 10%, chainsaw 1.8% a hit,
   USSOCOM a further fifth of normal, and Spas-12 keeps its normal pellet damage at that
-  one-fifth scale; M79 gets 30% more base damage and a 60% blast boost, LAW a 50% blast
-  boost, and both are capped at 50% of a life per hit.
-  Headshots deal 1.5×, torsos 1×, legs and feet 0.5×. Pickups fill the primary/secondary slots and Q switches
+  one-fifth scale; M79 and LAW blasts hit for a flat **50% of a life (50 HP)** per hit and
+  are capped there, instead of the old one-fifth-scaled falloff. Other attacks use hit
+  locations: headshots 1.5×, torsos 1×, legs and feet 0.5×. Pickups fill the primary/secondary slots and Q switches
   between them; loose guns are drawn at the same 2× scale as the held ones, and dropped
   shurikens use their proper sprite so they are visible falling. F throws the held gun like
   Soldat; loose guns vanish after 10 seconds (knives stay), and a weapon whose last charge

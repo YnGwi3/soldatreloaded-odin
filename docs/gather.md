@@ -431,10 +431,10 @@ F throws/drops the held weapon like Soldat.
 
 **Damage and shield.** All Super Soldat Mates damage is cut to **one fifth**: Punch takes
 7% of a life, knife and Lightsaber 10%, Chainsaw 1.8% per hit, USSOCOM a further fifth of
-normal, and Spas-12 keeps its normal pellet damage at that one-fifth scale. M79 gets 30%
-more base damage and a 60% blast boost, LAW a 50% blast boost, but no single M79/LAW hit
-can take more than **50% of a life** (including after Berserk). Hit locations multiply by
-**1.5× head, 1× torso, 0.5× legs/feet**. The
+normal, and Spas-12 keeps its normal pellet damage at that one-fifth scale. M79 and LAW
+blasts hit for a flat **50% of a life (50 HP)** per hit and are capped there, including
+after Berserk; they no longer use the tiny one-fifth-scaled falloff damage. Other attacks
+use hit locations: **1.5× head, 1× torso, 0.5× legs/feet**. The
 rebindable **Block** key raises a shield for **0.5 seconds** with a **2-second cooldown**:
 it blocks attack damage (not deadly map floors), uses the electric_ring effect and is
 drawn 1.5× smaller than before. Shielded hits play a quiet shield tick, not the loud hit
