@@ -107,6 +107,7 @@ Chain_Style :: enum {
 
 Control_Settings :: struct {
 	sensitivity:       f32 `jsoncomment:"the mouse's speed"`,
+	classic_mouse:     bool `jsoncomment:"the cursor moves once a tick, as Soldat 1.7.1's does: mouse motion gathered between ticks is applied at the tick's start and the cursor is drawn between the last two ticks, a constant speed a tick behind the mouse. Off, the cursor moves every frame and is drawn from the last tick's start toward it, faster through the tick"`,
 	legacy_flag_throw: bool `jsoncomment:"jump and crouch held together (w+s) throw the flag too, as older versions did"`,
 	prone_press:       bool `jsoncomment:"the prone key counts once each time it is pressed, however long it is held: down, and up only when pressed again. Off, a held key goes down and up over and over, as in Soldat"`,
 }
@@ -437,7 +438,7 @@ DEFAULT_CLIENT_CONFIG := Client_Config {
 		chain_style      = .None,
 		secondary_weapon = .Knife,
 	},
-	controls = {sensitivity = 1.0, legacy_flag_throw = true},
+	controls = {sensitivity = 1.0, classic_mouse = true, legacy_flag_throw = true},
 	mutes = {allow_taunts = true, allow_radio = true}, // a muted player's taunts and radio still come through
 
 	graphics = {

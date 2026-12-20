@@ -94,7 +94,7 @@ clips_packet :: proc(match: ^Match, data: []u8) {
 // After my tick, my part of it, into each.
 clips_tick :: proc(match: ^Match, view: u32, command: sim.Command) {
 	me := &match.game.world.soldiers[match.me]
-	for &s in match.clips.segments do demo.recorder_tick(&s.recorder, view, command, match.input.cursor, me if me.active else nil)
+	for &s in match.clips.segments do demo.recorder_tick(&s.recorder, view, command, match.input.aim, me if me.active else nil)
 	match.clips.ticks += 1
 }
 

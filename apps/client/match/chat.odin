@@ -539,7 +539,7 @@ emote_wheel_keys :: proc(match: ^Match, config: ^res.Client_Config, before: [2]f
 	}
 	if rl.IsWindowFocused() do w.pointer += rl.GetMouseDelta() * config.controls.sensitivity
 	if reach := utils.length(w.pointer); reach > EMOTE_REACH do w.pointer *= EMOTE_REACH / reach
-	match.input.cursor = before
+	input.input_cursor_hold(&match.input, before, config.controls.classic_mouse)
 	if input.input_command_held(config, "+emotes") do return
 	if pick, picked := hud.emote_pick(w.pointer); picked do emote(match, EMOTES[pick])
 	w^ = {}

@@ -469,7 +469,7 @@ keys :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.Sound) {
 @(private = "package")
 tick :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.Sound) {
 	match.camera.prev = match.camera.pos
-	input.input_tick_begin(&match.input)
+	input.input_tick_begin(&match.input, config.controls.classic_mouse)
 	if match.mode == .Offline && match.ssf3_offline.active {
 		ssf3_offline_tick(match)
 		return

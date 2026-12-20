@@ -243,7 +243,7 @@ recording_tick :: proc(match: ^Match, view: u32, command: sim.Command) {
 	clips_tick(match, view, command)
 	if !demo.recording(&match.recorder) do return
 	me := &match.game.world.soldiers[match.me]
-	demo.recorder_tick(&match.recorder, view, command, match.input.cursor, me if me.active else nil)
+	demo.recorder_tick(&match.recorder, view, command, match.input.aim, me if me.active else nil)
 }
 
 recording_stop :: proc(match: ^Match) {

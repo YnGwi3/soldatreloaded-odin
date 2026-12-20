@@ -16,8 +16,13 @@ package input
 // (480 tall, whatever the window), so it feels the same at any window size. The motion
 // is the mouse's raw counts, as SDL's relative mode gives the original's: raylib turns
 // GLFW's raw motion on with the cursor held, so no acceleration of the system's is in it.
-// It is drawn, as the camera is, `alpha` of the way from where it was at the last tick's
-// start (MousePrev).
+// The live pointer (cursor) moves every frame, for menus and the HUD's pointers; the
+// classic mouse (controls.classic_mouse) keeps the original's 1.7.1 cursor instead:
+// motion gathered each frame is applied to the aim cursor once a tick, at its start,
+// and the cursor is drawn, as the camera is, `alpha` of the way from the previous tick's
+// aim (MousePrev) to this tick's, a constant speed one tick behind the mouse. Off, the
+// aim cursor is the live pointer at the tick's start and the drawn cursor eases from
+// there toward the live pointer through the tick.
 //
 // Uses: raylib, core/game. From the C client: input/input.c.
 
@@ -32,9 +37,11 @@ import res "../../../core/resources"
 Input :: struct {
 	held:    sim.Buttons, // the buttons whose keys are down
 	pressed: sim.Buttons, // the one-shot buttons gone down since a tick last took them
-	cursor:  [2]f32,      // the game's own cursor, in view units from the view's top-left
-	prev:    [2]f32,      // the cursor as the last tick began
-	view:   [2]f32,      // the view's size it was last kept in, so a resized window keeps its place
+	cursor:  [2]f32,      // the live pointer, in view units from the view's top-left, moved every frame
+	aim:     [2]f32,      // the cursor a tick aims with (classic: applied at its start; off: cursor at its start)
+	prev:    [2]f32,      // where the drawn cursor comes from this tick
+	pending: [2]f32,      // the mouse's motion since the last tick, applied at its start in classic mode
+	view:    [2]f32,      // the view's size it was last kept in, so a resized window keeps its place
 	clicked: bool,        // a menu took the left button's press: it is no bind's until let go
 	alone:   sim.Buttons, // of the CONFLICTING buttons, the one a tick last had alone
 	spent:   Maybe(int),  // the number key a menu took: no menu's again until it is let go (input_held_digit)
@@ -70,23 +77,62 @@ BUTTON_COMMANDS := [?]struct {
 // The game's cursor in the middle of a view this size. The system's is hidden and held
 // by the client while a match is on screen (main's cursor_follow).
 input_start :: proc(input: ^Input, view: [2]f32) {
-	input^ = {cursor = view / 2, prev = view / 2, view = view}
+	input^ = {cursor = view / 2, prev = view / 2, aim = view / 2, view = view}
 }
 
 // The game's cursor back in the middle of the view, with nothing to come from, as the
 // original's goes on a new map and on a switch of whom the camera follows.
 input_centre :: proc(input: ^Input) {
-	input.cursor, input.prev = input.view / 2, input.view / 2
+	input.cursor, input.prev, input.aim = input.view / 2, input.view / 2, input.view / 2
+	input.pending = {}
 }
 
-// As each tick begins: where the cursor is drawn from until the next.
-input_tick_begin :: proc(input: ^Input) {
-	input.prev = input.cursor
+// Each frame's mouse motion, already times the sensitivity: the live pointer moves with
+// it at once, and classic mode gathers the same motion for the next tick, unclamped as
+// Soldat's mouse is, the tick keeping it inside the view.
+input_mouse_motion :: proc(input: ^Input, motion: [2]f32) {
+	input.cursor = {clamp(input.cursor.x + motion.x, 0, input.view.x), clamp(input.cursor.y + motion.y, 0, input.view.y)}
+	input.pending += motion
 }
 
-// The cursor as it is drawn, `alpha` of the way from the last tick's start to now.
-input_cursor_between :: proc(input: ^Input, alpha: f32) -> [2]f32 {
-	return input.prev + (input.cursor - input.prev) * alpha
+// As each tick begins: in classic mode apply the motion gathered since the last tick to
+// the aim cursor and draw from the aim it had before; otherwise the cursor is drawn from
+// the live pointer as this tick found it.
+input_tick_begin :: proc(input: ^Input, classic := false) {
+	if classic {
+		input.prev = input.aim
+		input.aim = {
+			clamp(input.aim.x + input.pending.x, 0, input.view.x),
+			clamp(input.aim.y + input.pending.y, 0, input.view.y),
+		}
+	} else {
+		input.prev = input.cursor
+		input.aim = input.cursor
+	}
+	input.pending = {}
+}
+
+// The cursor as it is drawn, `alpha` of the way from where the tick began to its end:
+// classic to the tick's aim cursor, otherwise to the live pointer, which keeps moving
+// between ticks (so its motion and alpha would multiply if it were drawn from the tick's
+// start).
+input_cursor_between :: proc(input: ^Input, alpha: f32, classic := false) -> [2]f32 {
+	to := input.aim if classic else input.cursor
+	return input.prev + (to - input.prev) * alpha
+}
+
+// The cursor the game aims with this tick: classic at the tick's start, otherwise the
+// live pointer as it is.
+input_aim_cursor :: proc(input: ^Input, classic := false) -> [2]f32 {
+	return input.aim if classic else input.cursor
+}
+
+// Hold the cursor at `at`, as the emote wheel does while it owns the mouse: in classic
+// mode the motion gathered for the next tick is cancelled too.
+input_cursor_hold :: proc(input: ^Input, at: [2]f32, classic := false) {
+	input.cursor = at
+	if classic do input.pending = at - input.aim
+	else do input.pending = {}
 }
 
 input_stop :: proc(input: ^Input) {
@@ -103,13 +149,16 @@ input_stop :: proc(input: ^Input) {
 // stands, the cursor still aims, and the other binds still act.
 input_poll :: proc(input: ^Input, config: ^res.Client_Config, view: [2]f32, menu: bool, radio: int, typing: bool, controls: bool) -> (actions: Actions) {
 	if input.view != {} && input.view != view { // the same place in a window resized
-		input.cursor *= view / input.view
-		input.prev *= view / input.view
+		scale := view / input.view
+		input.cursor *= scale
+		input.prev *= scale
+		input.aim *= scale
+		input.pending *= scale
 	}
 	input.view = view
 	if rl.IsWindowFocused() { // the original's moves only with the window's input focus
 		motion := rl.GetMouseDelta() * config.controls.sensitivity
-		input.cursor = {clamp(input.cursor.x + motion.x, 0, view.x), clamp(input.cursor.y + motion.y, 0, view.y)}
+		input_mouse_motion(input, motion)
 	}
 
 	if input.clicked && !rl.IsMouseButtonDown(.LEFT) do input.clicked = false

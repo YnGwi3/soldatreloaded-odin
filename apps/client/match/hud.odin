@@ -500,7 +500,7 @@ under_cursor :: proc(match: ^Match, names: ^[sim.MAX_PLAYERS]string) -> (name: s
 	world := &match.game.world
 	me := &world.soldiers[match.me]
 	if !me.active do return
-	aim := draw.camera_to_world(match.camera, match.input.cursor)
+	aim := draw.camera_to_world(match.camera, input.input_aim_cursor(&match.input, match.config.controls.classic_mouse))
 	for &soldier, id in world.soldiers {
 		if sim.Soldier_Id(id) == match.me || !soldier.active || soldier.team == .Spectator do continue
 		teammate := soldier.team == me.team

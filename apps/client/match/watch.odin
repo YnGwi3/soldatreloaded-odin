@@ -225,7 +225,7 @@ point_visible :: proc(match: ^Match, point: [2]f32, id: sim.Soldier_Id) -> bool 
 // recorder and no menu wants mine.
 cursor_aimed :: proc(match: ^Match) -> [2]f32 {
 	if recorders_cursor(match) do return match.playback.tick.cursor
-	return match.input.cursor
+	return input.input_aim_cursor(&match.input, match.config.controls.classic_mouse)
 }
 
 // The cursor as drawn: as cursor_aimed, but mine between the last tick's start and now,
@@ -236,7 +236,7 @@ cursor_aimed :: proc(match: ^Match) -> [2]f32 {
 cursor_shown :: proc(match: ^Match) -> [2]f32 {
 	if recorders_cursor(match) do return match.playback.tick.cursor
 	if hud.menus_any_open(&match.hud.menus) || match_pace(match) == 0 do return match.input.cursor
-	return input.input_cursor_between(&match.input, match.frame.tick_alpha)
+	return input.input_cursor_between(&match.input, match.frame.tick_alpha, match.config.controls.classic_mouse)
 }
 
 @(private = "file")

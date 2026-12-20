@@ -55,6 +55,7 @@ tab_mouse :: proc(menu: ^Menu) {
 	config := menu.config
 	ui.section(k, "MOUSE")
 	ui.slider(k, "Sensitivity", &config.controls.sensitivity, res.SENSITIVITY_LOWEST, res.SENSITIVITY_HIGHEST, 0.1, "%.2f")
+	ui.toggle(k, "Classic mouse (move once a tick, as Soldat 1.7.1)", &config.controls.classic_mouse)
 	ui.section(k, "POINTERS")
 	ui.color_row(k, "Menu cursor colour", &config.graphics.cursor_color, res.DEFAULT_CLIENT_CONFIG.graphics.cursor_color)
 	ui.slider(k, "Menu cursor size", &config.graphics.cursor_size, 50, 200, 10, "%d%%")

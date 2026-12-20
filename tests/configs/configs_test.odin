@@ -404,6 +404,23 @@ default_volume :: proc(t: ^testing.T) {
 	testing.expect_value(t, kept.sound.volume, 18)
 }
 
+// The classic mouse is on by default, as Soldat 1.7.1's cursor motion is; the setting is
+// written and read back.
+@(test)
+classic_mouse_setting :: proc(t: ^testing.T) {
+	dir := scratch(t, "classic_mouse")
+	defer os.remove_all(dir)
+	path := utils.temp_path(dir, "client.config.mjson")
+	fresh := res.client_config_load(path)
+	defer res.client_config_destroy(fresh)
+	testing.expect(t, fresh.controls.classic_mouse, "classic mouse on by default")
+	fresh.controls.classic_mouse = false
+	testing.expect(t, res.client_config_save(fresh, path), "saved")
+	kept := res.client_config_load(path)
+	defer res.client_config_destroy(kept)
+	testing.expect(t, !kept.controls.classic_mouse, "classic mouse off reads back off")
+}
+
 // Each kind of sound's own volume: a config without them has every sound as the game has
 // it; one that sets some keeps the rest at 100, and writes them all. The levels are read by
 // group in the struct's order, so its fields are Sound_Group's, one each, in order.
