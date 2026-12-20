@@ -269,7 +269,7 @@ ssf3_arena_spawn_weapon_drop :: proc(sv: ^Server) -> (weapon: res.Weapon, ok: bo
 ssf3_arena_pickup_weapons :: proc(sv: ^Server) {
 	arena := &sv.ssf3_arena
 	s := &sv.gather.ssf3
-	for &thing, tid in arena.world.things {
+	for &thing in arena.world.things {
 		if thing.kind != .Weapon do continue
 		pos := (thing.points[0] + thing.points[1]) * 0.5
 		for i in 0 ..< game.FIGHT_MAX_FIGHTERS {

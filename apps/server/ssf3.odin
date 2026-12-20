@@ -2,7 +2,6 @@ package server
 
 import "core:container/small_array"
 import "core:log"
-import "core:math"
 import "core:time"
 
 import "../../core/game"
@@ -1689,7 +1688,7 @@ ssf3_spawn_kit_drop :: proc(sv: ^Server) {
 ssf3_step_kit_drops :: proc(sv: ^Server) {
 	s := &sv.gather.ssf3
 	arena := &sv.ssf3_arena
-	for &drop, di in s.kit_drops {
+	for &drop in s.kit_drops {
 		if !drop.active do continue
 		if !drop.resting {
 			drop.vy += arena.world.gravity

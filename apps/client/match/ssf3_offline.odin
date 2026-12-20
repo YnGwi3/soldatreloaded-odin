@@ -448,7 +448,7 @@ ssf3_off_spawn_weapon_drop :: proc(o: ^Ssf3_Offline) {
 @(private = "file")
 ssf3_off_pickup_weapons :: proc(o: ^Ssf3_Offline) {
 	arena := &o.arena
-	for &thing, tid in arena.world.things {
+	for &thing in arena.world.things {
 		if thing.kind != .Weapon do continue
 		pos := (thing.points[0] + thing.points[1]) * 0.5
 		if thing.interest < sim.FIGHT_WEAPON_PICKUP_RESIST_TICKS do continue
@@ -676,8 +676,8 @@ ssf3_offline_step :: proc(o: ^Ssf3_Offline) {
 		} else if other := ssf3_off_nearest_opponent(o, i); other >= 0 {
 			dir: f32 = -1 if o.fighters[other].x < f.x else 1
 			ax, ay = dir, -0.08
-			mag := utils.length({ax, ay})
-			ax, ay = ax / mag, ay / mag
+			scale := utils.length({ax, ay})
+			ax, ay = ax / scale, ay / scale
 		} else {
 			ax, ay = -1 if f.facing_left else 1, -0.08
 		}
