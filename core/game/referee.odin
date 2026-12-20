@@ -170,7 +170,8 @@ hit_damage :: proc(world: ^World, hit: Hit) -> f32 {
 	if world.rules.shield[hit.target] && !polygon_hit do return 0
 	amount := hit.amount
 	// The Fight Game's stock damage: a landed punch takes 35% of one life, the knife
-	// (thrown or held) 50%, the chainsaw 9% a hit. Head shots take 1.5x, legs and feet
+	// (thrown or held) 50%, the chainsaw 9% a hit; every Fight Game hit is then cut to
+	// one fifth, so a punch takes 7% and a knife 10%. Head shots take 1.5x, legs and feet
 	// half; the torso and other parts are 1x. Map polygons keep their own lethal hits.
 	if world.rules.fight_flat_damage && !polygon_hit {
 		#partial switch hit.weapon {
@@ -184,6 +185,7 @@ hit_damage :: proc(world: ^World, hit: Hit) -> f32 {
 		} else if hit.part >= 1 && hit.part <= 4 {
 			amount *= 0.5
 		}
+		amount *= FIGHT_DAMAGE_SCALE
 	}
 	if scale := world.rules.damage_dealt[hit.shooter]; scale > 0 do amount *= scale
 	if scale := world.rules.damage_taken[hit.target]; scale > 0 do amount *= scale

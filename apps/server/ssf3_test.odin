@@ -694,9 +694,10 @@ ssf3_law_charge_and_crouch_or_prone_fire :: proc(t: ^testing.T) {
 	}
 }
 
-// Super Soldat Mates stock damage: punch 35% of a life, knife 50%, chainsaw 9% a hit; head
-// shots are 1.5x, legs and feet 0.5x, torso 1x. Other weapons keep their numbers and
-// the shield blocks non-polygon hits.
+// Super Soldat Mates stock damage, all cut to one fifth: punch 7% of a life, knife
+// 10%, chainsaw 1.8% a hit; head shots are 1.5x, legs and feet 0.5x, torso 1x. Other
+// weapons keep their numbers apart from the same one-fifth cut, and the shield blocks
+// non-polygon hits.
 @(test)
 ssf3_stock_damage_numbers_and_shield_rule :: proc(t: ^testing.T) {
 	sv := ssf3_test_server()
@@ -705,24 +706,24 @@ ssf3_stock_damage_numbers_and_shield_rule :: proc(t: ^testing.T) {
 	arena := &sv.ssf3_arena
 	torso, legs, head := u8(10), u8(1), u8(12)
 	hit := game.Hit{shooter = 0, target = 1, weapon = .Punch, amount = 10, part = torso}
-	testing.expect_value(t, game.hit_damage(&arena.world, hit), f32(35))
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(7)) < 0.0001, "punch damage %v", game.hit_damage(&arena.world, hit))
 	hit.weapon = .Knife
-	testing.expect_value(t, game.hit_damage(&arena.world, hit), f32(50))
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(10)) < 0.0001, "knife damage %v", game.hit_damage(&arena.world, hit))
 	hit.weapon = .Thrown_Knife
-	testing.expect_value(t, game.hit_damage(&arena.world, hit), f32(50))
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(10)) < 0.0001, "knife damage %v", game.hit_damage(&arena.world, hit))
 	hit.weapon = .Chainsaw
-	testing.expect_value(t, game.hit_damage(&arena.world, hit), f32(9))
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(1.8)) < 0.0001, "chainsaw damage %v", game.hit_damage(&arena.world, hit))
 	hit.weapon = .USSOCOM
-	testing.expect_value(t, game.hit_damage(&arena.world, hit), f32(2))
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(0.4)) < 0.0001, "USSOCOM damage %v", game.hit_damage(&arena.world, hit))
 
 	hit.part = legs
 	hit.weapon = .USSOCOM
-	testing.expect_value(t, game.hit_damage(&arena.world, hit), f32(1))
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(0.2)) < 0.0001, "USSOCOM legs damage %v", game.hit_damage(&arena.world, hit))
 	hit.part = head
-	testing.expect_value(t, game.hit_damage(&arena.world, hit), f32(3))
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(0.6)) < 0.0001, "USSOCOM head damage %v", game.hit_damage(&arena.world, hit))
 	hit.weapon = .Chainsaw
 	hit.part = head
-	testing.expect_value(t, game.hit_damage(&arena.world, hit), f32(13.5))
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(2.7)) < 0.0001, "chainsaw head damage %v", game.hit_damage(&arena.world, hit))
 
 	// The shield blocks an attack but not a deadly-polygon hit.
 	hit.part = torso
@@ -947,7 +948,7 @@ ssf3_lightsaber_reach_and_harmless_throw :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, found_saber, "a lightsaber hit queues its own lightsaber cue")
 	testing.expect(t, !found_hit, "the generic hit sample is not played for a lightsaber hit")
-	testing.expect(t, game.hit_damage(&arena.world, game.Hit{shooter = 0, target = 1, weapon = .Lightsaber, amount = 10, part = 10}) == 50, "lightsaber hits for the knife's 50%")
+	testing.expectf(t, abs(game.hit_damage(&arena.world, game.Hit{shooter = 0, target = 1, weapon = .Lightsaber, amount = 10, part = 10}) - f32(10)) < 0.0001, "lightsaber hits for a tenth of a life")
 	testing.expect(t, core0.arsenal.primary.fire_count > 0, "a lightsaber hit starts its cooldown")
 	// A held swing cannot land again during the one-second hit cooldown.
 	health_after, lives_after := s.fighters[1].health, s.fighters[1].lives

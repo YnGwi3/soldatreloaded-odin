@@ -414,10 +414,10 @@ outside a live round of your own.
 
 **Weapons and kits.** There are no primary weapons, grenades, powers or map pickups.
 Every **5 seconds** a secondary weapon falls from the sky: **USSOCOM** (6 bullets, no
-reload; damage is one fifth of normal), **LAW** (uncharged — R loads it, fire crouched or
+reload; damage is one fifth of normal before the mini-game's own one-fifth cut), **LAW** (uncharged — R loads it, fire crouched or
 prone), **Chainsaw** (50 charges, no recharge), **Knife**, **Shuriken**, or the
-**Jedi/Sith Lightsaber**. LAW rockets go off where they first meet the map or ground
-instead of ricocheting away. The Lightsaber uses the knife's 50% damage and has **triple
+**Jedi/Sith Lightsaber**. Explosions draw Soldat's normal blast sparks when they go off.
+The Lightsaber uses a tenth of a life (one fifth of the knife's stock 50%) and has **triple
 effective melee reach**; its blade and hitbox follow your aim, and it swings at
 knife/punch speed but a damaging hit starts a **one-second cooldown**. It has a
 Star Wars-style hum while held and swing/hit sounds; it **cannot be thrown as a damaging
@@ -427,9 +427,9 @@ seconds** a kit drops, cycling **Berserk** (4× damage, 15s), **Vest** (half dam
 ground (knives stay); a weapon whose last charge is spent disappears from the hand.
 F throws/drops the held weapon like Soldat.
 
-**Damage and shield.** Punch takes 35% of a life; knife and Lightsaber 50%; Chainsaw 9%
-per hit; USSOCOM one fifth of normal. Hit locations multiply by **1.5× head, 1× torso,
-0.5× legs/feet**. The
+**Damage and shield.** All Super Soldat Mates damage is cut to **one fifth**: Punch takes
+7% of a life, knife and Lightsaber 10%, Chainsaw 1.8% per hit, and USSOCOM a further
+fifth of normal. Hit locations multiply by **1.5× head, 1× torso, 0.5× legs/feet**. The
 rebindable **Block** key raises a shield for **0.5 seconds** with a **2-second cooldown**:
 it blocks attack damage (not deadly map floors), uses the electric_ring effect and is
 drawn 1.5× smaller than before. Shielded hits play a quiet shield tick, not the loud hit

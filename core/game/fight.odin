@@ -25,7 +25,8 @@ FIGHT_RESPAWN_TICKS :: 300 // 5s wait before a stock respawns
 FIGHT_RESPAWN_SHIELD_TICKS :: 300 // 5s spawn shield after a stock loss
 FIGHT_RESPAWN_ABOVE :: f32(300) // respawn this far above the living fighters
 FIGHT_GOSTEK_SCALE :: f32(2) // the Fight Game draws (and hit-tests) gosteks twice up
-FIGHT_USSOCOM_DAMAGE_SCALE :: f32(0.2) // USSOCOM hits for a fifth of its normal damage
+FIGHT_DAMAGE_SCALE :: f32(0.2) // all Super Soldat Mates damage is one fifth of its weapon/base value
+FIGHT_USSOCOM_DAMAGE_SCALE :: f32(0.2) // USSOCOM is one fifth of normal, before FIGHT_DAMAGE_SCALE
 FIGHT_WEAPON_PICKUP_RADIUS :: f32(18)
 FIGHT_KIT_PICKUP_RADIUS :: f32(26)
 FIGHT_WEAPON_LIFETIME_TICKS :: 10 * TICK_RATE

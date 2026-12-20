@@ -100,8 +100,8 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   Jedi/Sith **Lightsaber** (knife damage, triple effective melee reach, its blade and hitbox
   follow your aim; it swings at knife/punch speed, but a damaging hit starts a one-second
   cooldown; lightsaber ignition/ignition/hum/swing/hit sounds, and F drops it harmlessly like a normal gun
-  instead of throwing a damaging blade). Punch takes 35% of a life, knife and Lightsaber 50%, chainsaw 9% a hit, and
-  USSOCOM deals one fifth of its normal damage (2 per torso hit); headshots deal 1.5×,
+  instead of throwing a damaging blade). Punch takes 7% of a life, knife and Lightsaber 10%, chainsaw 1.8% a hit, and
+  every Super Soldat Mates hit (USSOCOM included) is cut to one fifth; headshots deal 1.5×,
   torsos 1×, legs and feet 0.5×. Pickups fill the primary/secondary slots and Q switches
   between them; loose guns are drawn at the same 2× scale as the held ones, and dropped
   shurikens use their proper sprite so they are visible falling. F throws the held gun like
@@ -124,7 +124,7 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   stage until respawn; head/limb kills sever and heavy blasts gib. Two quick kills show
   DOUBLE KILL, three TRIPLE KILL and four or more MULTI KILL to the killer with a multi-kill sound;
   each kill also shows "You killed <player>" or "Killed by <player>" like the normal Soldat feed.
-  LAW rockets explode when they hit the map or ground. Fight sounds use the
+  Explosions draw Soldat's normal blast sparks. Fight sounds use the
   Soldat sample bank: gunfire, hits, deaths, explosions, wall knocks, pickups, respawns,
   jet loops, a managed chainsaw loop and the lightsaber hum/swing/hit. Footsteps, jumps and
   landings play at **5% volume**; shielded hits play a quiet shield tick instead of the
