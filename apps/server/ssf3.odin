@@ -10,7 +10,7 @@ import res "../../core/resources"
 import "../../core/utils"
 
 // The Super Soldat Mates (SSF3 in the code and wire): the waiting room's stock
-// free-for-all for up to six fighters, played on one of four real Soldat fight maps
+// free-for-all for up to six fighters, played on one of six real Soldat fight maps
 // (game.FIGHT_MAPS), picked at random each match, with core soldier movement and weapons.
 //
 // The gather server runs one lobby while the gather phase is Idle. Joining puts a signed-in
@@ -364,7 +364,7 @@ ssf3_mark_dirty :: proc(s: ^SSF3) {
 	s.state_dirty = true
 }
 
-// Pick one of the four fight maps at random for the next match/practice.
+// Pick one of the six fight maps at random for the next match/practice.
 ssf3_pick_map :: proc(sv: ^Server) {
 	s := &sv.gather.ssf3
 	idx := game.fight_map_pick(&sv.rng)
@@ -1861,7 +1861,7 @@ ssf3_step_fighting :: proc(sv: ^Server) {
 		s.timer -= 1
 	}
 
-	// Timed sky drops: a secondary weapon every 5 seconds, a kit every 30 seconds.
+	// Timed sky drops: a secondary weapon every 10 seconds, a kit every 30 seconds.
 	if s.weapon_drop_timer > 0 do s.weapon_drop_timer -= 1
 	if s.weapon_drop_timer == 0 {
 		ssf3_arena_spawn_weapon_drop(sv)

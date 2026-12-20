@@ -6,7 +6,7 @@ import rl "vendor:raylib"
 
 import "../ui"
 
-// Offline Super Soldat Mates practice: on one of the four real fight maps, picked at random,
+// Offline Super Soldat Mates practice: on one of the six real fight maps, picked at random,
 // against 1-3 simple AI bots. No server, account, gather queue or rating; the page also
 // explains the rules and holds the key/mouse bindings used by the mini-game.
 
@@ -38,13 +38,13 @@ page_ssf3 :: proc(menu: ^Menu) {
 	}
 
 	ui.section(k, "SUPER SOLDAT MATES · UP TO 6 FIGHTERS ONLINE")
-	line_row(k, "A fast Smash-style stock free-for-all on four real Soldat maps, picked at random:", ui.TEXT)
-	line_row(k, "Peach's Castle · Sector Z · Dream Land · Hyrule Castle.", ui.ACCENT)
+	line_row(k, "A fast Smash-style stock free-for-all on six real Soldat maps, picked at random:", ui.TEXT)
+	line_row(k, "Peach's Castle · Sector Z · Dream Land · Hyrule Castle · Planet Zebes · Saffron City.", ui.ACCENT)
 	line_row(k, "Same movement as Soldat: WASD, jump, crouch, prone, jets at 25% of the map's fuel, and the glide roll — and the whole fight simulation runs 1.33× faster for more chaotic fights. Gosteks, bullets, loose weapons and their collision reach are drawn/checked 2× larger; hitboxes scale with them.", ui.MUTED)
 	line_row(k, "Every fighter has 3 stocks. A death costs a stock and waits 5 seconds, then respawns you near the living fighters under a parachute with a 5-second shield; lose all three and you are out. A round is 1:30 — at the bell, more stocks wins, then less damage taken.", ui.MUTED)
 	line_row(k, "Soldat ragdoll deaths: bodies fall and tumble with Soldat's gore, and stay on the stage until the fighter respawns. Head/limb kills sever, blasts gib.", ui.MUTED)
 	line_row(k, "Soldat sounds: gunfire, hits, deaths, explosions, wall knocks, pickups, spawns, jet loops, a managed chainsaw loop and the Jedi/Sith lightsaber ignition, hum, swing and hit. Footsteps, jumps and landings play at 5% volume.", ui.MUTED)
-	line_row(k, "A secondary weapon falls every 5s: USSOCOM (6 bullets, no reload), LAW (uncharged — R loads it, fire crouched or prone), M79 (uncharged — R loads its one grenade, vanishes after the shot), Spas-12 (3 shells, no reload, vanishes after its last shot), Chainsaw (50 charges, no recharge), Knife, Shuriken, and the Jedi/Sith Lightsaber (knife damage, triple melee reach, its blade and hitbox follow your aim, with a one-second cooldown between damaging hits, and its own lightsaber hit sound; F drops it harmlessly like a gun, never as a damaging thrown blade). Weapons vanish after 10s on the ground; knives stay.", ui.MUTED)
+	line_row(k, "A secondary weapon falls every 10s: USSOCOM (6 bullets, no reload), LAW (uncharged — R loads it, fire crouched or prone), M79 (uncharged — R loads its one grenade, vanishes after the shot), Spas-12 (3 shells, no reload, vanishes after its last shot), Chainsaw (50 charges, no recharge), Knife, Shuriken, and the Jedi/Sith Lightsaber (knife damage, triple melee reach, its blade and hitbox follow your aim, with a one-second cooldown between damaging hits, and its own lightsaber hit sound; F drops it harmlessly like a gun, never as a damaging thrown blade). Weapons vanish after 10s on the ground; knives stay.", ui.MUTED)
 	line_row(k, "A kit falls every 30s: Berserk (4× damage, 7s; the gostek pours blood) and Predator (invisible to enemies, 14s). They use Soldat's Berserk and Predator kit sprites.", ui.MUTED)
 	line_row(k, "Damage is one fifth: punch 7% of a life, knife and Lightsaber 10%, chainsaw 1.8% per hit, USSOCOM 1/25 of normal, Spas-12 at the same one-fifth scale. M79 gets 30% more base damage and a 60% blast boost, LAW a 50% boost, both limited to half a life per hit; headshots 1.5×, torso 1×, legs and feet 0.5×. Two quick kills show DOUBLE KILL, three TRIPLE KILL, four or more MULTI KILL.", ui.MUTED)
 	line_row(k, "Shield (Block): 0.5 seconds blocking all attack damage, 2 seconds cooldown; its ring is drawn 1.5× smaller. Deadly map floors still kill. Unlike Soldat there are no reloads for USSOCOM/Spas-12/Chainsaw, no primary weapons or grenades, and these stock/parachute/shield rules.", ui.MUTED)

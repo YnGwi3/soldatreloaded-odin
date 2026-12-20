@@ -11,7 +11,7 @@ import net "../../core/network"
 import res "../../core/resources"
 import "../../core/utils"
 
-// Super Soldat Mates (SSF3 in the code) tests: the four real fight maps and core movement,
+// Super Soldat Mates (SSF3 in the code) tests: the six real fight maps and core movement,
 // no spawned things, no powers/specials, random map choice, the round timer, and a
 // real-socket lobby flow.
 //
@@ -175,16 +175,16 @@ ssf3_fight_map_movement :: proc(t: ^testing.T) {
 	for &p in frame.projectiles do testing.expect(t, !p.active, "the frame carries no projectiles")
 }
 
-// All four fight maps load, give the two fighters their stage starts and settle them on
-// their own polygons, with no things; repeated picks cover the four maps at random.
+// All six fight maps load, give the two fighters their stage starts and settle them on
+// their own polygons, with no things; repeated picks cover the six maps at random.
 @(test)
-ssf3_four_maps_random_and_playable :: proc(t: ^testing.T) {
+ssf3_six_maps_random_and_playable :: proc(t: ^testing.T) {
 	sv := ssf3_test_server()
 	defer ssf3_test_release(sv)
 	s := &sv.gather.ssf3
 
 	seen: [game.FIGHT_MAP_COUNT]bool
-	for _ in 0 ..< 64 {
+	for _ in 0 ..< 128 {
 		ssf3_pick_map(sv)
 		name := utils.short_string_text(&s.map_name)
 		for info, i in game.FIGHT_MAPS do if info.name == name do seen[i] = true
@@ -194,13 +194,26 @@ ssf3_four_maps_random_and_playable :: proc(t: ^testing.T) {
 	for on in seen {
 		if on do found_count += 1
 	}
-	testing.expectf(t, found_count == game.FIGHT_MAP_COUNT, "64 random picks cover all four maps, saw %d", found_count)
+	testing.expectf(t, found_count == game.FIGHT_MAP_COUNT, "128 random picks cover all six maps, saw %d", found_count)
 
 	for info in game.FIGHT_MAPS {
 		ssf3_test_match_map(sv, info.name)
 		arena := &sv.ssf3_arena
 		testing.expect(t, arena.ready && utils.short_string_text(&arena.map_name) == info.name, "the chosen map loads")
 		testing.expect(t, len(arena.polymap.polygons) > 30, "real polygons")
+		testing.expect_value(t, len(arena.polymap.background_polygons), 0) // decorative art is non-colliding Doesnt
+		wide_floor := false
+		for poly in arena.polymap.polygons {
+			if poly.type != .Bloody_Deadly do continue
+			min_x, max_x := f32(1e9), f32(-1e9)
+			max_y := f32(-1e9)
+			for vertex in poly.vertices {
+				min_x, max_x = min(min_x, vertex.x), max(max_x, vertex.x)
+				max_y = max(max_y, vertex.y)
+			}
+			if min_x < -10000 && max_x > 10000 && max_y > 1000 do wide_floor = true
+		}
+		testing.expect(t, wide_floor, "%s: the Bloody_Deadly floor catches far outside the map")
 		things := 0
 		for &thing in arena.world.things do if thing.kind != .None do things += 1
 		testing.expect_value(t, things, 0)
@@ -438,7 +451,7 @@ ssf3_lobby_fight_game_forfeit :: proc(t: ^testing.T) {
 	testing.expect(t, p1.has_ssf3_frame && p1.ssf3_frame.phase == .Countdown, "frames arrive during the Countdown")
 	chosen := utils.short_string_text(&sv.gather.ssf3.map_name)
 	_, chosen_known := game.fight_map_by_name(chosen)
-	testing.expectf(t, chosen_known, "the chosen fight map is one of the four, got %q", chosen)
+	testing.expectf(t, chosen_known, "the chosen fight map is one of the six, got %q", chosen)
 	testing.expect_value(t, utils.short_string_text(&p1.ssf3_state.map_name), chosen)
 	testing.expect(t, p1.ssf3_frame.fighters[0].x != SSF3_START_X_0 || p1.ssf3_frame.fighters[1].x != SSF3_START_X_1, "frames carry map coordinates, not the old flat stage")
 
@@ -502,7 +515,7 @@ ssf3_six_players_in_one_match :: proc(t: ^testing.T) {
 	testing.expect_value(t, ssf3_frame_of(sv).fighters[5].active, true)
 }
 
-// The timed sky drops: a secondary weapon (with its Super Soldat Mates ammo) every 5 seconds
+// The timed sky drops: a secondary weapon (with its Super Soldat Mates ammo) every 10 seconds
 // and a Berserk -> Predator kit every 30 seconds.
 @(test)
 ssf3_weapon_and_kit_drops :: proc(t: ^testing.T) {
@@ -510,6 +523,8 @@ ssf3_weapon_and_kit_drops :: proc(t: ^testing.T) {
 	defer ssf3_test_release(sv)
 	ssf3_test_match_map(sv, "SMB_DreamLand")
 	s := &sv.gather.ssf3
+	// Weapon drops land every 10 seconds, kits every 30.
+	testing.expect_value(t, game.FIGHT_WEAPON_DROP_TICKS, 10 * game.TICK_RATE)
 	// Ammo policy.
 	usso := game.weapon_state(sv.ssf3_arena.resources, .Punch)
 	_ = usso
@@ -552,7 +567,7 @@ ssf3_weapon_and_kit_drops :: proc(t: ^testing.T) {
 	}
 	testing.expect_value(t, kits, 1)
 	testing.expect_value(t, first_kind, game.Fight_Kit_Kind.Berserk)
-	testing.expect_value(t, s.weapon_drop_timer, game.FIGHT_WEAPON_DROP_TICKS - 0) // already reset to 5s
+	testing.expect_value(t, s.weapon_drop_timer, game.FIGHT_WEAPON_DROP_TICKS - 0) // already reset to 10s
 	testing.expect_value(t, s.kit_drop_timer, game.FIGHT_KIT_DROP_TICKS - 0)
 }
 

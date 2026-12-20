@@ -244,7 +244,7 @@ ssf3_arena_reset :: proc(sv: ^Server) {
 	}
 }
 
-// Spawn a secondary weapon high over the stage, every five seconds. It falls under the
+// Spawn a secondary weapon high over the stage, every ten seconds. It falls under the
 // core thing physics and is picked up by the manual Super Soldat Mates pickup below.
 ssf3_arena_spawn_weapon_drop :: proc(sv: ^Server) -> (weapon: res.Weapon, ok: bool) {
 	arena := &sv.ssf3_arena

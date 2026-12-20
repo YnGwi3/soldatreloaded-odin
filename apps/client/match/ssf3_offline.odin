@@ -9,9 +9,9 @@ import net "../../../core/network"
 import res "../../../core/resources"
 import "../../../core/utils"
 
-// Offline Super Soldat Mates practice: a local arena on one of the four real fight maps,
+// Offline Super Soldat Mates practice: a local arena on one of the six real fight maps,
 // picked at random. It runs the same core world as the online arena: normal movement,
-// 25% jet fuel, secondary weapons falling every five seconds, the Berserk/Predator
+// 25% jet fuel, secondary weapons falling every ten seconds, the Berserk/Predator
 // kits every thirty seconds, and one to three simple AI bots that fight the player and
 // each other.
 

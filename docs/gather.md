@@ -32,9 +32,10 @@ concurrent **deathmatch + Super Soldat Mates** and v0.46.0's gostek-pose hitboxe
 
 **Current Super Soldat Mates rewrite (development tree):** **Super Soldat Mates** (SSF3
 in code, wire and `/ssf3` commands) is the waiting-room **Smash-style stock
-free-for-all for up to six fighters** on four real Soldat maps — **Peach's Castle**
+free-for-all for up to six fighters** on six real Soldat maps — **Peach's Castle**
 (`SMB_PeachsCastle.pms`), **Sector Z** (`SMB_SectorZ.pms`), **Dream Land**
-(`SMB_DreamLand.pms`) and **Hyrule Castle** (`SMB_HyruleCastle.pms`) — picked at random
+(`SMB_DreamLand.pms`), **Hyrule Castle** (`SMB_HyruleCastle.pms`), **Planet Zebes**
+(`SMB_PlanetZebes.pms`) and **Saffron City** (`SMB_SaffronCity.pms`) — picked at random
 for every online match and offline practice. Each fighter has **3 stocks**; a round is
 **1:30**, with more stocks then less damage taken as the tiebreak. A death costs a stock
 and waits **5 seconds**, then respawns near the living fighters under a parachute with a
@@ -45,7 +46,7 @@ combat at **1.33× simulation speed** on the map's real polygons (normal Soldat 
 bullet collision reach scaled **2×**. The menu's **Super Soldat Mates** page explains the rules, holds its own
 standard and alternate key/mouse bindings, and starts **offline PRACTICE** against 1–3
 simple AI bots on a random map (continuous, no queue/rating). Online there are six roster
-slots, secondary weapon drops every 5 seconds, Berserk/Predator kits every 30
+slots, secondary weapon drops every 10 seconds, Berserk/Predator kits every 30
 seconds, a 0.5s/2s-cooldown shield, and a separate free-for-all TrueSkill ladder at `/ssf3`
 using the same ladder mechanic as deathmatch. The full
 current reference is in the **Super Soldat Mates** section below; release notes below it
@@ -396,9 +397,9 @@ practice mode. The name is **Super Soldat Mates**; `SSF3` remains the internal i
 in source, wire messages and API/DB names. The website exposes the separate rating at
 `/ssf3` (also reachable as `/super-soldat-mates`).
 
-**Format and stage.** Up to **six fighters** share one round on one of four real Soldat
-maps, chosen at random: **Peach's Castle**, **Sector Z**, **Dream Land** and **Hyrule
-Castle**. Each has **3 stocks**. A round lasts **1:30**; at the bell the fighter with more
+**Format and stage.** Up to **six fighters** share one round on one of six real Soldat
+maps, chosen at random: **Peach's Castle**, **Sector Z**, **Dream Land**, **Hyrule
+Castle**, **Planet Zebes** and **Saffron City**. Each has **3 stocks**. A round lasts **1:30**; at the bell the fighter with more
 stocks wins, then the one who took less damage. A death costs one stock, then waits **5
 seconds** and respawns near the average position of the living fighters, high above the
 stage under a parachute with a **5-second spawn shield**. A fighter with no stocks is out
@@ -413,7 +414,7 @@ the name; stocks and life percentage below) clutter the fight; lobby buttons app
 outside a live round of your own.
 
 **Weapons and kits.** There are no primary weapons, grenades, powers or map pickups.
-Every **5 seconds** a secondary weapon falls from the sky: **USSOCOM** (6 bullets, no
+Every **10 seconds** a secondary weapon falls from the sky: **USSOCOM** (6 bullets, no
 reload; damage is one fifth of normal before the mini-game's own one-fifth cut), **LAW** (uncharged — R loads it, fire crouched or
 prone), **M79** (uncharged — R loads its one grenade; it disappears after the shot), **Spas-12** (3 shells,
 no reload; it disappears after its last shell), **Chainsaw** (50 charges, no recharge), **Knife**, **Shuriken**, or the
@@ -476,7 +477,7 @@ player's place in the other, and a gather start cancels the mini-game.
 
 **Offline practice (main menu).** **Super Soldat Mates** has its own main-menu page
 (under **MINI-GAME**, below Customize). Pick **1, 2 or 3 simple AI bots** and press
-**PRACTICE**: a random one of the four maps, real Soldat movement, the full core combat
+**PRACTICE**: a random one of the six maps, real Soldat movement, the full core combat
 and all the same weapons, kits, ragdolls, sounds and rules above; no server, account,
 queue or rating. Practice is continuous: a stock loss respawns after 5 seconds, and a
 fighter who loses all stocks starts another three. **BACK TO MENU** or Escape leaves.
@@ -938,7 +939,7 @@ the website's tutorial for the full default key list.
 | `apps/server/party.odin` | friend and clan parties, invites, candidates, the public queue and the clan 3v3 |
 | `apps/server/voice.odin` | voice relay and channel rules (`voice_team_only`, `voice_allowed`) |
 | `apps/server/ssf3.odin` | Super Soldat Mates lobby and up-to-six-fighter roster, 3-stock/1:30 rounds, five-second parachute respawns, 1.33× simulation stepping, weapons and kit drops, shield, ragdoll death data, sound cues, double/triple/multi-kill detection, practice, forfeits and separate MMR writes |
-| `apps/server/ssf3_arena.odin` | the core Soldat arena Super Soldat Mates steps its fighters in: one of four real Soldat maps, core soldier spawn/mirror, 25% jet fuel, four simulation steps every three server ticks, weapon and kit drops, deadly floors and real animation state |
+| `apps/server/ssf3_arena.odin` | the core Soldat arena Super Soldat Mates steps its fighters in: one of six real Soldat maps, core soldier spawn/mirror, 25% jet fuel, four simulation steps every three server ticks, weapon and kit drops, deadly floors and real animation state |
 | `apps/server/pause.odin` | `!p`/`!up`, 45-second player-pause auto-unpause, map-start hold, admin pause ownership and pause broadcasts |
 | `apps/server/social.odin` | social chat poll/delivery, `/f`, `/c`, `/faction` and `/w` |
 | `apps/server/gather_db.odin` | direct SQLite helpers and session authentication |
@@ -948,9 +949,9 @@ the website's tutorial for the full default key list.
 | `apps/server/gather_v039_test.odin` | v0.39.1 tests: effective-damage stats and rope, 45-second player pause limit, 10-second map-start hold |
 | `apps/server/gather_party_test.odin` | friend party, public queue, clan 3v3 and party leave-rule tests |
 | `apps/server/voice_test.odin` | real-socket voice relay and channel tests |
-| `apps/client/match/ssf3_offline.odin` | offline Super Soldat Mates practice: local simulation of the same four maps, movement, weapons, kits, shields, ragdolls, sounds and respawn rules against 1–3 simple AI bots, used by the menu's Super Soldat Mates page |
+| `apps/client/match/ssf3_offline.odin` | offline Super Soldat Mates practice: local simulation of the same six maps, movement, weapons, kits, shields, ragdolls, sounds and respawn rules against 1–3 simple AI bots, used by the menu's Super Soldat Mates page |
 | `apps/client/menu/ssf3.odin` | main-menu Super Soldat Mates page: current rules, standard and alternate key/mouse bindings, 1–3 bot selector and offline PRACTICE button |
-| `apps/server/ssf3_test.odin` | Super Soldat Mates tests: four maps, core movement at 1.33× speed, jet fuel, stock damage, shield, respawns, weapon/kit drops, lightsaber reach/sound, multi-kill cues, practice, lobby, concurrent deathmatch, MMR and wire |
+| `apps/server/ssf3_test.odin` | Super Soldat Mates tests: six maps, core movement at 1.33× speed, jet fuel, stock damage, shield, respawns, weapon/kit drops, lightsaber reach/sound, multi-kill cues, practice, lobby, concurrent deathmatch, MMR and wire |
 | `apps/client/menu/menu.odin` | menu pages and rail, with the Gather tab available in game under Esc → Settings → Gather |
 | `apps/client/menu/account.odin` | account, Gather page and in-game Gather tab: JOIN PUBLIC GATHER first/top, JOIN FRIEND/CLAN QUEUE, invite subviews, mini-game toggles and RETURN TO GAME |
 | `apps/client/menu/social.odin` | social API data and the menu Social page state |

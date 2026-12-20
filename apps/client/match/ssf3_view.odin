@@ -110,8 +110,10 @@ ssf3_view_ensure :: proc(match: ^Match, map_name_in: string) -> bool {
 		return false
 	}
 	v.polymap = polymap
+	// Framing bounds are the visible map, not the huge Bloody_Deadly catch floor below it.
 	v.min, v.max = {1e9, 1e9}, {-1e9, -1e9}
 	for p in v.polymap.polygons {
+		if p.type == .Deadly || p.type == .Bloody_Deadly do continue
 		for vertex in p.vertices {
 			v.min.x = min(v.min.x, vertex.x)
 			v.min.y = min(v.min.y, vertex.y)

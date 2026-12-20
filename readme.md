@@ -48,7 +48,7 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   `/f`, `/c`, `/faction`, `/w` in game and a shared Social page. It also relays native
   voice chat and hosts
   the waiting-room mini-games that run while the public gather queue fills: **Super Soldat
-  Mates** (SSF3 in code, wire and `/ssf3`), an up-to-six-player free-for-all on four real
+  Mates** (SSF3 in code, wire and `/ssf3`), an up-to-six-player free-for-all on six real
   Soldat maps with real Soldat movement at 1.33× simulation speed, a 25% jet tank, 2×
   gosteks, secondary weapon drops and bonus kits, mouse aim, offline practice against
   1–3 bots and its own MMR, and
@@ -79,9 +79,9 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   plus LEAVE/JOIN DEATHMATCH, LEAVE/JOIN PUBLIC GATHER, JOIN MATES and GATHER MENU; a
   pending invite shows below it. The Escape menu offers Leave deathmatch / Leave Super Soldat Mates
   (forfeit during a rated fight). **Super Soldat Mates** is a Smash-style free-for-all for
-  **up to six fighters** on four real Soldat maps —
-  **Peach's Castle, Sector Z, Dream Land and Hyrule Castle** — picked at random for every
-  match and practice. The core fight simulation runs **1.33× faster** (four simulation steps
+  **up to six fighters** on six real Soldat maps —
+  **Peach's Castle, Sector Z, Dream Land, Hyrule Castle, Planet Zebes and Saffron City** —
+  picked at random for every match and practice. The core fight simulation runs **1.33× faster** (four simulation steps
   every three 60Hz ticks) for a more chaotic game. The ordinary world renderer draws the chosen
   map's polygons,
   texture, scenery and the gosteks at **2× visual size** (the map, camera and movement stay
@@ -95,7 +95,7 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   in. `Doesnt` polygons are backdrop art drawn behind the gosteks, and the
   `Bloody_Deadly`/`Deadly` floor kills instantly like Soldat, ending the round as a KO.
   Jets carry only **25% of the map's real jet fuel**. A secondary weapon falls from the
-  sky every **5 seconds** — USSOCOM with 6 bullets and no reload, LAW uncharged (reload with
+  sky every **10 seconds** — USSOCOM with 6 bullets and no reload, LAW uncharged (reload with
   R to load its rocket), M79 (uncharged — R loads its one grenade) and Spas-12 with 3 shells
   (both disappear after their last shot), chainsaw with 50 charges and no recharge, knife,
   shuriken and the Jedi/Sith **Lightsaber** (knife damage, triple effective melee reach, its
@@ -175,9 +175,9 @@ other modes, the bonus kits, the flamer and the bows are left out. The **shurike
 secondary and the **rope** boots are in the game and enabled in gathers: the weapons
 menu's boots row switches **Boots: Jet** / **Boots: Rope**, and the shuriken secondary
 is allowed. The waiting room also has **Super Soldat Mates** (SSF3 in code, wire and `/ssf3`
-commands): a Smash-style free-for-all for **up to six fighters** on four real Soldat
-maps — **Peach's Castle, Sector Z, Dream Land and Hyrule Castle** — chosen at random
-each match. Each map's real polygons, texture and scenery are drawn
+commands): a Smash-style free-for-all for **up to six fighters** on six real Soldat
+maps — **Peach's Castle, Sector Z, Dream Land, Hyrule Castle, Planet Zebes and Saffron City** —
+chosen at random each match. Each map's real polygons, texture and scenery are drawn
 full-screen by the ordinary world renderer, with normal Soldat gravity and movement,
 **25% jet fuel**, mouse aim, and gosteks drawn **2× larger** than normal while the map
 stays the same size. Each round is a 1:30, three-stock free-for-all: deaths wait 5
@@ -187,7 +187,7 @@ timer tiebreak. The new Jedi/Sith **Lightsaber** and the single-use **M79** and 
 drops alongside USSOCOM, LAW, Chainsaw, Knife and Shuriken. Footsteps, jumps and landings are kept at 5% volume;
 shield rings are 1.5× smaller. Auto-zoom uses the spread of all active fighters. The in-fight
 screen shows only each fighter's **name and remaining life percentage** along the bottom;
-lobby buttons appear only outside a live round. A secondary weapon falls every 5 seconds
+lobby buttons appear only outside a live round. A secondary weapon falls every 10 seconds
 and Berserk/Predator kits every 30 seconds. Its key/mouse bindings live on the
 main menu's **Super Soldat Mates** page and in Settings → Keybinds. There are no powers, primary weapons, grenades or map
 pickups. The waiting champion can also run solo **PRACTICE** against the idle

@@ -10,12 +10,12 @@ import "../utils"
 // platforms, slightly above the surface; the arena settles the fighters onto the map's
 // own polygons before the round starts.
 
-FIGHT_MAP_COUNT :: 4
+FIGHT_MAP_COUNT :: 6
 FIGHT_MAX_FIGHTERS :: 6
 FIGHT_SIM_SPEED_NUM :: 4 // four core simulation steps
 FIGHT_SIM_SPEED_DEN :: 3 // every three 60Hz server ticks: 1.33x-speed fights
 FIGHT_JET_SCALE :: f32(0.25) // Super Soldat Mates jets carry 25% of the map's real fuel (was 20%)
-FIGHT_WEAPON_DROP_TICKS :: 5 * TICK_RATE
+FIGHT_WEAPON_DROP_TICKS :: 10 * TICK_RATE
 FIGHT_KIT_DROP_TICKS :: 30 * TICK_RATE
 FIGHT_LIVES :: 3
 FIGHT_ROUND_SECONDS :: 90
@@ -70,6 +70,18 @@ FIGHT_MAPS := [FIGHT_MAP_COUNT]Fight_Map{
 		spawns = {{-165, 36}, {250, 36}},
 		starts = {{-165, 36}, {250, 36}, {-260, 36}, {-50, 36}, {60, 36}, {320, 36}},
 	},
+	{
+		name = "SMB_PlanetZebes",
+		title = "PLANET ZEBES",
+		spawns = {{-400, 0}, {400, 0}},
+		starts = {{-400, 0}, {400, 0}, {-240, 0}, {-80, 0}, {80, 0}, {240, 0}},
+	},
+	{
+		name = "SMB_SaffronCity",
+		title = "SAFFRON CITY",
+		spawns = {{-240, -20}, {240, -20}},
+		starts = {{-240, -20}, {240, -20}, {-140, -20}, {-40, -20}, {40, -20}, {140, -20}},
+	},
 }
 
 // A stock respawn comes down from the sky over the stage. Some fight maps have solid
@@ -95,7 +107,7 @@ fight_respawn_clear :: proc(polymap: ^resources.Poly_Map, preferred: utils.Vec2,
 	return preferred
 }
 
-// The info of a fight map by file name (without .pms), if it is one of the four.
+// The info of a fight map by file name (without .pms), if it is one of the six.
 fight_map_by_name :: proc(name: string) -> (info: Fight_Map, ok: bool) {
 	for m in FIGHT_MAPS {
 		if m.name == name do return m, true
