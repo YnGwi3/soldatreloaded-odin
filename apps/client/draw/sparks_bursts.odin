@@ -179,6 +179,13 @@ explosion :: proc(sparks: ^Sparks, e: sim.Explosion) {
 	}
 }
 
+// A Super Soldat Mates explosion cue: the same blast sparks the normal game draws for
+// an Explosion event. The frame carries only the weapon and point, so the debris is
+// thrown out around it rather than biased back along the rocket's flight.
+sparks_explosion :: proc(sparks: ^Sparks, pos: utils.Vec2, weapon: res.Weapon) {
+	explosion(sparks, sim.Explosion{weapon = weapon, pos = pos})
+}
+
 // Thrown back as `back`, and scattered: up to 3.5 either way across, and from 3.5 up to
 // 3 down.
 @(private = "file")

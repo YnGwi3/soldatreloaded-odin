@@ -266,7 +266,8 @@ ssf3_off_respawn_fighter :: proc(o: ^Ssf3_Offline, i: int) {
 	}
 	center_x = clamp(center_x, min_x + 20, max_x - 20)
 	x := clamp(center_x + (sim.rng_float(&arena.world.rng) * 2 - 1) * 45, min_x + 20, max_x - 20)
-	pos := utils.Vec2{x, base_y - sim.FIGHT_RESPAWN_ABOVE}
+	pos := sim.fight_respawn_clear(&arena.polymap, {x, base_y - sim.FIGHT_RESPAWN_ABOVE}, min_x, max_x)
+	x = pos.x
 	center_x = (min_x + max_x) * 0.5
 	facing: i8 = -1 if x > center_x else 1
 	sim.soldier_spawn(&arena.world, arena.resources, id, sim.Respawn{

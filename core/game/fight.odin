@@ -44,27 +44,50 @@ FIGHT_MAPS := [FIGHT_MAP_COUNT]Fight_Map{
 	{
 		name = "SMB_PeachsCastle",
 		title = "PEACH'S CASTLE",
-		spawns = {{-192, -8}, {192, -8}},
-		starts = {{-192, -8}, {192, -8}, {-64, -144}, {64, -144}, {-288, -8}, {288, -8}},
+		spawns = {{-140, -8}, {-84, -8}},
+		starts = {{-140, -8}, {-84, -8}, {-28, -8}, {28, -8}, {84, -8}, {140, -8}},
 	},
 	{
 		name = "SMB_SectorZ",
 		title = "SECTOR Z",
-		spawns = {{-320, -16}, {192, -16}},
-		starts = {{-320, -16}, {192, -16}, {-256, -144}, {144, -176}, {-480, -16}, {-64, -16}},
+		spawns = {{-140, -16}, {-84, -16}},
+		starts = {{-140, -16}, {-84, -16}, {-28, -16}, {28, -16}, {84, -16}, {140, -16}},
 	},
 	{
 		name = "SMB_DreamLand",
 		title = "DREAM LAND",
 		spawns = {{-224, -40}, {224, -40}},
-		starts = {{-224, -40}, {224, -40}, {-208, -136}, {208, -136}, {-352, -40}, {0, -40}},
+		starts = {{-224, -40}, {224, -40}, {-320, -40}, {-64, -40}, {64, -40}, {320, -40}},
 	},
 	{
 		name = "SMB_HyruleCastle",
 		title = "HYRULE CASTLE",
 		spawns = {{-165, 36}, {250, 36}},
-		starts = {{-165, 36}, {250, 36}, {-21, -75}, {202, -171}, {-260, 36}, {320, 36}},
+		starts = {{-165, 36}, {250, 36}, {-260, 36}, {-50, 36}, {60, 36}, {320, 36}},
 	},
+}
+
+// A stock respawn comes down from the sky over the stage. Some fight maps have solid
+// decoration overhead (Peach's castle bricks); nudge the x along the stage until the
+// spawn point is clear, or lift it above the obstruction, so the parachute is not born
+// inside a polygon.
+fight_respawn_clear :: proc(polymap: ^resources.Poly_Map, preferred: utils.Vec2, min_x, max_x: f32) -> utils.Vec2 {
+	lo := min(min_x, max_x) + 20
+	hi := max(min_x, max_x) - 20
+	if lo > hi do return preferred
+	if _, inside := resources.inside_solid(polymap, preferred, false); !inside do return preferred
+	for i in 0 ..< 16 {
+		side := f32(1) if i % 2 == 0 else f32(-1)
+		offset := side * f32(i / 2 + 1) * 32
+		candidate := utils.Vec2{clamp(preferred.x + offset, lo, hi), preferred.y}
+		if _, inside := resources.inside_solid(polymap, candidate, false); !inside do return candidate
+	}
+	pos := preferred
+	for _ in 0 ..< 32 {
+		pos.y -= 24
+		if _, inside := resources.inside_solid(polymap, pos, false); !inside do return pos
+	}
+	return preferred
 }
 
 // The info of a fight map by file name (without .pms), if it is one of the four.

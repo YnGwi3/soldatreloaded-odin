@@ -111,7 +111,7 @@ ssf3_offline_random_fight_map_movement :: proc(t: ^testing.T) {
 			if thing.kind == .Parachute do parachutes += 1
 		}
 		testing.expect(t, parachutes > 0, "the respawn has a parachute")
-		testing.expect(t, o.fighters[0].parachute, "the frame carries the parachute flag")
+		testing.expectf(t, o.fighters[0].parachute, "%s: the frame carries the parachute flag", map_name)
 	}
 }
 
@@ -170,6 +170,6 @@ ssf3_offline_practice_bots_fight :: proc(t: ^testing.T) {
 		}
 		if moved && hurt do break
 	}
-	testing.expect(t, moved, "bots move from their starts")
-	testing.expect(t, hurt, "bots and/or the player take damage")
+	testing.expectf(t, moved, "%s: bots move from their starts", utils.short_string_text(&o.map_name))
+	testing.expectf(t, hurt, "%s: bots and/or the player take damage", utils.short_string_text(&o.map_name))
 }

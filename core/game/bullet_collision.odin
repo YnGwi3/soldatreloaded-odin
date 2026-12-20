@@ -346,11 +346,7 @@ map_collide :: proc(world: ^World, resources: ^Resources, id: Bullet_Id, at: uti
 		sx := utils.round_half_even(pos.x / f32(polymap.sector_size))
 		sy := utils.round_half_even(pos.y / f32(polymap.sector_size))
 		if sx < -n || sx > n || sy < -n || sy > n {
-			if bullet.style == .M79 || bullet.style == .LAW {
-				explode(world, resources, id, .M79, nil, -1, authority, out)
-			} else {
-				bullet_end(world, id, out)
-			}
+			bullet_end(world, id, out)
 			return {}
 		}
 
@@ -371,12 +367,18 @@ map_collide :: proc(world: ^World, resources: ^Resources, id: Bullet_Id, at: uti
 					wall_hit(id, bullet, pos, incoming, out)
 				}
 			case .M79, .LAW:
-				// Rockets and grenades go off where they first meet the map; a rocket
-				// that only ricocheted off the ground and flew on looked like it had
-				// no explosion at all.
+				before, incoming := pos - bullet.velocity, bullet.velocity
 				bullet.old_pos = bullet.pos
-				bullet.pos = pos
-				explode(world, resources, id, .M79, nil, -1, authority, out)
+				bullet.pos = before
+				result = ricochet(world, id, polygon, pos, team, false, out)
+				if bullet.active {
+					emit(out, Ricochet{bullet = id, pos = bullet.pos, velocity = bullet.velocity})
+				} else {
+					// it goes off short of the wall, as it came in
+					bullet.pos = before
+					bullet.velocity = incoming
+					explode(world, resources, id, .M79, nil, -1, authority, out)
+				}
 			case .Frag_Grenade:
 				if utils.length(bullet.velocity) > 1.5 do emit(out, Grenade_Bounce{bullet = id, pos = pos})
 				normal, distance, _ := res.closest_edge(polygon, bullet.pos)

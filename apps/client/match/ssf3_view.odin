@@ -453,6 +453,10 @@ ssf3_view_update :: proc(match: ^Match, state: ^net.Msg_SSF3_State, frame: ^net.
 		count := min(int(frame.sfx_count), net.SSF3_SFX_MAX)
 		if count > 0 {
 			if match.sounds != nil do sound.ssf3_sound_events(match.sounds, frame.sfx[:count], cam.pos)
+			for i in 0 ..< count {
+				e := &frame.sfx[i]
+				if e.kind == .Explosion do draw.sparks_explosion(&v.sparks, {e.x, e.y}, e.weapon)
+			}
 			local_side := -1
 			if offline {
 				local_side = 0
