@@ -808,7 +808,7 @@ maybe_tags :: proc(t: ^testing.T) {
 // Training Dummy challenger (slot SSF3_NO_SLOT) and practice=false.
 @(test)
 ssf3_practice_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 47)
+	testing.expect_value(t, net.VERSION, 48)
 	buf: [net.MTU]u8
 
 	action := net.Msg_SSF3_Action{action = .Practice, fighter = .Dhalsim, primary_power = .Yoga_Fire, secondary_power = .Yoga_Flame}
@@ -837,6 +837,16 @@ ssf3_practice_wire :: proc(t: ^testing.T) {
 	state.roster_count = 2
 	state.roster[0] = state.champion
 	state.roster[1] = state.challenger
+	state.roster_looks[0] = {
+		gostek = .Waifu, shirt = {20, 30, 40, 255}, pants = {50, 60, 70, 255}, skin = {80, 90, 100, 255},
+		hair = {110, 120, 130, 255}, jet = {140, 150, 160, 255}, hair_style = .Afro, hair_custom = 3,
+		head_style = .Waifu, chain_style = .Gold_Chain, eyewear = .Sunglasses,
+	}
+	state.roster_looks[1] = {
+		gostek = .Kang, shirt = {1, 2, 3, 255}, pants = {4, 5, 6, 255}, skin = {7, 8, 9, 255},
+		hair = {10, 11, 12, 255}, jet = {13, 14, 15, 255}, hair_style = .Punk, hair_custom = 1,
+		head_style = .Hat, chain_style = .Dog_Tags, eyewear = .None,
+	}
 	for practice in ([2]bool{true, false}) {
 		state.practice = practice
 		bytes = net.build(buf[:], .SSF3_State, net.msg_ssf3_state, &state)
@@ -860,11 +870,46 @@ ssf3_practice_wire :: proc(t: ^testing.T) {
 	}
 }
 
+// A worst-case SSF3 state (full queue and roster, long names, six gostek looks) fits one packet.
+@(test)
+ssf3_state_fits_mtu :: proc(t: ^testing.T) {
+	state: net.Msg_SSF3_State
+	state.active = true
+	state.phase = .Fighting
+	utils.short_string_set(&state.map_name, "SMB_DreamLand")
+	state.round = 1
+	state.queue_count = net.SSF3_QUEUE_MAX
+	state.roster_count = net.SSF3_MAX_FIGHTERS
+	long_name := "01234567890123456789012345678901"
+	for i in 0 ..< net.SSF3_QUEUE_MAX {
+		state.queue[i] = {slot = u8(i), fighter = .Ken, name = utils.short_string(net.NAME_LEN, long_name), primary_power = .Shoryuken, secondary_power = .Yoga_Flame}
+	}
+	for i in 0 ..< net.SSF3_MAX_FIGHTERS {
+		state.roster[i] = {slot = u8(i), fighter = .Ryu, name = utils.short_string(net.NAME_LEN, long_name), primary_power = .Hadouken, secondary_power = .Shoryuken}
+		state.roster_looks[i] = {
+			gostek = .Furry, shirt = {255, 255, 255, 255}, pants = {255, 255, 255, 255}, skin = {255, 255, 255, 255},
+			hair = {255, 255, 255, 255}, jet = {255, 255, 255, 255}, hair_style = .Dreadlocks, hair_custom = 255,
+			head_style = .Backwards_Cap, chain_style = .Gold_Chain, eyewear = .Sunglasses,
+		}
+	}
+	state.champion = state.roster[0]
+	state.challenger = state.roster[1]
+	state.winner_slot = 0
+	utils.short_string_set(&state.winner_name, long_name)
+	utils.short_string_set(&state.loser_name, long_name)
+	buf: [net.MTU]u8
+	bytes := net.build(buf[:], .SSF3_State, net.msg_ssf3_state, &state)
+	testing.expectf(t, bytes != nil, "the maximum SSF3 state is built")
+	if bytes != nil {
+		testing.expectf(t, len(bytes) <= net.MTU, "the maximum SSF3 state fits the MTU (%d bytes)", len(bytes))
+	}
+}
+
 // Wire 43: Msg_SSF3_Input aim vector, extra bits, and the six-fighter combat frame round-trip.
 // per-fighter frame.jetting flag round-trip.
 @(test)
 ssf3_jet_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 47)
+	testing.expect_value(t, net.VERSION, 48)
 	testing.expect_value(t, net.SSF3_INPUT_JET, u8(1 << 0))
 	testing.expect_value(t, net.SSF3_INPUT_PRONE, u8(1 << 1))
 	buf: [net.MTU]u8

@@ -435,7 +435,12 @@ ssf3_state_of :: proc(sv: ^Server) -> net.Msg_SSF3_State {
 	m.queue_count = u8(clamp(s.queue_count, 0, SSF3_QUEUE_MAX))
 	for i in 0 ..< s.queue_count do m.queue[i] = s.queue[i]
 	m.roster_count = u8(clamp(s.roster_count, 0, game.FIGHT_MAX_FIGHTERS))
-	for i in 0 ..< s.roster_count do m.roster[i] = s.roster[i]
+	for i in 0 ..< s.roster_count {
+		m.roster[i] = s.roster[i]
+		if int(s.roster[i].slot) < game.MAX_PLAYERS {
+			m.roster_looks[i] = sv.game.world.soldiers[game.Soldier_Id(s.roster[i].slot)].player.look
+		}
+	}
 	ssf3_sync_legacy(s)
 	m.champion = s.champion
 	m.challenger = s.challenger

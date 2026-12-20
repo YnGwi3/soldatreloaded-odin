@@ -269,6 +269,34 @@ ssf3_maps_are_scaled_and_movement_is_native :: proc(t: ^testing.T) {
 	if known do testing.expect_value(t, arena.spawns[0], info.starts[0] * game.FIGHT_MAP_SCALE)
 }
 
+// Each SSF3 roster entry carries the gostek look its player selected, so the client can
+// draw every remote fighter in their own skin.
+@(test)
+ssf3_state_carries_roster_looks :: proc(t: ^testing.T) {
+	sv := ssf3_test_server()
+	defer ssf3_test_release(sv)
+	look0 := game.Look{
+		gostek = .Waifu, shirt = {20, 30, 40, 255}, pants = {50, 60, 70, 255}, skin = {80, 90, 100, 255},
+		hair = {110, 120, 130, 255}, jet = {140, 150, 160, 255}, hair_style = .Afro, hair_custom = 3,
+		head_style = .Waifu, chain_style = .Gold_Chain, eyewear = .Sunglasses,
+	}
+	look1 := game.Look{
+		gostek = .Kang, shirt = {1, 2, 3, 255}, pants = {4, 5, 6, 255}, skin = {7, 8, 9, 255},
+		hair = {10, 11, 12, 255}, jet = {13, 14, 15, 255}, hair_style = .Punk, hair_custom = 1,
+		head_style = .Hat, chain_style = .Dog_Tags, eyewear = .None,
+	}
+	sv.game.world.soldiers[0].player.look = look0
+	sv.game.world.soldiers[1].player.look = look1
+	ssf3_join(sv, 0, .Hadouken, .Shoryuken)
+	ssf3_join(sv, 1, .Hadouken, .Shoryuken)
+	m := ssf3_state_of(sv)
+	testing.expect_value(t, m.roster_count, u8(2))
+	testing.expect_value(t, m.roster[0].slot, u8(0))
+	testing.expect_value(t, m.roster[1].slot, u8(1))
+	testing.expect_value(t, m.roster_looks[0], look0)
+	testing.expect_value(t, m.roster_looks[1], look1)
+}
+
 // The Bloody_Deadly floor kills instantly, like Soldat; each death takes one of the
 // three stocks, and after the third the other fighter takes the round.
 @(test)

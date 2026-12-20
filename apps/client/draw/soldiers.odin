@@ -10,7 +10,7 @@ import "../../../core/utils"
 // still sees themselves in the style they picked. From the C client's render/render.c.
 
 @(private = "package")
-draw_soldiers :: proc(art: ^Art, game: ^sim.Game, frame: ^Frame, grenade_color: Maybe(utils.Rgba), original := false, me: sim.Soldier_Id = 0) {
+draw_soldiers :: proc(art: ^Art, game: ^sim.Game, frame: ^Frame, grenade_color: Maybe(utils.Rgba), original := false, me: sim.Soldier_Id = 0, no_team_colors := false) {
 	standing := sim.round_standing(&game.round) // the round standing, no jets burn, though their buttons stay held
 	visual_scale := art.gostek_scale if art.gostek_scale > 0 else 1
 	for &soldier, id in game.world.soldiers {
@@ -27,7 +27,9 @@ draw_soldiers :: proc(art: ^Art, game: ^sim.Game, frame: ^Frame, grenade_color: 
 			rlgl.Scalef(visual_scale, visual_scale, 1)
 			rlgl.Translatef(-anchor.x, -anchor.y, 0)
 		}
-		draw_gostek(&art.gostek, &soldier, &frame.figures[id], shirt_worn(&soldier), grenade_color, standing, original && sim.Soldier_Id(id) != me, hair_player, frame.alpha)
+		shirt := shirt_worn(&soldier)
+		if no_team_colors do shirt = soldier.player.look.shirt
+		draw_gostek(&art.gostek, &soldier, &frame.figures[id], shirt, grenade_color, standing, original && sim.Soldier_Id(id) != me, hair_player, frame.alpha, !no_team_colors)
 		if scaled do rlgl.PopMatrix()
 	}
 }

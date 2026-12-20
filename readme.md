@@ -117,7 +117,9 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   kills, then more stocks, then less damage taken. A round timer sits at the top and each
   fighter's profile shows points, weapon and charges above the name, with stocks and life
   percentage below. Pickups fill the primary/secondary slots and Q switches between them;
-  loose guns are drawn at the same native scale as the held ones, and dropped shurikens use
+  Each fighter is drawn in their own selected gostek — style, colours, hair, headgear, chain and
+  eyewear — with team colours and the client's classic-soldier override disabled in the fight.
+  Loose guns are drawn at the same native scale as the held ones, and dropped shurikens use
   their proper sprite so they are visible falling. F throws the held gun like Soldat;
   loose guns vanish after 10 seconds (knives stay), and a weapon whose last charge is spent
   disappears from the hand. A kit falls every **30 seconds**, cycling Berserk (4× damage
@@ -229,7 +231,7 @@ teammates do. Normal game sound still uses the system default output, and voice 
 only. Gathers use the **WM-v4** weapon mod (`docs/wm-v4.weapons.ini`; the active numbers
 are `res.GATHER_WEAPONS` and `assets/weapons.ini`).
 
-The current tree uses wire **VERSION 47**: wire 47 restores native 1x Soldat movement, gosteks, hitboxes, bullets and weapon size in Super Soldat Mates while scaling the fight maps to 2/3× (1.5× smaller); wire 46 adds Super Soldat Mates round points, weapon-drop rotation and hit-blood cues; wire 45 added the Super Soldat Mates killer/victim kill cue and raised the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the
+The current tree uses wire **VERSION 48**: wire 48 adds each Super Soldat Mates roster fighter's selected gostek look so remote players render their own skin; wire 47 restored native 1x Soldat movement, gosteks, hitboxes, bullets and weapon size in Super Soldat Mates while scaling the fight maps to 2/3× (1.5× smaller); wire 46 added Super Soldat Mates round points, weapon-drop rotation and hit-blood cues; wire 45 added the Super Soldat Mates killer/victim kill cue and raised the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the
 Super Soldat Mates frame; wire 37 added each fighter's lives and shield state; wire 36 added the
 weapon change/reload input bits; wire 35 added the six-fighter roster, aim input, weapons/kits/bullets/drops in
 the Super Soldat Mates frame, wire 34 added

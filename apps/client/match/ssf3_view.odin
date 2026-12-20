@@ -136,6 +136,7 @@ ssf3_view_ensure :: proc(match: ^Match, map_name_in: string) -> bool {
 	// The gosteks are drawn twice their normal size in the Super Soldat Mates; the map, camera
 	// and physics stay at 1x.
 	v.art.gostek_scale = sim.FIGHT_GOSTEK_SCALE
+	v.art.no_team_colors = true
 	// Poses come straight from the core animation ids/frames the server sends; no
 	// velocity-driven air clips are needed.
 	free(v.art.air_animations)
@@ -349,7 +350,16 @@ ssf3_view_update :: proc(match: ^Match, state: ^net.Msg_SSF3_State, frame: ^net.
 		v.smooth_lives[side] = ff.lives
 		ff.x, ff.y = v.smooth_pos[side].x, v.smooth_pos[side].y
 		local := (offline && side == 0) || (!offline && ff.slot != net.SSF3_NO_SLOT && ff.slot == u8(match.me))
-		ssf3_view_fighter(v, match, side, ff, look, local)
+		fighter_look := look
+		if !local && !offline && ff.slot != net.SSF3_NO_SLOT {
+			for i in 0 ..< int(state.roster_count) {
+				if state.roster[i].slot == ff.slot {
+					fighter_look = state.roster_looks[i]
+					break
+				}
+			}
+		}
+		ssf3_view_fighter(v, match, side, ff, fighter_look, local)
 	}
 
 	// Rebuild the drawing-only weapon things and bullets from the frame.

@@ -41,6 +41,7 @@ Art :: struct {
 	hook:          Sprite, // the grapple at the rope's end
 	fight_layers:  bool,   // fight maps: Doesnt polygons are background art, drawn behind the gosteks
 	gostek_scale:  f32,    // extra visual size of the gosteks (0/1 = native Soldat size)
+	no_team_colors: bool,  // draw each soldier's own selected gostek instead of team colours
 }
 
 // The art for `polymap`: the mod's, the map's own in `map_dirs` (its folders of art, as it
@@ -56,6 +57,7 @@ art_load :: proc(art: ^Art, mod: res.Mod, polymap: ^res.Poly_Map, map_dirs: []st
 art_map_load :: proc(art: ^Art, mod: res.Mod, polymap: ^res.Poly_Map, map_dirs: []string = nil, fight_layers := false) {
 	art.fight_layers = fight_layers
 	art.gostek_scale = 1
+	art.no_team_colors = false
 	// a texture of its own: the polygons' texture coordinates run past 0..1, and it repeats
 	if pixels, found := res.map_texture_load(mod, polymap, map_dirs); found {
 		art.map_texture = texture_upload(pixels)
@@ -110,6 +112,7 @@ art_map_destroy :: proc(art: ^Art) {
 	art.map_texture, art.edge_texture, art.edges, art.scenery, art.scenery_atlas = {}, {}, {}, nil, {}
 	art.fight_layers = false
 	art.gostek_scale = 1
+	art.no_team_colors = false
 }
 
 // The world as `camera` sees it in `frame`, into `area` of what is drawn into, in pixels,
@@ -149,7 +152,7 @@ draw_world :: proc(art: ^Art, game: ^sim.Game, frame: ^Frame, sparks: ^Sparks, c
 	if graphics.scenery do draw_scenery(art, polymap, .Behind_Map)
 	draw_bullets(&art.bullets, &game.world, frame.alpha, graphics.grenade_color, graphics.trails, art.gostek_scale if art.gostek_scale > 0 else 1)
 	draw_ropes(art, game, frame)
-	draw_soldiers(art, game, frame, graphics.grenade_color, graphics.original_soldiers, me)
+	draw_soldiers(art, game, frame, graphics.grenade_color, graphics.original_soldiers, me, art.no_team_colors)
 	draw_things(&art.things, game, &frame.figures, .Sprites, frame.alpha, seconds, art.gostek_scale if art.gostek_scale > 0 else 1)
 	draw_sparks(&art.sparks, sparks, frame.alpha)
 	draw_scenery(art, polymap, .Behind_Players)

@@ -10,7 +10,7 @@ import "../utils"
 // sent over and over, unreliably, a lost one replaced by the next; news goes once, in
 // order. The two streams' messages are stream.odin's.
 
-VERSION :: 47 // of the wire: a client of another can't join
+VERSION :: 48 // of the wire: a client of another can't join
 DEFAULT_PORT :: 23073
 
 NAME_LEN :: 32
@@ -843,6 +843,7 @@ Msg_SSF3_State :: struct {
 	queue:            [SSF3_QUEUE_MAX]SSF3_Player,
 	roster_count:     u8, // fighters in the current match/lobby, 0..6 (includes champion/challenger)
 	roster:           [SSF3_MAX_FIGHTERS]SSF3_Player,
+	roster_looks:     [SSF3_MAX_FIGHTERS]game.Look, // each roster fighter's selected gostek
 	champion:         SSF3_Player,
 	challenger:       SSF3_Player,
 	champion_rounds:  u8,
@@ -883,6 +884,7 @@ msg_ssf3_state :: proc(b: ^Buffer, m: ^Msg_SSF3_State) {
 		return
 	}
 	for i in 0 ..< int(m.roster_count) do msg_ssf3_player(b, &m.roster[i])
+	for i in 0 ..< int(m.roster_count) do fields_serialize(b, LOOK_FIELDS, &m.roster_looks[i], nil)
 	msg_ssf3_player(b, &m.champion)
 	msg_ssf3_player(b, &m.challenger)
 	net_u8(b, &m.champion_rounds)

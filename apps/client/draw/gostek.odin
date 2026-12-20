@@ -212,10 +212,10 @@ Outfit :: struct {
 // the art has them. `standing`, the round stands still: no jets burn, though held.
 // `original`, it is drawn as Soldat 1 draws every soldier, the male (as_original).
 @(private = "package")
-draw_gostek :: proc(art: ^Gostek_Art, soldier: ^sim.Soldier, figure: ^Figure, shirt: utils.Rgba, grenade_color: Maybe(utils.Rgba), standing := false, original := false, hair_player: ^Poa_Hair_Player = nil, hair_alpha: f32 = 1) {
+draw_gostek :: proc(art: ^Gostek_Art, soldier: ^sim.Soldier, figure: ^Figure, shirt: utils.Rgba, grenade_color: Maybe(utils.Rgba), standing := false, original := false, hair_player: ^Poa_Hair_Player = nil, hair_alpha: f32 = 1, team_colors := true) {
 	points := &figure.points
 	facing_left := soldier.body.direction != 1
-	team := 1 if soldier.team == .Bravo || soldier.team == .Delta else 0
+	team := 0 if !team_colors else 1 if soldier.team == .Bravo || soldier.team == .Delta else 0
 	outfit := outfit_of(soldier, figure.corpse, original)
 	if standing do outfit.jetting = false
 	style := outfit.look.gostek

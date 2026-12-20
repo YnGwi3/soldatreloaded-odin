@@ -362,6 +362,7 @@ match_draw :: proc(match: ^Match, u: ^ui.Ui, config: ^res.Client_Config) {
 	if view_world {
 		draw_graphics.force_sky = false
 		draw_graphics.force_polygon_color = false
+		draw_graphics.original_soldiers = false
 	}
 	sky := draw.sky_of(&match.game.polymap, &config.graphics)
 	if view_world do sky = draw.sky_of(&match.ssf3_view.polymap, &draw_graphics)
