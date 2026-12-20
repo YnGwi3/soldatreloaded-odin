@@ -698,7 +698,11 @@ body_collide :: proc(
 			explode(world, resources, id, .M79, target_id, part, authority, out, label)
 			bullet.pos = point
 			bullet_end(world, id, out)
-			wound(resources, bullet, target_id, utils.length(bullet.velocity) * bullet.damage, &joints, label, point, push, false, out)
+			// The Super Soldat Mates blasts are capped at half a life: count the blast
+			// alone, not an extra direct-hit wound that would make M79/LAW one-shot.
+			if !world.rules.fight_flat_damage {
+				wound(resources, bullet, target_id, utils.length(bullet.velocity) * bullet.damage, &joints, label, point, push, false, out)
+			}
 			return
 		case .Thrown_Knife:
 			// The hit's sound on whoever it meets, and its blood unless a teammate's. Through a

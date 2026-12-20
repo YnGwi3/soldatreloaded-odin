@@ -180,6 +180,7 @@ hit_damage :: proc(world: ^World, hit: Hit) -> f32 {
 		case .Chainsaw:                 amount = 9.0
 		}
 		if hit.weapon == .USSOCOM do amount *= FIGHT_USSOCOM_DAMAGE_SCALE
+		if hit.weapon == .M79 || hit.weapon == .LAW do amount *= FIGHT_EXPLOSION_DAMAGE_BOOST
 		if hit.part == 12 {
 			amount *= 1.5
 		} else if hit.part >= 1 && hit.part <= 4 {
@@ -189,6 +190,11 @@ hit_damage :: proc(world: ^World, hit: Hit) -> f32 {
 	}
 	if scale := world.rules.damage_dealt[hit.shooter]; scale > 0 do amount *= scale
 	if scale := world.rules.damage_taken[hit.target]; scale > 0 do amount *= scale
+	// M79 and LAW blasts are capped after kit multipliers too: no single hit may take
+	// more than 50% of a full life.
+	if world.rules.fight_flat_damage && !polygon_hit && (hit.weapon == .M79 || hit.weapon == .LAW) {
+		amount = min(amount, FIGHT_DAMAGE_CAP)
+	}
 	return amount
 }
 

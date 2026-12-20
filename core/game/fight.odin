@@ -27,6 +27,8 @@ FIGHT_RESPAWN_ABOVE :: f32(300) // respawn this far above the living fighters
 FIGHT_GOSTEK_SCALE :: f32(2) // the Fight Game draws (and hit-tests) gosteks twice up
 FIGHT_DAMAGE_SCALE :: f32(0.2) // all Super Soldat Mates damage is one fifth of its weapon/base value
 FIGHT_USSOCOM_DAMAGE_SCALE :: f32(0.2) // USSOCOM is one fifth of normal, before FIGHT_DAMAGE_SCALE
+FIGHT_EXPLOSION_DAMAGE_BOOST :: f32(1.5) // M79 and LAW blasts are 50% stronger...
+FIGHT_DAMAGE_CAP :: f32(50.0) // ...but one M79/LAW hit can never take more than 50% of a life
 FIGHT_WEAPON_PICKUP_RADIUS :: f32(18)
 FIGHT_KIT_PICKUP_RADIUS :: f32(26)
 FIGHT_WEAPON_LIFETIME_TICKS :: 10 * TICK_RATE
@@ -123,26 +125,29 @@ fight_team :: proc(index: int) -> resources.Team {
 }
 
 // The secondary weapons that fall from the sky, in the order they are rolled.
-FIGHT_SECONDARY_WEAPONS :: [6]resources.Weapon{.USSOCOM, .LAW, .Chainsaw, .Knife, .Shuriken, .Lightsaber}
+FIGHT_SECONDARY_WEAPONS :: [8]resources.Weapon{.USSOCOM, .LAW, .M79, .Spas12, .Chainsaw, .Knife, .Shuriken, .Lightsaber}
 
 // The ammo a landed secondary starts with in the Fight Game. USSOCOM has six bullets,
-// the LAW comes uncharged (no rocket), the chainsaw has fifty charges; knife and
-// shuriken keep their normal Soldat amounts.
+// the LAW comes uncharged (no rocket), the M79 has one grenade, the Spas-12 three
+// shells, the chainsaw has fifty charges; knife and shuriken keep their normal Soldat
+// amounts. M79 and Spas-12 are single-use: their last round removes the gun from hand.
 fight_secondary_ammo :: proc(weapon: resources.Weapon, resources: ^Resources) -> i32 {
 	#partial switch weapon {
 	case .USSOCOM:  return 6
 	case .LAW:      return 0
+	case .M79:      return 1
+	case .Spas12:   return 3
 	case .Chainsaw: return 50
 	}
 	return resources.weapons[weapon].stats.ammo
 }
 
-// USSOCOM and Chainsaw do not reload or recharge in the Fight Game: their pickup's ammo
-// is all they ever have. LAW comes uncharged (0 rockets) but can be loaded with the
-// normal reload key and then fires when crouched or prone; knife and shuriken behave
-// normally too.
+// USSOCOM, M79, Spas-12 and Chainsaw do not reload or recharge in the Fight Game: their
+// pickup's ammo is all they ever have. LAW comes uncharged (0 rockets) but can be loaded
+// with the normal reload key and then fires when crouched or prone; knife and shuriken
+// behave normally too.
 fight_secondary_no_recharge :: proc(weapon: resources.Weapon) -> bool {
-	return weapon == .USSOCOM || weapon == .Chainsaw
+	return weapon == .USSOCOM || weapon == .M79 || weapon == .Spas12 || weapon == .Chainsaw
 }
 
 // The kits that fall 30 seconds after a round starts, and every 30 seconds after.
@@ -154,9 +159,9 @@ Fight_Kit_Kind :: enum u8 {
 }
 
 FIGHT_KIT_COUNT :: 3
-FIGHT_BERSERK_TICKS :: 15 * TICK_RATE
-FIGHT_VEST_TICKS :: 25 * TICK_RATE
-FIGHT_PREDATOR_TICKS :: 25 * TICK_RATE
+FIGHT_BERSERK_TICKS :: 7 * TICK_RATE
+FIGHT_VEST_TICKS :: 1 // marker for "Vest held": it lasts until a stock is lost, not a timer
+FIGHT_PREDATOR_TICKS :: 14 * TICK_RATE
 
 // The next kit in the cycle: Berserk, then Vest, then Predator, then again.
 fight_kit_cycle :: proc(index: int) -> Fight_Kit_Kind {

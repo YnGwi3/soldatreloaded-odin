@@ -1881,7 +1881,7 @@ ssf3_step_fighting :: proc(sv: ^Server) {
 		f := &s.fighters[i]
 		if !f.active do continue
 		if f.berserk_ticks > 0 do f.berserk_ticks -= 1
-		if f.vest_ticks > 0 do f.vest_ticks -= 1
+		// Vest has no timer: it stays until a stock is lost (cleared below and on respawn).
 		if f.predator_ticks > 0 do f.predator_ticks -= 1
 		if f.shield_ticks > 0 do f.shield_ticks -= 1
 		if f.shield_cd > 0 do f.shield_cd -= 1
@@ -1979,6 +1979,7 @@ ssf3_step_fighting :: proc(sv: ^Server) {
 		f := &s.fighters[i]
 		if !f.active || f.health > 0 || f.respawn_ticks > 0 do continue
 		if f.lives > 0 do f.lives -= 1
+		f.vest_ticks = 0 // the Vest is lost with the stock
 		sol := &arena.world.soldiers[game.Soldier_Id(i)]
 		health := sol.vitals.health
 		part := sol.vitals.death.part

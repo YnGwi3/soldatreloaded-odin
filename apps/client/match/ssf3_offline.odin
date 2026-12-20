@@ -634,7 +634,7 @@ ssf3_offline_step :: proc(o: ^Ssf3_Offline) {
 	for i in 0 ..< SSF3_OFF_FIGHTERS {
 		f := &o.fighters[i]
 		if f.berserk_ticks > 0 do f.berserk_ticks -= 1
-		if f.vest_ticks > 0 do f.vest_ticks -= 1
+		// Vest has no timer: it stays until a stock is lost.
 		if f.predator_ticks > 0 do f.predator_ticks -= 1
 		if f.shield_ticks > 0 do f.shield_ticks -= 1
 		if f.shield_cd > 0 do f.shield_cd -= 1
@@ -730,6 +730,7 @@ ssf3_offline_step :: proc(o: ^Ssf3_Offline) {
 		f := &o.fighters[i]
 		if !f.active || f.health > 0 || f.respawn_ticks > 0 do continue
 		if f.lives > 0 do f.lives -= 1
+		f.vest_ticks = 0 // the Vest is lost with the stock
 		sol := &arena.world.soldiers[sim.Soldier_Id(i)]
 		health := sol.vitals.health
 		part := sol.vitals.death.part
@@ -879,7 +880,7 @@ ssf3_offline_destroy :: proc(o: ^Ssf3_Offline) {
 ssf3_off_nearest_opponent :: proc(o: ^Ssf3_Offline, i: int) -> int {
 	best, best_d := -1, f32(1e30)
 	for j in 0 ..< SSF3_OFF_FIGHTERS {
-		if j == i || !o.fighters[j].active || o.fighters[j].health <= 0 do continue
+		if j == i || !o.fighters[j].active || o.fighters[j].health <= 0 || o.fighters[j].predator_ticks > 0 do continue
 		dx, dy := o.fighters[j].x - o.fighters[i].x, (o.fighters[j].y - 18) - o.fighters[i].y
 		d := dx * dx + dy * dy
 		if d < best_d {
@@ -946,7 +947,7 @@ ssf3_off_bot_input :: proc(o: ^Ssf3_Offline, i: int) -> net.Msg_SSF3_Input {
 	case .Punch, .Knife:
 		if distance2 < 160 * 160 do input.buttons |= net.SSF3_INPUT_LIGHT
 	case .Thrown_Knife:
-	case .USSOCOM, .Chainsaw, .Shuriken:
+	case .USSOCOM, .Spas12, .M79, .Chainsaw, .Shuriken:
 		if distance2 < 500 * 500 do input.buttons |= net.SSF3_INPUT_LIGHT
 	}
 	if distance2 < 130 * 130 && f.shield_cd <= 0 && (f.prev_input.buttons & net.SSF3_INPUT_BLOCK) == 0 {

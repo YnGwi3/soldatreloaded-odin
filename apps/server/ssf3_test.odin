@@ -515,10 +515,14 @@ ssf3_weapon_and_kit_drops :: proc(t: ^testing.T) {
 	_ = usso
 	testing.expect_value(t, game.fight_secondary_ammo(.USSOCOM, sv.ssf3_arena.resources), i32(6))
 	testing.expect_value(t, game.fight_secondary_ammo(.LAW, sv.ssf3_arena.resources), i32(0))
+	testing.expect_value(t, game.fight_secondary_ammo(.M79, sv.ssf3_arena.resources), i32(1))
+	testing.expect_value(t, game.fight_secondary_ammo(.Spas12, sv.ssf3_arena.resources), i32(3))
 	testing.expect_value(t, game.fight_secondary_ammo(.Chainsaw, sv.ssf3_arena.resources), i32(50))
 	testing.expect_value(t, game.fight_secondary_ammo(.Knife, sv.ssf3_arena.resources), sv.ssf3_arena.resources.weapons[.Knife].stats.ammo)
 	testing.expect_value(t, game.fight_secondary_ammo(.Shuriken, sv.ssf3_arena.resources), sv.ssf3_arena.resources.weapons[.Shuriken].stats.ammo)
 	testing.expect(t, !game.fight_secondary_no_recharge(.Knife) && !game.fight_secondary_no_recharge(.Shuriken), "knife and shuriken keep normal recharge")
+	testing.expect(t, game.fight_secondary_no_recharge(.M79) && game.fight_secondary_no_recharge(.Spas12), "M79 and Spas-12 cannot be reloaded")
+	testing.expect(t, !game.fight_secondary_no_recharge(.LAW), "LAW still loads with R")
 
 	// One weapon drop and the first kit.
 	s.weapon_drop_timer = 1
@@ -585,6 +589,8 @@ ssf3_kit_effects :: proc(t: ^testing.T) {
 	defer ssf3_test_release(sv)
 	ssf3_test_match_map(sv, "SMB_DreamLand")
 	s := &sv.gather.ssf3
+	testing.expect_value(t, game.FIGHT_BERSERK_TICKS, 7 * game.TICK_RATE)
+	testing.expect_value(t, game.FIGHT_PREDATOR_TICKS, 14 * game.TICK_RATE)
 	s.fighters[0].berserk_ticks = game.FIGHT_BERSERK_TICKS
 	s.fighters[1].vest_ticks = game.FIGHT_VEST_TICKS
 	ssf3_test_step(sv, 0, 0, 0, 0)
@@ -598,6 +604,10 @@ ssf3_kit_effects :: proc(t: ^testing.T) {
 	ssf3_test_step(sv, 0, 0, 0, 0)
 	testing.expect(t, s.fighters[0].vest_ticks > 0, "the Vest kit is picked up")
 	testing.expect(t, !s.kit_drops[0].active, "the taken kit is gone")
+	for _ in 0 ..< 30 {
+		ssf3_test_step(sv, 0, 0, 0, 0)
+	}
+	testing.expect(t, s.fighters[0].vest_ticks > 0, "the Vest does not time out")
 }
 
 // A player joining during a live Super Soldat Mates round becomes a fighter in that round.
@@ -691,13 +701,39 @@ ssf3_law_charge_and_crouch_or_prone_fire :: proc(t: ^testing.T) {
 			if s.fighters[1].lives < game.FIGHT_LIVES || s.fighters[1].health < 100 do break
 		}
 		testing.expectf(t, s.fighters[1].lives < game.FIGHT_LIVES || s.fighters[1].health < 100, "LAW fires and hurts the opponent (prone=%v, lives %d, health %d)", prone, s.fighters[1].lives, s.fighters[1].health)
+		testing.expectf(t, s.fighters[1].lives == game.FIGHT_LIVES && s.fighters[1].health >= 50, "one LAW hit leaves at least half a life (prone=%v, lives %d, health %d)", prone, s.fighters[1].lives, s.fighters[1].health)
+	}
+}
+
+// M79 (one grenade) and Spas-12 (three shells) are single-use: neither reloads, and each
+// vanishes from the hand once its last round is fired.
+@(test)
+ssf3_m79_and_spas_single_use :: proc(t: ^testing.T) {
+	cases := [2]res.Weapon{.M79, .Spas12}
+	for weapon in cases {
+		sv := ssf3_test_server()
+		defer ssf3_test_release(sv)
+		ssf3_test_match_map(sv, "SMB_DreamLand")
+		arena := &sv.ssf3_arena
+		s := &sv.gather.ssf3
+		core0 := &arena.world.soldiers[0]
+		core0.arsenal.primary = game.weapon_state(arena.resources, weapon)
+		core0.arsenal.primary.ammo = game.fight_secondary_ammo(weapon, arena.resources)
+		s.fighters[0].input = {buttons = net.SSF3_INPUT_LIGHT, aim_x = 0, aim_y = -1}
+		for _ in 0 ..< 400 {
+			ssf3_tick(sv)
+			if core0.arsenal.primary.weapon == .Punch do break
+		}
+		testing.expectf(t, core0.arsenal.primary.weapon == .Punch, "%v has no rounds left and leaves the hand", weapon)
+		for _ in 0 ..< 120 do ssf3_tick(sv)
+		testing.expectf(t, core0.arsenal.primary.weapon == .Punch, "%v does not come back by reloading", weapon)
 	}
 }
 
 // Super Soldat Mates stock damage, all cut to one fifth: punch 7% of a life, knife
 // 10%, chainsaw 1.8% a hit; head shots are 1.5x, legs and feet 0.5x, torso 1x. Other
-// weapons keep their numbers apart from the same one-fifth cut, and the shield blocks
-// non-polygon hits.
+// weapons keep their numbers apart from the same one-fifth cut, M79/LAW blasts get a
+// 50% boost and a 50%-of-a-life cap, and the shield blocks non-polygon hits.
 @(test)
 ssf3_stock_damage_numbers_and_shield_rule :: proc(t: ^testing.T) {
 	sv := ssf3_test_server()
@@ -725,10 +761,37 @@ ssf3_stock_damage_numbers_and_shield_rule :: proc(t: ^testing.T) {
 	hit.part = head
 	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(2.7)) < 0.0001, "chainsaw head damage %v", game.hit_damage(&arena.world, hit))
 
+	// M79 and LAW blasts are boosted by 50%, but no hit can take more than half a life.
+	hit.weapon = .M79
+	hit.amount = 178
+	hit.part = torso
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(50)) < 0.0001, "M79 torso is capped at 50%%, %v", game.hit_damage(&arena.world, hit))
+	hit.weapon = .LAW
+	hit.amount = 300
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(50)) < 0.0001, "LAW torso is capped at 50%%, %v", game.hit_damage(&arena.world, hit))
+	hit.part = legs
+	hit.weapon = .M79
+	hit.amount = 178
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(26.7)) < 0.0001, "M79 legs are 26.7%%, %v", game.hit_damage(&arena.world, hit))
+	hit.weapon = .LAW
+	hit.amount = 300
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(45)) < 0.0001, "LAW legs are 45%%, %v", game.hit_damage(&arena.world, hit))
+	hit.part = torso
+	hit.weapon = .Spas12
+	hit.amount = 10
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(2)) < 0.0001, "Spas keeps the normal one-fifth scale, %v", game.hit_damage(&arena.world, hit))
+	// The cap survives Berserk's 4x multiplier too.
+	arena.world.rules.damage_dealt[0] = 4
+	hit.weapon = .M79
+	hit.amount = 178
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(50)) < 0.0001, "Berserk M79 stays capped at 50%%")
+	arena.world.rules.damage_dealt[0] = 1
+
 	// The shield blocks an attack but not a deadly-polygon hit.
 	hit.part = torso
 	hit.weapon = .Punch
 	hit.amount = 10
+	arena.world.rules.damage_dealt[0] = 1
 	arena.world.rules.shield[1] = true
 	testing.expect_value(t, game.hit_damage(&arena.world, hit), f32(0))
 	hit.part = game.POLYGON_HIT_PART

@@ -466,14 +466,17 @@ ssf3_draw :: proc(match: ^Match, u: ^ui.Ui, config: ^res.Client_Config, data: ^h
 	frame, _ := ssf3_frame_view(match)
 	view_w := u.width
 	l := ssf3_overlay_layout(match, view_w)
+	offline := ssf3_offline_active(match)
 
 	// Names and life percentages along the bottom of the map, one column per active
-	// fighter (up to six). No bars, panels or banners: the map stays clean.
+	// fighter (up to six). A Predator opponent has no body or column while hidden.
 	active: [net.SSF3_MAX_FIGHTERS]int
 	active_count := 0
 	for i in 0 ..< net.SSF3_MAX_FIGHTERS {
 		f := &frame.fighters[i]
 		if !f.active do continue
+		local := (offline && i == 0) || (!offline && f.slot != net.SSF3_NO_SLOT && f.slot == u8(match.me))
+		if (f.kits & net.SSF3_KIT_PREDATOR) != 0 && !local do continue
 		if ssf3_side_name(state, f) == "" do continue
 		active[active_count] = i
 		active_count += 1
@@ -530,12 +533,33 @@ ssf3_draw :: proc(match: ^Match, u: ^ui.Ui, config: ^res.Client_Config, data: ^h
 	// The 0.5s shield: the electric_ring spark sheet around every shielded fighter.
 	if match.ssf3_art_loaded && match.ssf3_view.loaded {
 		ring_frame := int(rl.GetTime() * 60) % 30
-		for f in frame.fighters {
+		for f, side in frame.fighters {
 			if !f.active || !f.shield || f.health <= 0 do continue
+			local := (offline && side == 0) || (!offline && f.slot != net.SSF3_NO_SLOT && f.slot == u8(match.me))
+			if (f.kits & net.SSF3_KIT_PREDATOR) != 0 && !local do continue
 			sx, sy := ssf3_view_world_to_ui(match, {f.x, f.y - 22})
 			if sx < -80 || sx > view_w + 80 || sy < -80 || sy > ui.VIEW_HEIGHT + 80 do continue
 			size := (125.0 / 1.5) * match.ssf3_view.camera.zoom * u.scale
 			draw.ssf3_draw_fx_px(&match.ssf3_art, .Electric_Ring, ring_frame, {sx * u.scale, sy * u.scale}, size, 0, rl.WHITE)
+		}
+	}
+
+	// A Vest is worn on the fighter's torso for as long as it is held; Predator hides
+	// the body from everyone else (handled by the view and the name columns above).
+	if match.ssf3_view.loaded && match.ssf3_art_loaded {
+		v := &match.ssf3_view
+		scale := v.art.gostek_scale if v.art.gostek_scale > 0 else 1
+		for f, side in frame.fighters {
+			if !f.active || f.health <= 0 || (f.kits & net.SSF3_KIT_VEST) == 0 do continue
+			local := (offline && side == 0) || (!offline && f.slot != net.SSF3_NO_SLOT && f.slot == u8(match.me))
+			if (f.kits & net.SSF3_KIT_PREDATOR) != 0 && !local do continue
+			fig := &v.frame.figures[side]
+			anchor := (fig.points[0] + fig.points[1]) * 0.5
+			chest := anchor + ((fig.points[9] + fig.points[10]) * 0.5 - anchor) * scale
+			x, y := ssf3_view_world_to_ui(match, chest)
+			if x < -40 || x > view_w + 40 || y < -40 || y > ui.VIEW_HEIGHT + 40 do continue
+			size := 11.0 * scale * v.camera.zoom * u.scale
+			draw.ssf3_draw_kit_px(&match.ssf3_art, 1, {x * u.scale, y * u.scale}, size)
 		}
 	}
 
