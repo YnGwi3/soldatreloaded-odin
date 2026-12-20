@@ -635,7 +635,8 @@ client_config_load :: proc(path: string, old_path := "") -> ^Client_Config {
 
 // The official gather server moved: the public server owns the queue/lobby now and the
 // old gather servers are match workers. Move only the old official defaults (a custom
-// address is the player's own) and clear a stale last-server that now points at a worker.
+// address is the player's own). gather_last is kept: it may name the worker holding the
+// player's reserved seat, and a stale worker is skipped when it refuses the connection.
 @(private = "file")
 gather_lobby_moved :: proc(config: ^Client_Config) -> bool {
 	moved := false
@@ -645,10 +646,6 @@ gather_lobby_moved :: proc(config: ^Client_Config) -> bool {
 	}
 	if config.network.gather_backup == OLD_GATHER_BACKUP_URL {
 		config.network.gather_backup = GATHER_BACKUP_URL
-		moved = true
-	}
-	if config.network.gather_last == OLD_GATHER_URL || config.network.gather_last == OLD_GATHER_BACKUP_URL {
-		config.network.gather_last = ""
 		moved = true
 	}
 	return moved

@@ -1,5 +1,6 @@
 package server
 
+import "core:fmt"
 import "core:os"
 import "core:strings"
 import "core:testing"
@@ -290,4 +291,58 @@ lobby_queue_waits_for_a_worker :: proc(t: ^testing.T) {
 	offers, _, offers_ok = gtest_scalar(&worker_sv.gather.db, "SELECT COUNT(*) FROM gather_assignments", nil)
 	testing.expect(t, offers_ok)
 	testing.expect_value(t, offers, i64(1))
+}
+
+LOBBY_RECONNECT_PORT :: 40067
+
+// A player who still belongs to an active assignment and reconnects to the public lobby
+// is immediately sent back to the gather worker (reclaiming their reserved seat).
+@(test)
+lobby_redirects_reconnecting_gather_player :: proc(t: ^testing.T) {
+	gather_test_enter_assets()
+	testing.expect(t, net.net_init())
+	defer net.net_shutdown()
+
+	dir, db_path, db, db_ok := gtest_temp_db(t, "soldatreloaded_lobby_reconnect_test")
+	if !db_ok do return
+	defer os.remove_all(dir)
+	now := i64(time.to_unix_seconds(time.now()))
+	account_id := gtest_seed_account(&db, "Reconnector", "reconnecttoken", 1000, now)
+	testing.expect(t, account_id != 0)
+	worker_address := "127.0.0.1:40068"
+	insert_worker := fmt.tprintf(`INSERT INTO gather_workers (address, state, assignment_id, last_seen_at) VALUES ('%s', 'playing', 1, %d)`, worker_address, now)
+	insert_assignment := fmt.tprintf(`INSERT INTO gather_assignments (worker_address, state, created_at, expires_at, account0, account1, account2, account3, account4, account5, captain_mask) VALUES ('%s', 'active', %d, %d, %d, 0, 0, 0, 0, 0, 0)`, worker_address, now, now+300, account_id)
+	testing.expect(t, gdb_exec(db.conn, insert_worker))
+	testing.expect(t, gdb_exec(db.conn, insert_assignment))
+	gather_db_close(&db)
+
+	config: res.Server_Config
+	config = res.DEFAULT_SERVER_CONFIG
+	config.server.port = LOBBY_RECONNECT_PORT
+	config.server.hostname = "Reconnect lobby test"
+	config.server.rcon = false
+	config.lobby.public = false
+	sv := new(Server)
+	ok := server_init(sv, Options{
+		config = &config, data_dir = game.DATA_DIR, first_map = "Arena",
+		weapons = res.GATHER_WEAPONS, lobby = true, deathmatch = true,
+		gather_db = db_path,
+	})
+	testing.expect(t, ok)
+	if !ok do return
+	defer free(sv)
+	defer server_destroy(sv)
+
+	c := new(GTest_Client)
+	testing.expect(t, gtest_open(c, "Reconnector", "reconnecttoken", LOBBY_RECONNECT_PORT))
+	defer free(c)
+	defer if c.link.host != nil do net.net_close(&c.link)
+	clients := make([]^GTest_Client, 1, context.temp_allocator)
+	clients[0] = c
+	for _ in 0 ..< 180 {
+		gtest_pump(sv, clients, 1)
+		if c.has_redirect do break
+	}
+	testing.expect(t, c.has_redirect, "the lobby catches the reconnect")
+	testing.expect_value(t, utils.short_string_text(&c.redirect.address), "127.0.0.1:40068")
 }

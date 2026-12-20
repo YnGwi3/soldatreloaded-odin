@@ -293,7 +293,8 @@ account_gather_key :: proc(target: string) -> (key: string, ok: bool) {
 	return fmt.tprintf("%s:%d", strings.to_lower(host, context.temp_allocator), port), true
 }
 
-// The two configured servers, plus the last server used if it is still one of them.
+// The configured lobby (and optional backup), plus the last server used. The last one
+// may be a gather match worker, where a reserved seat can be reclaimed.
 @(private = "file")
 account_pool_build :: proc(menu: ^Menu) {
 	a := &menu.account
@@ -303,7 +304,7 @@ account_pool_build :: proc(menu: ^Menu) {
 	last, last_ok := account_gather_key(menu.config.network.gather_last)
 	candidates := [3]string{last, primary, backup}
 	for target, i in candidates {
-		if i == 0 && (!last_ok || (last != primary && last != backup)) do continue
+		if i == 0 && !last_ok do continue
 		if (i == 1 && !primary_ok) || (i == 2 && !backup_ok) do continue
 		key := target
 		if key == "" do continue

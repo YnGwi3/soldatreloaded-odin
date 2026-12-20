@@ -471,7 +471,7 @@ gather_backup_address_default_and_migration :: proc(t: ^testing.T) {
 	defer res.client_config_destroy(moved)
 	testing.expect_value(t, moved.network.gather, res.GATHER_URL)
 	testing.expect_value(t, moved.network.gather_backup, res.GATHER_BACKUP_URL)
-	testing.expect_value(t, moved.network.gather_last, "")
+	testing.expect_value(t, moved.network.gather_last, "soldat.c0ns.gripe:23074")
 
 	write(path, "network: {gather: \"gather.example:24000\"}\n")
 	custom := res.client_config_load(path)

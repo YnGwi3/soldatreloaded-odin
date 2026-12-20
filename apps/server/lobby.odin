@@ -439,7 +439,38 @@ gather_worker_login_allowed :: proc(sv: ^Server, account_id: i64) -> bool {
 	return false
 }
 
+// A player connecting to the public lobby who is still in an active gather assignment
+// (including an offer/claim not yet started) is sent straight back to that worker:
+// clicking JOIN PUBLIC GATHER after a disconnect reclaims the reserved seat.
+gather_lobby_reconnect_redirect :: proc(sv: ^Server, account_id: i64) -> (address: net.Gather_Address, ok: bool) {
+	g := &sv.gather
+	if !g.lobby || g.db.conn == nil || account_id == 0 do return
+	now := lobby_now()
+	stmt, prepared := gdb_prepare(g.db.conn, `
+		SELECT ga.worker_address FROM gather_assignments ga
+		JOIN gather_workers gw ON gw.address = ga.worker_address
+		WHERE (ga.state = 'active' OR (ga.state IN ('offered', 'claimed') AND ga.expires_at > ?))
+		  AND gw.last_seen_at >= ?
+		  AND (ga.account0 = ? OR ga.account1 = ? OR ga.account2 = ? OR ga.account3 = ? OR ga.account4 = ? OR ga.account5 = ?)
+		ORDER BY ga.id DESC LIMIT 1`)
+	if !prepared || stmt == nil do return
+	good := gdb_bind_i64(stmt, 1, now) &&
+		gdb_bind_i64(stmt, 2, now - GATHER_WORKER_STALE_SECONDS)
+	for i in 0 ..< GATHER_QUEUE_SIZE {
+		if good do good = gdb_bind_i64(stmt, c.int(3 + i), account_id)
+	}
+	row, step_ok := false, false
+	if good do row, step_ok = gdb_step(stmt)
+	if row && step_ok {
+		utils.short_string_set(&address, gdb_col_text(stmt, 0))
+		ok = true
+	}
+	gdb_finalize(stmt)
+	return
+}
+
 // Called by gather_reset_idle when a worker's match has finished (or was aborted).
+// Sends the six back to the public lobby and makes the worker available again.// Called by gather_reset_idle when a worker's match has finished (or was aborted).
 // Sends the six back to the public lobby and makes the worker available again.
 gather_worker_match_end :: proc(sv: ^Server) {
 	g := &sv.gather

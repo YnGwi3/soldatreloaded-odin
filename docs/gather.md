@@ -291,7 +291,9 @@ are still there — 3v3 becomes 2v3, 1v3, and so on. The server holds the discon
 player's seat, team and recorded stats for that account; no other account can take the
 seat or join the running gather. The same account can click **JOIN PUBLIC GATHER** and
 reconnect: it is placed back on its team and continues the same series. The client
-remembers the gather server it was last on, so a reconnect goes back to that server. The
+remembers the gather worker it was last on and tries it first, reclaiming the reserved
+seat; if it reaches the public lobby instead, the lobby redirects an account that is
+still in an active assignment back to that worker. The
 players still connected can use `!p` to pause while they wait for the returner, and the
 normal 45-second pause limit applies.
 

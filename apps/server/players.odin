@@ -360,6 +360,14 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 	if sv.vote.kind != .None do tell_vote(sv, peer)
 	sv.last_joined = slot
 	if sv.gather.enabled do gather_hello(sv, slot)
+	if sv.gather.lobby && account_ok {
+		if redirect_address, found := gather_lobby_reconnect_redirect(sv, account.id); found {
+			m: net.Msg_Gather_Redirect
+			m.address = redirect_address
+			utils.short_string_set(&m.note, "Reconnecting to your running gather.")
+			net.net_send_message(peer, .Gather_Redirect, net.msg_gather_redirect, &m)
+		}
+	}
 	log.infof("%s joined as %d from %s", utils.short_string_text(&player.name), slot, lists.whom_text(host, utils.short_string_text(&hwid)))
 	if reconnecting do server_say_kind(sv, .Game, {}, fmt.tprintf("%s reconnected to the gather.", utils.short_string_text(&player.name)))
 	if sv.hooks.joined != nil do sv.hooks.joined(sv.hooks.user, slot)
