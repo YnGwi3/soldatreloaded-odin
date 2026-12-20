@@ -203,6 +203,14 @@ loading_show :: proc(client: ^Client, doing: string, share: f32) {
 // given the ticks the frame owes, at its pace.
 update :: proc(client: ^Client, dt: f32) {
 	online.line_poll(&client.line, line_game(client))
+	// Keep the gather server a reconnect returns to on disk, not just until this run ends.
+	if online.line_live(&client.line) && client.line.gather_known {
+		address := utils.short_string_text(&client.line.address)
+		if client.config.network.gather_last != address {
+			res.client_config_set_gather_last(client.config, address)
+			config_save(client.config)
+		}
+	}
 	switch screen in client.screen {
 	case ^menu.Menu:
 		online.browser_pump(&client.browser)
@@ -237,7 +245,7 @@ update :: proc(client: ^Client, dt: f32) {
 			screen_switch(client, nil)
 		}
 		// a server has taken me, and its map is in hand: the game on it
-		if _, still := client.screen.(^menu.Menu); still && online.line_live(&client.line) && online.line_has_map(&client.line) {
+		if _, still := client.screen.(^menu.Menu); still && online.line_live(&client.line) && online.line_has_map(&client.line) && !menu.account_pool_wait(screen) {
 			playing := new(match.Match)
 			if match.match_join(playing, &client.line, client.config, client.mod, &client.sound) {
 				// FIND GATHER's auto-queue may still be waiting for the gather state:

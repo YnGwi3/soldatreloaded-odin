@@ -356,9 +356,16 @@ Network_Settings :: struct {
 	lobby:      string `jsoncomment:"the lobby the server browser asks for its list"`,
 	platform:   string `jsoncomment:"the Soldat Reloaded website and account API, https://soldat.c0ns.gripe"`,
 	gather:     string `jsoncomment:"the gather server the Gather page joins, host:port"`,
+	gather_backup: string `jsoncomment:"the second gather server, used when the first queue is busy; empty for none"`,
+	gather_last: string `jsoncomment:"the gather server last joined, so a reconnect returns to its match first"`,
 	mods_index: string `jsoncomment:"the mods' catalogue the Mods page lists, a mods.json"`,
 	smooth:     i32 `jsoncomment:"milliseconds a correction of another player is smoothed over; 0 snaps"`,
 	interp:     i32 `jsoncomment:"ticks the others are shown behind the newest snapshot, at least, so jitter doesn't show; raised by itself while snapshots come late"`,
+}
+
+// Remember the last gather server joined, in the config's own arena.
+client_config_set_gather_last :: proc(config: ^Client_Config, address: string) {
+	config.network.gather_last = strings.clone(address, virtual.arena_allocator(&config.arena))
 }
 
 // Your account: the username and session token the client keeps between starts. The
@@ -421,6 +428,7 @@ OLD_LOBBY_URL :: "https://soldatreloaded-lobby.fly.dev" // the lobbies before; a
 OLD_LOBBY_URL_2 :: "https://sr-lobby.fly.dev"
 PLATFORM_URL :: "https://soldat.c0ns.gripe"
 GATHER_URL :: "soldat.c0ns.gripe:23074"
+GATHER_BACKUP_URL :: "soldat.c0ns.gripe:23076"
 MODS_INDEX_URL :: "https://github.com/soldatreloaded/soldatreloaded-mods/releases/download/index/mods.json"
 
 @(rodata)
@@ -484,7 +492,7 @@ DEFAULT_CLIENT_CONFIG := Client_Config {
 	sound = {volume = 50, levels = SOUND_LEVELS_DEFAULT},
 	voice = {mode = .Push_To_Talk, input_gain = 100, output_volume = 80},
 	demos = {clip_seconds = 15},
-	network = {server = "127.0.0.1:23073", lobby = LOBBY_URL, platform = PLATFORM_URL, gather = GATHER_URL, mods_index = MODS_INDEX_URL, smooth = 100},
+	network = {server = "127.0.0.1:23073", lobby = LOBBY_URL, platform = PLATFORM_URL, gather = GATHER_URL, gather_backup = GATHER_BACKUP_URL, mods_index = MODS_INDEX_URL, smooth = 100},
 	offline = {time_limit = 15, capture_limit = 10, respawn_time = 2, max_grenades = 2, shuriken = true, aimbot_miss_chance = 5, bots = {difficulty = 100, chat = true}},
 	radio = {
 		call_1 = {"Enemy flagger", {"up!", "middle!", "down!"}},
@@ -607,7 +615,8 @@ client_config_load :: proc(path: string, old_path := "") -> ^Client_Config {
 		if ssf3_carried do log.infof("%s: the SSF3 keys moved to the jet layout (LMB light, RMB jet, MMB secondary, M4 heavy, M5 block, X prone)", path)
 		kick_added := ssf3_kick_binds_added(from, config)
 		if kick_added do log.infof("%s: the SSF3 kick is F/C by default", path)
-		if from != path || carried || unbound || dropped_keys || ssf3_carried || kick_added do client_config_save(config, path)
+		backup_carried := gather_backup_carried(from, config)
+		if from != path || carried || unbound || dropped_keys || ssf3_carried || kick_added || backup_carried do client_config_save(config, path)
 		if dropped > 0 {
 			config.problem = fmt.aprintf("%d settings weren't understood and are at their defaults; the file as it was is %s.bak", dropped, from, allocator = arena)
 		}
@@ -618,6 +627,17 @@ client_config_load :: proc(path: string, old_path := "") -> ^Client_Config {
 		config.problem = fmt.aprintf("%s has a mistake on line %d: on the defaults until it is fixed or deleted", from, line, allocator = arena)
 	}
 	return config
+}
+
+// An old config with its own gather server did not know the official backup server;
+// don't silently send its players to soldat.c0ns.gripe when that server is busy.
+@(private = "file")
+gather_backup_carried :: proc(from: string, config: ^Client_Config) -> bool {
+	if config.network.gather == GATHER_URL || config.network.gather_backup == "" do return false
+	raw := utils.read_file(from, context.temp_allocator) or_return
+	if strings.contains(string(raw), "gather_backup") do return false
+	config.network.gather_backup = ""
+	return true
 }
 
 // The one mod of a config from before the mods were stacked (graphics.mod), the only mod

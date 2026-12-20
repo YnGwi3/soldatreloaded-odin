@@ -6,32 +6,34 @@ package web
 import "time"
 
 type Config struct {
-	Addr             string
-	DatabasePath     string
-	PublicURL        string
-	GameAddress      string
-	GatherAddress    string
-	GitHubRepository string
-	TrustProxy       bool
-	CookieSecure     bool // false: secure only when the request arrived over HTTPS
-	SessionTTL       time.Duration
-	LobbyTTL         time.Duration
-	LobbyHeartbeat   time.Duration
-	LobbyMaxPerIP    int
+	Addr                string
+	DatabasePath        string
+	PublicURL           string
+	GameAddress         string
+	GatherAddress       string
+	GatherBackupAddress string
+	GitHubRepository    string
+	TrustProxy          bool
+	CookieSecure        bool // false: secure only when the request arrived over HTTPS
+	SessionTTL          time.Duration
+	LobbyTTL            time.Duration
+	LobbyHeartbeat      time.Duration
+	LobbyMaxPerIP       int
 }
 
 func DefaultConfig() Config {
 	return Config{
-		Addr:             ":8080",
-		DatabasePath:     "gather.db",
-		PublicURL:        "https://soldat.c0ns.gripe",
-		GameAddress:      "soldat.c0ns.gripe:23073",
-		GatherAddress:    "soldat.c0ns.gripe:23074",
-		GitHubRepository: "tin0ob/soldatreloaded",
-		TrustProxy:       true,
-		SessionTTL:       30 * 24 * time.Hour,
-		LobbyTTL:         95 * time.Second,
-		LobbyHeartbeat:   30 * time.Second,
-		LobbyMaxPerIP:    16,
+		Addr:                ":8080",
+		DatabasePath:        "gather.db",
+		PublicURL:           "https://soldat.c0ns.gripe",
+		GameAddress:         "soldat.c0ns.gripe:23073",
+		GatherAddress:       "soldat.c0ns.gripe:23074",
+		GatherBackupAddress: "soldat.c0ns.gripe:23076",
+		GitHubRepository:    "tin0ob/soldatreloaded",
+		TrustProxy:          true,
+		SessionTTL:          30 * 24 * time.Hour,
+		LobbyTTL:            95 * time.Second,
+		LobbyHeartbeat:      30 * time.Second,
+		LobbyMaxPerIP:       16,
 	}
 }

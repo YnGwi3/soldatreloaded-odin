@@ -14,7 +14,8 @@ import "lists"
 // Who is on the line, by slot, which is the soldier's index. A peer that connects is
 // nobody until its Hello; a Hello with the right version and a free slot makes it a
 // player with a soldier, told by Welcome with its slot and the tick, and by Map of the
-// round; anything else is Denied and dropped. A peer that leaves frees its slot.
+// round; anything else is Denied and dropped. A peer that leaves frees its slot unless
+// a running gather holds it for its account to reconnect to.
 //
 // A bot holds a slot too: a soldier the server plays itself, with a name on the roster
 // and no peer. It is placed with the players each round, its name goes in the
@@ -49,6 +50,7 @@ Player :: struct {
 	gather_queued:  bool,     // in the gather queue
 	gather_in_match: bool,    // one of the six in the gather being played (or just finished)
 	gather_captain: bool,     // its team's captain for this gather
+	reserved:       bool,     // its gather seat is held while disconnected; it can reconnect to the match
 	dm_joined:      bool,     // in the gather server's idle deathmatch waiting room
 	kick_why:       Kick_Why, // set before the kick; the leaving is announced by it
 }
@@ -70,7 +72,7 @@ slot_of :: proc(sv: ^Server, peer: net.Peer) -> (game.Soldier_Id, bool) {
 @(private = "file")
 free_slot :: proc(sv: ^Server) -> (game.Soldier_Id, bool) {
 	for &player, i in sv.players {
-		if player.peer == nil && !player.bot && !sv.game.world.soldiers[i].active do return game.Soldier_Id(i), true
+		if player.peer == nil && !player.bot && !player.reserved && !sv.game.world.soldiers[i].active do return game.Soldier_Id(i), true
 	}
 	return 0, false
 }
@@ -281,21 +283,46 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 		deny(sv, peer, fmt.tprintf("You have been banned on this server. Reason: %s", utils.short_string_text(&ban.reason)))
 		return
 	}
-	slot, free := free_slot(sv)
-	if !free {
-		deny(sv, peer, "the server is full")
-		return
+	reconnecting := false
+	slot: game.Soldier_Id
+	if sv.gather.enabled {
+		if reserved_slot, reserved := gather_reserved_slot(sv, account.id); reserved {
+			slot, reconnecting = reserved_slot, true
+		}
+	}
+	free := false
+	if !reconnecting {
+		slot, free = free_slot(sv)
+		if !free {
+			deny(sv, peer, "the server is full")
+			return
+		}
 	}
 
 	player := &sv.players[slot]
-	player^ = {peer = peer, joined = true, hwid = hwid, admin = lists.lists_admin(&sv.lists, host), muted = lists.lists_muted(&sv.lists, host, utils.short_string_text(&hwid))}
+	if reconnecting {
+		// The gather has held this seat and team for the disconnected account.
+		player.peer = peer
+		player.joined = true
+		player.reserved = false
+		player.bot = false
+		player.hwid = hwid
+		player.admin = lists.lists_admin(&sv.lists, host)
+		player.muted = lists.lists_muted(&sv.lists, host, utils.short_string_text(&hwid))
+		player.kick_why = .None
+		player.messages, player.flood_warnings, player.chat_warnings = 0, 0, 0
+	} else {
+		player^ = {peer = peer, joined = true, hwid = hwid, admin = lists.lists_admin(&sv.lists, host), muted = lists.lists_muted(&sv.lists, host, utils.short_string_text(&hwid))}
+	}
 	sv.pause_used[slot] = false // a new occupant has its own one pause this round
 	name := m.name if m.name.length != 0 else utils.short_string(net.NAME_LEN, "Player")
 	if sv.gather.enabled {
 		player.account_id = account.id
-		player.mmr = account.mmr
-		player.mmr_mu = account.mmr_mu
-		player.mmr_sigma = account.mmr_sigma
+		if !reconnecting {
+			player.mmr = account.mmr
+			player.mmr_mu = account.mmr_mu
+			player.mmr_sigma = account.mmr_sigma
+		}
 		name = utils.short_string(net.NAME_LEN, gather_display_name(account))
 	}
 	player.name = unique_name(sv, slot, name)
@@ -319,6 +346,7 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 	sv.last_joined = slot
 	if sv.gather.enabled do gather_hello(sv, slot)
 	log.infof("%s joined as %d from %s", utils.short_string_text(&player.name), slot, lists.whom_text(host, utils.short_string_text(&hwid)))
+	if reconnecting do server_say_kind(sv, .Game, {}, fmt.tprintf("%s reconnected to the gather.", utils.short_string_text(&player.name)))
 	if sv.hooks.joined != nil do sv.hooks.joined(sv.hooks.user, slot)
 	// After its Welcome and Map (and the gather state), so the client doesn't clear this as
 	// part of starting the map: a player joining a paused round is told it stands.
@@ -376,9 +404,24 @@ leave :: proc(sv: ^Server, peer: net.Peer) {
 	kept := player.name // the slot is cleared below, and the name with it
 	name := utils.short_string_text(&kept)
 	joined, why := player.joined, player.kick_why
-	if sv.gather.enabled do gather_player_left(sv, slot)
+	reserved := false
+	if sv.gather.enabled do reserved = gather_player_left(sv, slot)
 	pause_player_left(sv, slot)
-	player^ = {}
+	if reserved {
+		// Keep the gather roster position, account, team and stats; the seat can only be
+		// reclaimed by this account until the gather ends.
+		player.peer = nil
+		player.joined = false
+		player.reserved = true
+		player.bot = false
+		player.admin = false
+		player.muted = false
+		player.hwid = {}
+		player.kick_why = .None
+		player.messages, player.flood_warnings, player.chat_warnings = 0, 0, 0
+	} else {
+		player^ = {}
+	}
 	if !joined do return
 	announce_leave(sv, name, team, why)
 	if sv.hooks.left != nil do sv.hooks.left(sv.hooks.user, slot, name)

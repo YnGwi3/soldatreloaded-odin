@@ -457,7 +457,6 @@ line_jitter :: proc(n: ^Line) -> int {
 // ---------------------------------------------------------------------------------
 
 // host:port, or a host alone on the game's own port.
-@(private = "file")
 address_parse :: proc(address: string) -> (host: string, port: u16) {
 	trimmed := strings.trim_space(address)
 	host, port = trimmed, network.DEFAULT_PORT

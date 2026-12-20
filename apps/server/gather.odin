@@ -24,10 +24,14 @@ import "../../core/utils"
 //        -> 2-0: Honour; else Between (random decider) -> Playing map 3 -> Honour
 //   Honour (45 s, all six ready ends it early) -> Results (30 s stats) -> Idle
 //
-// A match is locked once the sixth player queues. A disconnect before the series is
-// decided voids it: no stats or MMR are kept. The queue reopens after the stats screen.
+// A match is locked once the sixth player queues. A disconnect keeps the seat, team and
+// stats for that account to reconnect; the match continues without them. Only a
+// majority of each team's !cancel aborts a running gather; the queue reopens after the
+// stats screen or an abort.
 
 GATHER_QUEUE_SIZE :: 6
+GATHER_TEAM_SIZE :: GATHER_QUEUE_SIZE / 2
+GATHER_CANCEL_VOTES :: GATHER_TEAM_SIZE / 2 + 1 // a majority of each three-player team
 GATHER_PICK_SECONDS :: 60
 GATHER_BETWEEN_SECONDS :: 6
 GATHER_MAP_START_SECONDS :: 10 // ready-up hold before a gather map starts playing
@@ -159,6 +163,7 @@ Gather :: struct {
 	vote_deadline:  u32,
 	vote_candidates: u16,
 	votes:          [MAX_PLAYERS]u8, // pool index plus one; 0 for no vote
+	cancel_votes:   [MAX_PLAYERS]bool, // !cancel votes, by roster slot, for this gather
 	map_started:    u32,
 	map_start_hold: bool, // the 10-second pre-map countdown holds the round paused
 	map_start_deadline: u32, // sv.ticks when the map-start hold ends
@@ -211,9 +216,8 @@ gather_init :: proc(sv: ^Server) -> bool {
 	g.db = db
 	gather_parties_reset(g) // no parties before the first player joins
 	ssf3_reset(sv)          // SSF3 is inactive until someone joins it
-	if !gather_db_abort_stale(&g.db) {
-		log.error("gather: stale live matches couldn't be marked aborted")
-	}
+	// Multiple gather servers can share this database. Do not mark other servers' live
+	// matches aborted here; a crashed server's row is excluded by its 'live' status.
 	// Don't replay the social chat that came before this server started: the poll begins
 	// after the newest row already in the table.
 	if last_id, id_ok := social_max_id(&g.db); id_ok {
@@ -337,6 +341,16 @@ gather_round_held :: proc(sv: ^Server) -> bool {
 // ---------------------------------------------------------------------------------
 // Joining, queueing and leaving
 
+// The seat a disconnected gather player left behind, by account: only that account can
+// reclaim it while the gather is running.
+gather_reserved_slot :: proc(sv: ^Server, account_id: i64) -> (game.Soldier_Id, bool) {
+	if account_id == 0 || !sv.gather.enabled || !sv.gather.active do return 0, false
+	for &player, i in sv.players {
+		if player.reserved && !player.joined && player.account_id == account_id do return game.Soldier_Id(i), true
+	}
+	return 0, false
+}
+
 gather_hello :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	player := &sv.players[slot]
 	if player.peer == nil do return
@@ -400,11 +414,12 @@ gather_action :: proc(sv: ^Server, slot: game.Soldier_Id, e: ^net.Event) {
 	}
 }
 
-// A player gone before the match is voided; one gone once the series is decided doesn't
-// matter. Honour picks made before leaving still count.
-gather_player_left :: proc(sv: ^Server, slot: game.Soldier_Id) {
+// A player gone from a running gather keeps their seat, team and stats for a reconnect;
+// the match continues with the players still there. A player gone from the queue is
+// simply removed. True when the seat was reserved for a reconnect.
+gather_player_left :: proc(sv: ^Server, slot: game.Soldier_Id) -> (reserved: bool) {
 	g := &sv.gather
-	if !g.enabled do return
+	if !g.enabled do return false
 	player := &sv.players[slot]
 	player.dm_joined = false
 	ssf3_player_left(sv, slot)
@@ -414,11 +429,56 @@ gather_player_left :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	if !handled && player.gather_queued {
 		gather_queue_remove(sv, slot)
 	}
-	if g.active && player.gather_in_match && (g.phase == .Vote || g.phase == .Playing || g.phase == .Between) {
-		gather_abort(sv, "a player left before the gather finished")
+	if g.active && player.gather_in_match {
+		reserved = true
+		gather_say(sv, fmt.tprintf("%s disconnected; the gather continues. Use !p to pause, or reconnect to rejoin.", utils.short_string_text(&player.name)))
 	}
 	// Leaving changes the leaders' candidate lists and party/queue state for everyone.
 	g.dirty = true
+	return
+}
+
+// !cancel: a gather is cancelled only when a majority of each team (two of three) has
+// said !cancel. Refused when the series is already decided; votes survive disconnects.
+gather_cancel_command :: proc(sv: ^Server, slot: game.Soldier_Id, text: string) -> bool {
+	word, _ := next_word(text)
+	if !strings.equal_fold(word, "cancel") do return false
+	g := &sv.gather
+	if !g.enabled do return false
+	if !g.active {
+		tell(sv, slot, "No gather is being played.")
+		return true
+	}
+	if g.phase == .Honour || g.phase == .Results {
+		tell(sv, slot, "The gather has already been decided.")
+		return true
+	}
+	player := &sv.players[slot]
+	if !player.joined || !player.gather_in_match || !gather_roster_has(g, int(slot)) {
+		tell(sv, slot, "Only the six players in the gather can cancel it.")
+		return true
+	}
+	if g.cancel_votes[slot] {
+		tell(sv, slot, "You already voted to cancel this gather.")
+		return true
+	}
+	g.cancel_votes[slot] = true
+	alpha, bravo := 0, 0
+	for i in 0 ..< g.roster_count {
+		roster_slot := g.roster[i]
+		if !g.cancel_votes[roster_slot] do continue
+		switch g.series_teams[roster_slot] {
+		case .Alpha: alpha += 1
+		case .Bravo: bravo += 1
+		case .Draw, .None:
+		}
+	}
+	if alpha >= GATHER_CANCEL_VOTES && bravo >= GATHER_CANCEL_VOTES {
+		gather_abort(sv, fmt.tprintf("cancelled by team vote (Alpha %d/%d, Bravo %d/%d)", alpha, GATHER_CANCEL_VOTES, bravo, GATHER_CANCEL_VOTES))
+		return true
+	}
+	gather_say(sv, fmt.tprintf("Cancel vote: Alpha %d/%d, Bravo %d/%d.", alpha, GATHER_CANCEL_VOTES, bravo, GATHER_CANCEL_VOTES))
+	return true
 }
 
 // ---------------------------------------------------------------------------------
@@ -557,6 +617,7 @@ gather_launch_match :: proc(sv: ^Server, roster: [net.GATHER_ROSTER_MAX]game.Sol
 	g.vote_candidates = (u16(1) << uint(net.GATHER_POOL_MAX)) - 1
 	g.vote_deadline = sv.ticks + u32(GATHER_PICK_SECONDS * game.TICK_RATE)
 	g.votes = {}
+	g.cancel_votes = {}
 	g.dirty = true
 	gather_say(sv, "Gather #%d formed. Alpha opens the map vote for map 1.", g.match_id)
 	gather_say_team(sv, .Alpha, "Alpha")
@@ -975,6 +1036,10 @@ gather_dm_tick :: proc(sv: ^Server) {
 gather_reset_idle :: proc(sv: ^Server) {
 	g := &sv.gather
 	for &player, i in sv.players {
+		if player.reserved {
+			player = {} // a reserved seat is only for its gathering; the next queue starts fresh
+			continue
+		}
 		if !player.joined do continue
 		player.dm_joined = false
 		player.gather_in_match = false
@@ -1005,6 +1070,7 @@ gather_reset_idle :: proc(sv: ^Server) {
 	g.maps_played = 0
 	g.alpha_wins, g.bravo_wins, g.drawn_maps = 0, 0, 0
 	g.votes = {}
+	g.cancel_votes = {}
 	g.vote_candidates = 0
 	g.vote_team = .None
 	g.final_winner = .None
@@ -1140,7 +1206,7 @@ gather_finish_match :: proc(sv: ^Server) {
 	}
 	for i in 0 ..< g.roster_count {
 		slot := g.roster[i]
-		if sv.players[slot].joined do g.series_mmr[slot] = sv.players[slot].mmr
+		g.series_mmr[slot] = sv.players[slot].mmr
 	}
 	for &pick in g.honour_pick do pick = net.GATHER_HONOUR_NONE
 	for &pick in g.dishonour_pick do pick = net.GATHER_HONOUR_NONE

@@ -46,8 +46,8 @@
       <p>A <strong>gather</strong> is a short, organised match between six players. Two teams of three play Capture the Flag. Each map lasts at most ten minutes or ends when a team reaches ten captures. A map ends in a draw when the clock runs out with both teams on the same number of captures.</p>
       <p>The series is best of three. Alpha picks map one, Bravo picks map two. If one team wins both opening maps the series ends there. Otherwise the third map is chosen at random from the maps neither team picked and is played as a full ten-minute map. After three maps, the team with more map wins takes the series; equal map wins means the gather is a draw.</p>
       <div class="callout">
-        <h3>One gather at a time</h3>
-        <p>The gather server hosts a single match so everyone gets a consistent game. The queue reopens when the previous gather has finished.</p>
+        <h3>Two gather servers</h3>
+        <p>Each gather server hosts one match at a time; the deployment runs a primary and a backup server. When one is playing, JOIN PUBLIC GATHER uses the other server's open queue, so up to two queues/gathers can be active at once. The client falls back automatically; the Gather page's Backup address is where the second server is configured (this site's default: <strong>{{.GatherBackupAddress}}</strong>).</p>
       </div>
     </section>
 
@@ -69,8 +69,9 @@
       <p>When the sixth player joins, the server splits the queue into two teams of three. It chooses the split that makes the two teams' average MMR as close as possible, keeping any friend party together on one team, then names one team Alpha and the other Bravo. On each team, the highest-MMR player is the captain for that gather.</p>
       <ul class="check-list">
         <li>Your queue place is first come, first served. MMR only decides how the six are split. Gather MMR uses TrueSkill for the 3v3 teams; Super Soldat Mates and deathmatch have their own separate ratings.</li>
-        <li>Only one gather runs at a time; additional players wait for the next queue.</li>
-        <li>If someone disconnects before the series is decided, the gather is voided. No stats or MMR change.</li>
+        <li>Each gather server runs one gather at a time. A second server provides a second queue, so other players can queue and play while one gather is running (at most two concurrent gathers).</li>
+        <li>If someone disconnects while a gather is running, the match continues with the players still there (2v3, 1v3, and so on). Their seat and team stay reserved for that account, which can reconnect by clicking JOIN PUBLIC GATHER; no other player can join the running gather. The remaining players can pause with !p while waiting.</li>
+        <li>A running gather is cancelled only when a majority of each team types !cancel: two of the three players on Alpha and two of the three on Bravo. Canceled gathers save no stats or MMR.</li>
       </ul>
       <div class="callout">
         <h3>Mini-games while the queue fills</h3>
@@ -145,7 +146,7 @@
         <li><strong>Honour score.</strong> The <a href="/leaderboard">leaderboard</a> has a separate Honour column: honours received minus dishonours received. Your profile lists both counts. Honour never changes MMR.</li>
       </ul>
       <p>The <strong>stats screen</strong> follows for 30 seconds. It shows the series score and maps, each team's totals, and every player's totals across the series: kills, deaths, assists, K/D, damage dealt and taken, captures, flag grabs and returns, headshots, accuracy, and the honour and dishonour they received. Damage dealt and taken is <strong>effective damage</strong>: each hit counts at most the victim's health before it, so overkill is not counted. An <strong>assist</strong> goes to the most recent teammate who damaged a victim shortly before that victim was killed. The screen also selects the gather's <strong>MVP</strong> and highlights their row: the highest score from kills, assists, captures, flag grabs and returns, damage (including a damage-ratio bonus), with a penalty for deaths. Use it to see where the game was won and who did the dirty work.</p>
-      <p>Leaving after the series is decided does not void the gather. The queue reopens when the stats screen ends, and the waiting room returns to a paused deathmatch map.</p>
+      <p>Leaving after the series is decided does not cancel the gather. A running gather can be cancelled only by !cancel from two players on each team. The queue reopens when the stats screen ends, and the waiting room returns to a paused deathmatch map.</p>
     </section>
 
     <section id="social">
@@ -322,7 +323,7 @@
       </details>
       <details>
         <summary>My stats are not updating.</summary>
-        <p>Stats are written when a map or gather is completed. A voided gather, or one played as a guest on a public server, does not count toward your profile. Check that you signed in before queueing.</p>
+        <p>Stats are written when a map or gather is completed. A cancelled/aborted gather, or one played as a guest on a public server, does not count toward your profile. Check that you signed in before queueing.</p>
       </details>
       <details>
         <summary>What is coming next?</summary>

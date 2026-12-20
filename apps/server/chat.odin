@@ -44,9 +44,10 @@ chat :: proc(sv: ^Server, slot: game.Soldier_Id, e: ^net.Event) {
 	sv.chat_hold = false
 	defer if heard do chat_release(sv)
 	if kept do return
-	// !p / !up: a player's pause commands, answered here and not relayed. Any other '!'
-	// line falls through to ordinary chat (and to scripts, which heard it above).
+	// !cancel / !p / !up: gather and pause commands, answered here and not relayed. Any
+	// other '!' line falls through to ordinary chat (and to scripts, which heard it above).
 	if strings.has_prefix(text, "!") {
+		if gather_cancel_command(sv, slot, text[1:]) do return
 		if pause_command(sv, slot, text[1:]) do return
 	}
 	if strings.has_prefix(text, "/") {
@@ -107,6 +108,7 @@ next_word :: proc(text: string) -> (word, rest: string) {
 // well as the plain !p and !up forms chat.odin intercepts above.
 player_command :: proc(sv: ^Server, slot: game.Soldier_Id, text: string) {
 	if strings.has_prefix(text, "!") {
+		if gather_cancel_command(sv, slot, text[1:]) do return
 		if pause_command(sv, slot, text[1:]) do return
 	}
 	word, rest := next_word(text)

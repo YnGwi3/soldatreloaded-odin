@@ -125,8 +125,9 @@ soldier that chooses it), and the shuriken secondary is allowed in gathers too.
 
 ### Queue, parties and teams
 
-The gather server hosts **one gather at a time**. The out-of-game Gather page (account,
-server address and queue) and the in-game **Gather** tab under **Esc → Settings** — a
+Each gather server hosts **one gather at a time**, and the deployment runs two gather
+servers (a primary and a backup; the client falls back to the backup when the primary
+has a gather under way). The out-of-game Gather page (account, server addresses and queue) and the in-game **Gather** tab under **Esc → Settings** — a
 clean, dark, semi-transparent page over the game like the other Settings pages, with
 **RETURN TO GAME** — put **JOIN PUBLIC GATHER** first/top on its own, with **JOIN
 FRIEND QUEUE** and **JOIN CLAN QUEUE** below it; the main page's account and
@@ -140,9 +141,10 @@ sign-out clears the pending join). Once connected, **JOIN PUBLIC GATHER** joins 
 queue directly; a queued solo player or party leader sees **LEAVE QUEUE**, and a
 non-leader party member sees **IN QUEUE**. The first six players in the public queue
 form the next gather (solos, friend parties, or a mix of both; at most two friend
-parties can be in the public queue at once). The queue is then closed until the gather
-has finished and its 45-second honour screen and 30-second stats screen have run. All
-six ready on the honour screen ends that wait early. **JOIN CLAN QUEUE** opens the clan
+parties can be in the public queue at once). The queue on that server is then closed
+until its gather has finished and its 45-second honour screen and 30-second stats screen
+have run; the other gather server's queue stays open while it is idle. All six ready on
+the honour screen ends that wait early. **JOIN CLAN QUEUE** opens the clan
 party menu for the clan 3v3 below. The old exclusive Open, Clan and Friend queue modes
 are gone: only one waiting queue exists at a time, and parties are how players group up.
 
@@ -269,14 +271,26 @@ the map is random.
 After map 3, the team with more map wins takes the gather. Equal map wins is a draw.
 Only completed gathers count toward profiles and MMR.
 
-### Leaving and voids
+### Leaving, reconnecting and cancelling
 
-If a player disconnects while the gather is in its vote, a map, or the decider
-transition, the gather is **voided**: no stats and no MMR changes count, and the queue
-opens again. Disconnecting after the series is decided, when the honour screen opens,
-does not void it. Honour picks a player made before leaving still count. A player who
-leaves before the six are locked in is removed from their queue entry as described
-under parties; no gather is voided because none has started.
+If a player disconnects while a gather is running (map vote, a map, the decider
+transition, or the honour/results screens), the match **continues** with the players who
+are still there — 3v3 becomes 2v3, 1v3, and so on. The server holds the disconnected
+player's seat, team and recorded stats for that account; no other account can take the
+seat or join the running gather. The same account can click **JOIN PUBLIC GATHER** and
+reconnect: it is placed back on its team and continues the same series. The client
+remembers the gather server it was last on, so a reconnect goes back to that server. The
+players still connected can use `!p` to pause while they wait for the returner, and the
+normal 45-second pause limit applies.
+
+A running gather is cancelled only by **`!cancel`**: a majority of **each** team — two of
+the three players on Alpha and two of the three on Bravo — must type it. Votes are per
+player and stay counted if a voter disconnects; one vote per team only announces the
+running count. Once both teams have two votes the gather is aborted (no stats and no MMR
+change) and the queue opens again. Disconnects alone no longer void a gather. A player
+who disconnects before the six are locked in is removed from the queue as described
+under parties. Disconnecting after the series is decided does not cancel it; honour
+picks made before leaving still count.
 
 ### Honour and the stats screen
 
@@ -718,9 +732,9 @@ their own `sigma²`; a draw uses a standardized draw margin. The updated `mmr_mu
 the new MMR is recorded on the match row. The match is one transaction, so a failed
 write leaves both the ratings and the match untouched.
 
-The gather server reads the session's account at Hello. Because only one gather can run
-and the queue is closed during it, no other match can move a player's MMR between the
-queue and the result.
+The gather server reads the session's account at Hello. The queue is stored in memory on
+the gather server that owns the match; the two gather servers share the account and match
+database, and a disconnect no longer voids the series.
 
 Super Soldat Mates uses its own separate free-for-all TrueSkill rating in `ssf3_ratings`
 (initial `mu = 25`, `sigma = 25/3`, 1000 MMR), updated from all participants' kills with
@@ -776,9 +790,9 @@ with `CREATE TABLE IF NOT EXISTS` so it can also start alone. Keep the two in st
   page reads it through `/api/social/chat`; the gather server polls it and delivers new
   rows to online recipients.
 
-Only `completed` matches count in profile queries. Stale `live` rows are marked
-`aborted` when a gather server starts, and a voided gather is marked `aborted`
-immediately.
+Only `completed` matches count in profile queries. A cancelled, aborted or stopped
+gather is marked `aborted`; live rows are excluded from profiles and ladders. A new
+gather server starting does not abort another running server's live match.
 
 ## Running it
 

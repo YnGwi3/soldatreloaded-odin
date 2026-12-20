@@ -236,9 +236,13 @@ menu_update :: proc(menu: ^Menu) -> Request {
 	ui.kit_input(&menu.kit)
 	request := menu.request
 	menu.request = nil
-	// FIND GATHER's auto-queue runs once the connection request has gone out and the line
-	// has had a frame to come up; the request itself is handled after this.
-	if request == nil do account_auto_queue_tick(menu)
+	// The gather pool may move the connection to the other server (or disconnect when
+	// both are busy); its request is handled this same frame.
+	if request == nil {
+		account_auto_queue_tick(menu)
+		request = menu.request
+		menu.request = nil
+	}
 	return request
 }
 

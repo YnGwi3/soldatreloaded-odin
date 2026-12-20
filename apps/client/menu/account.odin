@@ -41,6 +41,9 @@ Account_UI :: struct {
 	checked:        bool, // the stored token has been asked about once
 	profile_loaded: bool,
 	auto_queue:     bool, // JOIN PUBLIC GATHER asked to join the public queue as soon as the line is live
+	pool:           [3]utils.Short_String(64), // the gather servers to try, last used first
+	pool_count:     int,
+	pool_at:        int,
 	subview:        Gather_Sub, // the friend/clan invite subview open on the Gather page
 	mmr:            i32,
 	mmr_games:      i32,
@@ -280,13 +283,110 @@ account_sign_out :: proc(menu: ^Menu) {
 	account_status(menu, "Signed out. You can still play public servers as a guest.", false)
 }
 
-// FIND GATHER's auto-queue: once the connection is live and the gather state is known,
-// join the public queue; wait through a gather under way; clear on CANCEL, sign-out or a
-// failed connection.
+// The gather server address normalized to host:port, in the temp allocator.
+@(private = "file")
+account_gather_key :: proc(target: string) -> (key: string, ok: bool) {
+	address, _, _ := online.target_split(target)
+	if strings.trim_space(address) == "" do return "", false
+	host, port := online.address_parse(address)
+	if port == 0 do return "", false
+	return fmt.tprintf("%s:%d", strings.to_lower(host, context.temp_allocator), port), true
+}
+
+// The two configured servers, plus the last server used if it is still one of them.
+@(private = "file")
+account_pool_build :: proc(menu: ^Menu) {
+	a := &menu.account
+	a.pool_count, a.pool_at = 0, 0
+	primary, primary_ok := account_gather_key(menu.config.network.gather)
+	backup, backup_ok := account_gather_key(menu.config.network.gather_backup)
+	last, last_ok := account_gather_key(menu.config.network.gather_last)
+	candidates := [3]string{last, primary, backup}
+	for target, i in candidates {
+		if i == 0 && (!last_ok || (last != primary && last != backup)) do continue
+		if (i == 1 && !primary_ok) || (i == 2 && !backup_ok) do continue
+		key := target
+		if key == "" do continue
+		duplicate := false
+		for j in 0 ..< a.pool_count {
+			if strings.equal_fold(utils.short_string_text(&a.pool[j]), key) do duplicate = true
+		}
+		if duplicate || a.pool_count >= len(a.pool) do continue
+		utils.short_string_set(&a.pool[a.pool_count], key)
+		a.pool_count += 1
+	}
+}
+
+@(private = "file")
+account_pool_connect :: proc(menu: ^Menu) {
+	a := &menu.account
+	if a.pool_count == 0 || a.pool_at < 0 || a.pool_at >= a.pool_count do return
+	menu.request = Connect{strings.clone(utils.short_string_text(&a.pool[a.pool_at]), account_allocator(menu))}
+}
+
+@(private = "file")
+account_gather_last_set :: proc(menu: ^Menu, address: string) {
+	key, ok := account_gather_key(address)
+	if !ok do return
+	if menu.config.network.gather_last == key do return
+	res.client_config_set_gather_last(menu.config, key)
+}
+
+// FIND GATHER's auto-queue: connect to a configured gather server, join its public queue
+// when idle, and move to the other configured server when the first has a gather under
+// way. A reconnected participant is left in that gather. Returns true while the menu
+// should hold the player out of a match until the gather state decides.
 account_auto_queue_tick :: proc(menu: ^Menu) {
 	a := &menu.account
 	if !a.auto_queue do return
-	a.auto_queue = online.gather_auto_queue_step(menu.line)
+	n := menu.line
+	if a.pool_count == 0 do account_pool_build(menu)
+	if a.pool_count == 0 {
+		a.auto_queue = false
+		account_status(menu, "Set a gather server address first.", true)
+		return
+	}
+	if !online.line_live(n) {
+		if n.state == .Off {
+			if a.pool_at + 1 < a.pool_count {
+				a.pool_at += 1
+				account_pool_connect(menu)
+			} else {
+				a.auto_queue = false
+				account_status(menu, "Could not connect to a gather server.", true)
+			}
+		}
+		return
+	}
+	if !n.gather_known do return
+	if n.gather.my_team != .None { // reconnected into the running gather
+		a.auto_queue = false
+		account_gather_last_set(menu, utils.short_string_text(&n.address))
+		return
+	}
+	if n.gather.phase != .Idle {
+		if a.pool_at + 1 < a.pool_count {
+			a.pool_at += 1
+			account_pool_connect(menu)
+		} else {
+			a.auto_queue = false
+			account_status(menu, "All gather servers are busy right now. Try JOIN PUBLIC GATHER again shortly.", true)
+			menu.request = Disconnect{}
+		}
+		return
+	}
+	account_gather_last_set(menu, utils.short_string_text(&n.address))
+	a.auto_queue = online.gather_auto_queue_step(n)
+}
+
+// Whether the menu should wait before entering a match: a pool connect is deciding which
+// gather server to use, or the server has a gather we are not part of.
+account_pool_wait :: proc(menu: ^Menu) -> bool {
+	if !menu.account.auto_queue do return false
+	n := menu.line
+	if !online.line_live(n) || !n.gather_known do return true
+	if n.gather.my_team != .None do return false
+	return n.gather.phase != .Idle
 }
 
 account_refresh :: proc(menu: ^Menu) {
@@ -380,8 +480,14 @@ account_public_button :: proc(menu: ^Menu, in_game, live, known, signed_in: bool
 account_click_public :: proc(menu: ^Menu, b: Gather_Public_Button) {
 	switch b.kind {
 	case .Connect:
+		account_pool_build(menu)
+		if menu.account.pool_count == 0 {
+			account_status(menu, "Set a gather server address first.", true)
+			return
+		}
 		menu.account.auto_queue = true
-		menu.request = Connect{strings.clone(strings.trim_space(menu.config.network.gather), account_allocator(menu))}
+		menu.account.pool_at = 0
+		account_pool_connect(menu)
 	case .Cancel:
 		menu.account.auto_queue = false
 		menu.request = Disconnect{}
@@ -828,6 +934,7 @@ page_gather :: proc(menu: ^Menu) {
 
 	ui.section(k, "GATHER SERVER")
 	ui.text_row(k, "Address", &menu.config.network.gather, 63, "soldat.c0ns.gripe:23074", config_allocator(menu))
+	ui.text_row(k, "Backup address", &menu.config.network.gather_backup, 63, "soldat.c0ns.gripe:23076", config_allocator(menu))
 	ui.text_row(k, "Account website", &menu.config.network.platform, 95, "https://soldat.c0ns.gripe", config_allocator(menu))
 	account_note(menu, "The captain picks, the team votes on the map for one minute.", ui.MUTED)
 	account_note(menu, "Three maps at most, 10 minutes and 10 captures each.", ui.MUTED)

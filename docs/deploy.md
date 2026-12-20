@@ -1,8 +1,9 @@
 # Deploying the platform at soldat.c0ns.gripe
 
-The stack is three containers: **web** (website, accounts, profiles, server-list lobby),
-**gather-server** (one 3v3 gather at a time) and **caddy** (TLS and reverse proxy). The
-website and gather server share one SQLite file in the `sr-data` Docker volume.
+The stack has **web** (website, accounts, profiles, server-list lobby), **gather-server**
+and **gather-server-2** (each one 3v3 gather at a time, two concurrent gathers in total),
+**public-server** (optional guest public server) and **caddy** (TLS and reverse proxy).
+The website and both gather servers share one SQLite file in the `sr-data` Docker volume.
 
 ## First deploy
 
@@ -45,12 +46,19 @@ clean shutdown.
 | `SITE_ADDRESS` | `soldat.c0ns.gripe` | Caddy site address; `:80` for an HTTP-only local run |
 | `PUBLIC_URL` | `https://soldat.c0ns.gripe` | links in the site and footer |
 | `GAME_ADDRESS` | `soldat.c0ns.gripe:23073` | shown on the Servers page |
-| `GATHER_ADDRESS` | `soldat.c0ns.gripe:23074` | shown on the Servers/How to play pages |
+| `GATHER_ADDRESS` | `soldat.c0ns.gripe:23074` | the first gather server; shown on the Servers/How to play pages |
+| `GATHER_BACKUP_ADDRESS` | `soldat.c0ns.gripe:23076` | the second gather server clients use when the first queue is busy |
+| `GATHER2_PORT` | `23076` | host UDP port of the second gather server |
 | `GITHUB_REPOSITORY` | `tin0ob/soldatreloaded` | release repository the Download page points at |
 | `GATHER_PORT` | `23074` | host UDP port forwarded to the gather server (the public server keeps 23073) |
 | `PUBLIC_PORT` | `23073` | host UDP port of the guest public server; on a host where 23073 is already taken, set another port (the server tells the lobby that port with `-lobby-port`) |
 | `PUBLIC_IP` | empty | optional public IPv4 the guest public server advertises to the lobby; needed when its heartbeat reaches the website from a private Docker address |
 | `WEB_PORT` | `8080` | host loopback-only port for the web service (local debugging) |
+
+The client's **Backup address** (default `soldat.c0ns.gripe:23076`) should point at the
+second gather server's public UDP address; the official client default already does.
+Self-hosted deployments should set both the primary and backup gather addresses in the
+client, or clear the backup when running only one gather server.
 
 The public web service is not published directly except on `127.0.0.1:8080`; Caddy is
 the public entry point. To run a **public server for guests**, any normal Soldat Reloaded

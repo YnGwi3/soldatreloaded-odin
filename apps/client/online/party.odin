@@ -356,6 +356,7 @@ gather_auto_queue_step :: proc(n: ^Line) -> (pending: bool) {
 	if !line_live(n) do return n.state == .Connecting || n.state == .Joining
 	if !n.gather_known do return true
 	state := &n.gather
+	if state.my_team != .None do return false // reconnected into the running gather
 	pui := gather_party_ui(state, &n.gather_party, n.gather_party_known, u8(n.slot), true)
 	if pui.queued do return false
 	if state.phase != .Idle do return true // the queue opens when the gather finishes

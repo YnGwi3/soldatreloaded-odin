@@ -184,28 +184,30 @@ func seq(n int) []int {
 }
 
 type Base struct {
-	Title            string
-	Description      string
-	Path             string
-	Account          *store.Account
-	CSRF             string
-	PublicURL        string
-	GameAddress      string
-	GatherAddress    string
-	GitHubRepository string
+	Title               string
+	Description         string
+	Path                string
+	Account             *store.Account
+	CSRF                string
+	PublicURL           string
+	GameAddress         string
+	GatherAddress       string
+	GatherBackupAddress string
+	GitHubRepository    string
 }
 
 func (s *Server) baseFor(w http.ResponseWriter, r *http.Request, title, description string) Base {
 	return Base{
-		Title:            title,
-		Description:      description,
-		Path:             r.URL.Path,
-		Account:          s.webAccount(r),
-		CSRF:             s.csrfToken(w, r),
-		PublicURL:        s.cfg.PublicURL,
-		GameAddress:      s.cfg.GameAddress,
-		GatherAddress:    s.cfg.GatherAddress,
-		GitHubRepository: s.cfg.GitHubRepository,
+		Title:               title,
+		Description:         description,
+		Path:                r.URL.Path,
+		Account:             s.webAccount(r),
+		CSRF:                s.csrfToken(w, r),
+		PublicURL:           s.cfg.PublicURL,
+		GameAddress:         s.cfg.GameAddress,
+		GatherAddress:       s.cfg.GatherAddress,
+		GatherBackupAddress: s.cfg.GatherBackupAddress,
+		GitHubRepository:    s.cfg.GitHubRepository,
 	}
 }
 

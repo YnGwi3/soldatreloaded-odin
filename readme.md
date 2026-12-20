@@ -398,8 +398,13 @@ odin build apps/server -out:build/soldatreloaded-server
 cd assets && ../build/soldatreloaded-server -gather -gather-db:../build/gather.db
 ```
 
-The client's **Gather** page defaults to `https://soldat.c0ns.gripe` and
-`soldat.c0ns.gripe:23074`; both addresses can be changed there for a local run. Accounts
+The client's **Gather** page defaults to `https://soldat.c0ns.gripe`, the gather server
+`soldat.c0ns.gripe:23074` and its backup `soldat.c0ns.gripe:23076`; all can be changed
+there for a local run. The client uses the backup when the first server has a gather
+under way, giving up to two concurrent queues/gathers. A disconnected gather player keeps
+their seat and team for that account to reconnect; no other account can join the running
+gather. A running gather is cancelled only by `!cancel` from a majority of each team
+(two of three). Accounts
 are required for gathers and optional for public servers. The launcher chooses the page
 the game opens on: Gather (the default), Online play, Offline play or the player editor.
 On the Gather page, **JOIN PUBLIC GATHER** connects and, when you are signed in,

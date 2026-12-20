@@ -451,3 +451,31 @@ sound_levels :: proc(t: ^testing.T) {
 	testing.expect(t, again.sound.levels == set.sound.levels, "and read back the same")
 	testing.expect(t, strings.contains(read(path), "spawns: 100"), "every one written")
 }
+
+// The official client knows the backup gather server; an older config with its own
+// primary server does not get silently pointed at the official backup when it is busy.
+@(test)
+gather_backup_address_default_and_migration :: proc(t: ^testing.T) {
+	dir := scratch(t, "gatherbackup")
+	defer os.remove_all(dir)
+	path := utils.temp_path(dir, "client.config.mjson")
+
+	fresh := res.client_config_load(path)
+	defer res.client_config_destroy(fresh)
+	testing.expect_value(t, fresh.network.gather, res.GATHER_URL)
+	testing.expect_value(t, fresh.network.gather_backup, res.GATHER_BACKUP_URL)
+	testing.expect_value(t, fresh.network.gather_last, "")
+
+	write(path, "network: {gather: \"gather.example:24000\"}\n")
+	custom := res.client_config_load(path)
+	defer res.client_config_destroy(custom)
+	testing.expect_value(t, custom.network.gather, "gather.example:24000")
+	testing.expect_value(t, custom.network.gather_backup, "")
+	text := read(path)
+	testing.expect(t, strings.contains(text, "gather_backup: \"\""), "the cleared backup is written back")
+
+	write(path, "network: {gather: \"gather.example:24000\", gather_backup: \"backup.example:24001\"}\n")
+	chosen := res.client_config_load(path)
+	defer res.client_config_destroy(chosen)
+	testing.expect_value(t, chosen.network.gather_backup, "backup.example:24001")
+}

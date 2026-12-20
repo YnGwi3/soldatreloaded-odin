@@ -1,6 +1,7 @@
 # Soldat Reloaded's gather stack: Caddy in front, the platform (website, accounts,
-# profiles, lobby) and one gather game server. They share one SQLite file on the
-# sr-data volume; the platform creates the schema, the server writes matches into it.
+# profiles, lobby), two gather game servers (two concurrent queues/matches) and an
+# optional public game server. The gather servers share one SQLite file on the sr-data
+# volume; the platform creates the schema, the servers write matches into it.
 #
 #   cp .env.example .env
 #   docker compose up -d --build
@@ -21,6 +22,7 @@ services:
       PUBLIC_URL: ${PUBLIC_URL:-https://soldat.c0ns.gripe}
       GAME_ADDRESS: ${GAME_ADDRESS:-soldat.c0ns.gripe:23073}
       GATHER_ADDRESS: ${GATHER_ADDRESS:-soldat.c0ns.gripe:23074}
+      GATHER_BACKUP_ADDRESS: ${GATHER_BACKUP_ADDRESS:-soldat.c0ns.gripe:23076}
       GITHUB_REPOSITORY: ${GITHUB_REPOSITORY:-tin0ob/soldatreloaded}
       TRUST_PROXY: "true"
       COOKIE_SECURE: "false"
@@ -53,6 +55,28 @@ services:
       - sr-data:/data
     ports:
       - "${GATHER_PORT:-23074}:23073/udp"
+    expose:
+      - "23073/udp"
+
+  # The second gather queue/match. It shares the platform's accounts and database with
+  # the first; clients fall back to it when the first has a gather under way.
+  gather-server-2:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+    command:
+      - "-gather"
+      - "-gather-db:/data/gather.db"
+      - "-port:23073"
+      - "-hostname:Soldat Reloaded Gather 2"
+    volumes:
+      - sr-data:/data
+    ports:
+      - "${GATHER2_PORT:-23076}:23073/udp"
     expose:
       - "23073/udp"
 

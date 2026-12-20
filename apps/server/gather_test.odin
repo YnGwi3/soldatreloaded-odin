@@ -645,10 +645,11 @@ gather_flow :: proc(t: ^testing.T) {
 	testing.expect_value(t, utils.short_string_text(&clients[0].state.queue_host), "AlphaOne")
 }
 
-// A 2-0 ends the series after two maps, and a player who leaves the next gather before
-// it finishes voids that gather without touching MMR.
+// A 2-0 ends the series after two maps. The next gather survives a player disconnect
+// (2v3), the same account reclaims its seat, an outsider cannot join it, and !cancel
+// from a majority of each team (two of three) cancels it without touching MMR.
 @(test)
-gather_two_zero_then_abort :: proc(t: ^testing.T) {
+gather_two_zero_reconnect_and_cancel :: proc(t: ^testing.T) {
 	gather_test_enter_assets()
 	testing.expect(t, net.net_init())
 	defer net.net_shutdown()
@@ -670,6 +671,8 @@ gather_two_zero_then_abort :: proc(t: ^testing.T) {
 		ids[i] = gtest_seed_account(&db, names[i], tokens[i], 1000, now)
 		testing.expectf(t, ids[i] != 0, "seed %s", names[i])
 	}
+	extra_id := gtest_seed_account(&db, "Extra", "extra", 1000, now)
+	testing.expect(t, extra_id != 0, "seed an outsider account")
 	gather_db_close(&db)
 
 	config: res.Server_Config = res.DEFAULT_SERVER_CONFIG
@@ -766,14 +769,70 @@ gather_two_zero_then_abort :: proc(t: ^testing.T) {
 	testing.expect(t, mmr_before_ok)
 	queue_and_start_vote(t, sv, live)
 	second_match := sv.gather.match_id
-	leaver := sv.gather.roster[3]
-	net.net_close(&gtest_find_client(live, leaver).link)
+	leaver_slot := sv.gather.roster[3]
+	leaver := gtest_find_client(live, leaver_slot)
+	net.net_close(&leaver.link)
 	for _ in 0 ..< 240 {
 		gtest_pump(sv, live, 1)
-		if !sv.gather.active do break
+		if sv.players[leaver_slot].reserved do break
 	}
-	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Idle)
-	testing.expect(t, !sv.gather.active)
+	testing.expect(t, sv.gather.active && sv.gather.phase == net.Gather_Phase.Playing, "the gather keeps playing 2v3")
+	testing.expect(t, sv.players[leaver_slot].reserved && !sv.players[leaver_slot].joined, "the leaver's seat is reserved")
+	status, status_text, status_ok := gtest_scalar(&sv.gather.db, "SELECT status FROM matches WHERE id = ?", {second_match})
+	testing.expect(t, status_ok)
+	testing.expect_value(t, status_text, "live")
+	_ = status
+
+	// The same account reconnects and reclaims its seat and team.
+	back := new(GTest_Client)
+	defer free(back)
+	testing.expect(t, gtest_open(back, leaver.name, leaver.token, GATHER_TEST_PORT_2))
+	defer if back.link.host != nil do net.net_close(&back.link)
+	for i in 0 ..< len(live) {
+		if live[i] == leaver {
+			live[i] = back
+			break
+		}
+	}
+	for _ in 0 ..< 240 {
+		gtest_pump(sv, live, 1)
+		if back.welcomed && back.has_state do break
+	}
+	testing.expect(t, back.welcomed && back.has_state, "the returning account connects")
+	testing.expect_value(t, back.slot, leaver_slot)
+	testing.expect(t, sv.players[leaver_slot].joined && !sv.players[leaver_slot].reserved, "the seat is reclaimed")
+	testing.expect_value(t, back.state.my_team, net.Gather_Side.Bravo)
+	testing.expect(t, sv.gather.active && sv.gather.match_id == second_match, "the same gather continues")
+
+	// An outsider may connect but cannot join the running gather's queue.
+	extra := new(GTest_Client)
+	defer free(extra)
+	testing.expect(t, gtest_open(extra, "Extra", "extra", GATHER_TEST_PORT_2))
+	defer if extra.link.host != nil do net.net_close(&extra.link)
+	all := make([]^GTest_Client, 7, context.temp_allocator)
+	copy(all, live)
+	all[6] = extra
+	for _ in 0 ..< 240 {
+		gtest_pump(sv, all, 1)
+		if extra.welcomed && extra.has_state do break
+	}
+	testing.expect(t, extra.welcomed && extra.has_state, "the outsider connects")
+	gtest_action(extra, .Join_Queue, 0)
+	gtest_pump(sv, all, 8)
+	testing.expect(t, !sv.players[extra.slot].gather_queued && !sv.players[extra.slot].gather_in_match, "the outsider cannot join the active gather")
+	testing.expect_value(t, sv.gather.queue_count, 0)
+
+	// One vote per team is not enough; two per team cancels the gather.
+	alpha := sv.gather.roster[0:3]
+	bravo := sv.gather.roster[3:6]
+	gtest_say(gtest_find_client(all, alpha[0]), "!cancel")
+	gtest_say(gtest_find_client(all, bravo[0]), "!cancel")
+	gtest_pump(sv, all, 8)
+	testing.expect(t, sv.gather.active, "one vote per team does not cancel")
+	gtest_say(gtest_find_client(all, alpha[1]), "!cancel")
+	gtest_say(gtest_find_client(all, bravo[1]), "!cancel")
+	gtest_pump(sv, all, 8)
+	testing.expect(t, !sv.gather.active && sv.gather.phase == net.Gather_Phase.Idle, "two votes per team cancel")
 	aborted, aborted_text, aborted_ok := gtest_scalar(&sv.gather.db, "SELECT status FROM matches WHERE id = ?", {second_match})
 	testing.expect(t, aborted_ok)
 	testing.expect_value(t, aborted_text, "aborted")
