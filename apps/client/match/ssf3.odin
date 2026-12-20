@@ -43,6 +43,8 @@ SSF3_PERCENT_STYLE :: ui.Style{.Bold, 26, 0.02}
 SSF3_MULTI_STYLE :: ui.Style{.Bold, 30, 0.06}
 SSF3_NAME_STYLE :: ui.Style{.Bold, 12.5, 0.03}
 SSF3_WEAPON_STYLE :: ui.Style{.Bold, 9.5, 0.02}
+SSF3_POINT_STYLE :: ui.Style{.Bold, 10.5, 0.03}
+SSF3_TIMER_STYLE :: ui.Style{.Bold, 22, 0.04}
 SSF3_BUTTON_STYLE :: ui.Style{.Bold, 10.5, 0.02}
 
 SSF3_SHADOW :: rl.Color{0, 0, 0, 190}
@@ -468,15 +470,14 @@ ssf3_draw :: proc(match: ^Match, u: ^ui.Ui, config: ^res.Client_Config, data: ^h
 	l := ssf3_overlay_layout(match, view_w)
 	offline := ssf3_offline_active(match)
 
-	// Names and life percentages along the bottom of the map, one column per active
-	// fighter (up to six). A Predator opponent has no body or column while hidden.
+	// Names, points, weapons and life percentages along the bottom of the map, one
+	// column per active fighter (up to six). Predator hides an opponent's body, not the
+	// profile column.
 	active: [net.SSF3_MAX_FIGHTERS]int
 	active_count := 0
 	for i in 0 ..< net.SSF3_MAX_FIGHTERS {
 		f := &frame.fighters[i]
 		if !f.active do continue
-		local := (offline && i == 0) || (!offline && f.slot != net.SSF3_NO_SLOT && f.slot == u8(match.me))
-		if (f.kits & net.SSF3_KIT_PREDATOR) != 0 && !local do continue
 		if ssf3_side_name(state, f) == "" do continue
 		active[active_count] = i
 		active_count += 1
@@ -499,10 +500,19 @@ ssf3_draw :: proc(match: ^Match, u: ^ui.Ui, config: ^res.Client_Config, data: ^h
 				weapon_text = fmt.tprintf("%s  %d", weapon_name, f.ammo)
 			}
 			name_y := f32(ui.VIEW_HEIGHT - 50)
+			points_text := fmt.tprintf("%d PTS", f.points)
+			ssf3_text_center_shadow(u, SSF3_POINT_STYLE, points_text, {cx, name_y - 28}, SSF3_TEXT)
 			ssf3_text_center_shadow(u, SSF3_WEAPON_STYLE, ssf3_fit(u, SSF3_WEAPON_STYLE, weapon_text, max_w), {cx, name_y - 14}, SSF3_TEXT)
 			ssf3_text_center_shadow(u, SSF3_NAME_STYLE, name, {cx, name_y}, SSF3_TEXT)
 			ssf3_text_center_shadow(u, SSF3_PERCENT_STYLE, label, {cx, name_y + 16}, col)
 		}
+	}
+
+	// The round timer along the top, counting down from 1:30 (or the ready-up seconds).
+	if frame.phase == .Countdown || frame.phase == .Fighting || frame.phase == .Round_End {
+		secs := (int(frame.timer_ticks) + sim.TICK_RATE - 1) / sim.TICK_RATE
+		label := fmt.tprintf("%d:%02d", secs / 60, secs % 60)
+		ssf3_text_center_shadow(u, SSF3_TIMER_STYLE, label, {view_w / 2, 10}, SSF3_TEXT)
 	}
 
 	// The local player's kill messages: "You killed X", "Killed by X", and the

@@ -9,8 +9,9 @@ import res "../../core/resources"
 import "../../core/utils"
 import match "../../apps/client/match"
 
-// Offline Soldat Fight Game training runs on one of the four real fight maps picked at
-// random, with core movement and no spawned things, powers or projectiles.
+// Offline Soldat Fight Game training runs on one of the six real fight maps picked at
+// random, with core movement, the starting floor weapons and falling parachuted fighters,
+// and no powers or projectiles.
 @(test)
 ssf3_offline_random_fight_map_movement :: proc(t: ^testing.T) {
 	g := new(sim.Game)
@@ -35,23 +36,26 @@ ssf3_offline_random_fight_map_movement :: proc(t: ^testing.T) {
 	testing.expectf(t, strings.contains(o.arena.polymap.name, info.title) || strings.contains(strings.to_lower(o.arena.polymap.name, context.temp_allocator), strings.to_lower(info.title, context.temp_allocator)),
 		"the loaded map is %s, got %q", info.title, o.arena.polymap.name)
 	testing.expect(t, len(o.arena.polymap.polygons) > 30, "the real map's polygons are loaded")
-	things := 0
-	for &thing in o.arena.world.things do if thing.kind != .None do things += 1
-	testing.expect_value(t, things, 0)
+	weapons := 0
+	for &thing in o.arena.world.things do if thing.kind == .Weapon do weapons += 1
+	testing.expectf(t, weapons > 0, "some weapons are already on the floor, got %d", weapons)
 	testing.expect(t, o.arena.polymap.jet_fuel > 0, "the real map's jet fuel is kept")
 	testing.expect_value(t, o.arena.world.rules.downroll, true)
 	testing.expect_value(t, o.arena.world.motion_scale, f32(1))
 	testing.expect_value(t, o.arena.world.jump_scale, f32(1))
 	testing.expect_value(t, o.arena.world.side_jump_scale, f32(1))
 
-	// Both gosteks start on the picked map's stage starts, and the frame carries map coordinates.
+	// The gostek starts high over its stage start under a parachute, and the frame carries
+	// map coordinates.
 	frame := match.ssf3_offline_frame_of(o)
 	testing.expect(t, o.frame.fighters[0].slot == 0 && !o.frame.fighters[1].active, "the player starts alone with zero bots")
 	testing.expect(t, frame.fighters[0].x != 500, "not the old flat 0..2000 stage")
 	testing.expectf(t, abs(frame.fighters[0].x - info.starts[0].x) < 80.0, "the player starts at %s's stage start", info.title)
+	testing.expect(t, frame.fighters[0].parachute, "the starting frame hangs from a parachute")
+	testing.expect(t, frame.fighters[0].y < info.starts[0].y - 150.0, "the player starts high in the sky")
 
 	// Core movement on the map.
-	for _ in 0 ..< 120 {
+	for _ in 0 ..< 900 {
 		match.ssf3_offline_step(o)
 		if o.fighters[0].grounded do break
 	}

@@ -10,7 +10,7 @@ import "../utils"
 // sent over and over, unreliably, a lost one replaced by the next; news goes once, in
 // order. The two streams' messages are stream.odin's.
 
-VERSION :: 45 // of the wire: a client of another can't join
+VERSION :: 46 // of the wire: a client of another can't join
 DEFAULT_PORT :: 23073
 
 NAME_LEN :: 32
@@ -901,6 +901,7 @@ SSF3_Fighter_Frame :: struct {
 	active:      bool,
 	slot:        u8,
 	lives:       u8, // stocks left (0 when eliminated)
+	points:      i32, // this round's score
 	shield:      bool, // the damage-blocking shield is up (0.5s, or 5s on respawn)
 	parachute:   bool, // falling from the respawn sky under a parachute
 	character:   SSF3_Fighter,
@@ -938,12 +939,13 @@ SSF3_Projectile_Frame :: struct {
 	kind:   u8, // character / special flavour, for the client's colour and shape
 }
 
-// A secondary weapon lying on the ground in the Fight Game.
+// A weapon lying on the ground in the Fight Game.
 SSF3_Drop_Frame :: struct {
 	active: bool,
 	weapon: res.Weapon,
 	x, y:   f32,
 	flip:   bool,
+	angle:  f32, // the long axis's angle, for the tumbling gun's drawn orientation
 }
 
 // A Berserk or Predator kit falling or lying on the stage (Vest is reserved).
@@ -982,6 +984,7 @@ SSF3_Sfx_Kind :: enum u8 {
 	Multi_Kill,
 	Deflect,
 	Kill,
+	Blood, // a hit's blood burst; no sound of its own
 }
 
 SSF3_Sfx :: struct {
@@ -1014,6 +1017,7 @@ msg_ssf3_frame :: proc(b: ^Buffer, m: ^Msg_SSF3_Frame) {
 		net_bool(b, &f.active)
 		net_u8(b, &f.slot)
 		net_u8(b, &f.lives)
+		net_signed(b, &f.points, 32)
 		net_bool(b, &f.shield)
 		net_bool(b, &f.parachute)
 		net_enum(b, &f.character)
@@ -1059,6 +1063,7 @@ msg_ssf3_frame :: proc(b: ^Buffer, m: ^Msg_SSF3_Frame) {
 		net_f32(b, &d.x)
 		net_f32(b, &d.y)
 		net_bool(b, &d.flip)
+		net_f32(b, &d.angle)
 	}
 	for &k in m.kits {
 		net_bool(b, &k.active)

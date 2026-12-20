@@ -359,6 +359,7 @@ ssf3_view_update :: proc(match: ^Match, state: ^net.Msg_SSF3_State, frame: ^net.
 		if !ok do continue
 		thing := &v.game.world.things[id]
 		thing.flip = d.flip
+		sim.thing_tumble(thing, {d.x, d.y}, d.angle, 0, 0, 0)
 		thing.timeout = 100000
 		thing.resting = true
 	}
@@ -407,8 +408,6 @@ ssf3_view_update :: proc(match: ^Match, state: ^net.Msg_SSF3_State, frame: ^net.
 	for side in 0 ..< net.SSF3_MAX_FIGHTERS {
 		ff := &frame.fighters[side]
 		if !ff.active || ff.health <= 0 do continue
-		local := (offline && side == 0) || (!offline && ff.slot != net.SSF3_NO_SLOT && ff.slot == u8(match.me))
-		if (ff.kits & net.SSF3_KIT_PREDATOR) != 0 && !local do continue
 		min_x, max_x = min(min_x, ff.x), max(max_x, ff.x)
 		min_y, max_y = min(min_y, ff.y), max(max_y, ff.y)
 		active_count += 1
@@ -462,6 +461,17 @@ ssf3_view_update :: proc(match: ^Match, state: ^net.Msg_SSF3_State, frame: ^net.
 			for i in 0 ..< count {
 				e := &frame.sfx[i]
 				if e.kind == .Explosion do draw.sparks_explosion(&v.sparks, {e.x, e.y}, e.weapon)
+				if e.kind == .Blood {
+					vel := utils.Vec2{}
+					if int(e.victim) < net.SSF3_MAX_FIGHTERS && int(e.owner) < net.SSF3_MAX_FIGHTERS &&
+					   e.owner != net.SSF3_NO_SLOT && e.owner != e.victim {
+						attacker := &frame.fighters[int(e.owner)]
+						victim := &frame.fighters[int(e.victim)]
+						diff := utils.Vec2{victim.x - attacker.x, victim.y - attacker.y}
+						if utils.length(diff) > 0.001 do vel = utils.normalize(diff) * 2.0
+					}
+					draw.sparks_hit_blood(&v.sparks, {e.x, e.y}, vel)
+				}
 			}
 			local_side := -1
 			if offline {
@@ -495,7 +505,7 @@ ssf3_view_update :: proc(match: ^Match, state: ^net.Msg_SSF3_State, frame: ^net.
 							v.msg_other = net.SSF3_NO_SLOT
 							v.msg_until = rl.GetTime() + 1.8
 						}
-					case .None, .Fire, .Hit, .Shield, .Death, .Explosion, .Wall, .Pickup, .Spawn, .Lightsaber_Hit, .Deflect:
+					case .None, .Fire, .Hit, .Shield, .Death, .Explosion, .Wall, .Pickup, .Spawn, .Lightsaber_Hit, .Deflect, .Blood:
 					}
 				}
 			}

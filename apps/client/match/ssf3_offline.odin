@@ -2,6 +2,7 @@ package match
 
 import "core:container/small_array"
 import "core:log"
+import "core:math"
 import "core:time"
 
 import sim "../../../core/game"
@@ -11,7 +12,8 @@ import "../../../core/utils"
 
 // Offline Super Soldat Mates practice: a local arena on one of the six real fight maps,
 // picked at random. It runs the same core world as the online arena: normal movement,
-// 25% jet fuel, secondary weapons falling every ten seconds, the Berserk/Predator
+// 25% jet fuel, starting parachutes and floor weapons, weapons falling every ten seconds,
+// the Berserk/Predator
 // kits every thirty seconds, and one to three simple AI bots that fight the player and
 // each other.
 
@@ -49,6 +51,8 @@ Ssf3_Off_Fighter :: struct {
 	berserk_ticks: int,
 	predator_ticks: int,
 	lives:         u8,
+	kills:         i32,
+	points:        i32,
 	damage_taken:  i32,
 	shield_ticks:  int,
 	shield_cd:     int,
@@ -111,6 +115,7 @@ Ssf3_Offline :: struct {
 	sim_accum:         int, // fractional 1.33x simulation steps (4 per 3 ticks)
 	kill_streak:       [SSF3_OFF_FIGHTERS]u8,
 	kill_streak_tick:  [SSF3_OFF_FIGHTERS]u32,
+	damage_by:         [SSF3_OFF_FIGHTERS][SSF3_OFF_FIGHTERS]i32, // [victim][attacker] this life
 }
 
 @(private = "file")
@@ -295,6 +300,92 @@ ssf3_off_respawn_fighter :: proc(o: ^Ssf3_Offline, i: int) {
 }
 
 @(private = "file")
+ssf3_off_initial_fighter :: proc(o: ^Ssf3_Offline, i: int) {
+	arena := &o.arena
+	min_x, max_x := arena.spawns[0].x, arena.spawns[0].x
+	for pos in arena.spawns {
+		min_x, max_x = min(min_x, pos.x), max(max_x, pos.x)
+	}
+	base_y := arena.ground_y
+	if base_y == 0 do base_y = arena.spawns[i].y
+	x := clamp(arena.spawns[i].x + (sim.rng_float(&arena.world.rng) * 2 - 1) * 55, min_x + 20, max_x - 20)
+	pos := sim.fight_respawn_clear(&arena.polymap, {x, base_y - sim.FIGHT_RESPAWN_ABOVE}, min_x, max_x)
+	id := sim.Soldier_Id(i)
+	sim.soldier_spawn(&arena.world, arena.resources, id, sim.Respawn{
+		target    = id,
+		life      = 1,
+		team      = sim.fight_team(i),
+		primary   = .Punch,
+		secondary = .Punch,
+		gear      = .Jets,
+		pos       = pos,
+	})
+	sol := &arena.world.soldiers[id]
+	sol.remote = false
+	sol.vitals.health = SSF3_OFF_START_HEALTH
+	sol.vitals.cease_fire = -1
+	sol.antics.idle_time = 1000 * 1000
+	sol.body.pos = pos
+	sol.body.old_pos = pos
+	sol.body.velocity = {}
+	sol.body.forces = {}
+	sol.body.next_push = {}
+	facing: i8 = -1 if pos.x > arena.spawns[i].x else 1
+	sol.body.direction = facing
+	sol.body.old_direction = facing
+	sol.controls.aim = {pos.x + f32(facing) * 100, pos.y - 8}
+	sim.parachute_attach(&arena.world, arena.resources, id)
+}
+
+@(private = "file")
+ssf3_off_initial_weapons :: proc(o: ^Ssf3_Offline) {
+	arena := &o.arena
+	min_x, max_x, top_y := f32(1e9), f32(-1e9), f32(1e9)
+	for pos in arena.spawns {
+		min_x, max_x = min(min_x, pos.x), max(max_x, pos.x)
+		top_y = min(top_y, pos.y)
+	}
+	base_y := arena.ground_y if arena.ground_y != 0 else top_y
+	placed := 0
+	for _ in 0 ..< sim.FIGHT_INITIAL_WEAPONS * 6 {
+		if placed >= sim.FIGHT_INITIAL_WEAPONS do break
+		weapons := sim.FIGHT_SECONDARY_WEAPONS
+		weapon := weapons[sim.rng_below(&arena.world.rng, len(weapons))]
+		x := min_x + (max_x - min_x) * sim.rng_float(&arena.world.rng)
+		start := utils.Vec2{clamp(x, min_x + 20, max_x - 20), base_y - 220}
+		id, made := sim.thing_create(&arena.world, arena.resources, .Weapon, start, weapon)
+		if !made do continue
+		thing := &arena.world.things[id]
+		thing.ammo = sim.fight_secondary_ammo(weapon, arena.resources)
+		angle := (sim.rng_float(&arena.world.rng) * 2 - 1) * math.PI
+		spin := (sim.rng_float(&arena.world.rng) * 2 - 1) * 0.17
+		drift := (sim.rng_float(&arena.world.rng) * 2 - 1) * 1.4
+		sim.thing_tumble(thing, start, angle, spin, drift, 0)
+		for _ in 0 ..< 240 {
+			sim.thing_update(&arena.world, arena.resources, id, &arena.authority, &arena.output)
+			if arena.world.things[id].kind == .None do break
+			if arena.world.things[id].resting do break
+		}
+		if arena.world.things[id].kind == .None do continue
+		thing = &arena.world.things[id]
+		thing.timeout = sim.FIGHT_WEAPON_LIFETIME_TICKS
+		thing.interest = sim.FIGHT_WEAPON_PICKUP_RESIST_TICKS
+		placed += 1
+	}
+	arena.output = {}
+}
+
+@(private = "file")
+ssf3_off_arena_open_drop :: proc(o: ^Ssf3_Offline) {
+	ssf3_off_initial_weapons(o)
+	for i in 0 ..< SSF3_OFF_FIGHTERS {
+		if !o.fighters[i].active do continue
+		ssf3_off_initial_fighter(o, i)
+		ssf3_off_arena_mirror(o, i)
+	}
+}
+
+@(private = "file")
 ssf3_off_arena_reset :: proc(o: ^Ssf3_Offline) {
 	if !ssf3_off_arena_ensure(o) do return
 	arena := &o.arena
@@ -415,8 +506,11 @@ ssf3_off_reset_round_state :: proc(o: ^Ssf3_Offline) {
 		f.slot = u8(i)
 		ssf3_off_fighter_values(o, i)
 		f.lives = sim.FIGHT_LIVES
+		f.kills = 0
+		f.points = 0
 		f.damage_taken = 0
 	}
+	o.damage_by = {}
 	o.kit_drops = {}
 	o.kit_cycle = 0
 	o.weapon_drop_timer = sim.FIGHT_WEAPON_DROP_TICKS
@@ -439,8 +533,16 @@ ssf3_off_spawn_weapon_drop :: proc(o: ^Ssf3_Offline) {
 	x := min_x + (max_x - min_x) * sim.rng_float(&arena.world.rng)
 	weapons := sim.FIGHT_SECONDARY_WEAPONS
 	weapon := weapons[sim.rng_below(&arena.world.rng, len(weapons))]
-	id, made := sim.thing_create(&arena.world, arena.resources, .Weapon, {x, top_y - 520}, weapon)
-	if made do arena.world.things[id].ammo = sim.fight_secondary_ammo(weapon, arena.resources)
+	center := utils.Vec2{x, top_y - 520}
+	id, made := sim.thing_create(&arena.world, arena.resources, .Weapon, center, weapon)
+	if made {
+		thing := &arena.world.things[id]
+		thing.ammo = sim.fight_secondary_ammo(weapon, arena.resources)
+		angle := (sim.rng_float(&arena.world.rng) * 2 - 1) * math.PI
+		spin := (sim.rng_float(&arena.world.rng) * 2 - 1) * 0.17
+		drift := (sim.rng_float(&arena.world.rng) * 2 - 1) * 1.4
+		sim.thing_tumble(thing, center, angle, spin, drift, 0)
+	}
 }
 
 @(private = "file")
@@ -553,14 +655,43 @@ ssf3_off_collect_sfx :: proc(o: ^Ssf3_Offline) {
 	for ruling in small_array.slice(&o.arena.output.rulings) {
 		#partial switch r in ruling {
 		case sim.Damage:
+			attacker_i, target_i := int(r.attacker), int(r.target)
+			if target_i >= 0 && target_i < SSF3_OFF_FIGHTERS && r.amount > 0 && r.health_before > 0 {
+				owner := u8(net.SSF3_NO_SLOT)
+				if attacker_i >= 0 && attacker_i < SSF3_OFF_FIGHTERS do owner = u8(attacker_i)
+				ssf3_off_sfx_add(o, .Blood, r.weapon, r.pos, owner, u8(target_i))
+			}
+			if attacker_i >= 0 && attacker_i < SSF3_OFF_FIGHTERS && target_i >= 0 &&
+			   target_i < SSF3_OFF_FIGHTERS && attacker_i != target_i {
+				counted := min(r.amount, r.health_before) if r.amount > 0 && r.health_before > 0 else 0
+				if counted > 0 do o.damage_by[target_i][attacker_i] += i32(counted + 0.5)
+			}
 			if r.weapon == .Lightsaber && r.attacker != r.target &&
 			   int(r.attacker) < SSF3_OFF_FIGHTERS && int(r.target) < SSF3_OFF_FIGHTERS {
 				sabered[int(r.target)] = true
 				ssf3_off_sfx_add(o, .Lightsaber_Hit, .Lightsaber, r.pos, u8(r.attacker))
 			}
 		case sim.Kill:
-			if r.killer == r.target || int(r.killer) >= SSF3_OFF_FIGHTERS do continue
-			k := int(r.killer)
+			target_i, killer_i := int(r.target), int(r.killer)
+			if r.killer == r.target {
+				if target_i >= 0 && target_i < SSF3_OFF_FIGHTERS {
+					o.fighters[target_i].points -= 1
+					best, best_damage := -1, i32(0)
+					for a in 0 ..< SSF3_OFF_FIGHTERS {
+						if a == target_i do continue
+						damage := o.damage_by[target_i][a]
+						if damage > best_damage do best_damage, best = damage, a
+					}
+					if best >= 0 do o.fighters[best].points += 1
+					o.damage_by[target_i] = {}
+				}
+				continue
+			}
+			if target_i >= 0 && target_i < SSF3_OFF_FIGHTERS do o.damage_by[target_i] = {}
+			if killer_i < 0 || killer_i >= SSF3_OFF_FIGHTERS do continue
+			o.fighters[killer_i].kills += 1
+			o.fighters[killer_i].points += 2
+			k := killer_i
 			if o.kill_streak[k] > 0 && now - o.kill_streak_tick[k] <= u32(sim.FIGHT_MULTI_WINDOW_TICKS) {
 				o.kill_streak[k] += 1
 			} else {
@@ -784,6 +915,7 @@ ssf3_offline_frame_of :: proc(o: ^Ssf3_Offline) -> net.Msg_SSF3_Frame {
 		e.active = f.active
 		e.slot = f.slot
 		e.lives = f.lives
+		e.points = f.points
 		e.shield = f.shield_ticks > 0
 		e.parachute = f.parachute
 		e.character = o.champion.fighter if i == 0 else .Ryu
@@ -812,7 +944,7 @@ ssf3_offline_frame_of :: proc(o: ^Ssf3_Offline) -> net.Msg_SSF3_Frame {
 	for &thing in o.arena.world.things {
 		if thing.kind != .Weapon || drop_i >= net.SSF3_DROPS_MAX do continue
 		mid := (thing.points[0] + thing.points[1]) * 0.5
-		m.drops[drop_i] = {active = true, weapon = thing.weapon, x = mid.x, y = mid.y, flip = thing.flip}
+		m.drops[drop_i] = {active = true, weapon = thing.weapon, x = mid.x, y = mid.y, flip = thing.flip, angle = sim.thing_angle(&thing)}
 		drop_i += 1
 	}
 	for &drop, i in o.kit_drops {
@@ -857,6 +989,7 @@ ssf3_offline_start :: proc(o: ^Ssf3_Offline, resources: ^sim.Resources, player_n
 	o.selected = chosen
 	ssf3_off_reset_round_state(o)
 	ssf3_off_arena_reset(o)
+	ssf3_off_arena_open_drop(o)
 	for i in 0 ..< SSF3_OFF_FIGHTERS do ssf3_off_arena_mirror(o, i)
 	o.state = ssf3_offline_state_of(o)
 	o.frame = ssf3_offline_frame_of(o)
@@ -938,10 +1071,16 @@ ssf3_off_bot_input :: proc(o: ^Ssf3_Offline, i: int) -> net.Msg_SSF3_Input {
 		} else if distance2 < 500 * 500 {
 			input.buttons |= net.SSF3_INPUT_LIGHT
 		}
+	case .M79, .Barrett:
+		if f.ammo <= 0 {
+			if tick % 36 == 0 && (f.prev_input.extra & net.SSF3_INPUT_RELOAD) == 0 do input.extra |= net.SSF3_INPUT_RELOAD
+		} else if distance2 < 500 * 500 {
+			input.buttons |= net.SSF3_INPUT_LIGHT
+		}
 	case .Punch, .Knife:
 		if distance2 < 160 * 160 do input.buttons |= net.SSF3_INPUT_LIGHT
 	case .Thrown_Knife:
-	case .USSOCOM, .Spas12, .M79, .Chainsaw, .Shuriken:
+	case .USSOCOM, .Desert_Eagles, .AK74, .Ruger77, .Spas12, .Chainsaw, .Shuriken:
 		if distance2 < 500 * 500 do input.buttons |= net.SSF3_INPUT_LIGHT
 	}
 	if distance2 < 130 * 130 && f.shield_cd <= 0 && (f.prev_input.buttons & net.SSF3_INPUT_BLOCK) == 0 {

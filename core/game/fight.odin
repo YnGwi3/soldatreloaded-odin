@@ -17,6 +17,7 @@ FIGHT_SIM_SPEED_DEN :: 3 // every three 60Hz server ticks: 1.33x-speed fights
 FIGHT_JET_SCALE :: f32(0.25) // Super Soldat Mates jets carry 25% of the map's real fuel (was 20%)
 FIGHT_WEAPON_DROP_TICKS :: 10 * TICK_RATE
 FIGHT_KIT_DROP_TICKS :: 30 * TICK_RATE
+FIGHT_INITIAL_WEAPONS :: 4 // guns already lying on the floor when a fight starts
 FIGHT_LIVES :: 3
 FIGHT_ROUND_SECONDS :: 90
 FIGHT_SHIELD_TICKS :: 30 // 0.5s of blocking damage
@@ -26,7 +27,11 @@ FIGHT_RESPAWN_SHIELD_TICKS :: 300 // 5s spawn shield after a stock loss
 FIGHT_RESPAWN_ABOVE :: f32(300) // respawn this far above the living fighters
 FIGHT_GOSTEK_SCALE :: f32(2) // the Fight Game draws (and hit-tests) gosteks twice up
 FIGHT_DAMAGE_SCALE :: f32(0.2) // all Super Soldat Mates damage is one fifth of its weapon/base value
-FIGHT_USSOCOM_DAMAGE_SCALE :: f32(0.2) // USSOCOM is one fifth of normal, before FIGHT_DAMAGE_SCALE
+FIGHT_USSOCOM_DAMAGE_SCALE :: f32(0.2) // USSOCOM and AK-74 are one fifth of normal, before FIGHT_DAMAGE_SCALE
+FIGHT_RUGER_DAMAGE :: f32(25.0) // Ruger torso hit: 25% of a full life, before the 1.5/0.5 part modifiers
+FIGHT_BARRETT_DAMAGE :: f32(50.0) // Barrett torso hit: 50% of a full life, before the part modifiers
+FIGHT_DESERT_EAGLES_DAMAGE :: f32(7.0) // each Desert Eagles bullet: 7% of a full life, before the part modifiers
+FIGHT_WEAPON_GRAVITY_SCALE :: f32(1.2) // loose Fight Game weapons fall a little heavier
 FIGHT_DAMAGE_CAP :: f32(50.0) // M79 and LAW blasts hit for (and are capped at) 50% of a life
 FIGHT_WEAPON_PICKUP_RADIUS :: f32(18)
 FIGHT_KIT_PICKUP_RADIUS :: f32(26)
@@ -135,17 +140,25 @@ fight_team :: proc(index: int) -> resources.Team {
 	return .None
 }
 
-// The secondary weapons that fall from the sky, in the order they are rolled.
-FIGHT_SECONDARY_WEAPONS :: [8]resources.Weapon{.USSOCOM, .LAW, .M79, .Spas12, .Chainsaw, .Knife, .Shuriken, .Lightsaber}
+// The weapons that fall from the sky, in the order they are rolled.
+FIGHT_SECONDARY_WEAPONS :: [12]resources.Weapon{
+	.USSOCOM, .Desert_Eagles, .AK74, .Ruger77, .Barrett, .LAW,
+	.M79, .Spas12, .Chainsaw, .Knife, .Shuriken, .Lightsaber,
+}
 
-// The ammo a landed secondary starts with in the Fight Game. USSOCOM has six bullets,
-// the LAW comes uncharged (no rocket), the M79 has one grenade, the Spas-12 three
-// shells, the chainsaw has fifty charges; knife and shuriken keep their normal Soldat
-// amounts. M79 and LAW come uncharged and can be loaded with the normal reload key; M79
-// and Spas-12 are single-use: their last round removes the gun from hand.
+// The ammo a landed gun starts with in the Fight Game. USSOCOM has twelve bullets,
+// Desert Eagles three trigger pulls (each a pair of 7% bullets), the AK-74 ten, the
+// Ruger two, the LAW uncharged (no rocket), the M79 uncharged (one grenade loaded by R),
+// the Barrett uncharged (one round loaded by R), the Spas-12 three shells, the chainsaw
+// fifty charges; knife and
+// shuriken keep their normal Soldat amounts. The last round removes the gun from hand.
 fight_secondary_ammo :: proc(weapon: resources.Weapon, resources: ^Resources) -> i32 {
 	#partial switch weapon {
-	case .USSOCOM:  return 6
+	case .USSOCOM:       return 12
+	case .Desert_Eagles: return 3
+	case .AK74:          return 10
+	case .Ruger77:       return 2
+	case .Barrett:       return 0
 	case .LAW:      return 0
 	case .M79:      return 0
 	case .Spas12:   return 3
@@ -154,13 +167,16 @@ fight_secondary_ammo :: proc(weapon: resources.Weapon, resources: ^Resources) ->
 	return resources.weapons[weapon].stats.ammo
 }
 
-// USSOCOM, Spas-12 and Chainsaw do not reload or recharge in the Fight Game: their
-// pickup's ammo is all they ever have. LAW and M79 come uncharged (0 rounds) but can be
-// loaded with the normal reload key; LAW then fires when crouched or prone, while M79
-// fires standing and its single round removes the gun. Knife and shuriken behave
-// normally too.
+// The guns with fixed pickups do not reload or recharge in the Fight Game: their pickup's
+// ammo is all they ever have. LAW and M79 come uncharged (0 rounds) but can be loaded with
+// the normal reload key; LAW then fires when crouched or prone, while M79 fires standing
+// and its single round removes the gun. Knife and shuriken behave normally too.
 fight_secondary_no_recharge :: proc(weapon: resources.Weapon) -> bool {
-	return weapon == .USSOCOM || weapon == .Spas12 || weapon == .Chainsaw
+	#partial switch weapon {
+	case .USSOCOM, .Desert_Eagles, .AK74, .Ruger77, .Spas12, .Chainsaw:
+		return true
+	}
+	return false
 }
 
 // The kits that fall 30 seconds after a round starts, and every 30 seconds after.

@@ -50,7 +50,7 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   the waiting-room mini-games that run while the public gather queue fills: **Super Soldat
   Mates** (SSF3 in code, wire and `/ssf3`), an up-to-six-player free-for-all on six real
   Soldat maps with real Soldat movement at 1.33× simulation speed, a 25% jet tank, 2×
-  gosteks, secondary weapon drops and bonus kits, mouse aim, offline practice against
+  gosteks, weapon drops and bonus kits, mouse aim, offline practice against
   1–3 bots and its own MMR, and
   the deathmatch (2 or more players, free-for-all, no player cap).
 - **The client** has its main menu (including a **Super Soldat Mates** offline-practice entry below
@@ -94,38 +94,51 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   spread-out ones shrink as the view pulls back; the camera follows faster when zoomed
   in. `Doesnt` polygons are backdrop art drawn behind the gosteks, and the
   `Bloody_Deadly`/`Deadly` floor kills instantly like Soldat, ending the round as a KO.
-  Jets carry only **25% of the map's real jet fuel**. A secondary weapon falls from the
-  sky every **10 seconds** — USSOCOM with 6 bullets and no reload, LAW uncharged (reload with
-  R to load its rocket), M79 (uncharged — R loads its one grenade) and Spas-12 with 3 shells
-  (both disappear after their last shot), chainsaw with 50 charges and no recharge, knife,
-  shuriken and the Jedi/Sith **Lightsaber** (knife damage, triple effective melee reach, its
-  blade and hitbox follow your aim; it swings at knife/punch speed, but a damaging hit starts
-  a one-second cooldown; lightsaber ignition/hum/swing/hit sounds, and F drops it harmlessly
-  like a normal gun instead of throwing a damaging blade). All Super Soldat Mates damage is
-  cut to one fifth: Punch takes 7% of a life, knife and Lightsaber 10%, chainsaw 1.8% a hit,
-  USSOCOM a further fifth of normal, and Spas-12 keeps its normal pellet damage at that
-  one-fifth scale; M79 and LAW blasts hit for a flat **50% of a life (50 HP)** per hit and
-  are capped there, instead of the old one-fifth-scaled falloff. Other attacks use hit
-  locations: headshots 1.5×, torsos 1×, legs and feet 0.5×. Pickups fill the primary/secondary slots and Q switches
-  between them; loose guns are drawn at the same 2× scale as the held ones, and dropped
-  shurikens use their proper sprite so they are visible falling. F throws the held gun like
-  Soldat; loose guns vanish after 10 seconds (knives stay), and a weapon whose last charge
-  is spent disappears from the hand. Above each player's name the HUD shows the weapon name
-  and its remaining charges, with stocks and life percentage below. A kit falls every **30
-  seconds**, cycling Berserk (4× damage for 7s, with the gostek visibly pouring blood) and
-  Predator (invisible to enemies for 14s), drawn with Soldat's kit sprites. The map fills the screen with **no arcade HUD**: only each
-  fighter's name and remaining life percentage sit along the **bottom**, and small
-  PRACTICE / JOIN / LEAVE buttons appear in a corner only while waiting, spectating or
+  Jets carry only **25% of the map's real jet fuel**. The fight starts with everyone
+  dropping in under a parachute while some guns already lie on the floor. A weapon falls
+  from the sky every **10 seconds** — USSOCOM with 12 bullets and no reload, Desert Eagles
+  with 3 trigger pulls (a pair of 7% bullets each) and no reload, AK-74 with 10 bullets and
+  no reload, Ruger 77 with 2 bullets and no reload, Barrett uncharged (R loads its one shot,
+  gone after it), LAW uncharged (R loads its rocket), M79 uncharged (R loads its one
+  grenade, gone after the shot), Spas-12 with 3 shells (gone after the last), Chainsaw with
+  50 charges and no recharge, Knife, Shuriken and the Jedi/Sith **Lightsaber** (knife
+  damage, triple effective melee reach, its blade and hitbox follow your aim; it swings at
+  knife/punch speed, but a damaging hit starts a one-second cooldown; lightsaber
+  ignition/hum/swing/hit sounds, and F drops it harmlessly like a normal gun instead of
+  throwing a damaging blade). Loose guns tumble with physics under **1.2× gravity** and
+  their rotation is rendered; every hit throws blood from the body part struck. Hit
+  locations are 1.5× head, 1× torso and 0.5× legs/feet: Punch takes 7% of a life, knife
+  and Lightsaber 10%, chainsaw 1.8% a hit; USSOCOM and AK-74 are a further fifth of
+  normal, Spas-12 keeps its one-fifth pellet scale, Desert Eagles 7% per bullet, Ruger 25%
+  and Barrett 50%. M79 and LAW blasts hit for a flat **50% of a life (50 HP)** per hit and
+  are capped there. The round's winner is the fighter with the most points: +2 a kill, +1
+  for the top damage dealer when a fighter selfkills, -1 for a selfkill; ties go to more
+  kills, then more stocks, then less damage taken. A round timer sits at the top and each
+  fighter's profile shows points, weapon and charges above the name, with stocks and life
+  percentage below. Pickups fill the primary/secondary slots and Q switches between them;
+  loose guns are drawn at the same 2× scale as the held ones, and dropped shurikens use
+  their proper sprite so they are visible falling. F throws the held gun like Soldat;
+  loose guns vanish after 10 seconds (knives stay), and a weapon whose last charge is spent
+  disappears from the hand. A kit falls every **30 seconds**, cycling Berserk (4× damage
+  for 7s, with the gostek visibly pouring blood) and Predator (invisible to enemies for
+  14s, hiding only the body — its profile column and camera framing remain), drawn with
+  Soldat's kit sprites. Super Soldat Mates always draws the fight map's own sky and
+  polygon colours, ignoring the client's forced sky/polygon-colour settings. The map fills
+  the screen with **no arcade HUD**: only each fighter's profile along the **bottom** and
+  the round timer at the top, with small PRACTICE / JOIN / LEAVE buttons in a corner only
+  while waiting, spectating or
   between bouts (never during a live round of your own, and not in offline training;
-  Escape still works). There are no powers, primary weapons, grenades or map pickups. The
+  Escape still works). There are no powers, starting guns, grenades or map pickups. The
   server steps the fighters with the core world on the map's own polygons, so running,
   jumping, crouch/roll, prone, jets, the glide roll and mouse-aimed shooting are real
-  Soldat mechanics. Each match is a 3-stock free-for-all: a death costs a stock, waits
+  Soldat mechanics. Each match is a 3-stock free-for-all that starts with everyone dropping
+  in under a parachute and some guns already on the floor: a death costs a stock, waits
   **5 seconds**, then respawns the fighter near the living opponents under a parachute with
   a **5-second spawn shield** (so the camera barely moves); the round is **1:30** and the
-  last fighter with a stock wins, or on time more stocks then less damage taken. Deaths
-  use the core Soldat ragdoll corpses: the gostek falls, tumbles, bleeds and stays on the
-  stage until respawn; head/limb kills sever and heavy blasts gib. Two quick kills show
+  fighter with the most points wins (+2 a kill, +1 top damage on a selfkill, -1 for a
+  selfkill; ties go to kills, stocks and less damage taken). Deaths use the core Soldat
+  ragdoll corpses: the gostek falls, tumbles, bleeds and stays on the stage until respawn;
+  every hit throws blood, head/limb kills sever and heavy blasts gib. Two quick kills show
   DOUBLE KILL, three TRIPLE KILL and four or more MULTI KILL to the killer with a multi-kill sound;
   each kill also shows "You killed <player>" or "Killed by <player>" like the normal Soldat feed.
   Explosions draw Soldat's normal blast sparks. Fight sounds use the
@@ -180,17 +193,21 @@ maps — **Peach's Castle, Sector Z, Dream Land, Hyrule Castle, Planet Zebes and
 chosen at random each match. Each map's real polygons, texture and scenery are drawn
 full-screen by the ordinary world renderer, with normal Soldat gravity and movement,
 **25% jet fuel**, mouse aim, and gosteks drawn **2× larger** than normal while the map
-stays the same size. Each round is a 1:30, three-stock free-for-all: deaths wait 5
-seconds, then respawn near living fighters under a parachute with a 5-second shield;
-ragdoll bodies stay until respawn; the last stock wins, with stocks then damage as the
-timer tiebreak. The new Jedi/Sith **Lightsaber** and the single-use **M79** and **Spas-12** join the sky
-drops alongside USSOCOM, LAW, Chainsaw, Knife and Shuriken. Footsteps, jumps and landings are kept at 5% volume;
-shield rings are 1.5× smaller. Auto-zoom uses the spread of all active fighters. The in-fight
-screen shows only each fighter's **name and remaining life percentage** along the bottom;
-lobby buttons appear only outside a live round. A secondary weapon falls every 10 seconds
-and Berserk/Predator kits every 30 seconds. Its key/mouse bindings live on the
-main menu's **Super Soldat Mates** page and in Settings → Keybinds. There are no powers, primary weapons, grenades or map
-pickups. The waiting champion can also run solo **PRACTICE** against the idle
+stays the same size. Each round is a 1:30, three-stock free-for-all: the fight starts
+with players dropping in under parachutes and some guns already on the floor; deaths
+wait 5 seconds, then respawn near living fighters under a parachute with a 5-second
+shield; ragdoll bodies stay until respawn and every hit throws blood. Points decide the
+winner: +2 a kill, +1 to the top damage dealer when a fighter selfkills, -1 for a
+selfkill, ties to kills, stocks and less damage. A round timer sits at the top and each
+fighter's profile shows points, weapon and remaining life. The **Lightsaber**, **M79**,
+**Spas-12**, **AK-74**, **Ruger 77**, **Barrett** and **Desert Eagles** join the sky drops
+alongside USSOCOM, LAW, Chainsaw, Knife and Shuriken; loose guns tumble under 1.2×
+gravity physics. Footsteps, jumps and landings are kept at 5% volume; shield rings are
+1.5× smaller. Auto-zoom uses the spread of all active fighters (including a hidden
+Predator). Lobby buttons appear only outside a live round; a weapon falls every 10
+seconds and Berserk/Predator kits every 30 seconds. Its key/mouse bindings live on the
+main menu's **Super Soldat Mates** page and in Settings → Keybinds. There are no
+starting guns, powers, grenades or map pickups. The waiting champion can also run solo **PRACTICE** against the idle
 **Training Dummy** on a random fight map (unrated, no stats, continuous; **STOP
 PRACTICE** returns, and a real join ends practice and starts a match). It has its own
 MMR and `/ssf3` leaderboard using the same free-for-all TrueSkill mechanic as deathmatch,
@@ -211,7 +228,7 @@ teammates do. Normal game sound still uses the system default output, and voice 
 only. Gathers use the **WM-v4** weapon mod (`docs/wm-v4.weapons.ini`; the active numbers
 are `res.GATHER_WEAPONS` and `assets/weapons.ini`).
 
-The current tree uses wire **VERSION 45**: wire 45 adds the Super Soldat Mates killer/victim kill cue and raises the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the
+The current tree uses wire **VERSION 46**: wire 46 adds Super Soldat Mates round points, weapon-drop rotation and hit-blood cues; wire 45 added the Super Soldat Mates killer/victim kill cue and raised the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the
 Super Soldat Mates frame; wire 37 added each fighter's lives and shield state; wire 36 added the
 weapon change/reload input bits; wire 35 added the six-fighter roster, aim input, weapons/kits/bullets/drops in
 the Super Soldat Mates frame, wire 34 added

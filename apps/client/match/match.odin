@@ -356,8 +356,15 @@ match_draw :: proc(match: ^Match, u: ^ui.Ui, config: ^res.Client_Config) {
 			view_world = ssf3_view_update(match, state, &sframe, view)
 		}
 	}
+	// Super Soldat Mates always draws the map's own sky and polygon colours: the client's
+	// forced sky/polygon-colour settings are for the ordinary game, not the fight maps.
+	draw_graphics := config.graphics
+	if view_world {
+		draw_graphics.force_sky = false
+		draw_graphics.force_polygon_color = false
+	}
 	sky := draw.sky_of(&match.game.polymap, &config.graphics)
-	if view_world do sky = draw.sky_of(&match.ssf3_view.polymap, &config.graphics)
+	if view_world do sky = draw.sky_of(&match.ssf3_view.polymap, &draw_graphics)
 	if !view_world do draw.minimap_fit(&match.minimap, &match.art, &match.game.polymap, u.scale, sky, draw.map_look_of(&config.graphics)) // into its own texture: before the scissor
 	art, game, frame, sparks := &match.art, match.game, &match.frame, &match.sparks
 	camera := match.seen
@@ -369,14 +376,14 @@ match_draw :: proc(match: ^Match, u: ^ui.Ui, config: ^res.Client_Config) {
 	if !direct { // into the canvas too, before the scissor
 		draw.canvas_fit(&match.canvas, view.size)
 		draw.canvas_begin(&match.canvas)
-		draw.draw_world(art, game, frame, sparks, camera, {0, 0, f32(view.size.x), f32(view.size.y)}, &config.graphics, match.me)
+		draw.draw_world(art, game, frame, sparks, camera, {0, 0, f32(view.size.x), f32(view.size.y)}, &draw_graphics, match.me)
 		draw.canvas_end(&match.canvas)
 	}
 	rl.ClearBackground(rl.BLACK)
 	rl.BeginScissorMode(i32(area.x), i32(area.y), i32(area.width), i32(area.height))
 	defer rl.EndScissorMode()
 	if direct {
-		draw.draw_world(art, game, frame, sparks, camera, area, &config.graphics, match.me)
+		draw.draw_world(art, game, frame, sparks, camera, area, &draw_graphics, match.me)
 	} else {
 		draw.canvas_show(&match.canvas, area)
 	}

@@ -175,20 +175,27 @@ hit_damage :: proc(world: ^World, hit: Hit) -> f32 {
 	// at 50% of a life. Head shots take 1.5x, legs and feet half for guns; map polygons
 	// keep their own lethal hits.
 	if world.rules.fight_flat_damage && !polygon_hit {
+		fixed_percent := false
 		#partial switch hit.weapon {
-		case .Punch:                    amount = 35.0
+		case .Punch:                             amount = 35.0
 		case .Knife, .Thrown_Knife, .Lightsaber: amount = 50.0
-		case .Chainsaw:                 amount = 9.0
-		case .M79, .LAW:                amount = FIGHT_DAMAGE_CAP
+		case .Chainsaw:                          amount = 9.0
+		case .Ruger77:
+			amount, fixed_percent = FIGHT_RUGER_DAMAGE, true
+		case .Barrett:
+			amount, fixed_percent = FIGHT_BARRETT_DAMAGE, true
+		case .Desert_Eagles:
+			amount, fixed_percent = FIGHT_DESERT_EAGLES_DAMAGE, true
+		case .M79, .LAW:                         amount = FIGHT_DAMAGE_CAP
 		}
 		if hit.weapon != .M79 && hit.weapon != .LAW {
-			if hit.weapon == .USSOCOM do amount *= FIGHT_USSOCOM_DAMAGE_SCALE
+			if hit.weapon == .USSOCOM || hit.weapon == .AK74 do amount *= FIGHT_USSOCOM_DAMAGE_SCALE
 			if hit.part == 12 {
 				amount *= 1.5
 			} else if hit.part >= 1 && hit.part <= 4 {
 				amount *= 0.5
 			}
-			amount *= FIGHT_DAMAGE_SCALE
+			if !fixed_percent do amount *= FIGHT_DAMAGE_SCALE
 		}
 	}
 	if scale := world.rules.damage_dealt[hit.shooter]; scale > 0 do amount *= scale

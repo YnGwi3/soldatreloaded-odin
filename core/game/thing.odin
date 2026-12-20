@@ -423,7 +423,7 @@ map_collide :: proc(world: ^World, thing: ^Thing, k: int, at: utils.Vec2, out: ^
 // Verlet with the thing's damping and gravity, then one pass of its constraints.
 @(private = "file")
 verlet :: proc(world: ^World, resources: ^Resources, thing: ^Thing) {
-	damping, gravity := thing_physics_of(thing)
+	damping, gravity := thing_physics_of(world, thing)
 	for k in 0 ..< thing.point_count {
 		thing.forces[k].y += gravity * world.gravity
 		p := thing.points[k]
@@ -455,15 +455,43 @@ verlet :: proc(world: ^World, resources: ^Resources, thing: ^Thing) {
 
 // Its damping and the share of the world's gravity it falls by.
 @(private = "file")
-thing_physics_of :: proc(thing: ^Thing) -> (damping, gravity: f32) {
+thing_physics_of :: proc(world: ^World, thing: ^Thing) -> (damping, gravity: f32) {
 	#partial switch thing.kind {
 	case .Alpha_Flag, .Bravo_Flag: return 0.991, 1.0
-	case .Weapon:                  return GUN_BODIES[thing.weapon].damping, GUN_BODIES[thing.weapon].gravity
+	case .Weapon:
+		weapon_gravity := GUN_BODIES[thing.weapon].gravity
+		if world.rules.fight_weapons do weapon_gravity *= FIGHT_WEAPON_GRAVITY_SCALE
+		return GUN_BODIES[thing.weapon].damping, weapon_gravity
 	case .Medical_Kit:             return 0.989, 1.05
 	case .Grenade_Kit:             return 0.989, 1.07
 	case .Parachute:               return 0.993, 1.15
 	}
 	return 0, 0 // none: the slot is free
+}
+
+// The absolute angle of a loose two-point thing's long axis (point 0 to point 1).
+thing_angle :: proc(thing: ^Thing) -> f32 {
+	if thing.point_count < 2 do return 0
+	d := thing.points[1] - thing.points[0]
+	if d.x == 0 && d.y == 0 do return 0
+	return math.atan2(d.y, d.x)
+}
+
+// Start a loose weapon tumbling: put its two points around `center` along `angle`, and
+// give it a center velocity (vx, vy) and angular velocity `spin` (radians per tick).
+// The Fight Game uses this for sky drops and the weapons already lying at the start.
+thing_tumble :: proc(thing: ^Thing, center: utils.Vec2, angle, spin, vx, vy: f32) {
+	if thing.kind != .Weapon || thing.point_count < 2 do return
+	length := utils.length(thing.points[1] - thing.points[0])
+	if length <= 0 do return
+	dir := utils.Vec2{math.cos(angle), math.sin(angle)} * length
+	thing.points[0] = center - dir * 0.5
+	thing.points[1] = center + dir * 0.5
+	v0 := utils.Vec2{vx + spin * dir.y * 0.5, vy - spin * dir.x * 0.5}
+	v1 := utils.Vec2{vx - spin * dir.y * 0.5, vy + spin * dir.x * 0.5}
+	thing.old_points[0] = thing.points[0] - v0
+	thing.old_points[1] = thing.points[1] - v1
+	thing.resting = false
 }
 
 @(private = "file")

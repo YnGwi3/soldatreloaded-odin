@@ -277,35 +277,67 @@ ssf3_deadly_floor_stock_losses :: proc(t: ^testing.T) {
 	testing.expect_value(t, s.fighters[1].health, i32(100))
 }
 
-// The 90-second clock's tie-break: more stocks wins; with equal stocks, less damage
-// taken wins.
+// The 90-second bell is decided by round points. Points ties go to more kills, then more
+// stocks, then less damage taken.
 @(test)
-ssf3_stock_tiebreak_more_lives_then_less_damage :: proc(t: ^testing.T) {
-	// More stocks.
+ssf3_points_winner_and_tiebreaks :: proc(t: ^testing.T) {
+	// More points wins even with fewer stocks.
 	sv := ssf3_test_server()
 	defer ssf3_test_release(sv)
 	ssf3_test_match_map(sv, "SMB_DreamLand")
 	s := &sv.gather.ssf3
-	s.fighters[0].lives = 3
-	s.fighters[1].lives = 2
+	s.fighters[0].points = 2
+	s.fighters[1].points = 5
 	s.timer = 1
 	ssf3_test_step(sv, 0, 0, 0, 0)
 	testing.expect_value(t, s.phase, net.SSF3_Phase.Round_End)
-	testing.expect_value(t, s.champion_rounds, u8(1))
-	testing.expect_value(t, s.challenger_rounds, u8(0))
+	testing.expect_value(t, s.champion_rounds, u8(0))
+	testing.expect_value(t, s.challenger_rounds, u8(1))
 
-	// Equal stocks: less damage taken.
+	// Equal points: more kills wins.
 	sv2 := ssf3_test_server()
 	defer ssf3_test_release(sv2)
 	ssf3_test_match_map(sv2, "SMB_DreamLand")
 	s2 := &sv2.gather.ssf3
-	s2.fighters[0].damage_taken = 80
-	s2.fighters[1].damage_taken = 20
+	s2.fighters[0].points = 2
+	s2.fighters[0].kills = 0
+	s2.fighters[1].points = 2
+	s2.fighters[1].kills = 1
 	s2.timer = 1
 	ssf3_test_step(sv2, 0, 0, 0, 0)
 	testing.expect_value(t, s2.phase, net.SSF3_Phase.Round_End)
 	testing.expect_value(t, s2.champion_rounds, u8(0))
 	testing.expect_value(t, s2.challenger_rounds, u8(1))
+
+	// Equal points and kills: more stocks wins.
+	sv3 := ssf3_test_server()
+	defer ssf3_test_release(sv3)
+	ssf3_test_match_map(sv3, "SMB_DreamLand")
+	s3 := &sv3.gather.ssf3
+	s3.fighters[0].points = 2
+	s3.fighters[0].kills = 1
+	s3.fighters[0].lives = 3
+	s3.fighters[1].points = 2
+	s3.fighters[1].kills = 1
+	s3.fighters[1].lives = 2
+	s3.timer = 1
+	ssf3_test_step(sv3, 0, 0, 0, 0)
+	testing.expect_value(t, s3.phase, net.SSF3_Phase.Round_End)
+	testing.expect_value(t, s3.champion_rounds, u8(1))
+	testing.expect_value(t, s3.challenger_rounds, u8(0))
+
+	// Equal points, kills and stocks: less damage taken wins.
+	sv4 := ssf3_test_server()
+	defer ssf3_test_release(sv4)
+	ssf3_test_match_map(sv4, "SMB_DreamLand")
+	s4 := &sv4.gather.ssf3
+	s4.fighters[0].points, s4.fighters[0].kills, s4.fighters[0].lives, s4.fighters[0].damage_taken = 2, 1, 3, 80
+	s4.fighters[1].points, s4.fighters[1].kills, s4.fighters[1].lives, s4.fighters[1].damage_taken = 2, 1, 3, 20
+	s4.timer = 1
+	ssf3_test_step(sv4, 0, 0, 0, 0)
+	testing.expect_value(t, s4.phase, net.SSF3_Phase.Round_End)
+	testing.expect_value(t, s4.champion_rounds, u8(0))
+	testing.expect_value(t, s4.challenger_rounds, u8(1))
 }
 
 // The shield blocks all attack damage while it is up.
@@ -458,6 +490,12 @@ ssf3_lobby_fight_game_forfeit :: proc(t: ^testing.T) {
 	sv.gather.ssf3.timer = 1
 	testing.expect(t, ssf3_wait_phase(sv, live[:], .Fighting, 30), "the round starts")
 	testing.expect_value(t, utils.short_string_text(&sv.ssf3_arena.map_name), chosen)
+	// The starting fighters drop in under parachutes; let P1 land before walking.
+	for _ in 0 ..< 300 {
+		gtest_pump(sv, live[:], 1)
+		if sv.gather.ssf3.fighters[0].grounded do break
+	}
+	testing.expect(t, sv.gather.ssf3.fighters[0].grounded, "P1 lands from the starting parachute")
 
 	// P1 runs right on the chosen map; the server frame and P1's client frame show the move.
 	gtest_ssf3_input(p1, net.SSF3_INPUT_RIGHT)
@@ -515,7 +553,7 @@ ssf3_six_players_in_one_match :: proc(t: ^testing.T) {
 	testing.expect_value(t, ssf3_frame_of(sv).fighters[5].active, true)
 }
 
-// The timed sky drops: a secondary weapon (with its Super Soldat Mates ammo) every 10 seconds
+// The timed sky drops: a weapon (with its Super Soldat Mates ammo) every 10 seconds
 // and a Berserk -> Predator kit every 30 seconds.
 @(test)
 ssf3_weapon_and_kit_drops :: proc(t: ^testing.T) {
@@ -528,7 +566,11 @@ ssf3_weapon_and_kit_drops :: proc(t: ^testing.T) {
 	// Ammo policy.
 	usso := game.weapon_state(sv.ssf3_arena.resources, .Punch)
 	_ = usso
-	testing.expect_value(t, game.fight_secondary_ammo(.USSOCOM, sv.ssf3_arena.resources), i32(6))
+	testing.expect_value(t, game.fight_secondary_ammo(.USSOCOM, sv.ssf3_arena.resources), i32(12))
+	testing.expect_value(t, game.fight_secondary_ammo(.Desert_Eagles, sv.ssf3_arena.resources), i32(3))
+	testing.expect_value(t, game.fight_secondary_ammo(.AK74, sv.ssf3_arena.resources), i32(10))
+	testing.expect_value(t, game.fight_secondary_ammo(.Ruger77, sv.ssf3_arena.resources), i32(2))
+	testing.expect_value(t, game.fight_secondary_ammo(.Barrett, sv.ssf3_arena.resources), i32(0))
 	testing.expect_value(t, game.fight_secondary_ammo(.LAW, sv.ssf3_arena.resources), i32(0))
 	testing.expect_value(t, game.fight_secondary_ammo(.M79, sv.ssf3_arena.resources), i32(0))
 	testing.expect_value(t, game.fight_secondary_ammo(.Spas12, sv.ssf3_arena.resources), i32(3))
@@ -538,6 +580,10 @@ ssf3_weapon_and_kit_drops :: proc(t: ^testing.T) {
 	testing.expect(t, !game.fight_secondary_no_recharge(.Knife) && !game.fight_secondary_no_recharge(.Shuriken), "knife and shuriken keep normal recharge")
 	testing.expect(t, !game.fight_secondary_no_recharge(.M79) && !game.fight_secondary_no_recharge(.LAW), "M79 and LAW load with R")
 	testing.expect(t, game.fight_secondary_no_recharge(.Spas12), "Spas-12 cannot be reloaded")
+	testing.expect(t, game.fight_secondary_no_recharge(.USSOCOM) && game.fight_secondary_no_recharge(.AK74) &&
+		game.fight_secondary_no_recharge(.Ruger77) && game.fight_secondary_no_recharge(.Desert_Eagles),
+		"the fixed-count guns cannot be reloaded")
+	testing.expect(t, !game.fight_secondary_no_recharge(.Barrett), "the Barrett loads its one round with R")
 	testing.expect_value(t, game.fight_kit_cycle(0), game.Fight_Kit_Kind.Berserk)
 	testing.expect_value(t, game.fight_kit_cycle(1), game.Fight_Kit_Kind.Predator)
 	testing.expect_value(t, game.fight_kit_cycle(2), game.Fight_Kit_Kind.Berserk)
@@ -553,7 +599,7 @@ ssf3_weapon_and_kit_drops :: proc(t: ^testing.T) {
 		weapons += 1
 		found := false
 		for w in game.FIGHT_SECONDARY_WEAPONS do if w == thing.weapon do found = true
-		testing.expect(t, found, "the falling gun is one of the secondary weapons")
+		testing.expect(t, found, "the falling gun is one of the drop-pool weapons")
 		testing.expect_value(t, thing.ammo, game.fight_secondary_ammo(thing.weapon, sv.ssf3_arena.resources))
 	}
 	testing.expect_value(t, weapons, 1)
@@ -571,7 +617,7 @@ ssf3_weapon_and_kit_drops :: proc(t: ^testing.T) {
 	testing.expect_value(t, s.kit_drop_timer, game.FIGHT_KIT_DROP_TICKS - 0)
 }
 
-// USSOCOM fire damages the opponent; six bullets and then no more, with no reload.
+// USSOCOM fire damages the opponent; twelve bullets and then no more, with no reload.
 @(test)
 ssf3_usso_fire_damage_and_no_recharge :: proc(t: ^testing.T) {
 	sv := ssf3_test_server()
@@ -585,7 +631,7 @@ ssf3_usso_fire_damage_and_no_recharge :: proc(t: ^testing.T) {
 	core1.body.old_pos = core1.body.pos
 	s.fighters[1].x, s.fighters[1].y = core1.body.pos.x, core1.body.pos.y
 	core0.arsenal.primary = game.weapon_state(arena.resources, .USSOCOM)
-	core0.arsenal.primary.ammo = 6
+	core0.arsenal.primary.ammo = 12
 	s.fighters[0].input = {buttons = net.SSF3_INPUT_LIGHT, aim_x = 1, aim_y = -0.05}
 	for _ in 0 ..< 120 {
 		ssf3_tick(sv)
@@ -789,15 +835,43 @@ ssf3_stock_damage_numbers_and_shield_rule :: proc(t: ^testing.T) {
 	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(1.8)) < 0.0001, "chainsaw damage %v", game.hit_damage(&arena.world, hit))
 	hit.weapon = .USSOCOM
 	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(0.4)) < 0.0001, "USSOCOM damage %v", game.hit_damage(&arena.world, hit))
+	hit.weapon = .AK74
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(0.4)) < 0.0001, "AK-74 matches USSOCOM damage %v", game.hit_damage(&arena.world, hit))
 
 	hit.part = legs
 	hit.weapon = .USSOCOM
 	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(0.2)) < 0.0001, "USSOCOM legs damage %v", game.hit_damage(&arena.world, hit))
+	hit.weapon = .AK74
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(0.2)) < 0.0001, "AK-74 legs damage %v", game.hit_damage(&arena.world, hit))
 	hit.part = head
 	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(0.6)) < 0.0001, "USSOCOM head damage %v", game.hit_damage(&arena.world, hit))
 	hit.weapon = .Chainsaw
 	hit.part = head
 	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(2.7)) < 0.0001, "chainsaw head damage %v", game.hit_damage(&arena.world, hit))
+
+	// Ruger 25%, Barrett 50%, Desert Eagles 7% a bullet: torso base, with head 1.5x and
+	// legs 0.5x. Each Desert Eagles trigger fires its pair of bullets.
+	hit.part = torso
+	hit.weapon = .Ruger77
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(25)) < 0.0001, "Ruger torso 25%%, %v", game.hit_damage(&arena.world, hit))
+	hit.weapon = .Barrett
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(50)) < 0.0001, "Barrett torso 50%%, %v", game.hit_damage(&arena.world, hit))
+	hit.weapon = .Desert_Eagles
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(7)) < 0.0001, "Desert Eagles torso 7%%, %v", game.hit_damage(&arena.world, hit))
+	hit.part = head
+	hit.weapon = .Ruger77
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(37.5)) < 0.0001, "Ruger head 37.5%%, %v", game.hit_damage(&arena.world, hit))
+	hit.weapon = .Barrett
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(75)) < 0.0001, "Barrett head 75%%, %v", game.hit_damage(&arena.world, hit))
+	hit.weapon = .Desert_Eagles
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(10.5)) < 0.0001, "Desert Eagles head 10.5%%, %v", game.hit_damage(&arena.world, hit))
+	hit.part = legs
+	hit.weapon = .Ruger77
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(12.5)) < 0.0001, "Ruger legs 12.5%%, %v", game.hit_damage(&arena.world, hit))
+	hit.weapon = .Barrett
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(25)) < 0.0001, "Barrett legs 25%%, %v", game.hit_damage(&arena.world, hit))
+	hit.weapon = .Desert_Eagles
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(3.5)) < 0.0001, "Desert Eagles legs 3.5%%, %v", game.hit_damage(&arena.world, hit))
 
 	// M79 and LAW blasts are flat 50% of a full life (50 damage), wherever they strike.
 	hit.weapon = .M79
@@ -836,6 +910,149 @@ ssf3_stock_damage_numbers_and_shield_rule :: proc(t: ^testing.T) {
 	hit.shooter = 1 // a special polygon hits the soldier with itself
 	hit.amount = 450
 	testing.expect_value(t, game.hit_damage(&arena.world, hit), f32(450))
+}
+
+// A selfkill costs a point and gives the top damage dealer one; an enemy kill gives two.
+// Every damaging hit queues a blood cue for the client.
+@(test)
+ssf3_points_selfkill_damage_and_blood_cues :: proc(t: ^testing.T) {
+	sv := ssf3_test_server()
+	defer ssf3_test_release(sv)
+	ssf3_test_match_map(sv, "SMB_DreamLand")
+	s := &sv.gather.ssf3
+	out := &sv.ssf3_arena.output
+	sa.clear(&out.rulings)
+	sa.push_back(&out.rulings, game.Damage{attacker = 0, target = 1, weapon = .USSOCOM, amount = 40, part = 10, pos = {12, 13}, health_before = 100})
+	sa.push_back(&out.rulings, game.Kill{killer = 1, target = 1, weapon = .Punch, part = game.POLYGON_HIT_PART, pos = {12, 13}})
+	ssf3_collect_sfx(sv)
+	testing.expect_value(t, s.fighters[0].points, i32(1))
+	testing.expect_value(t, s.fighters[1].points, i32(-1))
+	bloods := 0
+	for i in 0 ..< s.sfx_count {
+		if s.sfx[i].kind == .Blood {
+			bloods += 1
+			testing.expect(t, s.sfx[i].x == 12 && s.sfx[i].y == 13, "the blood burst sits on the hit point")
+		}
+	}
+	testing.expect(t, bloods > 0, "a damaging hit queues blood")
+
+	// A normal enemy kill gives the killer two points and one kill.
+	sa.clear(&out.rulings)
+	sa.push_back(&out.rulings, game.Damage{attacker = 0, target = 1, weapon = .AK74, amount = 25, part = 10, pos = {14, 15}, health_before = 100})
+	sa.push_back(&out.rulings, game.Kill{killer = 0, target = 1, weapon = .AK74, part = 10, pos = {14, 15}})
+	ssf3_collect_sfx(sv)
+	testing.expect_value(t, s.fighters[0].kills, i32(1))
+	testing.expect_value(t, s.fighters[0].points, i32(3))
+	testing.expect_value(t, s.fighters[1].points, i32(-1))
+	frame := ssf3_frame_of(sv)
+	testing.expect_value(t, frame.fighters[0].points, i32(3))
+	testing.expect_value(t, frame.fighters[1].points, i32(-1))
+}
+
+// A real match begins with the fighters under parachutes and guns already lying on the
+// floor; a timed sky drop is a tumbling, falling thing and its drawn angle changes.
+@(test)
+ssf3_match_start_parachutes_and_floor_weapons :: proc(t: ^testing.T) {
+	sv := ssf3_test_server()
+	defer ssf3_test_release(sv)
+	ssf3_join(sv, 0, .Hadouken, .Shoryuken)
+	ssf3_join(sv, 1, .Hadouken, .Shoryuken)
+	s := &sv.gather.ssf3
+	arena := &sv.ssf3_arena
+	testing.expect_value(t, s.phase, net.SSF3_Phase.Countdown)
+	weapons := 0
+	for &thing in arena.world.things {
+		if thing.kind != .Weapon do continue
+		weapons += 1
+		found := false
+		for w in game.FIGHT_SECONDARY_WEAPONS do if w == thing.weapon do found = true
+		testing.expect(t, found, "an initial gun is from the drop pool")
+		testing.expect_value(t, thing.ammo, game.fight_secondary_ammo(thing.weapon, arena.resources))
+	}
+	testing.expectf(t, weapons > 0, "some weapons are already on the floor at the start, got %d", weapons)
+	for i in 0 ..< 2 {
+		sol := &arena.world.soldiers[game.Soldier_Id(i)]
+		parachute := false
+		if id, held := sol.carrying.held.?; held && arena.world.things[id].kind == .Parachute do parachute = true
+		testing.expect(t, parachute, "the starting fighter hangs from a parachute")
+		testing.expect(t, s.fighters[i].parachute, "the frame carries the starting parachute")
+		testing.expectf(t, s.fighters[i].y < arena.ground_y - 150, "the starting fighter is high above the stage, y %v ground %v", s.fighters[i].y, arena.ground_y)
+	}
+	// Start the fight and add a sky drop: it falls and spins instead of standing upright.
+	s.timer = 1
+	ssf3_tick(sv)
+	testing.expect_value(t, s.phase, net.SSF3_Phase.Fighting)
+	ssf3_arena_spawn_weapon_drop(sv)
+	drop_id := -1
+	for &thing, i in arena.world.things {
+		if thing.kind == .Weapon && !thing.resting {
+			drop_id = i
+			break
+		}
+	}
+	testing.expect(t, drop_id >= 0, "the timed sky drop is falling, not resting")
+	if drop_id >= 0 {
+		y0 := arena.world.things[drop_id].points[0].y
+		a0 := game.thing_angle(&arena.world.things[drop_id])
+		for _ in 0 ..< 20 do ssf3_tick(sv)
+		if arena.world.things[drop_id].kind == .Weapon {
+			testing.expect(t, arena.world.things[drop_id].points[0].y > y0, "the falling gun falls under gravity")
+			testing.expect(t, abs(game.thing_angle(&arena.world.things[drop_id]) - a0) > 0.001, "the falling gun tumbles")
+		}
+	}
+}
+
+// A fully loaded Super Soldat Mates frame still fits one unreliable packet.
+@(test)
+ssf3_frame_fits_mtu :: proc(t: ^testing.T) {
+	sv := ssf3_test_server()
+	defer ssf3_test_release(sv)
+	ssf3_test_match_map(sv, "SMB_DreamLand")
+	m := ssf3_frame_of(sv)
+	for &d in m.drops do d = {active = true, weapon = .Barrett, x = 123, y = 456, flip = true, angle = 1.5}
+	for &bl in m.bullets do bl = {active = true, owner = 2, weapon = .AK74, x = 1, y = 2, vx = 3, vy = 4, timeout = 5, stuck = true}
+	for &p in m.projectiles do p = {active = true, owner = 0, x = 1, y = 2, kind = 3}
+	m.sfx_count = net.SSF3_SFX_MAX
+	for &e in m.sfx do e = {kind = .Blood, weapon = .Barrett, owner = 2, victim = 3, x = 12.5, y = 13.5}
+	buf: [net.MTU]u8
+	bytes := net.build(buf[:], .SSF3_Frame, net.msg_ssf3_frame, &m)
+	testing.expectf(t, bytes != nil, "the maximum Super Soldat Mates frame is built")
+	if bytes != nil do testing.expectf(t, len(bytes) <= net.MTU, "the maximum frame fits the MTU (%d bytes)", len(bytes))
+}
+
+// Barrett comes uncharged, loads exactly one round with R, and vanishes after that shot.
+@(test)
+ssf3_barrett_uncharged_one_shot :: proc(t: ^testing.T) {
+	sv := ssf3_test_server()
+	defer ssf3_test_release(sv)
+	ssf3_test_match_map(sv, "SMB_DreamLand")
+	s := &sv.gather.ssf3
+	arena := &sv.ssf3_arena
+	core0 := &arena.world.soldiers[0]
+	core0.arsenal.primary = game.weapon_state(arena.resources, .Barrett)
+	core0.arsenal.primary.ammo = 0
+	s.fighters[0].input = {extra = net.SSF3_INPUT_RELOAD, aim_x = 0, aim_y = -1}
+	ssf3_tick(sv)
+	s.fighters[0].input = {aim_x = 0, aim_y = -1}
+	loaded := false
+	for _ in 0 ..< 500 {
+		ssf3_tick(sv)
+		if core0.arsenal.primary.weapon != .Barrett do break
+		if core0.arsenal.primary.ammo > 0 {
+			loaded = true
+			break
+		}
+	}
+	testing.expect(t, loaded, "the Barrett loads a round with R")
+	testing.expect_value(t, core0.arsenal.primary.ammo, i32(1))
+	s.fighters[0].input = {buttons = net.SSF3_INPUT_LIGHT, aim_x = 0, aim_y = -1}
+	for _ in 0 ..< 300 {
+		ssf3_tick(sv)
+		if core0.arsenal.primary.weapon != .Barrett do break
+	}
+	testing.expect_value(t, core0.arsenal.primary.weapon, res.Weapon.Punch)
+	for _ in 0 ..< 120 do ssf3_tick(sv)
+	testing.expect_value(t, core0.arsenal.primary.weapon, res.Weapon.Punch)
 }
 
 // The drop/throw key throws a gun like Soldat (it is not re-picked in the same instant),
@@ -1092,7 +1309,7 @@ ssf3_multi_kill_cues :: proc(t: ^testing.T) {
 		switch s.sfx[i].kind {
 		case .Double_Kill: double = true
 		case .Triple_Kill: triple = true
-		case .None, .Fire, .Hit, .Shield, .Death, .Explosion, .Wall, .Pickup, .Spawn, .Lightsaber_Hit, .Multi_Kill, .Deflect, .Kill:
+		case .None, .Blood, .Fire, .Hit, .Shield, .Death, .Explosion, .Wall, .Pickup, .Spawn, .Lightsaber_Hit, .Multi_Kill, .Deflect, .Kill:
 		}
 	}
 	testing.expect(t, double, "the second fast kill queues DOUBLE KILL")
@@ -1177,7 +1394,7 @@ ssf3_ffa_match_records_stats_and_trueskill :: proc(t: ^testing.T) {
 			if e.owner == 1 && (e.victim == 0 || e.victim == 2) do kill_cues += 1
 		case .Double_Kill:
 			if e.owner == 1 do double_cues += 1
-		case .None, .Fire, .Hit, .Shield, .Death, .Explosion, .Wall, .Pickup, .Spawn, .Lightsaber_Hit, .Triple_Kill, .Multi_Kill, .Deflect:
+		case .None, .Blood, .Fire, .Hit, .Shield, .Death, .Explosion, .Wall, .Pickup, .Spawn, .Lightsaber_Hit, .Triple_Kill, .Multi_Kill, .Deflect:
 		}
 	}
 	testing.expect_value(t, kill_cues, 2)

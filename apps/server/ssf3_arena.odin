@@ -1,6 +1,7 @@
 package server
 
 import "core:log"
+import "core:math"
 
 import "../../core/game"
 import net "../../core/network"
@@ -9,7 +10,7 @@ import "../../core/utils"
 
 // The Super Soldat Mates arena (SSF3 in the code and wire) is a real Soldat map, picked
 // at random from game.FIGHT_MAPS for each match, stepped by the core world: up to six
-// soldiers on the map's own polygons with gravity, a 25% jet tank, secondary weapons and
+// soldiers on the map's own polygons with gravity, a 25% jet tank, weapon drops and
 // the three Super Soldat Mates kits. No flags, map kits or other things are placed.
 
 SSF3_Arena :: struct {
@@ -223,6 +224,49 @@ ssf3_arena_respawn_fighter :: proc(sv: ^Server, i: int) {
 	game.parachute_attach(&arena.world, arena.resources, id)
 }
 
+// The start of a fight: every active fighter comes down under a parachute a little above
+// its own stage start, instead of standing there. Used by the Countdown, so the first
+// fall starts when the bell rings.
+ssf3_arena_initial_fighter :: proc(sv: ^Server, i: int) {
+	if !ssf3_arena_ensure(sv) do return
+	arena := &sv.ssf3_arena
+	if i < 0 || i >= game.FIGHT_MAX_FIGHTERS do return
+	min_x, max_x := arena.spawns[0].x, arena.spawns[0].x
+	for pos in arena.spawns {
+		min_x = min(min_x, pos.x)
+		max_x = max(max_x, pos.x)
+	}
+	base_y := arena.ground_y
+	if base_y == 0 do base_y = arena.spawns[i].y
+	x := clamp(arena.spawns[i].x + (game.rng_float(&arena.world.rng) * 2 - 1) * 55, min_x + 20, max_x - 20)
+	pos := game.fight_respawn_clear(&arena.polymap, {x, base_y - game.FIGHT_RESPAWN_ABOVE}, min_x, max_x)
+	id := game.Soldier_Id(i)
+	game.soldier_spawn(&arena.world, arena.resources, id, game.Respawn{
+		target    = id,
+		life      = 1,
+		team      = game.fight_team(i),
+		primary   = .Punch,
+		secondary = .Punch,
+		gear      = .Jets,
+		pos       = pos,
+	})
+	sol := &arena.world.soldiers[id]
+	sol.remote = false
+	sol.vitals.health = 100
+	sol.vitals.cease_fire = -1
+	sol.antics.idle_time = 1000 * 1000
+	sol.body.pos = pos
+	sol.body.old_pos = pos
+	sol.body.velocity = {}
+	sol.body.forces = {}
+	sol.body.next_push = {}
+	facing: i8 = -1 if pos.x > arena.spawns[i].x else 1
+	sol.body.direction = facing
+	sol.body.old_direction = facing
+	sol.controls.aim = {pos.x + f32(facing) * 100, pos.y - 8}
+	game.parachute_attach(&arena.world, arena.resources, id)
+}
+
 // Clear the arena world and spawn every active Super Soldat Mates fighter.
 ssf3_arena_reset :: proc(sv: ^Server) {
 	if !ssf3_arena_ensure(sv) do return
@@ -244,7 +288,63 @@ ssf3_arena_reset :: proc(sv: ^Server) {
 	}
 }
 
-// Spawn a secondary weapon high over the stage, every ten seconds. It falls under the
+// Some guns already lie on the floor when a fight starts. They are dropped from just
+// above the stage, tumbling under the same physics as the timed drops, and settled before
+// the Countdown frame goes out.
+@(private = "file")
+ssf3_arena_initial_weapons :: proc(sv: ^Server) {
+	arena := &sv.ssf3_arena
+	if !arena.ready do return
+	min_x, max_x, top_y := f32(1e9), f32(-1e9), f32(1e9)
+	for pos in arena.spawns {
+		min_x, max_x = min(min_x, pos.x), max(max_x, pos.x)
+		top_y = min(top_y, pos.y)
+	}
+	base_y := arena.ground_y if arena.ground_y != 0 else top_y
+	placed := 0
+	for _ in 0 ..< game.FIGHT_INITIAL_WEAPONS * 6 {
+		if placed >= game.FIGHT_INITIAL_WEAPONS do break
+		weapons := game.FIGHT_SECONDARY_WEAPONS
+		weapon := weapons[game.rng_below(&arena.world.rng, len(weapons))]
+		x := min_x + (max_x - min_x) * game.rng_float(&arena.world.rng)
+		start := utils.Vec2{clamp(x, min_x + 20, max_x - 20), base_y - 220}
+		id, made := game.thing_create(&arena.world, arena.resources, .Weapon, start, weapon)
+		if !made do continue
+		thing := &arena.world.things[id]
+		thing.ammo = game.fight_secondary_ammo(weapon, arena.resources)
+		angle := (game.rng_float(&arena.world.rng) * 2 - 1) * math.PI
+		spin := (game.rng_float(&arena.world.rng) * 2 - 1) * 0.17
+		drift := (game.rng_float(&arena.world.rng) * 2 - 1) * 1.4
+		game.thing_tumble(thing, start, angle, spin, drift, 0)
+		for _ in 0 ..< 240 {
+			game.thing_update(&arena.world, arena.resources, id, &arena.authority, &arena.output)
+			if arena.world.things[id].kind == .None do break
+			if arena.world.things[id].resting do break
+		}
+		if arena.world.things[id].kind == .None do continue
+		thing = &arena.world.things[id]
+		thing.timeout = game.FIGHT_WEAPON_LIFETIME_TICKS
+		thing.interest = game.FIGHT_WEAPON_PICKUP_RESIST_TICKS
+		placed += 1
+	}
+	arena.output = {}
+}
+
+// The start of a match: guns on the floor and the fighters under parachutes. The
+// Countdown holds them in the air for a moment; the bell starts the fall.
+ssf3_arena_open_drop :: proc(sv: ^Server) {
+	arena := &sv.ssf3_arena
+	s := &sv.gather.ssf3
+	if !arena.ready do return
+	ssf3_arena_initial_weapons(sv)
+	for i in 0 ..< game.FIGHT_MAX_FIGHTERS {
+		if !s.fighters[i].active do continue
+		ssf3_arena_initial_fighter(sv, i)
+		ssf3_arena_mirror(sv, i)
+	}
+}
+
+// Spawn a weapon high over the stage, every ten seconds. It falls under the
 // core thing physics and is picked up by the manual Super Soldat Mates pickup below.
 ssf3_arena_spawn_weapon_drop :: proc(sv: ^Server) -> (weapon: res.Weapon, ok: bool) {
 	arena := &sv.ssf3_arena
@@ -258,9 +358,15 @@ ssf3_arena_spawn_weapon_drop :: proc(sv: ^Server) -> (weapon: res.Weapon, ok: bo
 	x := min_x + (max_x - min_x) * game.rng_float(&arena.world.rng)
 	weapons := game.FIGHT_SECONDARY_WEAPONS
 	weapon = weapons[game.rng_below(&arena.world.rng, len(weapons))]
-	id, made := game.thing_create(&arena.world, arena.resources, .Weapon, {x, top_y - 520}, weapon)
+	center := utils.Vec2{x, top_y - 520}
+	id, made := game.thing_create(&arena.world, arena.resources, .Weapon, center, weapon)
 	if !made do return
-	arena.world.things[id].ammo = game.fight_secondary_ammo(weapon, arena.resources)
+	thing := &arena.world.things[id]
+	thing.ammo = game.fight_secondary_ammo(weapon, arena.resources)
+	angle := (game.rng_float(&arena.world.rng) * 2 - 1) * math.PI
+	spin := (game.rng_float(&arena.world.rng) * 2 - 1) * 0.17
+	drift := (game.rng_float(&arena.world.rng) * 2 - 1) * 1.4
+	game.thing_tumble(thing, center, angle, spin, drift, 0)
 	return weapon, true
 }
 

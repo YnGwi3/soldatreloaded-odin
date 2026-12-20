@@ -233,6 +233,8 @@ ssf3_sound_events :: proc(s: ^Sound, events: []net.SSF3_Sfx, listener: utils.Vec
 			}
 		case .Hit:
 			play_at(s, pick(s, HIT_ARGS[:]), at, false, 0.8)
+		case .Blood:
+			// The hit sound carries the cue; blood has no separate sound.
 		case .Shield:
 			// A blocked hit is one quiet metallic tick, never a pile of loud hit samples.
 			if s.ssf3_shield_hold <= 0 {

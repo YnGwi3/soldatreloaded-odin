@@ -15,11 +15,13 @@ import "../../core/utils"
 //
 // The gather server runs one lobby while the gather phase is Idle. Joining puts a signed-in
 // player in the roster (up to six; the rest wait in the queue). The first round starts when
-// two are in, and later joiners enter the live round. A round is 1:30 with 3 stocks; deaths
-// wait 5 seconds then respawn under a parachute behind a 5-second shield. The last fighter
-// with stocks wins, or at the bell more stocks then less damage taken. A match ends after
-// its single round; the winner stays as the waiting champion and the others leave the
-// roster (they may rejoin). The ~4-second Match_End holds the result.
+// two are in, and later joiners enter the live round. The fight opens with everyone under
+// parachutes and some guns already on the floor. A round is 1:30 with 3 stocks; deaths
+// wait 5 seconds then respawn under a parachute behind a 5-second shield. The fighter with
+// the most round points wins (+2 a kill, +1 the top damage dealer on a selfkill, -1 a
+// selfkill; ties to kills, stocks then less damage). A match ends after its single round;
+// the winner stays as the waiting champion and the others leave the roster (they may
+// rejoin). The ~4-second Match_End holds the result.
 //
 // Leaving during a live match forfeits the leaver's stocks; the others carry on until one
 // remains. If the lobby empties it goes inactive. SSF3 runs independently of the
@@ -132,6 +134,8 @@ SSF3_Fighter_Sim :: struct {
 	berserk_ticks:  int,
 	predator_ticks: int,
 	lives:          u8, // stocks left in the round (3 at the start)
+	kills:          i32, // kills this round
+	points:         i32, // round score: 2 a kill, +1 top damage on a suicide, -1 a selfkill
 	damage_taken:   i32, // total health lost this round, for the 90s tie-break
 	shield_ticks:   int, // remaining shield-up ticks (0.5s, or 5s after a stock loss)
 	shield_cd:      int, // ticks until the shield may be used again
@@ -201,6 +205,7 @@ SSF3 :: struct {
 	kill_streak:       [game.FIGHT_MAX_FIGHTERS]u8,
 	kill_streak_tick:  [game.FIGHT_MAX_FIGHTERS]u32,
 	match_players:     [MAX_PLAYERS]SSF3_Match_Player,
+	damage_by:         [game.FIGHT_MAX_FIGHTERS][game.FIGHT_MAX_FIGHTERS]i32, // [victim][attacker] this life
 	match_player_count: int,
 	match_started_at:  i64,
 	match_recorded:    bool,
@@ -490,6 +495,7 @@ ssf3_frame_of :: proc(sv: ^Server) -> net.Msg_SSF3_Frame {
 		e.active = f.active
 		e.slot = f.slot
 		e.lives = f.lives
+		e.points = f.points
 		e.shield = f.shield_ticks > 0
 		e.parachute = f.parachute
 		e.character = f.character
@@ -540,6 +546,7 @@ ssf3_frame_of :: proc(sv: ^Server) -> net.Msg_SSF3_Frame {
 		e.weapon = thing.weapon
 		e.x, e.y = mid.x, mid.y
 		e.flip = thing.flip
+		e.angle = game.thing_angle(&thing)
 		drop_i += 1
 	}
 	for &drop, i in s.kit_drops {
@@ -652,7 +659,10 @@ ssf3_reset_round_state :: proc(s: ^SSF3) {
 		ssf3_fighter_reset_values(&s.fighters[i], i)
 		s.fighters[i].lives = game.FIGHT_LIVES
 		s.fighters[i].damage_taken = 0
+		s.fighters[i].kills = 0
+		s.fighters[i].points = 0
 	}
+	s.damage_by = {}
 	s.projectiles = {}
 	s.kit_drops = {}
 	s.kit_cycle = 0
@@ -728,6 +738,7 @@ ssf3_begin_match :: proc(sv: ^Server) {
 	s.match_started_at = i64(time.to_unix_seconds(time.now()))
 	s.match_recorded = false
 	ssf3_setup_fighters(sv)
+	ssf3_arena_open_drop(sv)
 	s.phase = .Countdown
 	s.timer = u16(SSF3_COUNTDOWN_TICKS)
 	s.state_dirty = true
@@ -1119,7 +1130,7 @@ ssf3_record_match :: proc(sv: ^Server, winner_index: int) -> (res: SSF3_Rating_R
 ssf3_finish_decisive :: proc(sv: ^Server, winner_index: int) {
 	s := &sv.gather.ssf3
 	if s.practice do return // practice never rates or records a result
-	if winner_index < 0 || winner_index >= game.FIGHT_MAX_FIGHTERS || !s.fighters[winner_index].active do return
+	if winner_index < 0 || winner_index >= game.FIGHT_MAX_FIGHTERS do return
 	w := &s.fighters[winner_index]
 	loser_index := -1
 	for i in 0 ..< game.FIGHT_MAX_FIGHTERS {
@@ -1367,6 +1378,7 @@ ssf3_leave_internal :: proc(sv: ^Server, slot: game.Soldier_Id, announce: bool) 
 			f.input = {}
 			f.lives = 0
 			f.active = false
+			f.slot = SSF3_NO_SLOT
 			if sv.ssf3_arena.ready do sv.ssf3_arena.world.soldiers[game.Soldier_Id(ri)].active = false
 		}
 		s.roster[ri] = ssf3_player_empty()
@@ -1403,7 +1415,7 @@ ssf3_leave :: proc(sv: ^Server, slot: game.Soldier_Id) {
 // .Select_Fighter: powers and specials were removed from SSF3, so there is nothing to
 // change; old clients that still send it are told so harmlessly.
 ssf3_select_powers :: proc(sv: ^Server, slot: game.Soldier_Id, primary_in: net.SSF3_Primary_Power, secondary_in: net.SSF3_Secondary_Power) {
-	tell(sv, slot, "The Super Soldat Mates has no powers; fight with the secondary weapons dropping from the sky.")
+	tell(sv, slot, "The Super Soldat Mates has no powers; fight with the weapons dropping from the sky.")
 }
 
 // .Practice: toggle solo practice against the Training Dummy. Inactive (or active with no
@@ -1548,9 +1560,13 @@ ssf3_join :: proc(sv: ^Server, slot: game.Soldier_Id, primary_in: net.SSF3_Prima
 				f.account_id = player.account_id
 				ssf3_fighter_reset_values(f, idx)
 				f.lives = game.FIGHT_LIVES
+				f.kills = 0
+				f.points = 0
 				f.damage_taken = 0
+				s.damage_by[idx] = {}
+				for v in 0 ..< game.FIGHT_MAX_FIGHTERS do s.damage_by[v][idx] = 0
 				_ = ssf3_fighter_match_player(s, idx)
-				ssf3_arena_reset_fighter(sv, idx)
+				ssf3_arena_initial_fighter(sv, idx)
 				ssf3_arena_mirror(sv, idx)
 				s.state_dirty = true
 				ssf3_flush_state(sv)
@@ -1641,7 +1657,7 @@ ssf3_input :: proc(sv: ^Server, slot: game.Soldier_Id, e: ^net.Event) {
 	s.fighters[idx].input = m
 }
 
-// The core buttons of a fight input: movement plus the secondary weapon's trigger.
+// The core buttons of a fight input: movement plus the held weapon's trigger.
 // Light or secondary held fires/stabs/chainsaws; heavy (held) drops or throws the
 // weapon, which is how the normal knife and shuriken are thrown.
 ssf3_combat_buttons :: proc(input: net.Msg_SSF3_Input, new_prone, new_change, new_reload: bool) -> game.Buttons {
@@ -1764,6 +1780,35 @@ ssf3_nearest_opponent :: proc(s: ^SSF3, i: int) -> int {
 	return best
 }
 
+// The round's winner is the fighter with the most points. Ties go to more kills, then
+// more stocks left, then less damage taken; a full tie is a draw (-1).
+@(private = "file")
+ssf3_round_points_winner :: proc(s: ^SSF3) -> int {
+	winner := -1
+	best_points, best_kills: i32
+	best_lives: i32
+	best_damage: i32
+	tied := false
+	for i in 0 ..< game.FIGHT_MAX_FIGHTERS {
+		f := &s.fighters[i]
+		if f.slot == SSF3_NO_SLOT && (!f.active || s.practice) do continue
+		lives := i32(f.lives)
+		better := winner < 0 || f.points > best_points ||
+			(f.points == best_points && (f.kills > best_kills ||
+			(f.kills == best_kills && (lives > best_lives ||
+			(lives == best_lives && f.damage_taken < best_damage)))))
+		if better {
+			winner, best_points, best_kills, best_lives, best_damage = i, f.points, f.kills, lives, f.damage_taken
+			tied = false
+		} else if winner >= 0 && f.points == best_points && f.kills == best_kills &&
+		          lives == best_lives && f.damage_taken == best_damage {
+			tied = true
+		}
+	}
+	if tied do return -1
+	return winner
+}
+
 // Turn the core world's events into compact sound cues for the clients.
 ssf3_collect_sfx :: proc(sv: ^Server) {
 	s := &sv.gather.ssf3
@@ -1772,16 +1817,22 @@ ssf3_collect_sfx :: proc(sv: ^Server) {
 	for ruling in small_array.slice(&sv.ssf3_arena.output.rulings) {
 		#partial switch r in ruling {
 		case game.Damage:
-			if int(r.attacker) < game.FIGHT_MAX_FIGHTERS && int(r.target) < game.FIGHT_MAX_FIGHTERS &&
+			attacker_i, target_i := int(r.attacker), int(r.target)
+			if target_i >= 0 && target_i < game.FIGHT_MAX_FIGHTERS && r.amount > 0 && r.health_before > 0 {
+				owner := u8(net.SSF3_NO_SLOT)
+				if attacker_i >= 0 && attacker_i < game.FIGHT_MAX_FIGHTERS do owner = u8(attacker_i)
+				ssf3_sfx_add(s, .Blood, r.weapon, r.pos, owner, u8(target_i))
+			}
+			if attacker_i < game.FIGHT_MAX_FIGHTERS && target_i < game.FIGHT_MAX_FIGHTERS &&
 			   r.attacker != r.target {
 				if r.weapon == .Lightsaber {
-					sabered[int(r.target)] = true
+					sabered[target_i] = true
 					ssf3_sfx_add(s, .Lightsaber_Hit, .Lightsaber, r.pos, u8(r.attacker))
 				}
 				counted := min(r.amount, r.health_before) if r.amount > 0 && r.health_before > 0 else 0
 				if counted > 0 {
-					if attacker := ssf3_fighter_match_player(s, int(r.attacker)); attacker != nil {
-						if target := ssf3_fighter_match_player(s, int(r.target)); target != nil {
+					if attacker := ssf3_fighter_match_player(s, attacker_i); attacker != nil {
+						if target := ssf3_fighter_match_player(s, target_i); target != nil {
 							damage := i64(counted + 0.5)
 							attacker.damage_dealt += damage
 							target.damage_taken += damage
@@ -1789,15 +1840,39 @@ ssf3_collect_sfx :: proc(sv: ^Server) {
 							if r.part == 12 do attacker.headshots += 1
 						}
 					}
+					s.damage_by[target_i][attacker_i] += i32(counted + 0.5)
 				}
 			}
 		case game.Kill:
-			if int(r.target) < game.FIGHT_MAX_FIGHTERS {
-				if target := ssf3_fighter_match_player(s, int(r.target)); target != nil do target.deaths += 1
+			target_i := int(r.target)
+			killer_i := int(r.killer)
+			if target_i < game.FIGHT_MAX_FIGHTERS {
+				if target := ssf3_fighter_match_player(s, target_i); target != nil do target.deaths += 1
 			}
-			if r.killer == r.target || int(r.killer) >= game.FIGHT_MAX_FIGHTERS do continue
-			if killer := ssf3_fighter_match_player(s, int(r.killer)); killer != nil do killer.kills += 1
-			k := int(r.killer)
+			if r.killer == r.target {
+				if target_i >= 0 && target_i < game.FIGHT_MAX_FIGHTERS {
+					s.fighters[target_i].points -= 1
+					best, best_damage := -1, i32(0)
+					for a in 0 ..< game.FIGHT_MAX_FIGHTERS {
+						if a == target_i do continue
+						attacker := &s.fighters[a]
+						if attacker.slot == SSF3_NO_SLOT && !attacker.active do continue
+						damage := s.damage_by[target_i][a]
+						if damage > best_damage {
+							best_damage, best = damage, a
+						}
+					}
+					if best >= 0 do s.fighters[best].points += 1
+					s.damage_by[target_i] = {}
+				}
+				continue
+			}
+			if target_i >= 0 && target_i < game.FIGHT_MAX_FIGHTERS do s.damage_by[target_i] = {}
+			if killer_i < 0 || killer_i >= game.FIGHT_MAX_FIGHTERS do continue
+			if killer := ssf3_fighter_match_player(s, killer_i); killer != nil do killer.kills += 1
+			s.fighters[killer_i].kills += 1
+			s.fighters[killer_i].points += 2
+			k := killer_i
 			if s.kill_streak[k] > 0 && now - s.kill_streak_tick[k] <= u32(game.FIGHT_MULTI_WINDOW_TICKS) {
 				s.kill_streak[k] += 1
 			} else {
@@ -1861,7 +1936,7 @@ ssf3_step_fighting :: proc(sv: ^Server) {
 		s.timer -= 1
 	}
 
-	// Timed sky drops: a secondary weapon every 10 seconds, a kit every 30 seconds.
+	// Timed sky drops: a weapon every 10 seconds, a kit every 30 seconds.
 	if s.weapon_drop_timer > 0 do s.weapon_drop_timer -= 1
 	if s.weapon_drop_timer == 0 {
 		ssf3_arena_spawn_weapon_drop(sv)
@@ -2007,9 +2082,7 @@ ssf3_step_fighting :: proc(sv: ^Server) {
 	if practice_restart {
 		ssf3_reset_round_state(s)
 		ssf3_arena_reset(sv)
-		for i in 0 ..< game.FIGHT_MAX_FIGHTERS {
-			if s.fighters[i].active do ssf3_arena_mirror(sv, i)
-		}
+		ssf3_arena_open_drop(sv)
 		s.timer = u16(SSF3_ROUND_SECONDS * game.TICK_RATE)
 		return
 	}
@@ -2017,23 +2090,11 @@ ssf3_step_fighting :: proc(sv: ^Server) {
 
 	remaining := ssf3_living_with_lives(s)
 	if remaining <= 1 {
-		ssf3_finish_round(s, ssf3_sole_with_lives(s))
+		ssf3_finish_round(s, ssf3_round_points_winner(s))
 		return
 	}
 	if s.timer == 0 {
-		winner, best_lives, best_damage, tied := -1, -1, i32(2147483647), false
-		for i in 0 ..< game.FIGHT_MAX_FIGHTERS {
-			f := &s.fighters[i]
-			if !f.active || f.lives == 0 do continue
-			lives := int(f.lives)
-			if lives > best_lives || (lives == best_lives && f.damage_taken < best_damage) {
-				winner, best_lives, best_damage, tied = i, lives, f.damage_taken, false
-			} else if lives == best_lives && f.damage_taken == best_damage {
-				tied = true
-			}
-		}
-		if tied do winner = -1
-		ssf3_finish_round(s, winner)
+		ssf3_finish_round(s, ssf3_round_points_winner(s))
 	}
 }
 

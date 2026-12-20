@@ -784,7 +784,7 @@ account_minigame_block :: proc(menu: ^Menu) {
 	k := &menu.kit
 	ui.section(k, "MINI-GAMES")
 	account_note(menu, "Deathmatch (2+ players) and the Super Soldat Mates (up to 6 players) are mini-games while the queue fills; they can run together.", ui.MUTED)
-	account_note(menu, "A gather at 6 starts and ends them. Joining one leaves the other for you. The Super Soldat Mates is a free-for-all on four real Soldat maps, with secondary weapon drops and kits.", ui.MUTED)
+	account_note(menu, "A gather at 6 starts and ends them. Joining one leaves the other for you. The Super Soldat Mates is a free-for-all on six real Soldat maps, with weapon drops and kits.", ui.MUTED)
 	live, known, signed_in, pui := account_gather_live(menu)
 	_ = pui
 	if !live || !known {

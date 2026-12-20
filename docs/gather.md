@@ -12,8 +12,8 @@ implements them, the social layer (factions, clans, friends and chat), the parti
 queues.
 
 This tree carries the **glide-roll movement** and the **Super Soldat Mates** combat rewrite
-(SSF3 in the code and wire), and uses wire **VERSION 45** (v0.48.1 and older clients cannot
-connect). Wire 45 adds the Super Soldat Mates killer/victim kill cue and raises the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the Super Soldat Mates frame; wire 37 added each
+(SSF3 in the code and wire), and uses wire **VERSION 46** (wire 45 and older clients cannot
+connect). Wire 46 adds Super Soldat Mates round points, weapon-drop rotation and hit-blood cues; wire 45 added the Super Soldat Mates killer/victim kill cue and raised the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the Super Soldat Mates frame; wire 37 added each
 fighter's lives and shield state; wire 36 added the weapon change/reload input bits; wire 35
 added the
 six-fighter roster, aim input, and weapons/kits/drops/bullets in the Super Soldat Mates frame;
@@ -36,8 +36,9 @@ free-for-all for up to six fighters** on six real Soldat maps — **Peach's Cast
 (`SMB_PeachsCastle.pms`), **Sector Z** (`SMB_SectorZ.pms`), **Dream Land**
 (`SMB_DreamLand.pms`), **Hyrule Castle** (`SMB_HyruleCastle.pms`), **Planet Zebes**
 (`SMB_PlanetZebes.pms`) and **Saffron City** (`SMB_SaffronCity.pms`) — picked at random
-for every online match and offline practice. Each fighter has **3 stocks**; a round is
-**1:30**, with more stocks then less damage taken as the tiebreak. A death costs a stock
+for every online match and offline practice. Each fighter has **3 stocks**; a round is **1:30**, won by most points (+2 a kill,
++1 top damage on a selfkill, -1 a selfkill; ties to kills, stocks and less damage). The
+fight starts with everyone under parachutes and some guns on the floor. A death costs a stock
 and waits **5 seconds**, then respawns near the living fighters under a parachute with a
 **5-second shield**; the core Soldat ragdoll falls, bleeds and stays until respawn, with
 head/limb kills severing and heavy blasts gibbing. The core world steps movement and
@@ -46,7 +47,8 @@ combat at **1.33× simulation speed** on the map's real polygons (normal Soldat 
 bullet collision reach scaled **2×**. The menu's **Super Soldat Mates** page explains the rules, holds its own
 standard and alternate key/mouse bindings, and starts **offline PRACTICE** against 1–3
 simple AI bots on a random map (continuous, no queue/rating). Online there are six roster
-slots, secondary weapon drops every 10 seconds, Berserk/Predator kits every 30
+slots, weapon drops every 10 seconds (including AK-74, Ruger 77, Barrett and Desert Eagles),
+Berserk/Predator kits every 30
 seconds, a 0.5s/2s-cooldown shield, and a separate free-for-all TrueSkill ladder at `/ssf3`
 using the same ladder mechanic as deathmatch. The full
 current reference is in the **Super Soldat Mates** section below; release notes below it
@@ -428,48 +430,63 @@ in source, wire messages and API/DB names. The website exposes the separate rati
 
 **Format and stage.** Up to **six fighters** share one round on one of six real Soldat
 maps, chosen at random: **Peach's Castle**, **Sector Z**, **Dream Land**, **Hyrule
-Castle**, **Planet Zebes** and **Saffron City**. Each has **3 stocks**. A round lasts **1:30**; at the bell the fighter with more
-stocks wins, then the one who took less damage. A death costs one stock, then waits **5
-seconds** and respawns near the average position of the living fighters, high above the
-stage under a parachute with a **5-second spawn shield**. A fighter with no stocks is out
-for the rest of the round. The ordinary world renderer draws the chosen map's real
-polygons, texture and scenery full-screen; `Doesnt` polygons are backdrop and
-`Bloody_Deadly`/`Deadly` floors kill instantly. Movement is real Soldat movement:
-running, jump, crouch/roll, prone, glide roll and a jet tank at **25% of the map's real
-jet fuel**. Gosteks are drawn **2× larger**, with hitboxes, bullets, trails, loose weapons
-and bullet collision reach scaled 2× to match; the map and movement stay at 1×. The
-camera auto-zooms over all active fighters. Only fighter labels (weapon and charges above
-the name; stocks and life percentage below) clutter the fight; lobby buttons appear only
-outside a live round of your own.
+Castle**, **Planet Zebes** and **Saffron City**. Each has **3 stocks**. A round lasts **1:30**;
+the winner is the fighter with the most **points**: **+2** for a kill, **+1** for the player
+who dealt the most damage to a fighter who then selfkills, and **−1** for a selfkill.
+Points ties go to more kills, then more stocks, then less damage taken. The fight begins
+with every active fighter dropping in under a **parachute** above its stage start while
+some weapons already lie on the floor; the bell starts the fall. A death costs one
+stock, then waits **5 seconds** and respawns near the average position of the living
+fighters, high above the stage under a parachute with a **5-second spawn shield**. A
+fighter with no stocks is out for the rest of the round. The ordinary world renderer
+draws the chosen map's real polygons, texture and scenery full-screen; `Doesnt` polygons
+are backdrop and `Bloody_Deadly`/`Deadly` floors kill instantly. The client's forced
+sky and polygon-colour settings do not apply to the fight maps. Movement is real Soldat
+movement: running, jump, crouch/roll, prone, glide roll and a jet tank at **25% of the
+map's real jet fuel**. Gosteks are drawn **2× larger**, with hitboxes, bullets, trails,
+loose weapons and bullet collision reach scaled 2× to match; the map and movement stay at
+1×. The camera auto-zooms over all active fighters, including a Predator-hidden one.
+Only the round timer at the top and each fighter's profile — points, weapon and charges
+above the name, stocks and life percentage below — clutter the fight; lobby buttons
+appear only outside a live round of your own.
 
-**Weapons and kits.** There are no primary weapons, grenades, powers or map pickups.
-Every **10 seconds** a secondary weapon falls from the sky: **USSOCOM** (6 bullets, no
-reload; damage is one fifth of normal before the mini-game's own one-fifth cut), **LAW** (uncharged — R loads it, fire crouched or
-prone), **M79** (uncharged — R loads its one grenade; it disappears after the shot), **Spas-12** (3 shells,
-no reload; it disappears after its last shell), **Chainsaw** (50 charges, no recharge), **Knife**, **Shuriken**, or the
-**Jedi/Sith Lightsaber**. Explosions draw Soldat's normal blast sparks when they go off.
-The Lightsaber uses a tenth of a life (one fifth of the knife's stock 50%) and has **triple
-effective melee reach**; its blade and hitbox follow your aim, and it swings at
-knife/punch speed but a damaging hit starts a **one-second cooldown**. It has a
-Star Wars-style hum while held and swing/hit sounds; it **cannot be thrown as a damaging
-knife** — F throws/drops it like a normal gun, harmless, and it can be picked up again. Pickups fill the primary and secondary slots; Q switches between them. Every **30
-seconds** a kit drops, cycling **Berserk** (4× damage for 7s, with the gostek pouring
-blood) and **Predator** (invisible to enemies for 14s). Loose guns vanish after 10 seconds on the
-ground (knives stay); a weapon whose last charge is spent disappears from the hand.
-F throws/drops the held weapon like Soldat.
+**Weapons and kits.** There are no starting guns, grenades, powers or map pickups. Some
+weapons (up to four) are already lying on the floor when the fight starts, and another
+falls every **10 seconds**: **USSOCOM** (12 bullets, no reload), **Desert Eagles** (3
+trigger pulls; each fires a pair of 7% bullets; no reload), **AK-74** (10 bullets, no
+reload; its per-bullet damage is the same as USSOCOM), **Ruger 77** (2 bullets, no
+reload), **Barrett** (uncharged — R loads its one round, the gun disappears after that
+shot), **LAW** (uncharged — R loads it, fire crouched or prone), **M79** (uncharged — R
+loads its one grenade; it disappears after the shot), **Spas-12** (3 shells, no reload;
+it disappears after its last shell), **Chainsaw** (50 charges, no recharge), **Knife**,
+**Shuriken**, or the **Jedi/Sith Lightsaber**. The Lightsaber uses a tenth of a life (one
+fifth of the knife's stock 50%) and has **triple effective melee reach**; its blade and
+hitbox follow your aim, and it swings at knife/punch speed but a damaging hit starts a
+**one-second cooldown**. It has a Star Wars-style hum while held and swing/hit sounds; it
+**cannot be thrown as a damaging knife** — F throws/drops it like a normal gun, harmless,
+and it can be picked up again. Pickups fill the primary and secondary slots; Q switches
+between them. Loose weapons are core Verlet things that tumble and spin as they fall with
+**1.2× gravity**; their rotation is sent in the frame so the client draws the gun at its
+real angle. They vanish after 10 seconds on the ground (knives stay), and a weapon whose
+last charge/bullet is spent disappears from the hand. F throws/drops the held weapon like
+Soldat. Every **30 seconds** a kit drops, cycling **Berserk** (4× damage for 7s, with the
+gostek pouring blood) and **Predator** (invisible to enemies for 14s, hiding only the
+body — its profile and the camera's framing still include it).
 
-**Damage and shield.** All Super Soldat Mates damage is cut to **one fifth**: Punch takes
-7% of a life, knife and Lightsaber 10%, Chainsaw 1.8% per hit, USSOCOM a further fifth of
-normal, and Spas-12 keeps its normal pellet damage at that one-fifth scale. M79 and LAW
-blasts hit for a flat **50% of a life (50 HP)** per hit and are capped there, including
-after Berserk; they no longer use the tiny one-fifth-scaled falloff damage. Other attacks
-use hit locations: **1.5× head, 1× torso, 0.5× legs/feet**. The
+**Damage and shield.** Hit locations apply to all gun and melee damage: **1.5× head, 1× torso, 0.5× legs/feet**.
+Punch takes 7% of a life, Knife and Lightsaber 10%, Chainsaw 1.8% per hit; USSOCOM and
+AK-74 are a further fifth of normal (1/25 before hit locations), Spas-12 keeps its normal
+pellet damage at the one-fifth scale; Desert Eagles are 7% per bullet, Ruger 77 25% and
+Barrett 50% (before hit locations). M79 and LAW blasts hit for a flat **50% of a life (50
+HP)** per hit and are capped there, including after Berserk; they do not use hit
+locations. The
 rebindable **Block** key raises a shield for **0.5 seconds** with a **2-second cooldown**:
 it blocks attack damage (not deadly map floors), uses the electric_ring effect and is
 drawn 1.5× smaller than before. Shielded hits play a quiet shield tick, not the loud hit
 samples.
 
-**Deaths and sounds.** Deaths use the core Soldat ragdoll corpse simulation: the gostek
+**Deaths and sounds.** Every damaging hit sends a blood cue and draws a blood burst at the
+point struck, on all body parts. Deaths use the core Soldat ragdoll corpse simulation: the gostek
 falls, tumbles and collides with the map, sprays and drips blood, and stays on the field
 until the fighter respawns; head/limb kills sever or decapitate and heavy blasts can gib.
 The game plays Soldat samples for gunfire, hits, deaths, explosions, wall knocks,
@@ -573,8 +590,8 @@ keeps nothing.
 - A player only ever receives frames from other joined players; the sender never hears
   their own voice back.
 
-The wire is **VERSION 45** (this tree): v0.48.1 and older clients are incompatible and
-must update. Wire 45 adds the Super Soldat Mates killer/victim kill cue and raises the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the Super Soldat Mates frame; wire 37 added
+The wire is **VERSION 46** (this tree): wire 45 and older clients are incompatible and
+must update. Wire 46 adds Super Soldat Mates round points, weapon-drop rotation and hit-blood cues; wire 45 added the Super Soldat Mates killer/victim kill cue and raised the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the Super Soldat Mates frame; wire 37 added
 each fighter's lives and shield state; wire 36 added the weapon change/reload input bits;
 wire 35 added the
 six-fighter roster, aim input, and weapons/kits/drops/bullets to the Super Soldat Mates
@@ -837,9 +854,9 @@ and Caddy, with SQLite in the shared `sr-data` volume.
 
 ### Compatibility
 
-This tree uses wire **VERSION 45** (`core/network/message.odin`); v0.48.1 and older
-clients (wire 31 and below) cannot join and must update; the launcher fetches the matching
-release. Wire 45 adds the Super Soldat Mates killer/victim kill cue and raises the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the Super Soldat Mates frame; wire 37 added each
+This tree uses wire **VERSION 46** (`core/network/message.odin`); wire 45 and older clients
+cannot join and must update; the launcher fetches the matching release. Wire 46 adds Super
+Soldat Mates round points, weapon-drop rotation and hit-blood cues; wire 45 added the Super Soldat Mates killer/victim kill cue and raised the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the Super Soldat Mates frame; wire 37 added each
 fighter's lives and shield state; wire 36 added the weapon change/reload input bits; wire 35
 added the
 six-fighter roster, aim input, and Super Soldat Mates frame weapon/kit/drop/bullet fields; wire 34 added `Msg_SSF3_State.map_name`; wire 33 added

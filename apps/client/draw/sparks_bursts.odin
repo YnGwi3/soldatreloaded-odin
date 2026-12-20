@@ -433,6 +433,19 @@ sparks_berserk_blood :: proc(sparks: ^Sparks, at, vel: utils.Vec2) {
 	}
 }
 
+// A hit's blood burst, for Super Soldat Mates: the normal bullet spray plus extra drops
+// thrown all ways, so every hit on any part of a body shows blood.
+sparks_hit_blood :: proc(sparks: ^Sparks, at, vel: utils.Vec2) {
+	blood(sparks, at, vel)
+	for _ in 0 ..< 9 {
+		angle := f32(below(sparks, 360)) * math.RAD_PER_DEG
+		speed := f32(1 + below(sparks, 6)) * 0.55
+		spray := vel * 0.12 + {math.cos(angle) * speed, math.sin(angle) * speed - 0.8}
+		kind := Spark_Kind.Blood if below(sparks, 4) == 0 else Spark_Kind.Little_Blood
+		spark_add(sparks, kind, at, spray, 55 + f32(below(sparks, 30)))
+	}
+}
+
 // A death's initial spray: sold blood at the body, then the corpse keeps dripping from
 // any torn constraints. Used by the Super Soldat Mates's locally simulated ragdolls.
 gore_burst :: proc(sparks: ^Sparks, at, vel: utils.Vec2) {

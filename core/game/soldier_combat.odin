@@ -76,6 +76,8 @@ combat_control :: proc(world: ^World, resources: ^Resources, id: Soldier_Id, out
 	buttons := soldier.controls.buttons
 	fire_held := .Fire in buttons
 	drop_held := .Drop in buttons
+	max_ammo := info.stats.ammo
+	if world.rules.fight_weapons && weapon.weapon == .Barrett do max_ammo = 1
 
 	// a weapon whose counters are past its stats is taken fresh, and empty
 	max_fire := info.stats.fire_interval
@@ -120,7 +122,7 @@ combat_control :: proc(world: ^World, resources: ^Resources, id: Soldier_Id, out
 	}
 
 	// reloading by hand
-	if (weapon.weapon == .Chainsaw || (!rolling(body) && body.id != .Change)) && .Reload in buttons && weapon.ammo != info.stats.ammo && weapon.weapon != .Shuriken &&
+	if (weapon.weapon == .Chainsaw || (!rolling(body) && body.id != .Change)) && .Reload in buttons && weapon.ammo != max_ammo && weapon.weapon != .Shuriken &&
 	   !(world.rules.fight_weapons && fight_secondary_no_recharge(weapon.weapon)) {
 		if weapon.weapon == .Spas12 {
 			if weapon.ammo < info.stats.ammo {
@@ -233,6 +235,8 @@ weapon_timers :: proc(world: ^World, resources: ^Resources, soldier: ^Soldier) {
 	weapon := &arsenal.primary
 	info := &resources.weapons[weapon.weapon]
 	body := &soldier.pose.body
+	max_ammo := info.stats.ammo
+	if world.rules.fight_weapons && weapon.weapon == .Barrett do max_ammo = 1
 
 	if arsenal.auto_reload_when_can_fire && (weapon.weapon != .Spas12 || weapon.fire_count == 0) {
 		arsenal.auto_reload_when_can_fire = false
@@ -266,7 +270,7 @@ weapon_timers :: proc(world: ^World, resources: ^Resources, soldier: ^Soldier) {
 			weapon.reload_count = info.stats.reload_time
 			weapon.fire_count = info.stats.fire_interval
 			weapon.startup_count = info.stats.start_up_time
-			weapon.ammo = info.stats.ammo
+			weapon.ammo = max_ammo
 		}
 	}
 }
