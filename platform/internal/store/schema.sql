@@ -329,3 +329,33 @@ CREATE INDEX IF NOT EXISTS ssf3_matches_ended ON ssf3_matches(ended_at DESC);
 CREATE INDEX IF NOT EXISTS ssf3_matches_winner ON ssf3_matches(winner_account_id, id);
 CREATE INDEX IF NOT EXISTS ssf3_matches_loser ON ssf3_matches(loser_account_id, id);
 CREATE INDEX IF NOT EXISTS ssf3_ratings_mmr ON ssf3_ratings(mmr DESC, wins DESC);
+
+-- Public-lobby handoff. The public server keeps the queue and deathmatch; a free
+-- gather match server advertises itself in gather_workers. When six players are queued
+-- the lobby reserves a worker in gather_assignments and writes the six accounts in
+-- roster order (Alpha's three first), with captain_mask's bits for the two captains.
+-- Workers claim their offered assignment and start the gather when all six connect.
+CREATE TABLE IF NOT EXISTS gather_workers (
+	address        TEXT PRIMARY KEY,
+	state          TEXT NOT NULL DEFAULT 'idle' CHECK (state IN ('idle', 'reserved', 'playing')),
+	assignment_id  INTEGER NOT NULL DEFAULT 0,
+	last_seen_at   INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS gather_assignments (
+	id             INTEGER PRIMARY KEY AUTOINCREMENT,
+	worker_address TEXT NOT NULL,
+	state          TEXT NOT NULL DEFAULT 'offered' CHECK (state IN ('offered', 'claimed', 'active', 'done', 'cancelled', 'expired')),
+	created_at     INTEGER NOT NULL,
+	expires_at     INTEGER NOT NULL,
+	account0       INTEGER NOT NULL,
+	account1       INTEGER NOT NULL,
+	account2       INTEGER NOT NULL,
+	account3       INTEGER NOT NULL,
+	account4       INTEGER NOT NULL,
+	account5       INTEGER NOT NULL,
+	captain_mask   INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS gather_assignments_worker ON gather_assignments(worker_address, state, id);
+CREATE INDEX IF NOT EXISTS gather_assignments_expiry ON gather_assignments(state, expires_at);

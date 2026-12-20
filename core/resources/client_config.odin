@@ -355,8 +355,8 @@ Network_Settings :: struct {
 	password:   string `jsoncomment:"the password the main menu joins with; empty for none"`,
 	lobby:      string `jsoncomment:"the lobby the server browser asks for its list"`,
 	platform:   string `jsoncomment:"the Soldat Reloaded website and account API, https://soldat.c0ns.gripe"`,
-	gather:     string `jsoncomment:"the gather server the Gather page joins, host:port"`,
-	gather_backup: string `jsoncomment:"the second gather server, used when the first queue is busy; empty for none"`,
+	gather:     string `jsoncomment:"the public gather lobby the Gather page joins, host:port"`,
+	gather_backup: string `jsoncomment:"a fallback gather lobby, used when the first is unreachable; empty for none"`,
 	gather_last: string `jsoncomment:"the gather server last joined, so a reconnect returns to its match first"`,
 	mods_index: string `jsoncomment:"the mods' catalogue the Mods page lists, a mods.json"`,
 	smooth:     i32 `jsoncomment:"milliseconds a correction of another player is smoothed over; 0 snaps"`,
@@ -427,8 +427,10 @@ LOBBY_URL :: "https://soldat.c0ns.gripe"
 OLD_LOBBY_URL :: "https://soldatreloaded-lobby.fly.dev" // the lobbies before; a config naming one is moved to LOBBY_URL as it is read
 OLD_LOBBY_URL_2 :: "https://sr-lobby.fly.dev"
 PLATFORM_URL :: "https://soldat.c0ns.gripe"
-GATHER_URL :: "soldat.c0ns.gripe:23074"
-GATHER_BACKUP_URL :: "soldat.c0ns.gripe:23076"
+GATHER_URL :: "soldat.c0ns.gripe:23075"
+OLD_GATHER_URL :: "soldat.c0ns.gripe:23074"
+OLD_GATHER_BACKUP_URL :: "soldat.c0ns.gripe:23076"
+GATHER_BACKUP_URL :: ""
 MODS_INDEX_URL :: "https://github.com/soldatreloaded/soldatreloaded-mods/releases/download/index/mods.json"
 
 @(rodata)
@@ -616,7 +618,9 @@ client_config_load :: proc(path: string, old_path := "") -> ^Client_Config {
 		kick_added := ssf3_kick_binds_added(from, config)
 		if kick_added do log.infof("%s: the SSF3 kick is F/C by default", path)
 		backup_carried := gather_backup_carried(from, config)
-		if from != path || carried || unbound || dropped_keys || ssf3_carried || kick_added || backup_carried do client_config_save(config, path)
+		lobby_moved := gather_lobby_moved(config)
+		if lobby_moved do log.infof("%s: the gather lobby is %s now", path, GATHER_URL)
+		if from != path || carried || unbound || dropped_keys || ssf3_carried || kick_added || backup_carried || lobby_moved do client_config_save(config, path)
 		if dropped > 0 {
 			config.problem = fmt.aprintf("%d settings weren't understood and are at their defaults; the file as it was is %s.bak", dropped, from, allocator = arena)
 		}
@@ -627,6 +631,27 @@ client_config_load :: proc(path: string, old_path := "") -> ^Client_Config {
 		config.problem = fmt.aprintf("%s has a mistake on line %d: on the defaults until it is fixed or deleted", from, line, allocator = arena)
 	}
 	return config
+}
+
+// The official gather server moved: the public server owns the queue/lobby now and the
+// old gather servers are match workers. Move only the old official defaults (a custom
+// address is the player's own) and clear a stale last-server that now points at a worker.
+@(private = "file")
+gather_lobby_moved :: proc(config: ^Client_Config) -> bool {
+	moved := false
+	if config.network.gather == OLD_GATHER_URL {
+		config.network.gather = GATHER_URL
+		moved = true
+	}
+	if config.network.gather_backup == OLD_GATHER_BACKUP_URL {
+		config.network.gather_backup = GATHER_BACKUP_URL
+		moved = true
+	}
+	if config.network.gather_last == OLD_GATHER_URL || config.network.gather_last == OLD_GATHER_BACKUP_URL {
+		config.network.gather_last = ""
+		moved = true
+	}
+	return moved
 }
 
 // An old config with its own gather server did not know the official backup server;

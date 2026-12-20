@@ -30,9 +30,13 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   MMR-balanced teams (TrueSkill for 3v3), one-minute team map votes, a random decider and full per-map
   stats in SQLite. The deployment's public server runs a 10-minute free-for-all
   deathmatch on Arena, Arena2, Arena3, Rok and Jungle; guests may join, and registered
-  players' rounds, map stats and weapon stats are saved to the same deathmatch tables. While the queue is open, signed-in players can also opt into the
-  waiting-room deathmatch: random five-minute maps (Rok, Jungle, Arena, Arena2, Arena3,
-  Ash), no kill limit, teamless, with the top killer winning each map, rounds won, and a
+  players' rounds, map stats and weapon stats are saved to the same deathmatch tables.
+  The public server is also the gather **lobby**: it owns the six-player queue and, when
+  six queue, sends them to a free gather match server (`-gather-worker:<address>` on the
+  two gather servers) while the public deathmatch stays open. The workers start the 3v3
+  with the lobby's teams and return the six to the public lobby when the match ends. While the queue is open, signed-in players can also opt into the
+  waiting-room deathmatch: random five-minute maps (Rok, Jungle, Arena, Arena2, Arena3),
+  no kill limit, teamless, with the top killer winning each map, rounds won, and a
   separate deathmatch TrueSkill MMR; each gather
   map starts with a 10-second `MAP STARTS IN N` countdown; weapon damage is unchanged
   (M79/LAW still one-shot a 150-health soldier), and gather and waiting-room deathmatch
@@ -233,7 +237,7 @@ teammates do. Normal game sound still uses the system default output, and voice 
 only. Gathers use the **WM-v4** weapon mod (`docs/wm-v4.weapons.ini`; the active numbers
 are `res.GATHER_WEAPONS` and `assets/weapons.ini`).
 
-The current tree uses wire **VERSION 48**: wire 48 adds each Super Soldat Mates roster fighter's selected gostek look so remote players render their own skin; wire 47 restored native 1x Soldat movement, gosteks, hitboxes, bullets and weapon size in Super Soldat Mates while scaling the fight maps to 2/3× (1.5× smaller); wire 46 added Super Soldat Mates round points, weapon-drop rotation and hit-blood cues; wire 45 added the Super Soldat Mates killer/victim kill cue and raised the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the
+The current tree uses wire **VERSION 49**: wire 49 adds the public lobby's gather redirect (`Msg_Gather_Redirect`), so queued players move automatically from the public deathmatch to a gather match server; wire 48 adds each Super Soldat Mates roster fighter's selected gostek look so remote players render their own skin; wire 47 restored native 1x Soldat movement, gosteks, hitboxes, bullets and weapon size in Super Soldat Mates while scaling the fight maps to 2/3× (1.5× smaller); wire 46 added Super Soldat Mates round points, weapon-drop rotation and hit-blood cues; wire 45 added the Super Soldat Mates killer/victim kill cue and raised the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the
 Super Soldat Mates frame; wire 37 added each fighter's lives and shield state; wire 36 added the
 weapon change/reload input bits; wire 35 added the six-fighter roster, aim input, weapons/kits/bullets/drops in
 the Super Soldat Mates frame, wire 34 added
@@ -401,10 +405,12 @@ setting with a comment saying what it does. The server's weapons are `weapons.in
 Soldat's are. `assets/` holds the server's two at their defaults. The server takes
 `-map:<name>`, `-port:<port>`, `-ip:<address>`, `-hostname:<name>`, `-lobby-ip:<IPv4>`,
 `-rcon-ip:<address>`, `-deathmatch`, `-time:<minutes>` and `-maps:<csv>` over its config,
-plus `-gather` and `-gather-db:<path>` for gather mode, `-stats` with `-gather-db:<path>`
-for a public server that records registered players' deathmatch rounds, and `-public` and
-`-lobby-port:<port>` for a public server whose advertised port differs from its listen
-port, and commands typed at its console
+plus `-gather` and `-gather-db:<path>` for a gather match server, `-gather-worker:<host:port>`
+to make that server a lobby match worker, `-gather-lobby:<host:port>` for the public lobby
+it returns players to, `-stats` with `-gather-db:<path>` for a public server that records
+registered players' deathmatch rounds, `-lobby` to make it also own the gather queue and
+redirect queued players, and `-public` and `-lobby-port:<port>` for a public server whose
+advertised port differs from its listen port, and commands typed at its console
 (`apps/server/console.odin` lists them).
 
 ### Gathers and the website
@@ -422,15 +428,15 @@ odin build apps/server -out:build/soldatreloaded-server
 cd assets && ../build/soldatreloaded-server -gather -gather-db:../build/gather.db
 ```
 
-The client's **Gather** page defaults to `https://soldat.c0ns.gripe`, the gather server
-`soldat.c0ns.gripe:23074` and its backup `soldat.c0ns.gripe:23076`; all can be changed
-there for a local run. The client uses the backup when the first server has a gather
-under way, giving up to two concurrent queues/gathers. A disconnected gather player keeps
-their seat and team for that account to reconnect; no other account can join the running
-gather. A running gather is cancelled only by `!cancel` from a majority of each team
-(two of three); all three players of a team can concede the gather with `!ff` or the
+The client's **Gather** page defaults to `https://soldat.c0ns.gripe` and the public gather
+lobby `soldat.c0ns.gripe:23075`; both can be changed there for a local run. The two gather
+servers (`23074` and `23076`) are match workers: the lobby assigns one of them when six
+players queue, and the six reconnect there automatically. A disconnected gather player
+keeps their seat and team for that account to reconnect; no other account can join the
+running gather. A running gather is cancelled only by `!cancel` from a majority of each
+team (two of three); all three players of a team can concede the gather with `!ff` or the
 current map with `!ffr` after one minute of round play. Accounts
-are required for gathers and optional for public servers. The launcher chooses the page
+are required for gathers and optional for the public lobby. The launcher chooses the page
 the game opens on: Gather (the default), Online play, Offline play or the player editor.
 On the Gather page, **JOIN PUBLIC GATHER** connects and, when you are signed in,
 automatically queues you in the public gather and enters the waiting room; it sits

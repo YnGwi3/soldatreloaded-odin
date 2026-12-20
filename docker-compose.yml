@@ -23,6 +23,7 @@ services:
       GAME_ADDRESS: ${GAME_ADDRESS:-soldat.c0ns.gripe:23073}
       GATHER_ADDRESS: ${GATHER_ADDRESS:-soldat.c0ns.gripe:23074}
       GATHER_BACKUP_ADDRESS: ${GATHER_BACKUP_ADDRESS:-soldat.c0ns.gripe:23076}
+      GATHER_LOBBY_ADDRESS: ${GATHER_LOBBY_ADDRESS:-soldat.c0ns.gripe:23075}
       GITHUB_REPOSITORY: ${GITHUB_REPOSITORY:-tin0ob/soldatreloaded}
       TRUST_PROXY: "true"
       COOKIE_SECURE: "false"
@@ -51,6 +52,8 @@ services:
       - "-gather-db:/data/gather.db"
       - "-port:23073"
       - "-hostname:Soldat Reloaded Gather"
+      - "-gather-worker:${GATHER_ADDRESS:-soldat.c0ns.gripe:23074}"
+      - "-gather-lobby:${GATHER_LOBBY_ADDRESS:-soldat.c0ns.gripe:23075}"
     volumes:
       - sr-data:/data
     ports:
@@ -58,8 +61,8 @@ services:
     expose:
       - "23073/udp"
 
-  # The second gather queue/match. It shares the platform's accounts and database with
-  # the first; clients fall back to it when the first has a gather under way.
+  # The second gather match worker. It shares the platform's accounts and database with
+  # the first; the public lobby assigns either one when six players queue.
   gather-server-2:
     build:
       context: .
@@ -73,6 +76,8 @@ services:
       - "-gather-db:/data/gather.db"
       - "-port:23073"
       - "-hostname:Soldat Reloaded Gather 2"
+      - "-gather-worker:${GATHER_BACKUP_ADDRESS:-soldat.c0ns.gripe:23076}"
+      - "-gather-lobby:${GATHER_LOBBY_ADDRESS:-soldat.c0ns.gripe:23075}"
     volumes:
       - sr-data:/data
     ports:
@@ -99,7 +104,7 @@ services:
     command:
       - >-
         exec /app/soldatreloaded-server -port:23073 -lobby-port:$${PUBLIC_PORT:-23073}
-        -hostname:'Soldat Reloaded Public' -public -stats -gather-db:/data/gather.db
+        -hostname:'Soldat Reloaded Public' -public -stats -lobby -gather-db:/data/gather.db
         -deathmatch -time:10 -maps:Arena,Arena2,Arena3,Rok,Jungle
         $${PUBLIC_IP:+-lobby-ip:$$PUBLIC_IP}
     volumes:

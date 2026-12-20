@@ -52,6 +52,9 @@ GTest_Client :: struct {
 	has_party:   bool,
 	party:       net.Msg_Gather_Party,
 	parties:     int,
+	has_redirect: bool,
+	redirect:     net.Msg_Gather_Redirect,
+	redirects:    int,
 	has_ssf3_state: bool,
 	ssf3_state:     net.Msg_SSF3_State,
 	ssf3_states:    int,
@@ -150,6 +153,12 @@ gtest_pump_client :: proc(c: ^GTest_Client) {
 				c.party = m
 				c.has_party = true
 				c.parties += 1
+			case .Gather_Redirect:
+				m: net.Msg_Gather_Redirect
+				net.msg_gather_redirect(&b, &m)
+				c.redirect = m
+				c.has_redirect = true
+				c.redirects += 1
 			case .SSF3_State:
 				m: net.Msg_SSF3_State
 				net.msg_ssf3_state(&b, &m)
@@ -904,8 +913,11 @@ gather_deathmatch_waiting_room :: proc(t: ^testing.T) {
 	}
 	{
 		in_pool := false
-		for name in GATHER_DM_MAP_POOL do in_pool ||= utils.short_string_text(&sv.map_name) == name
-		testing.expect(t, in_pool, "the idle map is one of the six deathmatch maps")
+		for name in GATHER_DM_MAP_POOL {
+			in_pool ||= utils.short_string_text(&sv.map_name) == name
+			testing.expect(t, name != "ctf_Ash", "a deathmatch pool never uses the CTF map ctf_Ash")
+		}
+		testing.expect(t, in_pool, "the idle map is one of the five deathmatch maps")
 	}
 	for thing in sv.game.world.things do if thing.kind == .Alpha_Flag || thing.kind == .Bravo_Flag do testing.expect(t, false, "a deathmatch map has no flags")
 

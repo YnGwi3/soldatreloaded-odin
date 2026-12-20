@@ -46,7 +46,7 @@ func main() {
 	cfg.DatabasePath = env("DATABASE_PATH", cfg.DatabasePath)
 	cfg.PublicURL = env("PUBLIC_URL", cfg.PublicURL)
 	cfg.GameAddress = env("GAME_ADDRESS", cfg.GameAddress)
-	cfg.GatherAddress = env("GATHER_ADDRESS", cfg.GatherAddress)
+	cfg.GatherAddress = env("GATHER_LOBBY_ADDRESS", cfg.GatherAddress)
 	cfg.GatherBackupAddress = env("GATHER_BACKUP_ADDRESS", cfg.GatherBackupAddress)
 	cfg.GitHubRepository = env("GITHUB_REPOSITORY", cfg.GitHubRepository)
 	cfg.TrustProxy = envBool("TRUST_PROXY", cfg.TrustProxy)

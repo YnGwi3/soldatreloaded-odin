@@ -499,3 +499,28 @@ test_grenade_out_on_change :: proc(t: ^testing.T) {
 	command = step(g, &keys)
 	testing.expect(t, .Change in command.buttons && .Reload not_in command.buttons, "the reload gives way")
 }
+
+// Wire 49: the line takes the lobby's gather redirect once, with the address it names.
+@(test)
+gather_redirect_message :: proc(t: ^testing.T) {
+	testing.expect(t, network.net_init())
+	defer network.net_shutdown()
+	n := new(online.Line)
+	defer free(n)
+	testing.expect(t, online.line_init(n))
+	defer online.line_shutdown(n)
+
+	m: network.Msg_Gather_Redirect
+	utils.short_string_set(&m.address, "127.0.0.1:24074")
+	utils.short_string_set(&m.note, "The gather is starting.")
+	buf: [network.MTU]u8
+	bytes := network.build(buf[:], .Gather_Redirect, network.msg_gather_redirect, &m)
+	testing.expect(t, bytes != nil)
+	online.line_feed(n, nil, bytes)
+	got, ok := online.line_take_redirect(n)
+	testing.expect(t, ok)
+	testing.expect_value(t, utils.short_string_text(&got.address), "127.0.0.1:24074")
+	testing.expect_value(t, utils.short_string_text(&got.note), "The gather is starting.")
+	_, again := online.line_take_redirect(n)
+	testing.expect(t, !again, "a redirect is taken once")
+}

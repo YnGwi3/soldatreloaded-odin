@@ -57,6 +57,9 @@ Arguments :: struct {
 	rcon_ip:  string `usage:"the address rcon listens on over TCP; else the game's (on fly.io 0.0.0.0, as TCP comes to the machine's own address, not fly-global-services)"`,
 	gather:   bool `usage:"host gathers only: accounts required, one 3v3 best-of-three at a time, with the map votes and stats in a shared SQLite database"`,
 	stats:    bool `usage:"a public deathmatch server: sign-in tokens identify registered players and their deathmatch rounds are saved to the shared SQLite database"`,
+	lobby:    bool `usage:"with -stats, also own the public gather queue and redirect six queued players to a gather match server"`,
+	gather_worker: string `args:"name=gather-worker" usage:"on a gather server: its public host:port, so the public lobby can assign it matches"`,
+	gather_lobby: string `args:"name=gather-lobby" usage:"on a gather worker: the public lobby to return players to when a match ends"`,
 	gather_db: string `args:"name=gather-db" usage:"the shared SQLite database gather or stats mode reads and writes (default gather.db, in the install's root)"`,
 }
 
@@ -139,6 +142,9 @@ start :: proc(app: ^App, args: Arguments) -> bool {
 		weapons     = app.weapons,
 		gather      = args.gather,
 		stats       = args.stats,
+		lobby       = args.lobby,
+		gather_worker = args.gather_worker,
+		gather_lobby = args.gather_lobby,
 		deathmatch  = args.deathmatch,
 		time_limit_minutes = args.time,
 		maps        = strings.split(args.maps, ",", context.allocator) if args.maps != "" else nil,

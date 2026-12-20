@@ -16,7 +16,7 @@ import "../../core/utils"
 // the one-minute team map votes, the random decider, and every match, map and player
 // stat written to the SQLite database the platform also serves.
 // While the gather is idle, signed-in players can opt into a teamless five-minute
-// deathmatch (Rok, Jungle, Arena, Arena2, Arena3, ctf_Ash) without leaving the queue; it is
+// deathmatch (Rok, Jungle, Arena, Arena2, Arena3) without leaving the queue; it is
 // recorded in its own tables for the deathmatch ranking and interrupted when a gather
 // forms.
 //
@@ -37,7 +37,7 @@ GATHER_BETWEEN_SECONDS :: 6
 GATHER_MAP_START_SECONDS :: 10 // ready-up hold before a gather map starts playing
 GATHER_HONOUR_SECONDS :: 45
 GATHER_STATS_SECONDS :: 30
-GATHER_DM_POOL_MAX :: 6
+GATHER_DM_POOL_MAX :: 5
 GATHER_ASSIST_TICKS :: 5 * game.TICK_RATE // a teammate's damage counts for an assist this long
 GATHER_HEAD_PART :: 12 // Hit.part for the head (skeleton labels are stored 1-based)
 
@@ -67,8 +67,8 @@ GATHER_ALL_MAPS_MAX :: 64
 GATHER_FIXED_MAP_COUNT :: 9
 GATHER_RANDOM_MAP_COUNT :: 6 // 9 fixed + 6 random = the 15 selectable maps
 
-// The deathmatch waiting room's pool, random each map: the classic small DM maps plus
-// ctf_Ash (so the SSF3 real-map backdrop can be Ash too).
+// The deathmatch pool, random each map: only the teamless deathmatch maps, never a CTF
+// map. The public lobby and every gather worker draw their deathmatch rounds from these.
 @(rodata)
 GATHER_DM_MAP_POOL := [GATHER_DM_POOL_MAX]string {
 	"Rok",
@@ -76,7 +76,6 @@ GATHER_DM_MAP_POOL := [GATHER_DM_POOL_MAX]string {
 	"Arena",
 	"Arena2",
 	"Arena3",
-	"ctf_Ash",
 }
 
 Gather_Map_Stats :: struct {
@@ -124,6 +123,10 @@ Gather_DM_Player :: struct {
 Gather :: struct {
 	enabled:        bool,
 	stats_enabled:  bool, // public server account/stats DB, without the gather queue
+	lobby:          bool, // public deathmatch lobby: queue here, redirect the six to a worker
+	worker:         bool, // dedicated gather match server awaiting/playing the lobby's assignment
+	worker_address: string, // this worker's public host:port
+	lobby_address:  string, // where this worker sends its players back after a match
 	db:             Gather_DB,
 	social_last_id: i64, // last social_messages id delivered; starts at the max id when the DB opens
 	phase:          net.Gather_Phase,
@@ -198,6 +201,17 @@ Gather :: struct {
 	dirty:          bool,
 	last_second:    int,
 	last_phase:     net.Gather_Phase,
+	// The public lobby's assignment to one worker, or the worker's copy of it. The six
+	// account ids are in roster order (Alpha's three first), with captain bits for
+	// assignment_captain_mask. assignment_id 0: none.
+	assignment_id:   i64,
+	assignment_accounts: [GATHER_QUEUE_SIZE]i64,
+	assignment_captain_mask: u32,
+	assignment_expires_at: i64,
+	worker_seen_at: i64,
+	lobby_retry_at: i64,
+	lobby_wait_told: bool,
+	lobby_redirecting: [MAX_PLAYERS]bool,
 }
 
 // The gather's game rules: 10 minutes, 10 captures, respawns 3 to 5 seconds, one
@@ -326,6 +340,11 @@ gather_choose_map_pool :: proc(g: ^Gather) -> bool {
 gather_destroy :: proc(sv: ^Server) {
 	g := &sv.gather
 	if !g.enabled && !g.stats_enabled do return
+	if g.worker && g.db.conn != nil {
+		if g.assignment_id != 0 do lobby_set_assignment_state(g, g.assignment_id, "cancelled")
+		g.assignment_id = 0
+		lobby_set_worker_offline(g)
+	}
 	if g.enabled {
 		if g.active && g.db.conn != nil {
 			if g.phase == .Vote || g.phase == .Playing || g.phase == .Between {
@@ -368,9 +387,10 @@ gather_authenticate :: proc(sv: ^Server, token: string, account: ^Gather_Account
 // Whether the gather is deciding rounds and maps right now, so the usual automatic
 // rotation stays out of its way.
 gather_round_held :: proc(sv: ^Server) -> bool {
-	// The gather owns every round while it runs: CTF gathers and the idle deathmatch
-	// waiting room both choose their next map themselves.
-	return sv.gather.enabled
+	// A gather owns every round while it runs: CTF gathers and the idle deathmatch
+	// waiting room both choose their next map themselves. The public lobby runs an
+	// ordinary deathmatch rotation, so it keeps the normal map change.
+	return sv.gather.enabled && !sv.gather.lobby
 }
 
 // ---------------------------------------------------------------------------------
@@ -389,10 +409,16 @@ gather_reserved_slot :: proc(sv: ^Server, account_id: i64) -> (game.Soldier_Id, 
 gather_hello :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	player := &sv.players[slot]
 	if player.peer == nil do return
-	gather_tell_pool(sv, player.peer)
+	if sv.gather.lobby {
+		player.dm_joined = true
+		sv.gather.lobby_redirecting[slot] = false
+	}
 	gather_tell_state(sv, player.peer, slot)
 	gather_tell_party(sv, player.peer, slot)
-	ssf3_tell_state(sv, player.peer)
+	if !sv.gather.lobby {
+		gather_tell_pool(sv, player.peer)
+		ssf3_tell_state(sv, player.peer)
+	}
 	if sv.gather.phase == .Results do gather_tell_summary(sv, player.peer)
 	// A new online player changes the leaders' candidate lists; broadcast to everyone.
 	sv.gather.dirty = true
@@ -416,7 +442,24 @@ gather_action :: proc(sv: ^Server, slot: game.Soldier_Id, e: ^net.Event) {
 	net.msg_gather_action(&b, &m)
 	if !net.buffer_done(&b) do return
 	player := &sv.players[slot]
-	if !player.joined || player.account_id == 0 do return
+	if !player.joined do return
+	if player.account_id == 0 {
+		if sv.gather.lobby {
+			#partial switch m.action {
+			case .Join_Deathmatch: gather_dm_join(sv, slot)
+			case .Leave_Deathmatch: gather_dm_leave(sv, slot)
+			}
+		}
+		return
+	}
+	if sv.gather.worker {
+		#partial switch m.action {
+		case .Join_Queue, .Join_Clan_Queue, .Join_Friend_Queue, .Start_Friend_Party, .Leave_Queue,
+		     .Party_Invite, .Party_Accept, .Party_Decline, .Party_Leave:
+			tell(sv, slot, "This is a gather match server; queue from the public lobby.")
+			return
+		}
+	}
 	switch m.action {
 	case .Join_Queue:
 		gather_public_queue_join(sv, slot)
@@ -457,6 +500,7 @@ gather_player_left :: proc(sv: ^Server, slot: game.Soldier_Id) -> (reserved: boo
 	if !g.enabled do return false
 	player := &sv.players[slot]
 	player.dm_joined = false
+	if g.lobby do g.lobby_redirecting[slot] = false
 	ssf3_player_left(sv, slot)
 	// Party membership first: a leader disbands (unqueuing everyone), a member is removed
 	// (and unqueued or the clan wait cancelled). A solo queued player is removed here.
@@ -709,6 +753,7 @@ gather_launch_match :: proc(sv: ^Server, roster: [net.GATHER_ROSTER_MAX]game.Sol
 	for i in 0 ..< GATHER_QUEUE_SIZE {
 		if !player_present(&sv.players[roster[i]]) do return false
 	}
+	if g.lobby do return gather_lobby_assign(sv, roster, alpha_count, alpha_captain, bravo_captain)
 	gather_dm_interrupt(sv, "gather")
 	// Mark the six before the database is touched; on failure the queue stays open.
 	begin_ok := gather_db_begin(&g.db)
@@ -853,7 +898,6 @@ gather_say_team :: proc(sv: ^Server, team: net.Gather_Side, label: string) {
 	server_say_kind(sv, .Game, {}, strings.to_string(b))
 }
 
-@(private = "file")
 gather_say :: proc(sv: ^Server, format: string, args: ..any) {
 	server_say_kind(sv, .Game, {}, fmt.tprintf(format, ..args))
 }
@@ -1063,7 +1107,7 @@ gather_dm_participant :: proc(sv: ^Server, slot: game.Soldier_Id) -> ^Gather_DM_
 	if int(slot) >= MAX_PLAYERS do return nil
 	player := &sv.players[slot]
 	if !player.joined || player.account_id == 0 do return nil
-	if sv.gather.enabled && !player.dm_joined do return nil
+	if sv.gather.enabled && !sv.gather.lobby && !player.dm_joined do return nil
 	if !sv.gather.enabled && !sv.gather.stats_enabled do return nil
 	for i in 0 ..< g.dm_player_count {
 		if g.dm_players[i].account_id == player.account_id do return &g.dm_players[i]
@@ -1078,9 +1122,9 @@ gather_dm_begin_round :: proc(sv: ^Server) {
 	g.dm_player_count = 0
 	for &player in sv.players {
 		if !player.joined do continue
-		if sv.gather.enabled {
+		if sv.gather.enabled && !sv.gather.lobby {
 			if !player.dm_joined do continue
-		} else if !sv.gather.stats_enabled || player.account_id == 0 {
+		} else if (!sv.gather.enabled && !sv.gather.stats_enabled) || player.account_id == 0 {
 			continue
 		}
 		if g.dm_player_count >= len(g.dm_players) do break
@@ -1134,7 +1178,7 @@ gather_dm_leave :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	player.team = .Spectator
 	player.chose_team = false
 	player_place(sv, slot, .Spectator)
-	if gather_dm_count(sv) < 2 do pause_dm_set(sv, true)
+	if !g.lobby && gather_dm_count(sv) < 2 do pause_dm_set(sv, true)
 	g.dirty = true
 	tell(sv, slot, "Left the deathmatch waiting room.")
 }
@@ -1205,6 +1249,7 @@ gather_dm_tick :: proc(sv: ^Server) {
 @(private = "file")
 gather_reset_idle :: proc(sv: ^Server) {
 	g := &sv.gather
+	if g.worker do gather_worker_match_end(sv)
 	for &player, i in sv.players {
 		if player.reserved {
 			player = {} // a reserved seat is only for its gathering; the next queue starts fresh
@@ -1534,6 +1579,10 @@ gather_stat_damage :: proc(amount, health_before: f32) -> f32 {
 
 gather_observe_tick :: proc(sv: ^Server) {
 	g := &sv.gather
+	if g.lobby {
+		public_dm_observe_tick(sv)
+		return
+	}
 	if !g.enabled {
 		if g.stats_enabled do public_dm_observe_tick(sv)
 		return
@@ -1647,7 +1696,7 @@ gather_assist_kill :: proc(sv: ^Server, killer, target: game.Soldier_Id) {
 // waiting-room deathmatch. These wrappers reuse the same per-account stats and tables.
 @(private = "file")
 public_dm_mode :: proc(sv: ^Server) -> bool {
-	return !sv.gather.enabled && sv.gather.stats_enabled && sv.settings.mode == .Deathmatch
+	return (sv.gather.lobby || (!sv.gather.enabled && sv.gather.stats_enabled)) && sv.settings.mode == .Deathmatch
 }
 
 public_dm_round_started :: proc(sv: ^Server) {
@@ -1737,6 +1786,15 @@ gather_slot_in_match :: proc(sv: ^Server, slot: game.Soldier_Id) -> bool {
 gather_tick :: proc(sv: ^Server) {
 	g := &sv.gather
 	if !g.enabled do return
+	if g.lobby {
+		gather_lobby_tick(sv)
+		if g.dirty {
+			gather_broadcast(sv)
+			g.dirty = false
+		}
+		return
+	}
+	if g.worker do gather_worker_tick(sv)
 	social_poll(sv) // new social_messages rows, delivered as Chat
 	ssf3_tick(sv) // the waiting room's Super Soldat Mates free-for-all
 	// Both waiting-room mini-games tick independently: the deathmatch keeps its own map,
@@ -1988,7 +2046,7 @@ gather_state_of :: proc(sv: ^Server, slot: game.Soldier_Id) -> net.Msg_Gather_St
 	}
 	m.dm_joined = player.dm_joined
 	m.dm_count = u8(clamp(gather_dm_count(sv), 0, 255))
-	if g.phase == .Idle && g.dm_map_count > 0 do m.dm_map = sv.map_name
+	if g.phase == .Idle && (g.dm_map_count > 0 || g.lobby) do m.dm_map = sv.map_name
 	m.honour_pick = net.GATHER_HONOUR_NONE
 	m.dishonour_pick = net.GATHER_HONOUR_NONE
 	if player.gather_in_match {

@@ -302,6 +302,11 @@ match_update :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.S
 	match.in_settings = held
 	draw.camera_fit(&match.camera, draw.view_of(&config.graphics))
 	watch_zoom(match, dt, held) // spectating or a demo: the scroll's zoom over the view's
+	if match.mode == .Online {
+		if redirect, redirected := online.line_take_redirect(match.line); redirected {
+			return Connect{strings.clone(utils.short_string_text(&redirect.address), context.temp_allocator)}
+		}
+	}
 	if match.mode != .Offline {
 		if !online.line_joined(match.line) do return Leave{} // the line is lost, or the demo over
 		if !take(match) do return Leave{} // a map that couldn't be loaded

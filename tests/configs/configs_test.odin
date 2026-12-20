@@ -466,13 +466,18 @@ gather_backup_address_default_and_migration :: proc(t: ^testing.T) {
 	testing.expect_value(t, fresh.network.gather_backup, res.GATHER_BACKUP_URL)
 	testing.expect_value(t, fresh.network.gather_last, "")
 
+	write(path, "network: {gather: \"soldat.c0ns.gripe:23074\", gather_backup: \"soldat.c0ns.gripe:23076\", gather_last: \"soldat.c0ns.gripe:23074\"}\n")
+	moved := res.client_config_load(path)
+	defer res.client_config_destroy(moved)
+	testing.expect_value(t, moved.network.gather, res.GATHER_URL)
+	testing.expect_value(t, moved.network.gather_backup, res.GATHER_BACKUP_URL)
+	testing.expect_value(t, moved.network.gather_last, "")
+
 	write(path, "network: {gather: \"gather.example:24000\"}\n")
 	custom := res.client_config_load(path)
 	defer res.client_config_destroy(custom)
 	testing.expect_value(t, custom.network.gather, "gather.example:24000")
 	testing.expect_value(t, custom.network.gather_backup, "")
-	text := read(path)
-	testing.expect(t, strings.contains(text, "gather_backup: \"\""), "the cleared backup is written back")
 
 	write(path, "network: {gather: \"gather.example:24000\", gather_backup: \"backup.example:24001\"}\n")
 	chosen := res.client_config_load(path)

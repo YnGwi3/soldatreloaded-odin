@@ -64,10 +64,13 @@ Options :: struct {
 	weapons:     res.Weapon_Table, // the weapons' numbers the game plays by: weapons.ini's over WM-v4's
 	gather:      bool,   // host one gather at a time: accounts, queue, votes, Bo3 and stats
 	stats:       bool,   // a public deathmatch server: authenticated accounts and saved deathmatch stats, no gather queue
+	lobby:       bool,   // public deathmatch server that also owns the gather queue and redirects it to a worker
 	deathmatch:  bool,   // host a free-for-all deathmatch, over the config
 	time_limit_minutes: i32, // minutes per round, over the config; 0 for the config's
 	maps:        []string, // a rotation over the config's maps
 	gather_db:   string, // the shared SQLite database, gather or stats mode
+	gather_worker: string, // a gather match server's public address; with -gather it waits for the lobby's assignments
+	gather_lobby:  string, // where a gather match server returns players after the match
 }
 
 // What a server script hangs on the server (server_set_hooks): it hears a line of chat
@@ -163,6 +166,10 @@ server_init :: proc(sv: ^Server, options: Options) -> bool {
 	}
 	maps_list(sv)
 	first := options.first_map
+	if sv.settings.mode == .Deathmatch && first != "" && !deathmatch_map_allowed(first) {
+		log.warnf("deathmatch server: %s is not a deathmatch map; starting on the rotation instead", first)
+		first = ""
+	}
 	if file, found := map_file_name(sv, first); found do first = file
 	if first == "" do first = next_map_after(sv, "")
 	if first == "" {
@@ -196,11 +203,26 @@ server_init :: proc(sv: ^Server, options: Options) -> bool {
 			server_destroy(sv)
 			return false
 		}
+		if options.gather_worker != "" {
+			sv.gather.worker = true
+			sv.gather.worker_address = options.gather_worker
+			sv.gather.lobby_address = options.gather_lobby
+			if !gather_worker_register(sv) {
+				server_destroy(sv)
+				return false
+			}
+		}
 	} else {
 		bots.bots_init(&sv.bots, {difficulty = config.bots.difficulty, chat = config.bots.chat, aimbot = config.server.aimbot_bots, miss_chance = config.server.aimbot_miss_chance}, bot_say, sv)
 		sv.profiles = res.bot_profiles_load(options.data_dir)
 		add_bots(sv)
-		if options.stats {
+		if options.lobby {
+			if !gather_lobby_init(sv) {
+				server_destroy(sv)
+				return false
+			}
+			public_dm_round_started(sv)
+		} else if options.stats {
 			if !gather_stats_init(sv) {
 				server_destroy(sv)
 				return false
@@ -440,15 +462,30 @@ answer_query :: proc(user: rawptr, info: ^net.Server_Info) {
 // ---------------------------------------------------------------------------------
 // The maps
 
+// Whether `name` is a deathmatch map. Deathmatch servers take no CTF map, including
+// ctf_Ash, in their rotation, their vote list or their fallback when no rotation is set.
+@(private = "file")
+deathmatch_map_allowed :: proc(name: string) -> bool {
+	for dm in GATHER_DM_MAP_POOL {
+		if strings.equal_fold(name, dm) do return true
+	}
+	return false
+}
+
 // The server's list of maps: the config's rotation, or every map under data/maps when
 // there is none; the map window pages it, a vote picks from it. A map of the rotation
 // the server hasn't got is passed over, in the rotation too: it would stop the server at
-// the round that came to it.
+// the round that came to it. A deathmatch server only takes the five deathmatch maps.
 @(private = "file")
 maps_list :: proc(sv: ^Server) {
 	rotation := sv.options.maps if len(sv.options.maps) > 0 else sv.options.config.maps
+	deathmatch := sv.settings.mode == .Deathmatch
 	for name in rotation {
 		if len(sv.maps) == MAX_MAPS do break
+		if deathmatch && !deathmatch_map_allowed(name) {
+			log.warnf("deathmatch server: %s is not a deathmatch map: passed over", name)
+			continue
+		}
 		file, found := map_file_name(sv, name)
 		if !found {
 			log.warnf("the rotation's %s isn't in %s/maps: passed over", name, sv.options.data_dir)
@@ -456,8 +493,19 @@ maps_list :: proc(sv: ^Server) {
 		}
 		append(&sv.maps, strings.clone(file))
 	}
+	if deathmatch && len(sv.maps) == 0 {
+		// No rotation (or a rotation with no deathmatch maps): the five deathmatch maps.
+		for name in GATHER_DM_MAP_POOL {
+			if len(sv.maps) == MAX_MAPS do break
+			found_any := false
+			for existing in sv.maps do found_any ||= strings.equal_fold(existing, name)
+			if found_any do continue
+			file, found := map_file_name(sv, name)
+			if found do append(&sv.maps, strings.clone(file))
+		}
+	}
 	sv.in_turn = len(sv.maps) > 0
-	if !sv.in_turn {
+	if !sv.in_turn && !deathmatch {
 		for name in utils.list_files(utils.temp_path(sv.options.data_dir, "maps"), ".pms", context.temp_allocator) {
 			if len(sv.maps) == MAX_MAPS do break
 			append(&sv.maps, strings.clone(name))

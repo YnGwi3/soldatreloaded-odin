@@ -476,6 +476,7 @@ func TestOdinSchemaCopyMatchesSQL(t *testing.T) {
 	}
 	for _, table := range []string{
 		"deathmatch_rounds", "deathmatch_stats", "gather_weapon_stats", "deathmatch_weapon_stats", "gather_honours",
+		"gather_workers", "gather_assignments",
 		"account_profiles", "account_avatars", "clans", "clan_members", "friends", "friend_requests",
 		"social_messages", "ssf3_ratings", "ssf3_matches",
 	} {
@@ -487,6 +488,8 @@ func TestOdinSchemaCopyMatchesSQL(t *testing.T) {
 	for _, want := range []string{
 		"CREATE TABLE IF NOT EXISTS deathmatch_rounds (",
 		"CREATE TABLE IF NOT EXISTS deathmatch_stats (",
+		"CREATE TABLE IF NOT EXISTS gather_workers (",
+		"CREATE TABLE IF NOT EXISTS gather_assignments (",
 		"CREATE INDEX IF NOT EXISTS deathmatch_rounds_ended ON deathmatch_rounds(ended_at DESC);",
 		"CREATE INDEX IF NOT EXISTS deathmatch_stats_account ON deathmatch_stats(account_id);",
 		"CREATE TABLE IF NOT EXISTS gather_honours (",

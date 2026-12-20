@@ -236,6 +236,10 @@ menu_update :: proc(menu: ^Menu) -> Request {
 	ui.kit_input(&menu.kit)
 	request := menu.request
 	menu.request = nil
+	if redirect, redirected := account_take_redirect(menu); redirected {
+		menu.request = nil
+		return redirect
+	}
 	// The gather pool may move the connection to the other server (or disconnect when
 	// both are busy); its request is handled this same frame.
 	if request == nil {

@@ -27,7 +27,7 @@ func DefaultConfig() Config {
 		DatabasePath:        "gather.db",
 		PublicURL:           "https://soldat.c0ns.gripe",
 		GameAddress:         "soldat.c0ns.gripe:23073",
-		GatherAddress:       "soldat.c0ns.gripe:23074",
+		GatherAddress:       "soldat.c0ns.gripe:23075",
 		GatherBackupAddress: "soldat.c0ns.gripe:23076",
 		GitHubRepository:    "tin0ob/soldatreloaded",
 		TrustProxy:          true,

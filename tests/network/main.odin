@@ -804,11 +804,32 @@ maybe_tags :: proc(t: ^testing.T) {
 	}
 }
 
+// Wire 49: the public lobby's redirect names the gather match server and carries a note.
+@(test)
+gather_redirect_wire :: proc(t: ^testing.T) {
+	buf: [net.MTU]u8
+	m: net.Msg_Gather_Redirect
+	utils.short_string_set(&m.address, "gather.example:23074")
+	utils.short_string_set(&m.note, "The gather is starting.")
+	bytes := net.build(buf[:], .Gather_Redirect, net.msg_gather_redirect, &m)
+	testing.expect(t, bytes != nil)
+	b := net.buffer_reader(bytes)
+	kind: net.Msg_Kind
+	net.msg_kind(&b, &kind)
+	heard: net.Msg_Gather_Redirect
+	net.msg_gather_redirect(&b, &heard)
+	testing.expect(t, net.buffer_done(&b))
+	testing.expect_value(t, kind, net.Msg_Kind.Gather_Redirect)
+	testing.expect_value(t, utils.short_string_text(&heard.address), "gather.example:23074")
+	testing.expect_value(t, utils.short_string_text(&heard.note), "The gather is starting.")
+	testing.expect(t, .Gather_Redirect in net.RELIABLE, "a redirect is reliable")
+}
+
 // Wire 43: the .Practice action and Msg_SSF3_State roster/practice/map_name round-trip, including the
 // Training Dummy challenger (slot SSF3_NO_SLOT) and practice=false.
 @(test)
 ssf3_practice_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 48)
+	testing.expect_value(t, net.VERSION, 49)
 	buf: [net.MTU]u8
 
 	action := net.Msg_SSF3_Action{action = .Practice, fighter = .Dhalsim, primary_power = .Yoga_Fire, secondary_power = .Yoga_Flame}
@@ -909,7 +930,7 @@ ssf3_state_fits_mtu :: proc(t: ^testing.T) {
 // per-fighter frame.jetting flag round-trip.
 @(test)
 ssf3_jet_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 48)
+	testing.expect_value(t, net.VERSION, 49)
 	testing.expect_value(t, net.SSF3_INPUT_JET, u8(1 << 0))
 	testing.expect_value(t, net.SSF3_INPUT_PRONE, u8(1 << 1))
 	buf: [net.MTU]u8

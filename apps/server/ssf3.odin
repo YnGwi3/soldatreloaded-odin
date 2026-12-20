@@ -1614,6 +1614,10 @@ ssf3_player_left :: proc(sv: ^Server, slot: game.Soldier_Id) {
 
 // .SSF3_Action from the line: join, leave or pick a fighter while the gather is idle.
 ssf3_action :: proc(sv: ^Server, slot: game.Soldier_Id, e: ^net.Event) {
+	if sv.gather.lobby {
+		tell(sv, slot, "Super Soldat Mates is not available in the public lobby.")
+		return
+	}
 	if !sv.gather.enabled {
 		tell(sv, slot, "The Super Soldat Mates is the gather server's waiting room.")
 		return

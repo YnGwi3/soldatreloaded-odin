@@ -671,7 +671,7 @@ func TestTutorialSSF3Content(t *testing.T) {
 		t.Fatal("tutorial page has unfinished template output")
 	}
 	for _, want := range []string{
-		"This development tree uses wire version 48",
+		"This development tree uses wire version 49",
 		"older clients cannot join and must update",
 		"Super Soldat Mates in the waiting room",
 		"JOIN MATES",
@@ -728,7 +728,7 @@ func TestTutorialSSF3Content(t *testing.T) {
 		"45-second",
 		"mouse aims your fighter",
 		"WASD/arrows",
-		"six small maps",
+		"five small maps",
 		"Ash",
 		"Nothing new is queued for the next release",
 	} {
@@ -753,7 +753,6 @@ func TestTutorialSSF3Content(t *testing.T) {
 		"QUEUE PANEL",
 		"HIDE QUEUE",
 		"GATHER QUEUE 3/6 · you're in",
-		"five small maps",
 		"tinted full-screen backdrop",
 		"second power on <kbd>U</kbd>",
 		"Down, Forward + Light (J)",

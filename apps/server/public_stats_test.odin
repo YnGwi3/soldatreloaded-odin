@@ -15,7 +15,7 @@ import "../../core/utils"
 PUBLIC_STATS_TEST_PORT :: 40060
 
 @(test)
-public_deathmatch_stats_mode :: proc(t: ^testing.T) {
+public_lobby_deathmatch_stats_mode :: proc(t: ^testing.T) {
 	gather_test_enter_assets()
 	dir, db_path, db, db_ok := gtest_temp_db(t, "soldatreloaded_public_stats_test")
 	_ = dir
@@ -36,15 +36,15 @@ public_deathmatch_stats_mode :: proc(t: ^testing.T) {
 	sv := new(Server)
 	ok := server_init(sv, Options{
 		config = &config, data_dir = game.DATA_DIR, first_map = "Arena",
-		weapons = res.GATHER_WEAPONS, stats = true, deathmatch = true,
-		time_limit_minutes = 10, maps = []string{"Arena", "Arena2", "Arena3", "Rok", "Jungle"},
+		weapons = res.GATHER_WEAPONS, lobby = true, deathmatch = true,
+		time_limit_minutes = 10, maps = []string{"Arena", "ctf_Ash", "Arena2", "Arena3", "Rok", "Jungle"},
 		gather_db = db_path,
 	})
-	testing.expect(t, ok, "the public deathmatch server starts")
+	testing.expect(t, ok, "the public lobby server starts")
 	if !ok do return
-	defer server_destroy(sv)
 	defer free(sv)
-	testing.expect(t, !sv.gather.enabled && sv.gather.stats_enabled, "public stats mode is not a gather queue")
+	defer server_destroy(sv)
+	testing.expect(t, sv.gather.lobby && sv.gather.stats_enabled && sv.gather.enabled && !sv.gather.active, "the public lobby has the queue and stats but is not a local gather")
 	testing.expect_value(t, sv.game.settings.mode, game.Game_Mode.Deathmatch)
 	testing.expect_value(t, sv.game.settings.time_limit, 10 * 60 * game.TICK_RATE)
 	testing.expect_value(t, len(sv.maps), 5)
@@ -115,4 +115,36 @@ public_deathmatch_stats_mode :: proc(t: ^testing.T) {
 	dm_rating, _, rating_ok := gtest_scalar(&sv.gather.db, "SELECT mmr FROM deathmatch_ratings WHERE account_id = ?", {alice_id})
 	testing.expect(t, rating_ok)
 	testing.expect(t, dm_rating != 0, "the registered winner gets a deathmatch rating row")
+}
+
+// A deathmatch server with no rotation falls back to only the five deathmatch maps, and
+// a CTF map given as its first map is refused.
+@(test)
+deathmatch_map_list_only_has_deathmatch_maps :: proc(t: ^testing.T) {
+	gather_test_enter_assets()
+	testing.expect(t, net.net_init())
+	defer net.net_shutdown()
+	config: res.Server_Config
+	config = res.DEFAULT_SERVER_CONFIG
+	config.server.port = 40065
+	config.server.hostname = "DM map test"
+	config.server.rcon = false
+	config.lobby.public = false
+	sv := new(Server)
+	ok := server_init(sv, Options{
+		config = &config, data_dir = game.DATA_DIR, first_map = "ctf_Ash",
+		weapons = res.GATHER_WEAPONS, deathmatch = true,
+	})
+	testing.expect(t, ok)
+	if !ok do return
+	defer free(sv)
+	defer server_destroy(sv)
+	testing.expect_value(t, len(sv.maps), GATHER_DM_POOL_MAX)
+	for name in sv.maps {
+		in_pool := false
+		for dm in GATHER_DM_MAP_POOL do in_pool ||= name == dm
+		testing.expectf(t, in_pool, "deathmatch rotation has a non-deathmatch map %s", name)
+		testing.expect(t, name != "ctf_Ash", "ctf_Ash is not a deathmatch map")
+	}
+	testing.expect(t, utils.short_string_text(&sv.map_name) != "ctf_Ash", "a CTF first map is refused by a deathmatch server")
 }

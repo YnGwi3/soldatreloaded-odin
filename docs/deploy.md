@@ -1,9 +1,11 @@
 # Deploying the platform at soldat.c0ns.gripe
 
 The stack has **web** (website, accounts, profiles, server-list lobby), **gather-server**
-and **gather-server-2** (each one 3v3 gather at a time, two concurrent gathers in total),
-**public-server** (optional guest public server) and **caddy** (TLS and reverse proxy).
-The website and both gather servers share one SQLite file in the `sr-data` Docker volume.
+and **gather-server-2** (gather match workers, each one 3v3 at a time), **public-server**
+(the public deathmatch and gather lobby) and **caddy** (TLS and reverse proxy). The
+website, the public lobby and both gather workers share one SQLite file in the `sr-data`
+Docker volume. The public lobby hands six queued players to a free worker and the
+worker returns them to the lobby after the match.
 
 ## First deploy
 
@@ -13,7 +15,8 @@ host (an A/AAAA record), and incoming TCP 80/443 plus UDP 23073 reachable.
 ```bash
 cp .env.example .env
 # edit .env: set SITE_ADDRESS, PUBLIC_URL, GAME_ADDRESS, GATHER_ADDRESS,
-# GITHUB_REPOSITORY, and the ports if something already uses 80/443
+# GATHER_BACKUP_ADDRESS, GATHER_LOBBY_ADDRESS, GITHUB_REPOSITORY, and the ports if
+# something already uses 80/443
 docker compose up -d --build
 docker compose ps
 curl -fsS https://soldat.c0ns.gripe/healthz
@@ -45,26 +48,30 @@ clean shutdown.
 |---|---|---|
 | `SITE_ADDRESS` | `soldat.c0ns.gripe` | Caddy site address; `:80` for an HTTP-only local run |
 | `PUBLIC_URL` | `https://soldat.c0ns.gripe` | links in the site and footer |
-| `GAME_ADDRESS` | `soldat.c0ns.gripe:23073` | shown on the Servers page |
-| `GATHER_ADDRESS` | `soldat.c0ns.gripe:23074` | the first gather server; shown on the Servers/How to play pages |
-| `GATHER_BACKUP_ADDRESS` | `soldat.c0ns.gripe:23076` | the second gather server clients use when the first queue is busy |
-| `GATHER2_PORT` | `23076` | host UDP port of the second gather server |
+| `GAME_ADDRESS` | `soldat.c0ns.gripe:23073` | the guest game address shown by the site |
+| `GATHER_ADDRESS` | `soldat.c0ns.gripe:23074` | public address of gather match worker 1 (`-gather-worker`) |
+| `GATHER_BACKUP_ADDRESS` | `soldat.c0ns.gripe:23076` | public address of gather match worker 2 (`-gather-worker`) |
+| `GATHER_LOBBY_ADDRESS` | `soldat.c0ns.gripe:23075` | public lobby address shown in How to play and used by workers to return players |
+| `GATHER2_PORT` | `23076` | host UDP port of the second gather worker |
 | `GITHUB_REPOSITORY` | `tin0ob/soldatreloaded` | release repository the Download page points at |
-| `GATHER_PORT` | `23074` | host UDP port forwarded to the gather server (the public server keeps 23073) |
-| `PUBLIC_PORT` | `23073` | host UDP port of the guest public server; on a host where 23073 is already taken, set another port (the server tells the lobby that port with `-lobby-port`) |
+| `GATHER_PORT` | `23074` | host UDP port forwarded to gather worker 1 (the public server keeps 23073) |
+| `PUBLIC_PORT` | `23073` | host UDP port of the public lobby/deathmatch server; the site's public address and the client default use 23075, set externally in `.env` or your proxy/port mapping |
 | `PUBLIC_IP` | empty | optional public IPv4 the guest public server advertises to the lobby; needed when its heartbeat reaches the website from a private Docker address |
 | `WEB_PORT` | `8080` | host loopback-only port for the web service (local debugging) |
 
-The client's **Backup address** (default `soldat.c0ns.gripe:23076`) should point at the
-second gather server's public UDP address; the official client default already does.
-Self-hosted deployments should set both the primary and backup gather addresses in the
-client, or clear the backup when running only one gather server.
+The client's **Gather** address defaults to the public lobby
+(`soldat.c0ns.gripe:23075`); the old official `23074`/`23076` defaults are migrated on
+load. The two gather workers (`GATHER_ADDRESS` and `GATHER_BACKUP_ADDRESS`) are assigned
+by the lobby and are not configured in the client. Self-hosted deployments that change
+the lobby address set the client's address and `GATHER_LOBBY_ADDRESS` to match; the
+official default ships as 23075. The public lobby's queue and the workers' assignment
+rows live in the same SQLite database.
 
 The public web service is not published directly except on `127.0.0.1:8080`; Caddy is
-the public entry point. To run a **public server for guests**, any normal Soldat Reloaded
-server works: guests join it without an account. Point its `lobby.url` at
-`https://soldat.c0ns.gripe` and turn on `lobby.public` (see `assets/server.config.mjson`),
-or use the older server deployment. The gather server itself is not listed publicly.
+the public entry point. The public server is listed in the server browser and runs the
+lobby on its public port (23075 in this deployment); gather workers are not
+listed publicly and accept only the six accounts assigned to them. Guests may join the
+public lobby; gathers still require a signed-in account.
 
 ## New repository and auto-update
 

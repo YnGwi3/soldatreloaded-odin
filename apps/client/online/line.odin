@@ -106,6 +106,7 @@ Line :: struct {
 	gather_summary_known: bool, // a Gather_Summary has come
 	gather_party: network.Msg_Gather_Party, // the waiting-room party, invites and candidates
 	gather_party_known: bool, // a Gather_Party has come
+	redirect: Maybe(network.Msg_Gather_Redirect), // the lobby sent us to a gather server; taken once
 	ssf3:        network.Msg_SSF3_State, // the waiting room's Super Soldat Mates state, as the server last said
 	ssf3_known:  bool, // an SSF3_State has come: this server runs SSF3
 	ssf3_frame:  network.Msg_SSF3_Frame, // the latest fighting frame, while a match exists
@@ -172,6 +173,7 @@ line_connect :: proc(n: ^Line, address: string, hello: network.Msg_Hello) {
 	n.gather_summary_known = false
 	n.gather_party = {}
 	n.gather_party_known = false
+	n.redirect = nil
 	line_ssf3_clear(n)
 	line_clear_pause(n)
 	sa.clear(&n.inbox)
@@ -199,6 +201,7 @@ target_join :: proc(address, password: string, allocator := context.temp_allocat
 
 line_disconnect :: proc(n: ^Line) {
 	line_clear_pause(n)
+	n.redirect = nil
 	line_voice_clear(n) // voice frames don't outlive the line
 	line_ssf3_clear(n) // nor does the fighting minigame
 	if n.playback {
@@ -305,6 +308,7 @@ line_play :: proc(n: ^Line, slot: sim.Soldier_Id) {
 	n.gather_summary_known = false
 	n.gather_party = {}
 	n.gather_party_known = false
+	n.redirect = nil
 	line_ssf3_clear(n)
 	line_clear_pause(n)
 	n.vote_seq = 0
@@ -325,6 +329,15 @@ line_take_map :: proc(n: ^Line) -> bool {
 // Whether a Map waits to be taken: a world can be made.
 line_has_map :: proc(n: ^Line) -> bool {
 	return n.mapped
+}
+
+// The lobby's redirect, once: where to reconnect for the gather.
+line_take_redirect :: proc(n: ^Line) -> (m: network.Msg_Gather_Redirect, ok: bool) {
+	if redirect, has := n.redirect.?; has {
+		n.redirect = nil
+		return redirect, true
+	}
+	return
 }
 
 // A line of chat heard, oldest first. False when there is none.
@@ -570,6 +583,12 @@ heard :: proc(n: ^Line, game: ^sim.Game, data: []u8) {
 		if !network.buffer_done(&b) do return
 		n.gather_party = m
 		n.gather_party_known = true
+	case .Gather_Redirect:
+		m: network.Msg_Gather_Redirect
+		network.msg_gather_redirect(&b, &m)
+		if !network.buffer_done(&b) do return
+		n.redirect = m
+		say(n, .Plain, "Gather starting: moving to %s", utils.short_string_text(&m.address))
 	case .SSF3_State:
 		m: network.Msg_SSF3_State
 		network.msg_ssf3_state(&b, &m)

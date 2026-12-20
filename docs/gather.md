@@ -12,9 +12,10 @@ implements them, the social layer (factions, clans, friends and chat), the parti
 queues.
 
 This tree carries the **glide-roll movement** and the **Super Soldat Mates** combat rewrite
-(SSF3 in the code and wire), and uses wire **VERSION 48** (wire 47 and older clients cannot
-connect). Wire 48 adds each Super Soldat Mates roster fighter's selected gostek look so remote
-players render their own skin; wire 47 restored native 1x Soldat movement, gosteks, hitboxes,
+(SSF3 in the code and wire), and uses wire **VERSION 49** (wire 48 and older clients cannot
+connect). Wire 49 adds the public lobby's gather redirect (`Msg_Gather_Redirect`), so queued
+players move automatically from the public deathmatch to a gather match server; wire 48 adds each
+Super Soldat Mates roster fighter's selected gostek look so remote players render their own skin; wire 47 restored native 1x Soldat movement, gosteks, hitboxes,
 bullets and weapon size in Super Soldat Mates while scaling the fight maps to 2/3× (1.5× smaller); wire 46 added Super Soldat Mates round points, weapon-drop rotation and hit-blood cues; wire 45 added the Super Soldat Mates killer/victim kill cue and raised the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the Super Soldat Mates frame; wire 37 added each
 fighter's lives and shield state; wire 36 added the weapon change/reload input bits; wire 35
 added the
@@ -133,26 +134,29 @@ soldier that chooses it), and the shuriken secondary is allowed in gathers too.
 
 ### Queue, parties and teams
 
-Each gather server hosts **one gather at a time**, and the deployment runs two gather
-servers (a primary and a backup; the client falls back to the backup when the primary
-has a gather under way). The out-of-game Gather page (account, server addresses and queue) and the in-game **Gather** tab under **Esc → Settings** — a
+The public server owns **one queue**, stays in deathmatch while it fills, and hands the
+six queued players to a free gather match server; the deployment runs two match workers
+(so two gathers can run at once) and a finished gather returns its players to the public
+lobby. The out-of-game Gather page (account, server addresses and queue) and the in-game **Gather** tab under **Esc → Settings** — a
 clean, dark, semi-transparent page over the game like the other Settings pages, with
 **RETURN TO GAME** — put **JOIN PUBLIC GATHER** first/top on its own, with **JOIN
 FRIEND QUEUE** and **JOIN CLAN QUEUE** below it; the main page's account and
 server-address settings sit below those. **JOIN PUBLIC GATHER** joins
 the public queue, as a solo player or as the leader of a Friends party queueing the whole
-party. Outside a connection it connects to the gather server and, for a signed-in
-player, automatically queues the public gather and takes the player to the waiting room
-(the page notes "Joining the public gather queue..." while the connection and queue
-state come up; a gather under way or a briefly closed queue is waited out, and CANCEL or
-sign-out clears the pending join). Once connected, **JOIN PUBLIC GATHER** joins the
+party. Outside a connection it connects to the public lobby and, for a signed-in
+player, automatically queues the public gather and takes the player into the lobby's
+deathmatch (the page notes "Joining the public gather queue..." while the connection and
+queue state come up; a full queue or a wait for a free gather server is waited out, and
+CANCEL or sign-out clears the pending join). Once connected, **JOIN PUBLIC GATHER** joins the
 queue directly; a queued solo player or party leader sees **LEAVE QUEUE**, and a
 non-leader party member sees **IN QUEUE**. The first six players in the public queue
 form the next gather (solos, friend parties, or a mix of both; at most two friend
-parties can be in the public queue at once). The queue on that server is then closed
-until its gather has finished and its 45-second honour screen and 30-second stats screen
-have run; the other gather server's queue stays open while it is idle. All six ready on
-the honour screen ends that wait early. **JOIN CLAN QUEUE** opens the clan
+parties can be in the public queue at once). The lobby writes the six accounts to the
+shared database, sends the six a redirect, and reopens its queue straight away; the
+public deathmatch continues for everyone else. Once the six connect to the assigned
+worker the gather starts there. When its 45-second honour and 30-second stats screens
+end, the worker sends its six players back to the public lobby and becomes idle for the
+next assignment. All six ready on the honour screen ends that wait early. **JOIN CLAN QUEUE** opens the clan
 party menu for the clan 3v3 below. The old exclusive Open, Clan and Friend queue modes
 are gone: only one waiting queue exists at a time, and parties are how players group up.
 
@@ -370,7 +374,7 @@ deathmatch."
 |---|---|
 | Players | 2 or more signed-in players (no player cap); the clock waits below 2 |
 | Teams | none: every soldier is on its own, with friendly fire |
-| Maps | random from **Rok**, **Jungle**, **Arena**, **Arena2**, **Arena3** and **Ash** (`ctf_Ash`); no immediate repeat |
+| Maps | random from **Rok**, **Jungle**, **Arena**, **Arena2** and **Arena3**; no immediate repeat; CTF maps are never used for deathmatch |
 | Map length | 5 minutes |
 | Kill limit | none: the map always runs the full five minutes |
 | Respawns | the gather server's 3 to 5 second waves |
@@ -426,18 +430,32 @@ list, and `/api/me` and player profiles include a `deathmatch` career block with
 MMR, rounds, wins, win rate and headshot rate. The DM map pool lives under
 `assets/data/maps` and is separate from the 15-map gather pool.
 
-### Public deathmatch server
+### Public lobby server, gather workers and deathmatch
 
 The deployment's public server runs a 10-minute free-for-all deathmatch on
 **Arena, Arena2, Arena3, Rok and Jungle** (`-deathmatch -time:10
--maps:Arena,Arena2,Arena3,Rok,Jungle`). Guests can join; with `-stats
--gather-db:<path>` a signed-in player's token identifies their account and the round is
-saved in the same `deathmatch_rounds`, `deathmatch_stats` and `deathmatch_ratings` tables
-as the waiting-room deathmatch. Only registered participants are recorded in
-`deathmatch_stats` and `deathmatch_weapon_stats`; a round with no registered players
-writes nothing. A registered player who joins mid-round is recorded from that point.
-Weapon rows are written for every weapon with a shot, hit, damage or kill during the
-map/round in `gather_weapon_stats` and `deathmatch_weapon_stats`.
+-maps:Arena,Arena2,Arena3,Rok,Jungle`) and is the gather **lobby** (`-stats -lobby
+-gather-db:<path>`). Guests can join and play, but only signed-in players can queue. A
+signed-in player's token identifies their account and their deathmatch rounds are saved
+in the same `deathmatch_rounds`, `deathmatch_stats` and `deathmatch_ratings` tables as the
+waiting-room deathmatch. Only registered participants are recorded in `deathmatch_stats`
+and `deathmatch_weapon_stats`; a round with no registered players writes nothing. A
+registered player who joins mid-round is recorded from that point. Weapon rows are written
+for every weapon with a shot, hit, damage or kill during the map/round in
+`gather_weapon_stats` and `deathmatch_weapon_stats`.
+
+The lobby owns the public, friends and clan queues. When six players are ready, the lobby
+picks an idle gather worker, writes the six accounts in roster order to
+`gather_assignments`, and sends each player a redirect (`Msg_Gather_Redirect`). The players
+reconnect to the worker; once all six are connected the worker starts the normal gather
+with the lobby's teams and captains. The public deathmatch stays open and the lobby queue
+reopens. When the match ends (or is aborted, or its assignment expires), the worker sends
+its six players back to the public lobby and becomes idle again. A worker rejects
+connections from accounts that are not in its assigned six. The two gather servers in the
+deployment are workers: `-gather-worker:<public host:port> -gather-lobby:<lobby address>`.
+Workers advertise themselves in `gather_workers`, heartbeat every second, and the lobby
+only assigns workers whose heartbeat is recent and whose state is idle. The coordination
+rows are transient and are not part of the competitive stats reset.
 
 ### Super Soldat Mates: waiting-room fighting minigame
 
@@ -613,8 +631,9 @@ keeps nothing.
 - A player only ever receives frames from other joined players; the sender never hears
   their own voice back.
 
-The wire is **VERSION 48** (this tree): wire 47 and older clients are incompatible and
-must update. Wire 48 adds each Super Soldat Mates roster fighter's selected gostek look so remote
+The wire is **VERSION 49** (this tree): wire 48 and older clients are incompatible and
+must update. Wire 49 adds the public lobby's gather redirect (`Msg_Gather_Redirect`), so
+queued players move automatically from the public deathmatch to a gather match server; wire 48 adds each Super Soldat Mates roster fighter's selected gostek look so remote
 players render their own skin; wire 47 restored native 1x Soldat movement, gosteks, hitboxes,
 bullets and weapon size in Super Soldat Mates while scaling the fight maps to 2/3× (1.5× smaller); wire 46 added Super Soldat Mates round points, weapon-drop rotation and hit-blood cues; wire 45 added the Super Soldat Mates killer/victim kill cue and raised the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the Super Soldat Mates frame; wire 37 added
 each fighter's lives and shield state; wire 36 added the weapon change/reload input bits;
@@ -789,9 +808,11 @@ their own `sigma²`; a draw uses a standardized draw margin. The updated `mmr_mu
 the new MMR is recorded on the match row. The match is one transaction, so a failed
 write leaves both the ratings and the match untouched.
 
-The gather server reads the session's account at Hello. The queue is stored in memory on
-the gather server that owns the match; the two gather servers share the account and match
-database, and a disconnect no longer voids the series.
+The lobby and workers read the session's account at Hello. The queue is stored in the
+public lobby's memory; the handoff assignment is written to the shared SQLite database
+(`gather_assignments`), and the two workers share the account and match database. A
+disconnect no longer voids the series. The client remembers the gather server it was last
+on, so a reconnect during a gather goes back to that match server.
 
 Super Soldat Mates uses its own separate free-for-all TrueSkill rating in `ssf3_ratings`
 (initial `mu = 25`, `sigma = 25/3`, 1000 MMR), updated from all participants' kills with
@@ -828,6 +849,11 @@ with `CREATE TABLE IF NOT EXISTS` so it can also start alone. Keep the two in st
   `won`, damage, headshot hits and shots.
 - `deathmatch_weapon_stats` — one row per player, deathmatch round and weapon: shots
   fired/hit, effective damage, kills and headshot hits.
+- `gather_workers` — each gather match worker's advertised address, state (`idle`,
+  `reserved`, `playing`), current assignment and last heartbeat.
+- `gather_assignments` — one public-lobby handoff: the worker, its six accounts in roster
+  order, the captains bit mask, expiry and state (`offered`, `claimed`, `active`, `done`,
+  `cancelled`, `expired`).
 - `deathmatch_ratings` — the separate free-for-all TrueSkill MMR (`mmr`, `mu`, `sigma`,
   update time) for accounts that have played a rated deathmatch round.
 - `ssf3_ratings` — one row per account that has played Super Soldat Mates: free-for-all
@@ -869,37 +895,45 @@ cd platform && go run ./cmd/platform   # DATABASE_PATH, LISTEN_ADDR, PUBLIC_URL 
 
 ```bash
 cd assets
-../build/soldatreloaded-server -gather -gather-db:../build/gather.db -port:23074
+../build/soldatreloaded-server -gather -gather-db:../build/gather.db -port:23074 \
+  -gather-worker:127.0.0.1:23074 -gather-lobby:127.0.0.1:23075
 ```
 
-The public server is the same binary without `-gather`:
+The public lobby is the same binary without `-gather`:
 
 ```bash
-../build/soldatreloaded-server -public -stats -gather-db:../build/gather.db \
+../build/soldatreloaded-server -public -stats -lobby -gather-db:../build/gather.db \
   -deathmatch -time:10 -maps:Arena,Arena2,Arena3,Rok,Jungle -port:23075
 ```
 
-`-stats` opens the shared account database but not the gather queue: signed-in players
-are identified by their session token, guests may still join, and registered players'
-deathmatch rounds are saved. The public server's config defaults remain capture-the-flag unless the flags or
+Bring up both workers and the lobby for a local three-server setup. A gather server
+without `-gather-worker` keeps the older standalone queue behaviour. `-stats` opens the
+shared account database; `-lobby` adds the gather queue and redirects six queued players
+to an idle worker. Signed-in players are identified by their session token, guests may
+still join the public lobby, and registered players' deathmatch rounds are saved. The
+public server's config defaults remain capture-the-flag unless the flags or
 `server.config.mjson` say otherwise. The site's overall `/stats` page and `/api/stats`
 sum these rows for gathers and deathmatch separately, and player profiles carry the
 same map and weapon breakdowns; historical rounds before these tables existed have no
 weapon rows.
 
 The client's Gather page defaults to `https://soldat.c0ns.gripe` for accounts and
-`soldat.c0ns.gripe:23074` for the server; both addresses are editable on that page for
-local testing (`http://127.0.0.1:8080` and `127.0.0.1:23074`).
+`soldat.c0ns.gripe:23075` for the public lobby; both addresses are editable on that page
+for local testing (`http://127.0.0.1:8080` and `127.0.0.1:23075`). The old official
+`23074`/`23076` defaults are migrated to the lobby by the client config loader; custom
+addresses are left alone.
 
 ### Docker
 
-See [deploy.md](deploy.md). The compose stack starts the platform, one gather server
-and Caddy, with SQLite in the shared `sr-data` volume.
+See [deploy.md](deploy.md). The compose stack starts the platform, the public lobby, two
+gather match workers and Caddy, with SQLite in the shared `sr-data` volume.
 
 ### Compatibility
 
-This tree uses wire **VERSION 48** (`core/network/message.odin`); wire 47 and older clients
-cannot join and must update; the launcher fetches the matching release. Wire 48 adds each
+This tree uses wire **VERSION 49** (`core/network/message.odin`); wire 48 and older clients
+cannot join and must update; the launcher fetches the matching release. Wire 49 adds the
+public lobby's gather redirect (`Msg_Gather_Redirect`), so queued players move
+automatically from the public deathmatch to a gather match server; wire 48 adds each
 Super Soldat Mates roster fighter's selected gostek look so remote players render their own
 skin; wire 47 restored native 1x Soldat movement, gosteks, hitboxes, bullets and weapon size in
 Super Soldat Mates while scaling the fight maps to 2/3× (1.5× smaller); wire 46 added Super Soldat Mates round points,
@@ -1027,7 +1061,7 @@ the website's tutorial for the full default key list.
 | `platform/internal/web/chat.go` | `/api/social/chat` |
 | `platform/internal/web/clans.go` | `/clans`, `/clans/{tag}` and the merged clans and factions page (`/factions` redirects) |
 | `platform/internal/web/ssf3_test.go` | Super Soldat Mates API, leaderboard section and profile tests |
-| `apps/server/gather.odin` | gather queue and party orchestration, team balancing, votes, map picker inputs, 10-second map-start hold, effective-damage stats (no overkill) and rope tuning, Bo3/decider, assists, MVP, honour, stats, MMR, database writes, idle deathmatch (including Ash) |
+| `apps/server/gather.odin` | gather queue and party orchestration, team balancing, votes, map picker inputs, 10-second map-start hold, effective-damage stats (no overkill) and rope tuning, Bo3/decider, assists, MVP, honour, stats, MMR, database writes, idle deathmatch (five deathmatch maps) |
 | `apps/server/party.odin` | friend and clan parties, invites, candidates, the public queue and the clan 3v3 |
 | `apps/server/voice.odin` | voice relay and channel rules (`voice_team_only`, `voice_allowed`) |
 | `apps/server/ssf3.odin` | Super Soldat Mates lobby and up-to-six-fighter roster, 3-stock/1:30 rounds, five-second parachute respawns, native 60Hz simulation stepping, weapons and kit drops, shield, ragdoll death data, sound cues, double/triple/multi-kill detection, practice, forfeits and separate MMR writes |
@@ -1035,6 +1069,7 @@ the website's tutorial for the full default key list.
 | `apps/server/pause.odin` | `!p`/`!up`, 45-second player-pause auto-unpause, map-start hold, admin pause ownership and pause broadcasts |
 | `apps/server/social.odin` | social chat poll/delivery, `/f`, `/c`, `/faction` and `/w` |
 | `apps/server/gather_db.odin` | direct SQLite helpers and session authentication |
+| `apps/server/lobby.odin` | public gather queue handoff: worker heartbeat, assignment offer/claim/expiry, the six-player redirect and return to the lobby |
 | `apps/server/gather_schema.odin` | Odin copy of the schema (including `ssf3_ratings` and `ssf3_matches`) |
 | `apps/server/gather_test.odin` | real-socket gather integration tests, including the map-start hold |
 | `apps/server/gather_social_test.odin` | assists/MVP, pause and 45-second auto-unpause, and social chat tests |

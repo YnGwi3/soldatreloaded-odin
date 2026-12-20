@@ -267,13 +267,13 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 	account: Gather_Account
 	account_ok := false
 	token := utils.short_string_text(&m.token)
-	if sv.gather.enabled {
+	if sv.gather.enabled && !sv.gather.lobby {
 		if !gather_authenticate(sv, token, &account) {
 			deny(sv, peer, "this is the gather server: sign in to your Soldat Reloaded account first")
 			return
 		}
 		account_ok = true
-	} else if sv.gather.stats_enabled && token != "" && gather_authenticate(sv, token, &account) {
+	} else if (sv.gather.lobby || sv.gather.stats_enabled) && token != "" && gather_authenticate(sv, token, &account) {
 		account_ok = true
 	}
 	if account_ok {
@@ -283,6 +283,14 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 				return
 			}
 		}
+	}
+	if sv.gather.worker && !gather_worker_login_allowed(sv, account.id if account_ok else 0) {
+		reason := "no gather is assigned to this server; queue from the public lobby"
+		if sv.gather.lobby_address != "" {
+			reason = fmt.tprintf("no gather is assigned here; return to the public lobby at %s", sv.gather.lobby_address)
+		}
+		deny(sv, peer, reason)
+		return
 	}
 	if _, said := slot_of(sv, peer); said do return // said hello twice
 	host := net.peer_address(peer)

@@ -379,6 +379,15 @@ account_auto_queue_tick :: proc(menu: ^Menu) {
 	a.auto_queue = online.gather_auto_queue_step(n)
 }
 
+// The lobby sent us to a gather match server: connect there instead of whatever else
+// the menu was doing.
+account_take_redirect :: proc(menu: ^Menu) -> (request: Request, redirected: bool) {
+	if m, ok := online.line_take_redirect(menu.line); ok {
+		return Connect{strings.clone(utils.short_string_text(&m.address), account_allocator(menu))}, true
+	}
+	return
+}
+
 // Whether the menu should wait before entering a match: a pool connect is deciding which
 // gather server to use, or the server has a gather we are not part of.
 account_pool_wait :: proc(menu: ^Menu) -> bool {
@@ -933,8 +942,8 @@ page_gather :: proc(menu: ^Menu) {
 	}
 
 	ui.section(k, "GATHER SERVER")
-	ui.text_row(k, "Address", &menu.config.network.gather, 63, "soldat.c0ns.gripe:23074", config_allocator(menu))
-	ui.text_row(k, "Backup address", &menu.config.network.gather_backup, 63, "soldat.c0ns.gripe:23076", config_allocator(menu))
+	ui.text_row(k, "Lobby address", &menu.config.network.gather, 63, "soldat.c0ns.gripe:23075", config_allocator(menu))
+	ui.text_row(k, "Backup address", &menu.config.network.gather_backup, 63, "empty for none", config_allocator(menu))
 	ui.text_row(k, "Account website", &menu.config.network.platform, 95, "https://soldat.c0ns.gripe", config_allocator(menu))
 	account_note(menu, "The captain picks, the team votes on the map for one minute.", ui.MUTED)
 	account_note(menu, "Three maps at most, 10 minutes and 10 captures each.", ui.MUTED)

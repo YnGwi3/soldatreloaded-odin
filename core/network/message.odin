@@ -10,7 +10,7 @@ import "../utils"
 // sent over and over, unreliably, a lost one replaced by the next; news goes once, in
 // order. The two streams' messages are stream.odin's.
 
-VERSION :: 48 // of the wire: a client of another can't join
+VERSION :: 49 // of the wire: a client of another can't join
 DEFAULT_PORT :: 23073
 
 NAME_LEN :: 32
@@ -18,6 +18,7 @@ Name :: utils.Short_String(NAME_LEN) // a player's (room for a clan tag + accoun
 Clan_Name :: utils.Short_String(32) // a clan's
 Password :: utils.Short_String(32) // the server's
 Token :: utils.Short_String(64)    // an account session token, from the platform
+Gather_Address :: utils.Short_String(64) // a gather match server's address, host:port
 Hwid :: utils.Short_String(11)     // a player's hardware ID, eleven hex digits; empty for none
 Text :: utils.Short_String(128)    // a line of chat, a reason
 Map_Name :: utils.Short_String(64)
@@ -55,6 +56,7 @@ Msg_Kind :: enum u8 {
 	SSF3_State,   // server -> client: the SSF3 queue, champion, match and result
 	SSF3_Frame,   // server -> client: the fighting frame, unreliable
 	SSF3_Input,   // client -> server: a fighting input state, unreliable
+	Gather_Redirect, // server -> client: the lobby sent this player to a gather match server
 }
 
 // Every kind but the two streams, which are state sent anew every tick; so a kind added
@@ -596,6 +598,18 @@ msg_gather_summary :: proc(b: ^Buffer, m: ^Msg_Gather_Summary) {
 		net_u8(b, &e.dishonour)
 	}
 	net_u8(b, &m.mvp_slot)
+}
+
+// The public lobby's handoff: the gather is starting on another server, and the client
+// should reconnect there. Sent reliably to the six queued players.
+Msg_Gather_Redirect :: struct {
+	address: Gather_Address,
+	note:    Text,
+}
+
+msg_gather_redirect :: proc(b: ^Buffer, m: ^Msg_Gather_Redirect) {
+	net_string(b, &m.address)
+	net_string(b, &m.note)
 }
 
 // A pause, by a player or an admin. The server sends this on every pause or unpause, and
