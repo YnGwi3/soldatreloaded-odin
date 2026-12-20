@@ -96,24 +96,24 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   `Bloody_Deadly`/`Deadly` floor kills instantly like Soldat, ending the round as a KO.
   Jets carry only **25% of the map's real jet fuel**. A secondary weapon falls from the
   sky every **5 seconds** — USSOCOM with 6 bullets and no reload, LAW uncharged (reload with
-  R to load its rocket), M79 with 1 grenade and Spas-12 with 3 shells (both disappear after
-  their last shot and cannot be reloaded), chainsaw with 50 charges and no recharge, knife,
+  R to load its rocket), M79 (uncharged — R loads its one grenade) and Spas-12 with 3 shells
+  (both disappear after their last shot), chainsaw with 50 charges and no recharge, knife,
   shuriken and the Jedi/Sith **Lightsaber** (knife damage, triple effective melee reach, its
   blade and hitbox follow your aim; it swings at knife/punch speed, but a damaging hit starts
   a one-second cooldown; lightsaber ignition/hum/swing/hit sounds, and F drops it harmlessly
   like a normal gun instead of throwing a damaging blade). All Super Soldat Mates damage is
   cut to one fifth: Punch takes 7% of a life, knife and Lightsaber 10%, chainsaw 1.8% a hit,
   USSOCOM a further fifth of normal, and Spas-12 keeps its normal pellet damage at that
-  one-fifth scale; M79 and LAW blasts are boosted 50% but capped at 50% of a life per hit.
+  one-fifth scale; M79 gets 30% more base damage and a 60% blast boost, LAW a 50% blast
+  boost, and both are capped at 50% of a life per hit.
   Headshots deal 1.5×, torsos 1×, legs and feet 0.5×. Pickups fill the primary/secondary slots and Q switches
   between them; loose guns are drawn at the same 2× scale as the held ones, and dropped
   shurikens use their proper sprite so they are visible falling. F throws the held gun like
   Soldat; loose guns vanish after 10 seconds (knives stay), and a weapon whose last charge
   is spent disappears from the hand. Above each player's name the HUD shows the weapon name
   and its remaining charges, with stocks and life percentage below. A kit falls every **30
-  seconds**, cycling Berserk (4× damage for 7s, with the gostek visibly dripping blood),
-  Vest (half damage taken, shown on the torso and held until a stock is lost) and Predator
-  (invisible to enemies for 14s), drawn with Soldat's Berserk, Vest and Predator kit sprites. The map fills the screen with **no arcade HUD**: only each
+  seconds**, cycling Berserk (4× damage for 7s, with the gostek visibly pouring blood) and
+  Predator (invisible to enemies for 14s), drawn with Soldat's kit sprites. The map fills the screen with **no arcade HUD**: only each
   fighter's name and remaining life percentage sit along the **bottom**, and small
   PRACTICE / JOIN / LEAVE buttons appear in a corner only while waiting, spectating or
   between bouts (never during a live round of your own, and not in offline training;
@@ -188,7 +188,7 @@ drops alongside USSOCOM, LAW, Chainsaw, Knife and Shuriken. Footsteps, jumps and
 shield rings are 1.5× smaller. Auto-zoom uses the spread of all active fighters. The in-fight
 screen shows only each fighter's **name and remaining life percentage** along the bottom;
 lobby buttons appear only outside a live round. A secondary weapon falls every 5 seconds
-and Berserk/Vest/Predator kits every 30 seconds. Its key/mouse bindings live on the
+and Berserk/Predator kits every 30 seconds. Its key/mouse bindings live on the
 main menu's **Super Soldat Mates** page and in Settings → Keybinds. There are no powers, primary weapons, grenades or map
 pickups. The waiting champion can also run solo **PRACTICE** against the idle
 **Training Dummy** on a random fight map (unrated, no stats, continuous; **STOP

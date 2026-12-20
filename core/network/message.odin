@@ -946,7 +946,7 @@ SSF3_Drop_Frame :: struct {
 	flip:   bool,
 }
 
-// A Berserk, Vest or Predator kit falling or lying on the stage.
+// A Berserk or Predator kit falling or lying on the stage (Vest is reserved).
 SSF3_Kit_Frame :: struct {
 	active: bool,
 	kind:   game.Fight_Kit_Kind,

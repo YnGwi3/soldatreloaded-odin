@@ -426,9 +426,11 @@ corpses_bleed :: proc(sparks: ^Sparks, game: ^sim.Game) {
 // Berserk: a drop of blood slips off the drawn torso now and then, thrown with the
 // fighter's own motion. `at` is the torso point (already scaled for the SSM gostek).
 sparks_berserk_blood :: proc(sparks: ^Sparks, at, vel: utils.Vec2) {
-	spray := utils.Vec2{f32(below(sparks, 9) - 4) * 0.055, -0.22 - f32(below(sparks, 5)) * 0.06}
-	kind := Spark_Kind.Blood if below(sparks, 5) == 0 else Spark_Kind.Little_Blood
-	spark_add(sparks, kind, at, vel * 0.18 + spray, 45 + f32(below(sparks, 25)))
+	for _ in 0 ..< 5 {
+		spray := utils.Vec2{f32(below(sparks, 9) - 4) * 0.055, -0.22 - f32(below(sparks, 5)) * 0.06}
+		kind := Spark_Kind.Blood if below(sparks, 5) == 0 else Spark_Kind.Little_Blood
+		spark_add(sparks, kind, at, vel * 0.18 + spray, 45 + f32(below(sparks, 25)))
+	}
 }
 
 // A death's initial spray: sold blood at the body, then the corpse keeps dripping from

@@ -11,7 +11,7 @@ import "../../../core/utils"
 
 // Offline Super Soldat Mates practice: a local arena on one of the four real fight maps,
 // picked at random. It runs the same core world as the online arena: normal movement,
-// 25% jet fuel, secondary weapons falling every five seconds, the Berserk/Vest/Predator
+// 25% jet fuel, secondary weapons falling every five seconds, the Berserk/Predator
 // kits every thirty seconds, and one to three simple AI bots that fight the player and
 // each other.
 
@@ -47,7 +47,6 @@ Ssf3_Off_Fighter :: struct {
 	ammo:          u16,
 	aim_x, aim_y:  f32,
 	berserk_ticks: int,
-	vest_ticks:    int,
 	predator_ticks: int,
 	lives:         u8,
 	damage_taken:  i32,
@@ -399,7 +398,6 @@ ssf3_off_fighter_values :: proc(o: ^Ssf3_Offline, i: int) {
 	f.weapon = .Punch
 	f.aim_x, f.aim_y = 0, 0
 	f.berserk_ticks = 0
-	f.vest_ticks = 0
 	f.predator_ticks = 0
 	f.shield_ticks = 0
 	f.shield_cd = 0
@@ -525,9 +523,8 @@ ssf3_off_step_kit_drops :: proc(o: ^Ssf3_Offline) {
 			if utils.length(utils.Vec2{drop.x, drop.y} - sol.body.pos) > sim.FIGHT_KIT_PICKUP_RADIUS do continue
 			switch drop.kind {
 			case .Berserk:  f.berserk_ticks = sim.FIGHT_BERSERK_TICKS
-			case .Vest:     f.vest_ticks = sim.FIGHT_VEST_TICKS
 			case .Predator: f.predator_ticks = sim.FIGHT_PREDATOR_TICKS
-			case .None:
+			case .Vest, .None:
 			}
 			drop.active = false
 			ssf3_off_sfx_add(o, .Pickup, .Punch, {drop.x, drop.y}, u8(i))
@@ -634,7 +631,6 @@ ssf3_offline_step :: proc(o: ^Ssf3_Offline) {
 	for i in 0 ..< SSF3_OFF_FIGHTERS {
 		f := &o.fighters[i]
 		if f.berserk_ticks > 0 do f.berserk_ticks -= 1
-		// Vest has no timer: it stays until a stock is lost.
 		if f.predator_ticks > 0 do f.predator_ticks -= 1
 		if f.shield_ticks > 0 do f.shield_ticks -= 1
 		if f.shield_cd > 0 do f.shield_cd -= 1
@@ -699,7 +695,7 @@ ssf3_offline_step :: proc(o: ^Ssf3_Offline) {
 	for i in 0 ..< SSF3_OFF_FIGHTERS {
 		f := &o.fighters[i]
 		arena.world.rules.damage_dealt[i] = 4.0 if f.berserk_ticks > 0 else 1.0
-		arena.world.rules.damage_taken[i] = 0.5 if f.vest_ticks > 0 else 1.0
+		arena.world.rules.damage_taken[i] = 1.0
 		arena.world.rules.shield[i] = f.shield_ticks > 0
 		prev_health[i] = f.health
 	}
@@ -730,7 +726,6 @@ ssf3_offline_step :: proc(o: ^Ssf3_Offline) {
 		f := &o.fighters[i]
 		if !f.active || f.health > 0 || f.respawn_ticks > 0 do continue
 		if f.lives > 0 do f.lives -= 1
-		f.vest_ticks = 0 // the Vest is lost with the stock
 		sol := &arena.world.soldiers[sim.Soldier_Id(i)]
 		health := sol.vitals.health
 		part := sol.vitals.death.part
@@ -807,7 +802,6 @@ ssf3_offline_frame_of :: proc(o: ^Ssf3_Offline) -> net.Msg_SSF3_Frame {
 		e.weapon = f.weapon
 		e.ammo = f.ammo
 		if f.berserk_ticks > 0 do e.kits |= net.SSF3_KIT_BERSERK
-		if f.vest_ticks > 0 do e.kits |= net.SSF3_KIT_VEST
 		if f.predator_ticks > 0 do e.kits |= net.SSF3_KIT_PREDATOR
 		e.aim_x, e.aim_y = f.aim_x, f.aim_y
 		e.death_health = f.death_health

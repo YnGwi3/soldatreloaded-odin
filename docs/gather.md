@@ -45,7 +45,7 @@ combat at **1.33× simulation speed** on the map's real polygons (normal Soldat 
 bullet collision reach scaled **2×**. The menu's **Super Soldat Mates** page explains the rules, holds its own
 standard and alternate key/mouse bindings, and starts **offline PRACTICE** against 1–3
 simple AI bots on a random map (continuous, no queue/rating). Online there are six roster
-slots, secondary weapon drops every 5 seconds, Berserk/Vest/Predator kits every 30
+slots, secondary weapon drops every 5 seconds, Berserk/Predator kits every 30
 seconds, a 0.5s/2s-cooldown shield, and a separate free-for-all TrueSkill ladder at `/ssf3`
 using the same ladder mechanic as deathmatch. The full
 current reference is in the **Super Soldat Mates** section below; release notes below it
@@ -415,7 +415,7 @@ outside a live round of your own.
 **Weapons and kits.** There are no primary weapons, grenades, powers or map pickups.
 Every **5 seconds** a secondary weapon falls from the sky: **USSOCOM** (6 bullets, no
 reload; damage is one fifth of normal before the mini-game's own one-fifth cut), **LAW** (uncharged — R loads it, fire crouched or
-prone), **M79** (1 grenade, no reload; it disappears after the shot), **Spas-12** (3 shells,
+prone), **M79** (uncharged — R loads its one grenade; it disappears after the shot), **Spas-12** (3 shells,
 no reload; it disappears after its last shell), **Chainsaw** (50 charges, no recharge), **Knife**, **Shuriken**, or the
 **Jedi/Sith Lightsaber**. Explosions draw Soldat's normal blast sparks when they go off.
 The Lightsaber uses a tenth of a life (one fifth of the knife's stock 50%) and has **triple
@@ -423,17 +423,17 @@ effective melee reach**; its blade and hitbox follow your aim, and it swings at
 knife/punch speed but a damaging hit starts a **one-second cooldown**. It has a
 Star Wars-style hum while held and swing/hit sounds; it **cannot be thrown as a damaging
 knife** — F throws/drops it like a normal gun, harmless, and it can be picked up again. Pickups fill the primary and secondary slots; Q switches between them. Every **30
-seconds** a kit drops, cycling **Berserk** (4× damage for 7s, with the gostek dripping
-blood), **Vest** (half damage taken, shown on the torso and held until a stock is lost) and
-**Predator** (invisible to enemies for 14s). Loose guns vanish after 10 seconds on the
+seconds** a kit drops, cycling **Berserk** (4× damage for 7s, with the gostek pouring
+blood) and **Predator** (invisible to enemies for 14s). Loose guns vanish after 10 seconds on the
 ground (knives stay); a weapon whose last charge is spent disappears from the hand.
 F throws/drops the held weapon like Soldat.
 
 **Damage and shield.** All Super Soldat Mates damage is cut to **one fifth**: Punch takes
 7% of a life, knife and Lightsaber 10%, Chainsaw 1.8% per hit, USSOCOM a further fifth of
-normal, and Spas-12 keeps its normal pellet damage at that one-fifth scale. M79 and LAW
-blasts are boosted 50% but no single hit can take more than **50% of a life** (including
-after Berserk). Hit locations multiply by **1.5× head, 1× torso, 0.5× legs/feet**. The
+normal, and Spas-12 keeps its normal pellet damage at that one-fifth scale. M79 gets 30%
+more base damage and a 60% blast boost, LAW a 50% blast boost, but no single M79/LAW hit
+can take more than **50% of a life** (including after Berserk). Hit locations multiply by
+**1.5× head, 1× torso, 0.5× legs/feet**. The
 rebindable **Block** key raises a shield for **0.5 seconds** with a **2-second cooldown**:
 it blocks attack damage (not deadly map floors), uses the electric_ring effect and is
 drawn 1.5× smaller than before. Shielded hits play a quiet shield tick, not the loud hit

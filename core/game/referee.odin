@@ -159,7 +159,7 @@ wounds :: proc(world: ^World, hit: Hit) -> bool {
 
 // What a hit would take off its target's health: none where it does not wound. Every
 // machine asks it, to foresee a kill a bullet goes on through. The Fight Game's per-team
-// Berserk/Vest multipliers apply here, so kills are foreseen with them too.
+// Berserk and other damage multipliers apply here, so kills are foreseen with them too.
 hit_damage :: proc(world: ^World, hit: Hit) -> f32 {
 	if !wounds(world, hit) do return 0
 	// The map's special polygons hit their victim with itself: that is not an attack,
@@ -180,7 +180,12 @@ hit_damage :: proc(world: ^World, hit: Hit) -> f32 {
 		case .Chainsaw:                 amount = 9.0
 		}
 		if hit.weapon == .USSOCOM do amount *= FIGHT_USSOCOM_DAMAGE_SCALE
-		if hit.weapon == .M79 || hit.weapon == .LAW do amount *= FIGHT_EXPLOSION_DAMAGE_BOOST
+		if hit.weapon == .M79 {
+			amount *= FIGHT_M79_DAMAGE_SCALE
+			amount *= FIGHT_M79_BLAST_BOOST
+		} else if hit.weapon == .LAW {
+			amount *= FIGHT_EXPLOSION_DAMAGE_BOOST
+		}
 		if hit.part == 12 {
 			amount *= 1.5
 		} else if hit.part >= 1 && hit.part <= 4 {

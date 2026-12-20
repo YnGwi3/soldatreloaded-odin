@@ -522,15 +522,15 @@ ssf3_view_update :: proc(match: ^Match, state: ^net.Msg_SSF3_State, frame: ^net.
 			ssf3_move_sounds(match, frame, v, cam.pos)
 		}
 		v.game.world.tick += 1
-		// Berserk fighters visibly bleed while the kit burns: a drop off the drawn torso
-		// every few frames, unless Predator hides them from this viewer.
+		// Berserk fighters visibly bleed while the kit burns: five drops off the drawn torso
+		// every three frames (20x the old one-every-twelve), unless Predator hides them.
 		if state.phase == .Fighting {
 			for side in 0 ..< net.SSF3_MAX_FIGHTERS {
 				ff := &frame.fighters[side]
 				if !ff.active || ff.health <= 0 || (ff.kits & net.SSF3_KIT_BERSERK) == 0 do continue
 				local := (offline && side == 0) || (!offline && ff.slot != net.SSF3_NO_SLOT && ff.slot == u8(match.me))
 				if (ff.kits & net.SSF3_KIT_PREDATOR) != 0 && !local do continue
-				if (int(v.game.world.tick) + side * 5) % 12 != 0 do continue
+				if (int(v.game.world.tick) + side * 5) % 3 != 0 do continue
 				sol := &v.game.world.soldiers[sim.Soldier_Id(side)]
 				if !sol.active || sol.vitals.dead do continue
 				joints := sim.soldier_pose(v.game.resources.animations, sol, sol.body.pos)

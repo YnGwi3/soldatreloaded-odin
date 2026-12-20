@@ -544,26 +544,7 @@ ssf3_draw :: proc(match: ^Match, u: ^ui.Ui, config: ^res.Client_Config, data: ^h
 		}
 	}
 
-	// A Vest is worn on the fighter's torso for as long as it is held; Predator hides
-	// the body from everyone else (handled by the view and the name columns above).
-	if match.ssf3_view.loaded && match.ssf3_art_loaded {
-		v := &match.ssf3_view
-		scale := v.art.gostek_scale if v.art.gostek_scale > 0 else 1
-		for f, side in frame.fighters {
-			if !f.active || f.health <= 0 || (f.kits & net.SSF3_KIT_VEST) == 0 do continue
-			local := (offline && side == 0) || (!offline && f.slot != net.SSF3_NO_SLOT && f.slot == u8(match.me))
-			if (f.kits & net.SSF3_KIT_PREDATOR) != 0 && !local do continue
-			fig := &v.frame.figures[side]
-			anchor := (fig.points[0] + fig.points[1]) * 0.5
-			chest := anchor + ((fig.points[9] + fig.points[10]) * 0.5 - anchor) * scale
-			x, y := ssf3_view_world_to_ui(match, chest)
-			if x < -40 || x > view_w + 40 || y < -40 || y > ui.VIEW_HEIGHT + 40 do continue
-			size := 11.0 * scale * v.camera.zoom * u.scale
-			draw.ssf3_draw_kit_px(&match.ssf3_art, 1, {x * u.scale, y * u.scale}, size)
-		}
-	}
-
-	// Soldat's Berserk, Vest and Predator kit sprites at their world places.
+	// Soldat's Berserk and Predator kit sprites at their world places.
 	if match.ssf3_view.loaded && match.ssf3_art_loaded {
 		for k, i in frame.kits {
 			if !k.active do continue

@@ -864,7 +864,7 @@ func TestTutorialSSF3Content(t *testing.T) {
 		"up to six fighters", "three stocks", "1:30", "Peach's Castle", "Sector Z", "Dream Land",
 		"Hyrule Castle", "five seconds", "parachute", "five-second spawn shield", "ragdoll",
 		"USSOCOM", "LAW", "Chainsaw", "Knife", "Shuriken", "Lightsaber", "triple effective melee reach",
-		"Berserk", "Vest", "Predator", "0.5 seconds", "2-second cooldown", "1.5× smaller",
+		"Berserk", "Predator", "0.5 seconds", "2-second cooldown", "1.5× smaller",
 		"1–3 simple AI bots", "offline", "separate from gather MMR",
 		"JOIN DEATHMATCH", "Leave deathmatch",
 		"2 or more players",
@@ -944,6 +944,7 @@ func TestTutorialSSF3Content(t *testing.T) {
 		"1600×1200", "79% of the height", "always Ash centre", "zoomed-in centre",
 		"v0.39.1 and older clients",
 		"wire version 24", "VERSION 24",
+		"Vest (half damage taken", "Berserk/Vest/Predator",
 	} {
 		if strings.Contains(text, stale) {
 			t.Errorf("tutorial still contains stale text %q", stale)

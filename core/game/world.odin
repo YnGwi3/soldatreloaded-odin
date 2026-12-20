@@ -83,7 +83,7 @@ Rules :: struct {
 	fight_weapons:    bool, // USSOCOM, LAW and Chainsaw never reload or recharge
 	jet_cap_scale:    f32,  // >0: jet fuel caps at this share of the map's (Fight Game 0.20)
 	damage_dealt:     [MAX_PLAYERS]f32, // >0: outgoing damage multiplier by soldier id (Berserk 4)
-	damage_taken:     [MAX_PLAYERS]f32, // >0: incoming damage multiplier by soldier id (Vest 0.5)
+	damage_taken:     [MAX_PLAYERS]f32, // >0: incoming damage multiplier by soldier id
 	shield:           [MAX_PLAYERS]bool, // Fight Game shield: blocks attack damage this tick
 	fight_flat_damage: bool, // Fight Game stock damage: punch 35%, knife 50%, chainsaw 9%
 	hitbox_scale:     f32,  // >0: hit-test the gostek at this visual scale (Fight Game 2x)

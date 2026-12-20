@@ -320,7 +320,7 @@ ssf3_arena_world_step :: proc(sv: ^Server, commands: ^[game.MAX_PLAYERS]game.Com
 	for i in 0 ..< game.FIGHT_MAX_FIGHTERS {
 		f := &s.fighters[i]
 		arena.world.rules.damage_dealt[i] = 4.0 if f.berserk_ticks > 0 else 1.0
-		arena.world.rules.damage_taken[i] = 0.5 if f.vest_ticks > 0 else 1.0
+		arena.world.rules.damage_taken[i] = 1.0
 		arena.world.rules.shield[i] = f.shield_ticks > 0
 	}
 	ssf3_arena_pickup_weapons(sv)

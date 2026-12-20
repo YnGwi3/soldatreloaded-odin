@@ -12,7 +12,7 @@ import "../../../core/utils"
 // The Super Soldat Mates (SSF3 in the code and wire) is a free-for-all for up to six
 // fighters on four real Soldat maps picked at random. The server steps them with the
 // core world on the map's polygons: normal movement, 25% jet fuel, secondary weapons
-// falling every 5 seconds, and Berserk/Vest/Predator kits every 30 seconds. This file
+// falling every 5 seconds, and Berserk/Predator kits every 30 seconds. This file
 // turns the server's state and frame into roles, button states and readable status lines
 // shared by the Gather page and the Super Soldat Mates overlay.
 
