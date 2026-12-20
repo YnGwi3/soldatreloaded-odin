@@ -567,11 +567,21 @@ ssf3_draw :: proc(match: ^Match, u: ^ui.Ui, config: ^res.Client_Config, data: ^h
 		ssf3_button(u, l.leave, "LEAVE SUPER SOLDAT MATES", leave_hot, l.leave_enabled)
 	}
 
-	// The mouse pointer (mouse aim): the Escape menu's own drawing puts its pointer on
-	// top when that menu is up.
-	if .Escape not_in match.hud.menus.open && !match.in_settings {
-		graphics := &config.graphics
-		hud.pointer_draw(u, &match.hud.art, match.input.cursor, rl.Color(graphics.cursor_color), f32(clamp(graphics.cursor_size, 50, 200)) / 100)
-		rl.EndBlendMode() // the pointer's picture is premultiplied; the shapes are not
+	// The mouse aim is shown with Soldat's normal aim crosshair during a live fight,
+	// like the core game. The lobby buttons are menus and keep the pointer; an open
+	// overlay menu draws its own pointer above this.
+	if !match.in_settings && !hud.menus_any_open(&match.hud.menus) {
+		if l.buttons_shown {
+			graphics := &config.graphics
+			hud.pointer_draw(u, &match.hud.art, match.input.cursor, rl.Color(graphics.cursor_color), f32(clamp(graphics.cursor_size, 50, 200)) / 100)
+		} else {
+			aim := data^
+			aim.cursor = match.input.cursor
+			aim.under_cursor = ""
+			aim.friend = false
+			aim.mine.inaccuracy = 0
+			hud.draw_crosshair(u, &match.hud.art, &aim)
+		}
+		rl.EndBlendMode() // the picture is premultiplied; the shapes are not
 	}
 }
