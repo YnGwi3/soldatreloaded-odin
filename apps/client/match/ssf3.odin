@@ -362,6 +362,20 @@ ssf3_inside :: proc(point: [2]f32, x, y, w, h: f32) -> bool {
 	return point.x >= x && point.x < x + w && point.y >= y && point.y < y + h
 }
 
+// The Soldat crosshair belongs to a live fight of my own, including practice against the
+// Training Dummy (whose STOP PRACTICE button stays clickable while the crosshair is drawn).
+// The pointer is for the waiting room and for spectating someone else's live round.
+ssf3_crosshair_shown :: proc(state: ^net.Msg_SSF3_State, slot: u8) -> bool {
+	if state == nil do return false
+	role, _ := online.ssf3_role_of(state, slot)
+	#partial switch role {
+	case .Champion, .Challenger, .Fighter:
+	case .None, .Queued:
+		return false
+	}
+	return state.phase == .Countdown || state.phase == .Fighting || state.phase == .Round_End
+}
+
 ssf3_panel_input :: proc(match: ^Match) {
 	if !ssf3_overlay_active(match) do return
 	if match.settings || hud.menus_any_open(&match.hud.menus) do return
@@ -584,7 +598,7 @@ ssf3_draw :: proc(match: ^Match, u: ^ui.Ui, config: ^res.Client_Config, data: ^h
 	// like the core game. The lobby buttons are menus and keep the pointer; an open
 	// overlay menu draws its own pointer above this.
 	if !match.in_settings && !hud.menus_any_open(&match.hud.menus) {
-		if l.buttons_shown {
+		if l.buttons_shown && !ssf3_crosshair_shown(state, u8(match.me)) {
 			graphics := &config.graphics
 			hud.pointer_draw(u, &match.hud.art, match.input.cursor, rl.Color(graphics.cursor_color), f32(clamp(graphics.cursor_size, 50, 200)) / 100)
 		} else {
