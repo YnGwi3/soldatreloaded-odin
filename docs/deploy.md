@@ -137,5 +137,5 @@ odin test tests/server -define:ODIN_TEST_THREADS=1
 
 The Go tests cover password hashing, sessions, stats aggregation, the JSON API, cookies
 and CSRF, page rendering and the lobby. The Odin gather tests start a real server and
-six clients, use a temporary SQLite file, run the full vote/decider and 2–0 paths, and
+six clients, use a temporary SQLite file, run the full vote/all-six map-3 and 2–0 paths, and
 check voiding and MMR.

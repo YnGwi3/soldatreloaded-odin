@@ -946,7 +946,7 @@ page_gather :: proc(menu: ^Menu) {
 	ui.text_row(k, "Lobby address", &menu.config.network.gather, 63, "soldat.c0ns.gripe:23075", config_allocator(menu))
 	ui.text_row(k, "Backup address", &menu.config.network.gather_backup, 63, "empty for none", config_allocator(menu))
 	ui.text_row(k, "Account website", &menu.config.network.platform, 95, "https://soldat.c0ns.gripe", config_allocator(menu))
-	account_note(menu, "The captain picks, the team votes on the map for one minute.", ui.MUTED)
+	account_note(menu, "Each team votes on its opening map for one minute; a tied series goes to an all-six map-3 vote.", ui.MUTED)
 	account_note(menu, "Three maps at most, 10 minutes and 10 captures each.", ui.MUTED)
 	account_note(menu, "At 6 the gather starts. In-game, Esc > Settings > Gather manages the queue.", ui.MUTED)
 

@@ -44,7 +44,7 @@
         <div><b>10 caps</b><span>capture limit</span></div>
       </div>
       <p>A <strong>gather</strong> is a short, organised match between six players. Two teams of three play Capture the Flag. Each map lasts at most ten minutes or ends when a team reaches ten captures. A map ends in a draw when the clock runs out with both teams on the same number of captures.</p>
-      <p>The series is best of three. Alpha picks map one, Bravo picks map two. If one team wins both opening maps the series ends there. Otherwise the third map is chosen at random from the maps neither team picked and is played as a full ten-minute map. After three maps, the team with more map wins takes the series; equal map wins means the gather is a draw.</p>
+      <p>The series is best of three. Alpha picks map one, Bravo picks map two. If one team wins both opening maps the series ends there. Otherwise all six players vote on map three from the gather's fifteen-map pool, with maps one and two removed; the map with the most votes is played as a full ten-minute map. After three maps, the team with more map wins takes the series; equal map wins means the gather is a draw.</p>
       <div class="callout">
         <h3>One public lobby, two gather servers</h3>
         <p><strong>JOIN PUBLIC GATHER</strong> connects to the public lobby at <strong>{{.GatherAddress}}</strong>, which stays a 10-minute deathmatch while its queue fills. When six players are queued, those six are sent to a free gather match server and play the 3v3 there; the public lobby stays open for everyone else. When the gather finishes, its players return to the public lobby. The public lobby also keeps Super Soldat Mates joinable while its queue is idle. The deployment runs two gather match servers, so two gathers can run at once.</p>
@@ -125,14 +125,13 @@
 
     <section id="voting">
       <h2>Map voting</h2>
-      <p>Map choice belongs to the team whose turn it is. A one-minute vote window opens for map one (Alpha) and then map two (Bravo). During your team's window, a dark, settings-like map picker dims the map behind a strong panel and shows the in-game pointer. Each candidate map has a number badge on its left; click a map or press <kbd>1</kbd>–<kbd>9</kbd> (and <kbd>0</kbd> for the tenth map; the keypad digits work too) to vote for the displayed map. You may change it any time before the timer reaches zero.</p>
+      <p>Map choice belongs to the team whose turn it is for maps one and two. A one-minute vote window opens for map one (Alpha), then map two (Bravo); if no team has two wins after those, a third one-minute vote opens for all six players on map three. During the window, a dark, settings-like map picker dims the map behind a strong panel and shows the in-game pointer. Each candidate map has a number badge on its left; click a map or press <kbd>1</kbd>–<kbd>9</kbd> (and <kbd>0</kbd>, <kbd>Q</kbd>, <kbd>W</kbd>, <kbd>E</kbd>, <kbd>R</kbd>, <kbd>T</kbd> for the fuller pool; the keypad digits work too) to vote for the displayed map. You may change it any time before the timer reaches zero.</p>
       <ul class="check-list">
-        <li><strong>Only the team whose turn it is votes.</strong> The other team watches the count.</li>
-        <li><strong>Numbered maps.</strong> Map one shows the ten candidates numbered 1–10 (<kbd>0</kbd> votes for 10). Map two's nine candidates are renumbered 1–9; the numbers and number keys follow the compacted list.</li>
-        <li><strong>Highest vote wins.</strong> The map with the most votes from the three players starts when the minute ends.</li>
-        <li><strong>Captains break ties.</strong> If two maps are level, the captain's vote decides. If the captain's vote is not among the tied maps, one of the tied maps is picked at random.</li>
-        <li><strong>No repeats.</strong> Map two is chosen from the pool without map one.</li>
-        <li><strong>Decider is random.</strong> If no team has two map wins after two maps, the server draws map three from the eight maps neither team picked. There is no vote for the decider; a six-second transition runs, then the map loads and gets the same map-start countdown as any map.</li>
+        <li><strong>Maps 1 and 2 are team votes.</strong> Only the three players on the team whose turn it is can vote; the other team watches the count.</li>
+        <li><strong>Map 3 is an all-six vote.</strong> If no team has two map wins after two maps, all six players vote for map three for one minute. Every player's vote counts, and the map with the most votes starts.</li>
+        <li><strong>Numbered maps.</strong> Map one shows the fifteen candidates numbered 1–9, <kbd>0</kbd>, <kbd>Q</kbd>, <kbd>W</kbd>, <kbd>E</kbd>, <kbd>R</kbd>, <kbd>T</kbd>. Map two's fourteen candidates and map three's thirteen are renumbered in the same order from <kbd>1</kbd>; the numbers and number keys follow the compacted list.</li>
+        <li><strong>Highest vote wins.</strong> The map with the most votes starts when the minute ends. On the team votes, if two maps are level, the voting team's captain's vote decides, and if the captain did not vote for a tied map one of the tied maps is picked at random. On the six-player map-3 vote, a tie is drawn at random among the tied maps.</li>
+        <li><strong>No repeats.</strong> Map two is chosen from the pool without map one; map three is chosen from the pool without either map one or map two.</li>
         <li><strong>Map-start countdown.</strong> Every gather map starts with a 10-second hold: the screen shows <strong>GET READY</strong> and <code>MAP STARTS IN N</code> in the centre (not the normal pause banner), and <code>!p</code>/<code>!up</code> are refused during it. After 10 seconds the map plays; an admin <code>/unpause</code> can end the hold early.</li>
       </ul>
       <p>Use the minute well. It is the natural time to agree on a first route, decide who takes the alternative route, remind each other which side starts with the flag and settle who is defending first. The vote is binding once the timer ends; the map loads and the 10-second countdown begins. The old top-centre gather score box is gone; the series score is on the scoreboard (<kbd>F1</kbd>) and the gather screens.</p>
@@ -264,7 +263,7 @@
 
     <section id="maps">
       <h2>The map pool</h2>
-      <p>Each gather exposes fifteen maps: the nine fixed maps (Guardian, Rotten, IceBeam, Wretch, newLava, Mint, Pod, Spark and Campeche) plus six drawn randomly from the other installed maps. Those fifteen are the only maps that can be voted for or randomly drawn as a decider; the full installed map list is below.</p>
+      <p>Each gather exposes fifteen maps: the nine fixed maps (Guardian, Rotten, IceBeam, Wretch, newLava, Mint, Pod, Spark and Campeche) plus six drawn randomly from the other installed maps. Those fifteen are the only maps that can be voted for, including map three; maps one and two are removed from the map-3 vote. The full installed map list is below.</p>
       <div class="map-list">
         {{range .Pool}}
         <div class="map-row">
@@ -288,15 +287,15 @@
       </details>
       <details>
         <summary>Can a map end in a draw?</summary>
-        <p>Yes. If the clock runs out with both teams on the same number of captures, neither team gets the map win. The series can therefore also end in a draw after the decider.</p>
+        <p>Yes. If the clock runs out with both teams on the same number of captures, neither team gets the map win. The series can therefore also end in a draw after map three.</p>
       </details>
       <details>
         <summary>What happens if the score is 1–0 after two maps?</summary>
-        <p>The series is not over. A team needs two map wins. Map three is drawn at random from the maps neither team picked and is played in full. The same applies at 0–0 or 0–1.</p>
+        <p>The series is not over. A team needs two map wins. All six players vote on map three from the gather's fifteen-map pool, without maps one and two, and it is played in full. The same applies at 0–0 or 0–1.</p>
       </details>
       <details>
         <summary>Why can't I vote in the enemy team's minute?</summary>
-        <p>Each team chooses its own map. Only the three players on the team whose turn it is can vote; everyone can see the count and the timer.</p>
+        <p>Each team chooses its own map on maps one and two. Only the three players on the team whose turn it is can vote then; everyone can see the count and the timer. Map three is different: if it is needed, all six players vote.</p>
       </details>
       <details>
         <summary>Is there voice chat built in?</summary>

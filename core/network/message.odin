@@ -386,7 +386,7 @@ Gather_Phase :: enum u8 {
 	Idle,    // no match; the queue is open
 	Vote,    // one team is choosing the next map
 	Playing, // a map is being played
-	Between, // the random decider has been drawn and is about to start
+	Between, // legacy: the old random decider transition; no longer sent
 	Honour,  // the series is decided; players give honour and dishonour
 	Results, // the stats screen after honour, before the queue reopens
 }
@@ -458,7 +458,7 @@ Msg_Gather_State :: struct {
 	map_number:  u8, // 1 to 3: the map being played or coming
 	map_names:   [3]Map_Name,
 	map_results: [3]Gather_Side, // None until decided
-	vote_team:   Gather_Side,
+	vote_team:   Gather_Side, // the team voting; on the map-3 all-six vote each player gets their own side
 	vote_seconds: u16,
 	my_vote:     u8, // 0 none, else the pool index plus one
 	candidates:  u16, // bit i: map pool index i is still in this vote

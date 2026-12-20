@@ -108,7 +108,7 @@ gather_panel_box :: proc(u: ^ui.Ui, x, y, w, h: f32) {
 	ui.box(u, x, y, w, h, {10, 13, 21, 238}, ui.BORDER_HOT)
 }
 
-// The map picker and the decider are full-screen modal moments: dim the map behind them
+// The map picker and the map-3 vote screen are full-screen modal moments: dim the map behind them
 // and put a strong, dark settings-like panel on top so the map list stays readable
 // whatever the map underneath looks like.
 @(private = "file")
@@ -455,6 +455,18 @@ gather_vote_visible :: proc(state: ^net.Msg_Gather_State) -> (pool: [net.GATHER_
 	return
 }
 
+// Maps 1 and 2 are one team's vote. If no team has two wins after them, map 3 is the
+// all-six vote from the same pool, with maps 1 and 2 removed.
+gather_vote_all :: proc(state: ^net.Msg_Gather_State) -> bool {
+	return state.phase == .Vote && state.map_number == 3
+}
+
+gather_vote_eligible :: proc(state: ^net.Msg_Gather_State) -> bool {
+	if state.phase != .Vote do return false
+	if gather_vote_all(state) do return state.my_team != .None
+	return state.my_team == state.vote_team
+}
+
 // The key pressed this frame, as the map number it stands for: 1..9, 0 for the tenth,
 // then Q/W/E/R/T for maps 11..15. Keypad digits count too.
 gather_vote_number_of_digit :: proc(digit: int) -> int {
@@ -499,7 +511,7 @@ gather_vote_for_number :: proc(state: ^net.Msg_Gather_State, number: int) -> (po
 
 @(private = "file")
 gather_vote_key :: proc(match: ^Match, state: ^net.Msg_Gather_State) -> bool {
-	if state.phase != .Vote || state.my_team != state.vote_team do return false
+	if !gather_vote_eligible(state) do return false
 	number, pressed := gather_vote_number_key()
 	if !pressed do return false
 	pool_index, ok := gather_vote_for_number(state, number)
@@ -600,7 +612,7 @@ gather_panel_input :: proc(match: ^Match) {
 			}
 		}
 	case .Vote:
-		if state.my_team != state.vote_team do return
+		if !gather_vote_eligible(&state) do return
 		pool, count := gather_vote_visible(&state)
 		for n in 0 ..< count {
 			x, y, w, h := gather_vote_button_rect(view_w, n)
@@ -733,15 +745,25 @@ gather_draw_vote :: proc(match: ^Match, u: ^ui.Ui, view_w: f32) {
 	defer rlgl.EnableBackfaceCulling()
 	gather_modal_backdrop(u)
 	gather_modal_box(u, x, y, w, h)
+	all_vote := gather_vote_all(&state)
 	team := gather_team_name(state.vote_team)
 	title := fmt.tprintf("%s VOTES ON MAP %d", team, state.map_number)
-	ui.write(u, ui.SECTION, title, {x + 14, y + 12}, gather_side_color(state.vote_team))
+	title_color := gather_side_color(state.vote_team)
+	if all_vote {
+		title = fmt.tprintf("ALL SIX VOTE ON MAP %d", state.map_number)
+		title_color = ui.ACCENT
+	}
+	ui.write(u, ui.SECTION, title, {x + 14, y + 12}, title_color)
 	timer := fmt.tprintf("0:%02d", state.vote_seconds)
 	gather_text_right(u, ui.BOLD, timer, x + w - 14, y + 10, ui.WARN if state.vote_seconds <= 10 else ui.TEXT)
-	eligible := state.my_team == state.vote_team
+	eligible := gather_vote_eligible(&state)
 	if eligible {
 		hint := "Click a map or press 1-9, 0, Q/W/E/R/T (15 maps) to vote; change it until time ends."
+		if all_vote do hint = "All six players vote; the two played maps are out. Click a map or press 1-9, 0, Q/W/E/R/T."
 		ui.write(u, ui.BODY, gather_fit(u, ui.BODY, hint, w - 28), {x + 14, y + 35}, ui.MUTED)
+	} else if all_vote {
+		line := "The six players are choosing map 3. You can follow the count."
+		ui.write(u, ui.BODY, gather_fit(u, ui.BODY, line, w - 28), {x + 14, y + 35}, ui.MUTED)
 	} else {
 		line := fmt.tprintf("%s is choosing its map. You can follow the count.", team)
 		ui.write(u, ui.BODY, gather_fit(u, ui.BODY, line, w - 28), {x + 14, y + 35}, ui.MUTED)

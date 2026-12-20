@@ -13,8 +13,8 @@ import res "../../core/resources"
 import "../../core/utils"
 
 // A real-socket gather: six signed-in clients queue, the server balances them by MMR,
-// Alpha votes map 1, Bravo votes map 2, the series reaches a random decider, and the
-// match, map and player rows plus MMR changes are checked in the shared SQLite file.
+// Alpha votes map 1, Bravo votes map 2, all six vote map 3, and the match, map and
+// player rows plus MMR changes are checked in the shared SQLite file.
 //
 //   odin test apps/server -define:ODIN_TEST_THREADS=1
 
@@ -462,22 +462,40 @@ gather_flow :: proc(t: ^testing.T) {
 	testing.expect_value(t, sv.gather.stats[bravo0].kills, i64(1))
 	testing.expect_value(t, sv.gather.stats[alpha0].deaths, i64(1))
 
-	// Bravo takes map 2. At 1-1, the decider is drawn from the maps no one picked.
+	// Bravo takes map 2. At 1-1 all six vote on map 3 from the pool, without maps 1 and 2.
 	sv.game.round.captures[.Bravo] = 10
 	gtest_pump(sv, live, 8)
-	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Between)
+	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Vote)
 	testing.expect_value(t, sv.gather.alpha_wins, 1)
 	testing.expect_value(t, sv.gather.bravo_wins, 1)
-	decider := utils.short_string_text(&sv.gather.map_names[2])
-	testing.expect(t, decider != "ctf_newLava" && decider != "ctf_Wretch" && decider != "", "the decider is unpicked")
-	testing.expect_value(t, sv.gather.map_decider[2], true)
-	sv.gather.deadline = sv.ticks
+	testing.expect_value(t, sv.gather.vote_all, true)
+	testing.expect_value(t, sv.gather.picking_map, 3)
+	testing.expect_value(t, sv.gather.vote_candidates & (u16(1) << 3), u16(0))
+	testing.expect_value(t, sv.gather.vote_candidates & (u16(1) << 4), u16(0))
+	candidate_count := 0
+	for i in 0 ..< net.GATHER_POOL_MAX do if sv.gather.vote_candidates & (u16(1) << uint(i)) != 0 do candidate_count += 1
+	testing.expect_value(t, candidate_count, net.GATHER_POOL_MAX - 2)
+	// Older clients check vote_team == my_team; the all-six state still gives each player
+	// their own side so they can vote.
+	for c in live {
+		testing.expect_value(t, c.state.phase, net.Gather_Phase.Vote)
+		testing.expect_value(t, c.state.vote_team, c.state.my_team)
+	}
+	for s in sv.gather.roster {
+		gtest_action(gtest_find_client(live, s), .Vote, 5)
+	}
+	gtest_pump(sv, live, 10)
+	for s in sv.gather.roster do testing.expect_value(t, sv.gather.votes[s], u8(6))
+	sv.gather.vote_deadline = sv.ticks
 	gtest_pump(sv, live, 8)
 	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Playing)
 	gtest_skip_map_start(sv, live)
 	testing.expect_value(t, sv.gather.map_number, 3)
+	testing.expect_value(t, utils.short_string_text(&sv.gather.map_names[2]), "ctf_Mint")
+	testing.expect_value(t, sv.gather.map_decider[2], false)
+	testing.expect_value(t, sv.gather.map_picks[2], net.Gather_Side.None)
 
-	// Alpha takes the decider; the series and the six accounts are written.
+	// Alpha takes map 3; the series and the six accounts are written.
 	sv.game.round.captures[.Alpha] = 10
 	gtest_pump(sv, live, 8)
 	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Honour)

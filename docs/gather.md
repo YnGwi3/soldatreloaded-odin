@@ -103,7 +103,7 @@ website's **How to play** page (`platform/internal/web/templates/tutorial.html`)
 |---|---|
 | Players | 6, each with a Soldat Reloaded account |
 | Teams | 3v3, balanced by MMR |
-| Maps | up to 3: Alpha's pick, Bravo's pick, then a random decider if needed |
+| Maps | up to 3: Alpha's pick, Bravo's pick, then an all-six map-3 vote if needed |
 | Map length | 10 minutes |
 | Map start | 10-second `MAP STARTS IN N` countdown before each map |
 | Capture limit | 10 |
@@ -243,7 +243,7 @@ dissolved and the queue resets.
 
 ### Map vote
 
-Each gather map — map 1, map 2 and a decider — starts with a **10-second ready-up
+Each gather map — map 1, map 2 and map 3 — starts with a **10-second ready-up
 countdown** once it has loaded. The round is held paused with `GET READY` and
 `MAP STARTS IN N` in the centre of the screen (not the normal pause banner); `!p` and
 `!up` are refused during it, and a player joining mid-countdown sees the remaining
@@ -259,34 +259,37 @@ of the installed CTF maps. The full installed map list lives under `assets/data/
    the timer runs.
 2. **Map 2 — Bravo's turn.** Bravo votes on the fourteen maps that are not map 1, again
    for 60 seconds.
-3. **The decider.** If one team has won both opening maps, the gather ends. Otherwise —
-   at 1–1, 1–0, 0–1 or 0–0 — the server chooses **map 3 at random from the thirteen maps
-   that neither team picked**. There is no vote for the decider; a six-second transition
-   runs before it loads, and its map-start countdown then runs as for any map.
+3. **Map 3 — all six vote.** If one team has won both opening maps, the gather ends.
+   Otherwise — at 1–1, 1–0, 0–1 or 0–0 — **all six players** vote on the thirteen maps
+   that are neither map 1 nor map 2, for 60 seconds. The map with the most votes loads
+   with the same map-start countdown as any map. If maps are tied on votes, the server
+   chooses at random among the tied maps.
 
-The map picker (and the decider screen) is a modal, dark settings-like overlay: the map
+The map picker is a modal, dark settings-like overlay: the map
 is dimmed behind a strong dark panel, and the in-game pointer is shown so clicks are
 visible. Every candidate map has a key badge on its left (1..9, 0, Q, W, E, R, T in
 pool order; the list is compacted for later maps, keeping badges and keys equal). The
-team whose turn it is votes by clicking a map or pressing **1–9**, **0** or
+eligible players vote by clicking a map or pressing **1–9**, **0** or
 **Q/W/E/R/T** (keypad digits count too); the vote goes to the displayed map and can be
 changed until the timer runs out. The hint reads "Click a map or press 1-9, 0, Q/W/E/R/T
-(15 maps) to vote; change it until time ends." The other team follows the count. The old top-centre
+(15 maps) to vote; change it until time ends." On map 3 the hint says the two played
+maps are out. The other players follow the count. The old top-centre
 `GATHER #… · MAP #… · ALPHA x - y BRAVO` score box is gone; the series score is on the
 scoreboard (`F1`) and the gather screens.
 
-The highest vote wins. If two or more maps are tied, the voting team's captain's vote
-decides when it is for one of the tied maps; otherwise the server chooses at random
-among the tied maps. A team that casts no votes at all leaves every candidate tied, so
-the map is random.
+The highest vote wins. On maps 1 and 2, if two or more maps are tied, the voting team's
+captain's vote decides when it is for one of the tied maps; otherwise the server chooses
+at random among the tied maps. On map 3 all six votes count and a tie is drawn at random
+among the tied maps. A ballot with no votes leaves every candidate tied, so the map is
+random.
 
 After map 3, the team with more map wins takes the gather. Equal map wins is a draw.
 Only completed gathers count toward profiles and MMR.
 
 ### Leaving, reconnecting and cancelling
 
-If a player disconnects while a gather is running (map vote, a map, the decider
-transition, or the honour/results screens), the match **continues** with the players who
+If a player disconnects while a gather is running (map vote, a map, the map-3 vote, or
+the honour/results screens), the match **continues** with the players who
 are still there — 3v3 becomes 2v3, 1v3, and so on. The server holds the disconnected
 player's seat, team and recorded stats for that account; no other account can take the
 seat or join the running gather. The same account can click **JOIN PUBLIC GATHER** and
@@ -310,8 +313,8 @@ A team can also concede, but only when **all three** of its players agree:
 
 - **`!ff`** surrenders the gather. The opponent wins the match; the completed maps and
   their stats are kept, the unfinished map (if one is being played) is not recorded, and
-  the result updates MMR. It works during the vote, a map or the decider transition, but
-  not after the series is decided. Its votes last for the whole gather.
+  the result updates MMR. It works during a vote, a map or the map-3 vote, but not after
+  the series is decided. Its votes last for the whole gather.
 - **`!ffr`** surrenders the current map to the opponent and the series continues. It is
   available only after **one minute of actual round play** (the round clock must have run
   for 60 seconds, so pauses and the ready-up hold do not count), and only while the round
@@ -1063,7 +1066,7 @@ the website's tutorial for the full default key list.
 | `platform/internal/web/chat.go` | `/api/social/chat` |
 | `platform/internal/web/clans.go` | `/clans`, `/clans/{tag}` and the merged clans and factions page (`/factions` redirects) |
 | `platform/internal/web/ssf3_test.go` | Super Soldat Mates API, leaderboard section and profile tests |
-| `apps/server/gather.odin` | gather queue and party orchestration, team balancing, votes, map picker inputs, 10-second map-start hold, effective-damage stats (no overkill) and rope tuning, Bo3/decider, assists, MVP, honour, stats, MMR, database writes, idle deathmatch (five deathmatch maps) |
+| `apps/server/gather.odin` | gather queue and party orchestration, team balancing, team map votes and the all-six map-3 vote, 10-second map-start hold, effective-damage stats (no overkill) and rope tuning, Bo3, assists, MVP, honour, stats, MMR, database writes, idle deathmatch (five deathmatch maps) |
 | `apps/server/party.odin` | friend and clan parties, invites, candidates, the public queue and the clan 3v3 |
 | `apps/server/voice.odin` | voice relay and channel rules (`voice_team_only`, `voice_allowed`) |
 | `apps/server/ssf3.odin` | Super Soldat Mates lobby and up-to-six-fighter roster, 3-stock/1:30 rounds, five-second parachute respawns, native 60Hz simulation stepping, weapons and kit drops, shield, ragdoll death data, sound cues, double/triple/multi-kill detection, practice, forfeits and separate MMR writes |
@@ -1088,7 +1091,7 @@ the website's tutorial for the full default key list.
 | `apps/client/menu/voice.odin` | Settings Voice tab: mode, devices, gain, volume and help |
 | `apps/client/online/party.odin` | client party/queue rules, public queue line and UI state shared by the Gather pages and the in-match bar |
 | `apps/client/online/ssf3.odin` | client Super Soldat Mates state (including `practice`), fighter data (including secondary powers), roles, status, fighter-picker rules and button state |
-| `apps/client/match/gather.odin` | in-match mini-game bar (public queue state, waiting-room and deathmatch controls), dark modal map picker with pointer/numbers/1-9-0 hotkeys and decider, honour grid and post-gather stats/MVP overlays |
+| `apps/client/match/gather.odin` | in-match mini-game bar (public queue state, waiting-room and deathmatch controls), dark modal map picker with pointer/numbers/1-9-0/Q-W-E-R-T hotkeys, all-six map-3 vote, honour grid and post-gather stats/MVP overlays |
 | `apps/client/match/ssf3.odin` | Super Soldat Mates overlay (fighter labels, shield ring, Soldat kit sprites, multi-kill banners, lobby controls, gather-queue strip and chat over the fight) |
 | `apps/client/draw/ssf3_art.odin` | Super Soldat Mates VFX sheet loader (`data/ssf3/sparks/*.png`) and Soldat kit sprite loader (`data/ssf3/kits/berserkerkit.png`, `vestkit.png`, `predatorkit.png`) |
 | `scripts/ssf3_poa.py` | Generator for the bounded leg-kick POA (`ssf3_kick.poa`) |

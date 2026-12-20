@@ -182,9 +182,9 @@ carries out.
 
 `apps/server/gather.odin` is a mode of the same server (`-gather`), not another program:
 it keeps the queue, balances six accounts into two teams by MMR, runs the 60-second
-Alpha and Bravo map votes, holds the ordinary round rotation during the series, draws a
-random unpicked decider and writes each match, map and player stat into the shared
-SQLite database. The platform's `platform/internal/store/schema.sql` is the schema's
+Alpha and Bravo map votes, opens the all-six map-3 vote when needed, holds the ordinary
+round rotation during the series, and writes each match, map and player stat into the
+shared SQLite database. The platform's `platform/internal/store/schema.sql` is the schema's
 source; `apps/server/gather_schema.odin` is the server's copy for starting alone.
 `docs/gather.md` is the format and the API reference.
 

@@ -13,15 +13,15 @@ import "../../core/utils"
 
 // Gathers: one 3v3 best-of-three at a time on a server started with -gather. The server
 // still hosts the game (server.odin); this file is the queue, the MMR-balanced teams,
-// the one-minute team map votes, the random decider, and every match, map and player
-// stat written to the SQLite database the platform also serves.
+// the one-minute map votes, and every match, map and player stat written to the SQLite
+// database the platform also serves.
 // While the gather is idle, signed-in players can opt into a teamless five-minute
 // deathmatch (Rok, Jungle, Arena, Arena2, Arena3) without leaving the queue; it is
 // recorded in its own tables for the deathmatch ranking and interrupted when a gather
 // forms.
 //
 //   Idle -> Vote (Alpha, map 1) -> Playing -> Vote (Bravo, map 2) -> Playing
-//        -> 2-0: Honour; else Between (random decider) -> Playing map 3 -> Honour
+//        -> 2-0: Honour; else Vote (all six, map 3) -> Playing map 3 -> Honour
 //   Honour (45 s, all six ready ends it early) -> Results (30 s stats) -> Idle
 //
 // A match is locked once the sixth player queues. A disconnect keeps the seat, team and
@@ -33,7 +33,6 @@ GATHER_QUEUE_SIZE :: 6
 GATHER_TEAM_SIZE :: GATHER_QUEUE_SIZE / 2
 GATHER_CANCEL_VOTES :: GATHER_TEAM_SIZE / 2 + 1 // a majority of each three-player team
 GATHER_PICK_SECONDS :: 60
-GATHER_BETWEEN_SECONDS :: 6
 GATHER_MAP_START_SECONDS :: 10 // ready-up hold before a gather map starts playing
 GATHER_HONOUR_SECONDS :: 45
 GATHER_STATS_SECONDS :: 30
@@ -168,13 +167,14 @@ Gather :: struct {
 	picking_map:    int, // the map the open vote is choosing
 	map_names:      [3]net.Map_Name,
 	map_results:    [3]net.Gather_Side,
-	map_picks:      [3]net.Gather_Side, // the team that picked it, None for the random decider
+	map_picks:      [3]net.Gather_Side, // the team that picked it, None for the all-six map-3 vote
 	map_decider:    [3]bool,
 	maps_played:    int,
 	alpha_wins:     int,
 	bravo_wins:     int,
 	drawn_maps:     int,
 	vote_team:      net.Gather_Side,
+	vote_all:       bool, // map 3: all six players vote, not one team
 	vote_deadline:  u32,
 	vote_candidates: u16,
 	votes:          [MAX_PLAYERS]u8, // pool index plus one; 0 for no vote
@@ -185,7 +185,6 @@ Gather :: struct {
 	map_start_hold: bool, // the 10-second pre-map countdown holds the round paused
 	map_start_deadline: u32, // sv.ticks when the map-start hold ends
 	deadline:       u32,
-	decider_index:  int,
 	stats:          [MAX_PLAYERS]Gather_Map_Stats,
 	weapon_stats:   [MAX_PLAYERS][res.Weapon]Weapon_Use_Stats,
 	// Per victim (first index), per attacker (second): the attacker's last damage to the
@@ -816,6 +815,7 @@ gather_launch_match :: proc(sv: ^Server, roster: [net.GATHER_ROSTER_MAX]game.Sol
 	// Alpha opens the voting.
 	g.phase = .Vote
 	g.vote_team = .Alpha
+	g.vote_all = false
 	g.vote_candidates = (u16(1) << uint(net.GATHER_POOL_MAX)) - 1
 	g.vote_deadline = sv.ticks + u32(GATHER_PICK_SECONDS * game.TICK_RATE)
 	g.votes = {}
@@ -907,18 +907,19 @@ gather_vote :: proc(sv: ^Server, slot: game.Soldier_Id, map_index: u8) {
 	g := &sv.gather
 	player := &sv.players[slot]
 	if !g.active || g.phase != .Vote || !player.gather_in_match do return
-	if gather_side_of_team(player.team) != g.vote_team do return
+	if !g.vote_all && gather_side_of_team(player.team) != g.vote_team do return
 	if int(map_index) >= net.GATHER_POOL_MAX || g.vote_candidates & (u16(1) << uint(map_index)) == 0 do return
 	g.votes[slot] = map_index + 1
 	g.dirty = true
 }
 
 @(private = "file")
-gather_start_vote :: proc(sv: ^Server, map_number: int, team: net.Gather_Side) {
+gather_start_vote :: proc(sv: ^Server, map_number: int, team: net.Gather_Side, all := false) {
 	g := &sv.gather
 	g.phase = .Vote
 	g.picking_map = map_number
 	g.vote_team = team
+	g.vote_all = all
 	g.vote_deadline = sv.ticks + u32(GATHER_PICK_SECONDS * game.TICK_RATE)
 	g.votes = {}
 	// Every pool map except those already picked in this series.
@@ -932,7 +933,9 @@ gather_start_vote :: proc(sv: ^Server, map_number: int, team: net.Gather_Side) {
 	}
 	g.vote_candidates = mask
 	g.dirty = true
-	if team == .Alpha {
+	if all {
+		gather_say(sv, "No team has two map wins. All six players have %d seconds to vote on map %d.", GATHER_PICK_SECONDS, map_number)
+	} else if team == .Alpha {
 		gather_say(sv, "Alpha has %d seconds to vote on map %d.", GATHER_PICK_SECONDS, map_number)
 	} else {
 		gather_say(sv, "Bravo has %d seconds to vote on map %d.", GATHER_PICK_SECONDS, map_number)
@@ -945,7 +948,7 @@ gather_resolve_vote :: proc(sv: ^Server) {
 	counts: [net.GATHER_POOL_MAX]u8
 	for i in 0 ..< g.roster_count {
 		slot := g.roster[i]
-		if gather_side_of_team(sv.players[slot].team) != g.vote_team do continue
+		if !g.vote_all && gather_side_of_team(sv.players[slot].team) != g.vote_team do continue
 		vote := g.votes[slot]
 		if vote != 0 && g.vote_candidates & (u16(1) << uint(vote - 1)) != 0 do counts[vote - 1] += 1
 	}
@@ -974,23 +977,30 @@ gather_resolve_vote :: proc(sv: ^Server) {
 	}
 	chosen := tied[0]
 	if tied_count > 1 {
-		// The captain's vote decides a tie when it is for one of the tied maps.
-		chosen = -1
-		for i in 0 ..< g.roster_count {
-			slot := g.roster[i]
-			if gather_side_of_team(sv.players[slot].team) != g.vote_team || !sv.players[slot].gather_captain do continue
-			vote := int(g.votes[slot]) - 1
-			if vote >= 0 {
-				for t in 0 ..< tied_count do if tied[t] == vote do chosen = vote
+		if g.vote_all {
+			// Six equal votes have no captain: draw one of the tied maps.
+			chosen = tied[game.rng_below(&g.rng, tied_count)]
+		} else {
+			// The captain's vote decides a tie when it is for one of the tied maps.
+			chosen = -1
+			for i in 0 ..< g.roster_count {
+				slot := g.roster[i]
+				if gather_side_of_team(sv.players[slot].team) != g.vote_team || !sv.players[slot].gather_captain do continue
+				vote := int(g.votes[slot]) - 1
+				if vote >= 0 {
+					for t in 0 ..< tied_count do if tied[t] == vote do chosen = vote
+				}
 			}
+			if chosen < 0 do chosen = tied[game.rng_below(&g.rng, tied_count)]
 		}
-		if chosen < 0 do chosen = tied[game.rng_below(&g.rng, tied_count)]
 	}
 	name := utils.short_string_text(&g.maps[chosen])
 	if g.picking_map == 1 {
 		gather_say(sv, "Alpha picked %s for map 1.", name)
-	} else {
+	} else if g.picking_map == 2 {
 		gather_say(sv, "Bravo picked %s for map 2.", name)
+	} else if g.vote_all {
+		gather_say(sv, "All six players picked %s for map 3.", name)
 	}
 	gather_begin_map(sv, chosen, g.picking_map, g.vote_team, false)
 }
@@ -1013,6 +1023,7 @@ gather_begin_map :: proc(sv: ^Server, pool_index, map_number: int, pick_team: ne
 	}
 	g.map_results[map_number - 1] = .None
 	g.phase = .Playing
+	g.vote_all = false
 	g.votes = {}
 	g.ffr_votes = {}
 	g.vote_candidates = 0
@@ -1288,6 +1299,7 @@ gather_reset_idle :: proc(sv: ^Server) {
 	g.ffr_votes = {}
 	g.vote_candidates = 0
 	g.vote_team = .None
+	g.vote_all = false
 	g.final_winner = .None
 	g.stats = {}
 	g.weapon_stats = {}
@@ -1307,8 +1319,8 @@ gather_reset_idle :: proc(sv: ^Server) {
 	if !gather_start_idle_round(sv) do log.error("gather: the idle map couldn't be loaded")
 }
 
-// The round ended: write this map and its players, then either open the Bravo vote,
-// draw the decider or finish the series.
+// The round ended: write this map and its players, then open the Bravo vote, open the
+// all-six vote for map 3, or finish the series.
 @(private = "file")
 gather_map_finished :: proc(sv: ^Server) {
 	g := &sv.gather
@@ -1354,33 +1366,9 @@ gather_map_finished :: proc(sv: ^Server) {
 			gather_finish_match(sv)
 			return
 		}
-		// A random decider among the maps neither side picked.
-		choices: [net.GATHER_POOL_MAX]int
-		count := 0
-		for i in 0 ..< g.map_count {
-			taken := false
-			for m in 0 ..< 2 do if utils.short_string_text(&g.map_names[m]) == utils.short_string_text(&g.maps[i]) do taken = true
-			if !taken {
-				choices[count] = i
-				count += 1
-			}
-		}
-		if count == 0 {
-			gather_finish_match(sv)
-			return
-		}
-		g.decider_index = choices[game.rng_below(&g.rng, count)]
-		utils.short_string_set(&g.map_names[2], utils.short_string_text(&g.maps[g.decider_index]))
-		g.map_picks[2] = .None
-		g.map_decider[2] = true
-		g.map_number = 3
-		g.phase = .Between
-		g.deadline = sv.ticks + u32(GATHER_BETWEEN_SECONDS * game.TICK_RATE)
-		g.dirty = true
-		if !gather_db_set_map(g, 3, utils.short_string_text(&g.map_names[2]), .None, true) {
-			log.error("gather: the decider couldn't be recorded")
-		}
-		gather_say(sv, "Series tied at %d-%d. Decider (random, unpicked): %s.", g.alpha_wins, g.bravo_wins, utils.short_string_text(&g.map_names[2]))
+		// No team has two map wins: all six players vote on map 3 from the 15-map pool,
+		// minus the two maps already played. The same one-minute vote modal is used.
+		gather_start_vote(sv, 3, .None, true)
 		return
 	}
 	// map 3 was the last one.
@@ -1438,6 +1426,7 @@ gather_finish_match :: proc(sv: ^Server, forced_winner: net.Gather_Side = .None,
 	g.ffr_votes = {}
 	g.vote_candidates = 0
 	g.vote_team = .None
+	g.vote_all = false
 	g.dirty = true
 	switch {
 	case forfeit_by == .Alpha:
@@ -1821,9 +1810,7 @@ gather_tick :: proc(sv: ^Server) {
 				if _, ended := sv.game.round.phase.(game.Ended); ended do gather_map_finished(sv)
 			}
 		case .Between:
-			if i64(sv.ticks) >= i64(g.deadline) {
-				gather_begin_map(sv, g.decider_index, 3, .None, true)
-			}
+			// Legacy phase kept in the wire enum; map 3 is selected by the all-six vote.
 		case .Honour:
 			if gather_honour_all_ready(sv) || i64(sv.ticks) >= i64(g.deadline) do gather_finish_honour(sv)
 		case .Results:
@@ -2017,18 +2004,23 @@ gather_state_of :: proc(sv: ^Server, slot: game.Soldier_Id) -> net.Msg_Gather_St
 	m.map_names = g.map_names
 	m.map_results = g.map_results
 	m.vote_team = g.vote_team if g.phase == .Vote else .None
+	if g.phase == .Vote && g.vote_all && player.gather_in_match {
+		// All six vote on map 3. Give each player the side older clients check against
+		// (my_team == vote_team); newer clients recognise the all-six vote by map 3.
+		m.vote_team = gather_side_of_team(player.team)
+	}
 	m.vote_seconds = u16(clamp(gather_seconds_left(g, sv.ticks), 0, 65535))
 	if g.phase == .Vote {
 		m.candidates = g.vote_candidates
 		for i in 0 ..< g.roster_count {
 			roster_slot := g.roster[i]
-			if gather_side_of_team(sv.players[roster_slot].team) != g.vote_team do continue
+			if !g.vote_all && gather_side_of_team(sv.players[roster_slot].team) != g.vote_team do continue
 			vote := g.votes[roster_slot]
 			if vote > 0 && vote <= net.GATHER_POOL_MAX {
 				m.votes[vote - 1] += 1
 			}
 		}
-		if player.gather_in_match && gather_side_of_team(player.team) == g.vote_team {
+		if player.gather_in_match && (g.vote_all || gather_side_of_team(player.team) == g.vote_team) {
 			m.my_vote = g.votes[slot]
 		}
 	}

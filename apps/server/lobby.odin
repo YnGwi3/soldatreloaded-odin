@@ -419,19 +419,23 @@ gather_lobby_assign_available :: proc(sv: ^Server) -> bool {
 	return lobby_is_worker_available(&sv.gather)
 }
 
-// A worker must only let in its assigned accounts while no match is running. This both
-// stops strangers joining a reserved worker and lets a redirect's Hello claim an offer
-// before the next worker tick.
+// A worker must only let in its assigned accounts. Before a match starts, a late claim
+// expires its offer; once the match is active, that 45-second pre-start deadline no
+// longer applies, or a reconnect a minute into the match would void the live gather.
+// This both stops strangers joining a reserved worker and lets a redirect's Hello claim
+// an offer before the next worker tick.
 gather_worker_login_allowed :: proc(sv: ^Server, account_id: i64) -> bool {
 	g := &sv.gather
 	if !g.worker do return true
 	if account_id == 0 do return false
 	if g.assignment_id == 0 do gather_worker_poll(sv)
 	if g.assignment_id == 0 do return false
-	now := lobby_now()
-	if now >= g.assignment_expires_at {
-		gather_worker_assignment_end(sv, "expired", "The gather could not start. Returning to the public lobby.")
-		return false
+	if !g.active {
+		now := lobby_now()
+		if now >= g.assignment_expires_at {
+			gather_worker_assignment_end(sv, "expired", "The gather could not start. Returning to the public lobby.")
+			return false
+		}
 	}
 	for i in 0 ..< GATHER_QUEUE_SIZE {
 		if g.assignment_accounts[i] == account_id do return true

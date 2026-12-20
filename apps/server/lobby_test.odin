@@ -170,6 +170,19 @@ lobby_redirects_six_to_a_worker :: proc(t: ^testing.T) {
 	testing.expect(t, assigned_ok)
 	testing.expect_value(t, assigned, i64(1))
 
+	// The 45-second pre-start deadline must not void an active match when a player
+	// reconnects. A non-assigned account is still refused, and the assignment survives.
+	worker_sv.gather.assignment_expires_at = i64(time.to_unix_seconds(time.now())) - 1
+	for i in 0 ..< 6 {
+		reconnecting_id := worker_sv.players[worker_sv.gather.roster[i]].account_id
+		testing.expect(t, gather_worker_login_allowed(worker_sv, reconnecting_id), "an assigned account may reconnect while the match is active")
+	}
+	testing.expect(t, !gather_worker_login_allowed(worker_sv, 999999), "a stranger is still refused")
+	testing.expect(t, worker_sv.gather.assignment_id != 0, "the assignment survives a reconnect")
+	_, still_active, still_ok := gtest_scalar(&worker_sv.gather.db, "SELECT state FROM gather_assignments WHERE id = ?", {worker_sv.gather.assignment_id})
+	testing.expect(t, still_ok)
+	testing.expect_value(t, still_active, "active")
+
 	// Ending the match sends the six back to the public lobby and frees the worker.
 	gather_abort(worker_sv, "test finished")
 	for _ in 0 ..< 120 do lobby_test_pump(lobby_sv, worker_sv, lobby_live, worker_live, 1)
