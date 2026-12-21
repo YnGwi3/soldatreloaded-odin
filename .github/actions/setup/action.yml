@@ -261,7 +261,9 @@ runs:
       if: runner.os == 'Linux'
       shell: bash
       run: |
-        sudo apt-get update -q
+        # A third-party apt source on the runner image (packages.microsoft.com) can fail
+        # with 403; the Ubuntu archive lists are still updated and are all we install from.
+        sudo apt-get update -q || echo "::warning::apt-get update reported an error; continuing with the available lists"
         sudo apt-get install -yq libx11-dev libgl-dev zlib1g-dev
 
     - name: build enet, mbedtls, curl and sqlite
