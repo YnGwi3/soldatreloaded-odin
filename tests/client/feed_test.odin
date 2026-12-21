@@ -143,3 +143,38 @@ ssm_chat_is_player_chat_only_and_expires :: proc(t: ^testing.T) {
 	for i in 0 ..< 8 do hud.console_chat(&feed, hud.CHAT_COLOR, fmt.tprintf("[Alice] line %d", i))
 	testing.expect_value(t, sa.len(feed.ssm_chat), hud.SSM_CHAT_LINES)
 }
+
+// Console lines scroll away even without newer messages, and a repeated "Time Left"
+// announcement is not added twice in a row.
+@(test)
+console_lines_expire_and_time_left_not_duplicated :: proc(t: ^testing.T) {
+	g := new(game.Game)
+	defer free(g)
+	testing.expect(t, game.game_init(g, game.DEFAULT_GAME_SETTINGS, authority = false))
+	defer game.game_destroy(g)
+	testing.expect(t, game.game_start_round(g, "ctf_Ash", seed = 1))
+	feed: hud.Feed
+	feed.console_length = 6
+	names: [game.MAX_PLAYERS]string
+
+	// Console lines expire even when nothing new arrives.
+	g.round.phase = game.Paused{}
+	hud.console_add(&feed, hud.GAME_COLOR, "old line")
+	testing.expect_value(t, sa.len(feed.console), 1)
+	for _ in 0 ..< hud.CONSOLE_LINE_WAIT + hud.CONSOLE_SCROLL_TICKS {
+		hud.feed_tick(&feed, g, &names, 0)
+	}
+	testing.expect_value(t, sa.len(feed.console), 0)
+
+	// The same Time Left line repeated at the same clock reading is shown once.
+	sa.clear(&feed.console)
+	g.round.phase = game.Playing{}
+	g.round.time_left = 300 * game.TICK_RATE
+	hud.feed_tick(&feed, g, &names, 0)
+	hud.feed_tick(&feed, g, &names, 0)
+	time_lines := 0
+	for &line in sa.slice(&feed.console) {
+		if utils.short_string_text(&line.text) == "Time Left: 5 minutes" do time_lines += 1
+	}
+	testing.expect_value(t, time_lines, 1)
+}

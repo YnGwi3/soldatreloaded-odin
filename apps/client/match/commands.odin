@@ -26,6 +26,7 @@ import "../hud"
 //   clip                the last demos.clip_seconds saved as a demo (clips.odin)
 //   demo_pause  demo_fast  demo_tick <tick>  demo_tick_r <ticks>
 //   connect <address>  disconnect  quit
+//   lobby_dm  lobby_queue  lobby_mates  lobby_menu   the lobby bar's actions
 //   netstats            a line a second of how the line is doing
 //   screenshot          the client's, in a match or out of one, taken each frame (main.odin)
 //   volume <percent | +n | -n>  sensitivity <percent | +n | -n>   set, or stepped by n
@@ -38,6 +39,7 @@ COMMANDS := [?]string {
 	"mute", "unmute", "muteall", "muteteam", "muteenemies", "mutespecs", "mutes", "freecam",
 	"record", "stop", "togglerecord", "clip", "playdemo", "demo_pause", "demo_fast", "demo_tick", "demo_tick_r",
 	"connect", "disconnect", "quit", "netstats", "screenshot",
+	"lobby_dm", "lobby_queue", "lobby_mates", "lobby_menu",
 }
 
 // Whether the client has a command of that name, to run here rather than say.
@@ -138,6 +140,14 @@ command_run :: proc(match: ^Match, line: string) {
 		match.request = Leave{}
 	case "quit":
 		match.request = Quit{}
+	case "lobby_dm":
+		gather_toggle_deathmatch(match)
+	case "lobby_queue":
+		gather_toggle_queue(match)
+	case "lobby_mates":
+		gather_toggle_mates(match)
+	case "lobby_menu":
+		gather_open_menu(match)
 	case "netstats":
 		match.quality.netstats = !match.quality.netstats
 	}

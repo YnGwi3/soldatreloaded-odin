@@ -829,7 +829,7 @@ gather_redirect_wire :: proc(t: ^testing.T) {
 // Training Dummy challenger (slot SSM_NO_SLOT) and practice=false.
 @(test)
 ssm_practice_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 50)
+	testing.expect_value(t, net.VERSION, 51)
 	buf: [net.MTU]u8
 
 	action := net.Msg_SSM_Action{action = .Practice, fighter = .Dhalsim, primary_power = .Yoga_Fire, secondary_power = .Yoga_Flame}
@@ -891,6 +891,48 @@ ssm_practice_wire :: proc(t: ^testing.T) {
 	}
 }
 
+// Wire 51: the gather state carries the queued player names, and a worst-case state fits
+// one packet.
+@(test)
+gather_state_queue_names_wire :: proc(t: ^testing.T) {
+	testing.expect_value(t, net.VERSION, 51)
+	state: net.Msg_Gather_State
+	state.phase = .Idle
+	state.queue_count = 2
+	state.queue_kind = .Open
+	state.dm_joined = true
+	utils.short_string_set(&state.queue_names[0], "Alice")
+	utils.short_string_set(&state.queue_names[1], "Bob")
+	buf: [net.MTU]u8
+	bytes := net.build(buf[:], .Gather_State, net.msg_gather_state, &state)
+	testing.expect(t, bytes != nil)
+	b := net.buffer_reader(bytes)
+	kind: net.Msg_Kind
+	heard: net.Msg_Gather_State
+	net.msg_kind(&b, &kind)
+	net.msg_gather_state(&b, &heard)
+	testing.expect(t, net.buffer_done(&b))
+	testing.expect_value(t, kind, net.Msg_Kind.Gather_State)
+	testing.expect_value(t, heard.queue_count, u8(2))
+	testing.expect_value(t, utils.short_string_text(&heard.queue_names[0]), "Alice")
+	testing.expect_value(t, utils.short_string_text(&heard.queue_names[1]), "Bob")
+	testing.expect_value(t, heard.dm_joined, true)
+
+	long := "01234567890123456789012345678901"
+	state.queue_count = net.GATHER_ROSTER_MAX
+	state.roster_count = net.GATHER_ROSTER_MAX
+	for i in 0 ..< net.GATHER_ROSTER_MAX {
+		utils.short_string_set(&state.queue_names[i], long)
+		state.roster[i] = {slot = u8(i), team = .Alpha, name = utils.short_string(net.NAME_LEN, long), mmr = 1000, captain = i == 0}
+	}
+	for &name in state.map_names do utils.short_string_set(&name, long)
+	utils.short_string_set(&state.dm_map, long)
+	utils.short_string_set(&state.queue_host, long)
+	utils.short_string_set(&state.queue_clan, long)
+	bytes = net.build(buf[:], .Gather_State, net.msg_gather_state, &state)
+	testing.expectf(t, bytes != nil && len(bytes) <= net.MTU, "the maximum gather state fits the MTU (%d bytes)", len(bytes))
+}
+
 // A worst-case SSM state (full queue and roster, long names, six gostek looks) fits one packet.
 @(test)
 ssm_state_fits_mtu :: proc(t: ^testing.T) {
@@ -930,7 +972,7 @@ ssm_state_fits_mtu :: proc(t: ^testing.T) {
 // per-fighter frame.jetting flag round-trip.
 @(test)
 ssm_jet_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 50)
+	testing.expect_value(t, net.VERSION, 51)
 	testing.expect_value(t, net.SSM_INPUT_JET, u8(1 << 0))
 	testing.expect_value(t, net.SSM_INPUT_PRONE, u8(1 << 1))
 	buf: [net.MTU]u8

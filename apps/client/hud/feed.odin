@@ -153,10 +153,14 @@ feed_tick :: proc(feed: ^Feed, game: ^sim.Game, names: ^[sim.MAX_PLAYERS]string,
 		case t <= 300 * SECOND: due = t % (60 * SECOND) == 0
 		case:                   due = t % (300 * SECOND) == 0
 		}
-		if due && t <= 60 * SECOND {
-			console_say(feed, GAME_COLOR, "Time Left: %d seconds", t / SECOND)
-		} else if due {
-			console_say(feed, GAME_COLOR, "Time Left: %d minutes", t / (60 * SECOND))
+		if due {
+			message := fmt.tprintf("Time Left: %d seconds", t / SECOND) if t <= 60 * SECOND else fmt.tprintf("Time Left: %d minutes", t / (60 * SECOND))
+			duplicate := false
+			if sa.len(feed.console) > 0 {
+				last := sa.get(feed.console, sa.len(feed.console) - 1)
+				duplicate = utils.short_string_text(&last.text) == message
+			}
+			if !duplicate do console_add(feed, GAME_COLOR, message)
 		}
 	}
 
@@ -274,7 +278,10 @@ feed_scroll :: proc(feed: ^Feed) {
 		if sa.len(feed.kills) > 0 && !sa.get(feed.kills, 0).icon do kill_scroll(feed)
 	}
 	feed.console_scroll += 1
-	if feed.console_scroll == CONSOLE_SCROLL_TICKS && sa.len(feed.console) > 0 do sa.ordered_remove(&feed.console, 0)
+	if feed.console_scroll >= CONSOLE_SCROLL_TICKS && sa.len(feed.console) > 0 {
+		sa.ordered_remove(&feed.console, 0)
+		feed.console_scroll = 0
+	}
 	chat := sa.slice(&feed.ssm_chat)
 	for i := len(chat) - 1; i >= 0; i -= 1 {
 		chat[i].ticks -= 1

@@ -1,6 +1,7 @@
 package online
 
 import "core:fmt"
+import "core:strings"
 
 import "../../../core/network"
 import "../../../core/utils"
@@ -92,6 +93,20 @@ gather_public_queue_line :: proc(state: ^network.Msg_Gather_State, pui: ^Gather_
 	case:
 		return "PUBLIC GATHER QUEUE 0/6 · 6 left", .Empty
 	}
+}
+
+// The players in the queue, in queue order, separated by " - " for the lobby bar.
+gather_queue_names_text :: proc(state: ^network.Msg_Gather_State) -> string {
+	builder := strings.builder_make(context.temp_allocator)
+	count := 0
+	for i in 0 ..< min(int(state.queue_count), network.GATHER_ROSTER_MAX) {
+		name := utils.short_string_text(&state.queue_names[i])
+		if name == "" do continue
+		if count > 0 do strings.write_string(&builder, " - ")
+		strings.write_string(&builder, name)
+		count += 1
+	}
+	return strings.to_string(builder)
 }
 
 gather_party_ui :: proc(

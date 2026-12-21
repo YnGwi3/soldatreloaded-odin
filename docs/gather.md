@@ -12,8 +12,8 @@ implements them, the social layer (factions, clans, friends and chat), the parti
 queues.
 
 This tree carries the **glide-roll movement** and the **Super Soldat Mates** combat rewrite
-(SSM), and uses wire **VERSION 50** (wire 49 and older clients cannot
-connect). Wire 50 adds the `queue_only` flag to `Msg_Hello`, so JOIN PUBLIC GATHER connects
+(SSM), and uses wire **VERSION 51** (wire 50 and older clients cannot
+connect). Wire 51 adds the queue player names to `Msg_Gather_State`; wire 50 adds the `queue_only` flag to `Msg_Hello`, so JOIN PUBLIC GATHER connects
 and queues without entering the lobby deathmatch while a direct public-server join enters
 and respawns in it; wire 49 adds the public lobby's gather redirect (`Msg_Gather_Redirect`), so queued
 players move automatically from the public deathmatch to a gather match server; wire 48 adds each
@@ -408,15 +408,12 @@ The in-match waiting room and the mini-games share a compact **mini-game bar** a
 top of the screen (while the gather is idle): it always shows the public gather queue
 state — `PUBLIC GATHER QUEUE X/6 · N left`, `... · you're in`, `... · gather under
 way`, `... · closed while a clan party waits`, or `PUBLIC GATHER QUEUE 0/6 · 6 left` —
-and the current mini-game and its controls. In the waiting room it reads `MINI-GAME ·
-WAITING ROOM` with **JOIN DEATHMATCH**, **JOIN MATES** and **GATHER MENU**. During an
-active deathmatch (its round playing or at its end, with two or more players) it reads
-`MINI-GAME · DEATHMATCH · <map> · N PLAYERS` with **LEAVE DEATHMATCH** / **JOIN
-DEATHMATCH**, **LEAVE QUEUE** / **JOIN PUBLIC GATHER**, **JOIN MATES** and **GATHER
-MENU**. Its note says the mini-game is secondary to the queue ("Mini-game while the
-queue fills · free-for-all 2+ players · gather at 6 ends it") and points to Esc →
-Settings → Gather, and **GATHER MENU** opens the in-game Gather tab directly (the same
-as Esc → Settings → Gather). A pending party invitation still appears below the bar,
+and the current mini-game and its controls. Above the buttons it shows the players in
+the queue separated by ` - `. The buttons are solid-coloured: **LEAVE DEATHMATCH** /
+**JOIN DEATHMATCH** (Alt+1), **LEAVE QUEUE** / **JOIN PUBLIC GATHER** (Alt+2),
+**JOIN MATES** (Alt+3) and **GATHER MENU** (Alt+4), and the waiting room has **JOIN
+DEATHMATCH**, **JOIN MATES** and **GATHER MENU**. **GATHER MENU** opens the in-game Gather
+tab directly (the same as Esc → Settings → Gather). A pending party invitation still appears below the bar,
 and chat stays available (the bar does not cover the chat console or prompt). The
 Escape menu offers **Leave deathmatch** for players in it. The old transparent queue
 panel is gone; the Gather tab handles parties, invitations and clan queues in game.
@@ -639,8 +636,8 @@ keeps nothing.
 - A player only ever receives frames from other joined players; the sender never hears
   their own voice back.
 
-The wire is **VERSION 50** (this tree): wire 49 and older clients are incompatible and
-must update. Wire 50 adds the `queue_only` flag to `Msg_Hello`, so JOIN PUBLIC GATHER
+The wire is **VERSION 51** (this tree): wire 50 and older clients are incompatible and
+must update. Wire 51 adds the queue player names to `Msg_Gather_State`; wire 50 adds the `queue_only` flag to `Msg_Hello`, so JOIN PUBLIC GATHER
 connects and queues without entering the lobby deathmatch while a direct public-server
 join enters and respawns in it; wire 49 adds the public lobby's gather redirect (`Msg_Gather_Redirect`), so
 queued players move automatically from the public deathmatch to a gather match server; wire 48 adds each Super Soldat Mates roster fighter's selected gostek look so remote
@@ -940,8 +937,9 @@ gather match workers and Caddy, with SQLite in the shared `sr-data` volume.
 
 ### Compatibility
 
-This tree uses wire **VERSION 50** (`core/network/message.odin`); wire 49 and older clients
-cannot join and must update; the launcher fetches the matching release. Wire 50 adds the
+This tree uses wire **VERSION 51** (`core/network/message.odin`); wire 50 and older clients
+cannot join and must update; the launcher fetches the matching release. Wire 51 adds the
+queue player names to `Msg_Gather_State`; wire 50 adds the
 `queue_only` flag to `Msg_Hello`, so JOIN PUBLIC GATHER connects and queues without
 entering the lobby deathmatch while a direct public-server join enters and respawns in it;
 wire 49 adds the public lobby's gather redirect (`Msg_Gather_Redirect`), so queued players move

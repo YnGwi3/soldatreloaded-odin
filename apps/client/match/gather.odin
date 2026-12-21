@@ -12,6 +12,7 @@ import res "../../../core/resources"
 import "../../../core/utils"
 import "../draw"
 import "../hud"
+import "../input"
 import "../online"
 import "../ui"
 
@@ -27,12 +28,14 @@ GATHER_PANEL_H :: f32(ui.VIEW_HEIGHT)
 GATHER_VIEW_Y :: f32(480)
 
 GATHER_BLUE :: rl.Color{84, 150, 255, 255}
+GATHER_BUTTON_FILL :: rl.Color{44, 62, 96, 255}
+GATHER_BUTTON_EDGE :: rl.Color{108, 143, 204, 255}
 
 // The compact mini-game bar over an active deathmatch: its full width, its four buttons'
 // widths and the panel's header button that hides the queue panel again.
 GATHER_DM_BAR_Y :: f32(8)
-GATHER_DM_BAR_H :: f32(72)
-GATHER_DM_BAR_W_MAX :: f32(540)
+GATHER_DM_BAR_H :: f32(82)
+GATHER_DM_BAR_W_MAX :: f32(660)
 GATHER_DM_BAR_GAP :: f32(6)
 GATHER_DM_BAR_BTN_W :: [4]f32{134, 150, 86, 102}
 GATHER_DM_HIDE_W :: f32(96)
@@ -122,18 +125,28 @@ gather_modal_box :: proc(u: ^ui.Ui, x, y, w, h: f32) {
 }
 
 @(private = "file")
-gather_button_style :: proc(u: ^ui.Ui, x, y, w, h: f32, label: string, primary, chosen, enabled: bool) {
+gather_button_style :: proc(u: ^ui.Ui, x, y, w, h: f32, label: string, primary, chosen, enabled: bool, hint := "") {
 	fill, border, text := ui.CONTROL, ui.BORDER_HOT, ui.TEXT
 	if chosen {
 		fill, border, text = ui.ACCENT_SOFT, ui.ACCENT, ui.TEXT
 	} else if !enabled {
-		fill, border, text = ui.DISABLED, ui.DISABLED_EDGE, ui.FAINT
+		fill, border, text = {30, 34, 44, 255}, ui.DISABLED_EDGE, ui.FAINT
 	} else if primary {
-		fill, border = ui.ACCENT, ui.ACCENT
+		fill, border = ui.ACCENT, ui.ACCENT_HOT
+	} else {
+		fill, border, text = GATHER_BUTTON_FILL, GATHER_BUTTON_EDGE, ui.TEXT
 	}
 	ui.box(u, x, y, w, h, fill, border)
-	cy := y + (h - ui.height_of(u, ui.BOLD)) / 2
-	gather_text_mid(u, ui.BOLD, label, x + w / 2, cy, ui.TEXT if primary else text)
+	if hint != "" {
+		label_h := ui.height_of(u, ui.BOLD)
+		hint_h := ui.height_of(u, ui.TINY)
+		cy := y + (h - label_h - hint_h - 1) / 2
+		gather_text_mid(u, ui.BOLD, label, x + w / 2, cy, ui.TEXT if (primary || chosen) && enabled else text)
+		gather_text_mid(u, ui.TINY, hint, x + w / 2, cy + label_h + 1, ui.with_alpha(ui.TEXT, 190))
+	} else {
+		cy := y + (h - ui.height_of(u, ui.BOLD)) / 2
+		gather_text_mid(u, ui.BOLD, label, x + w / 2, cy, ui.TEXT if (primary || chosen) && enabled else text)
+	}
 }
 
 @(private = "file")
@@ -201,10 +214,11 @@ Gather_Bar :: struct {
 	title:        string,
 	queue_text:   string,
 	queue_color:  rl.Color,
-	note:         string,
+	queue_names:  string,
 	button_count: int,
 	button:       [4]Gather_Queue_Box,
 	caption:      [4]string,
+	hint:         [4]string,
 	enabled:      [4]bool,
 	primary:      [4]bool,
 	action:       [4]Gather_Bar_Action,
@@ -220,6 +234,7 @@ gather_bar_layout :: proc(match: ^Match, state: ^net.Msg_Gather_State, pui_in: o
 	qtext, qkind := online.gather_public_queue_line(state, &pui)
 	bar.queue_text = qtext
 	bar.queue_color = ui.ACCENT if qkind == .In else ui.TEXT if qkind == .Waiting else ui.MUTED
+	bar.queue_names = online.gather_queue_names_text(state)
 
 	signed_in := match.line.hello.token.length > 0
 	can_ssm, _ := online.ssm_can_join(&match.line.ssm, match.line.ssm_known, u8(match.me), signed_in)
@@ -229,7 +244,6 @@ gather_bar_layout :: proc(match: ^Match, state: ^net.Msg_Gather_State, pui_in: o
 		title := "MINI-GAME  ·  DEATHMATCH"
 		if map_name != "" do title = fmt.tprintf("%s  ·  %s", title, map_name)
 		bar.title = fmt.tprintf("%s  ·  %d PLAYER%s", title, int(state.dm_count), "" if state.dm_count == 1 else "S")
-		bar.note = "Mini-game while the queue fills · free-for-all 2+ players · gather at 6 ends it · Esc > Settings > Gather"
 		bar.button_count = 4
 		bar.caption[0] = "LEAVE DEATHMATCH" if state.dm_joined else "JOIN DEATHMATCH"
 		bar.enabled[0] = true
@@ -249,7 +263,6 @@ gather_bar_layout :: proc(match: ^Match, state: ^net.Msg_Gather_State, pui_in: o
 		bar.action[3] = .Gather_Menu
 	} else {
 		bar.title = "MINI-GAME  ·  WAITING ROOM"
-		bar.note = "Mini-games while the queue fills · DM 2+ players · Super Soldat Mates up to 6 · both can run together · gather at 6 ends them · Esc > Settings > Gather"
 		bar.button_count = 3
 		bar.caption[0] = "LEAVE DEATHMATCH" if state.dm_joined else "JOIN DEATHMATCH"
 		bar.enabled[0] = true
@@ -273,10 +286,62 @@ gather_bar_layout :: proc(match: ^Match, state: ^net.Msg_Gather_State, pui_in: o
 	for i in 0 ..< bar.button_count do total += widths[i]
 	bx := bar.x + (bar.w - total) / 2
 	for i in 0 ..< bar.button_count {
-		bar.button[i] = {bx, bar.y + 40, widths[i], 24}
+		bar.button[i] = {bx, bar.y + 40, widths[i], 32}
+		bar.hint[i] = gather_bar_hint(match, bar.action[i])
 		bx += widths[i] + GATHER_DM_BAR_GAP
 	}
 	return
+}
+
+@(private = "file")
+gather_bar_hint :: proc(match: ^Match, action: Gather_Bar_Action) -> string {
+	command: string
+	switch action {
+	case .Join_Queue, .Leave_Queue:          command = "lobby_queue"
+	case .Join_Deathmatch, .Leave_Deathmatch: command = "lobby_dm"
+	case .Join_SSM:                          command = "lobby_mates"
+	case .Gather_Menu:                       command = "lobby_menu"
+	}
+	keys := input.binds_of(match.config.binds, res.DEFAULT_BINDS[:], command)
+	if keys[0] == "" do return ""
+	return strings.to_upper(keys[0], context.temp_allocator)
+}
+
+// The lobby bar's actions, shared by its buttons and the lobby_* key commands.
+gather_toggle_deathmatch :: proc(match: ^Match) {
+	if match.mode != .Online || match.line == nil || !match.line.gather_known do return
+	state := &match.line.gather
+	if state.phase != .Idle do return
+	online.line_gather_action(match.line, .Leave_Deathmatch if state.dm_joined else .Join_Deathmatch)
+}
+
+gather_toggle_queue :: proc(match: ^Match) {
+	if match.mode != .Online || match.line == nil || !match.line.gather_known do return
+	state := &match.line.gather
+	if state.phase != .Idle do return
+	pui := online.gather_party_ui(state, &match.line.gather_party, match.line.gather_party_known, u8(match.me), match.line.hello.token.length > 0)
+	if pui.queue_leave {
+		online.line_gather_action(match.line, .Leave_Queue)
+	} else if pui.queue_enabled {
+		online.line_gather_action(match.line, .Join_Queue)
+	}
+}
+
+gather_toggle_mates :: proc(match: ^Match) {
+	if match.mode != .Online || match.line == nil || !match.line.gather_known do return
+	if match.line.gather.phase != .Idle do return
+	role, _ := online.ssm_role_of(&match.line.ssm, u8(match.me))
+	if role != .None {
+		online.line_ssm_action(match.line, .Leave)
+		return
+	}
+	signed_in := match.line.hello.token.length > 0
+	can_join, _ := online.ssm_can_join(&match.line.ssm, match.line.ssm_known, u8(match.me), signed_in)
+	if can_join do online.line_ssm_action(match.line, .Join)
+}
+
+gather_open_menu :: proc(match: ^Match) {
+	if match.mode == .Online do match.request = Open_Settings{gather = true}
 }
 
 // Whether the mini-game bar is on screen for this match: the gather is idle (waiting room
@@ -588,12 +653,12 @@ gather_panel_input :: proc(match: ^Match) {
 			if bar.enabled[i] && gather_inside(point, b.x, b.y, b.w, b.h) {
 				gather_take_click(match)
 				switch bar.action[i] {
-				case .Join_Queue:      online.line_gather_action(match.line, .Join_Queue)
-				case .Leave_Queue:     online.line_gather_action(match.line, .Leave_Queue)
-				case .Join_Deathmatch: online.line_gather_action(match.line, .Join_Deathmatch)
-				case .Leave_Deathmatch: online.line_gather_action(match.line, .Leave_Deathmatch)
+				case .Join_Queue:      gather_toggle_queue(match)
+				case .Leave_Queue:     gather_toggle_queue(match)
+				case .Join_Deathmatch: gather_toggle_deathmatch(match)
+				case .Leave_Deathmatch: gather_toggle_deathmatch(match)
 				case .Join_SSM:       ssm_join(match)
-				case .Gather_Menu:     match.request = Open_Settings{gather = true}
+				case .Gather_Menu:     gather_open_menu(match)
 				}
 				return
 			}
@@ -705,17 +770,18 @@ gather_panel_draw :: proc(match: ^Match, u: ^ui.Ui) {
 }
 
 // The compact mini-game bar: the mini-game and its map/players, the public queue's
-// state, the note, and its direct buttons.
+// state and player names, and its solid direct buttons with their keys.
 @(private = "file")
 gather_draw_bar :: proc(u: ^ui.Ui, bar: Gather_Bar) {
-	gather_panel_box(u, bar.x, bar.y, bar.w, bar.h)
+	ui.box(u, bar.x, bar.y, bar.w, bar.h, {10, 13, 21, 255}, ui.BORDER_HOT)
 	qw := ui.width_of(u, ui.TINY, bar.queue_text)
-	ui.write(u, ui.BOLD, gather_fit(u, ui.BOLD, bar.title, bar.w - 24 - qw - 10), {bar.x + 12, bar.y + 8}, ui.TEXT)
-	ui.write(u, ui.TINY, bar.queue_text, {bar.x + bar.w - 12 - qw, bar.y + 11}, bar.queue_color)
-	ui.write(u, ui.TINY, gather_fit(u, ui.TINY, bar.note, bar.w - 24), {bar.x + 12, bar.y + 25}, ui.MUTED)
+	ui.write(u, ui.BOLD, gather_fit(u, ui.BOLD, bar.title, bar.w - 24 - qw - 10), {bar.x + 12, bar.y + 7}, ui.TEXT)
+	ui.write(u, ui.TINY, bar.queue_text, {bar.x + bar.w - 12 - qw, bar.y + 10}, bar.queue_color)
+	names := fmt.tprintf("QUEUE: %s", bar.queue_names) if bar.queue_names != "" else "QUEUE: EMPTY"
+	ui.write(u, ui.BODY, gather_fit(u, ui.BODY, names, bar.w - 24), {bar.x + 12, bar.y + 22}, ui.ACCENT if bar.queue_names != "" else ui.MUTED)
 	for i in 0 ..< bar.button_count {
 		b := bar.button[i]
-		gather_button_style(u, b.x, b.y, b.w, b.h, bar.caption[i], bar.primary[i], false, bar.enabled[i])
+		gather_button_style(u, b.x, b.y, b.w, b.h, bar.caption[i], bar.primary[i], false, bar.enabled[i], bar.hint[i])
 	}
 }
 

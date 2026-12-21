@@ -271,6 +271,15 @@ lobby_queue_only_join_stays_out_of_deathmatch :: proc(t: ^testing.T) {
 	testing.expect(t, lobby_sv.game.world.soldiers[direct.slot].active && !lobby_sv.game.world.soldiers[direct.slot].vitals.dead,
 		"the direct join respawns in the deathmatch")
 
+	// The state carries the queue's player names for the bar.
+	gtest_action(queued, .Join_Queue, 0)
+	for _ in 0 ..< 20 {
+		gtest_pump(lobby_sv, live, 1)
+		if queued.state.queue_count == 1 do break
+	}
+	testing.expect_value(t, queued.state.queue_count, u8(1))
+	testing.expect_value(t, utils.short_string_text(&queued.state.queue_names[0]), "Queued")
+
 	// The queue-only player still enters the deathmatch when they press JOIN DEATHMATCH.
 	gtest_action(queued, .Join_Deathmatch, 0)
 	for _ in 0 ..< 20 {

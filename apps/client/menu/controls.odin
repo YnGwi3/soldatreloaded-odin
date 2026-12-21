@@ -27,6 +27,8 @@ CONTROLS := [?]Control {
 	{"Vote yes", "say /yes"}, {"Vote no", "say /no"},
 	{"Volume up", "volume +5"}, {"Volume down", "volume -5"},
 	{"Sensitivity up", "sensitivity +5"}, {"Sensitivity down", "sensitivity -5"},
+	{"Lobby: deathmatch", "lobby_dm"}, {"Lobby: queue", "lobby_queue"},
+	{"Lobby: mates", "lobby_mates"}, {"Lobby: menu", "lobby_menu"},
 }
 
 // The groups, as runs of CONTROLS, and the column each goes in.
@@ -46,6 +48,7 @@ CONTROL_GROUPS := [?]Control_Group {
 	{"DISPLAY", 23, 5, 1},
 	{"VOTES", 28, 2, 1},
 	{"VOLUME & MOUSE", 30, 4, 0}, // 5% a press; last in one column, under COMBAT in two
+	{"LOBBY", 34, 4, 0},
 }
 
 page_controls :: proc(menu: ^Menu) {

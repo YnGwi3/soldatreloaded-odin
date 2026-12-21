@@ -10,7 +10,7 @@ import "../utils"
 // sent over and over, unreliably, a lost one replaced by the next; news goes once, in
 // order. The two streams' messages are stream.odin's.
 
-VERSION :: 50 // of the wire: a client of another can't join
+VERSION :: 51 // of the wire: a client of another can't join
 DEFAULT_PORT :: 23073
 
 NAME_LEN :: 32
@@ -480,6 +480,7 @@ Msg_Gather_State :: struct {
 	queue_eligible: bool, // this player may join the queue now
 	can_clan_queue: bool, // this player is in a clan
 	can_friend_queue: bool, // this player has at least one friend
+	queue_names: [GATHER_ROSTER_MAX]Name, // the players in the queue, in order
 }
 
 msg_gather_state :: proc(b: ^Buffer, m: ^Msg_Gather_State) {
@@ -527,6 +528,7 @@ msg_gather_state :: proc(b: ^Buffer, m: ^Msg_Gather_State) {
 	net_bool(b, &m.queue_eligible)
 	net_bool(b, &m.can_clan_queue)
 	net_bool(b, &m.can_friend_queue)
+	for &name in m.queue_names do net_string(b, &name)
 }
 
 Msg_Gather_Action :: struct {
