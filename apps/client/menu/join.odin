@@ -46,7 +46,7 @@ address_row :: proc(menu: ^Menu, x, y, w: f32) {
 		else do connect = true
 	}
 	if connect && !joining {
-		menu.request = Connect{network.server if network.server != "" else "127.0.0.1"}
+		menu.request = Connect{address = network.server if network.server != "" else "127.0.0.1"}
 		menu.join.connect_asked = true
 		menu.join.password_asked = false
 	}

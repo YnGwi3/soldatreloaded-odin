@@ -12,8 +12,10 @@ implements them, the social layer (factions, clans, friends and chat), the parti
 queues.
 
 This tree carries the **glide-roll movement** and the **Super Soldat Mates** combat rewrite
-(SSM), and uses wire **VERSION 49** (wire 48 and older clients cannot
-connect). Wire 49 adds the public lobby's gather redirect (`Msg_Gather_Redirect`), so queued
+(SSM), and uses wire **VERSION 50** (wire 49 and older clients cannot
+connect). Wire 50 adds the `queue_only` flag to `Msg_Hello`, so JOIN PUBLIC GATHER connects
+and queues without entering the lobby deathmatch while a direct public-server join enters
+and respawns in it; wire 49 adds the public lobby's gather redirect (`Msg_Gather_Redirect`), so queued
 players move automatically from the public deathmatch to a gather match server; wire 48 adds each
 Super Soldat Mates roster fighter's selected gostek look so remote players render their own skin; wire 47 restored native 1x Soldat movement, gosteks, hitboxes,
 bullets and weapon size in Super Soldat Mates while scaling the fight maps to 2/3× (1.5× smaller); wire 46 added Super Soldat Mates round points, weapon-drop rotation and hit-blood cues; wire 45 added the Super Soldat Mates killer/victim kill cue and raised the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the Super Soldat Mates frame; wire 37 added each
@@ -142,8 +144,10 @@ FRIEND QUEUE** and **JOIN CLAN QUEUE** below it; the main page's account and
 server-address settings sit below those. **JOIN PUBLIC GATHER** joins
 the public queue, as a solo player or as the leader of a Friends party queueing the whole
 party. Outside a connection it connects to the public lobby and, for a signed-in
-player, automatically queues the public gather and takes the player into the lobby's
-deathmatch (the page notes "Joining the public gather queue..." while the connection and
+player, automatically queues the public gather and takes the player into the waiting room
+without joining the lobby deathmatch until the player chooses JOIN DEATHMATCH (joining
+the public server directly enters and respawns in the deathmatch automatically; the page
+notes "Joining the public gather queue..." while the connection and
 queue state come up; a full queue or a wait for a free gather server is waited out, and
 CANCEL or sign-out clears the pending join). Once connected, **JOIN PUBLIC GATHER** joins the
 queue directly; a queued solo player or party leader sees **LEAVE QUEUE**, and a
@@ -436,7 +440,7 @@ MMR, rounds, wins, win rate and headshot rate. The DM map pool lives under
 
 ### Public lobby server, gather workers and deathmatch
 
-The deployment's public server runs a 10-minute free-for-all deathmatch on
+The deployment's public server, **Gather Lobby Deathmatch**, runs a 10-minute free-for-all deathmatch on
 **Arena, Arena2, Arena3, Rok and Jungle** (`-deathmatch -time:10
 -maps:Arena,Arena2,Arena3,Rok,Jungle`) and is the gather **lobby** (`-stats -lobby
 -gather-db:<path>`). Guests can join and play, but only signed-in players can queue. A
@@ -635,8 +639,10 @@ keeps nothing.
 - A player only ever receives frames from other joined players; the sender never hears
   their own voice back.
 
-The wire is **VERSION 49** (this tree): wire 48 and older clients are incompatible and
-must update. Wire 49 adds the public lobby's gather redirect (`Msg_Gather_Redirect`), so
+The wire is **VERSION 50** (this tree): wire 49 and older clients are incompatible and
+must update. Wire 50 adds the `queue_only` flag to `Msg_Hello`, so JOIN PUBLIC GATHER
+connects and queues without entering the lobby deathmatch while a direct public-server
+join enters and respawns in it; wire 49 adds the public lobby's gather redirect (`Msg_Gather_Redirect`), so
 queued players move automatically from the public deathmatch to a gather match server; wire 48 adds each Super Soldat Mates roster fighter's selected gostek look so remote
 players render their own skin; wire 47 restored native 1x Soldat movement, gosteks, hitboxes,
 bullets and weapon size in Super Soldat Mates while scaling the fight maps to 2/3× (1.5× smaller); wire 46 added Super Soldat Mates round points, weapon-drop rotation and hit-blood cues; wire 45 added the Super Soldat Mates killer/victim kill cue and raised the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the Super Soldat Mates frame; wire 37 added
@@ -934,9 +940,11 @@ gather match workers and Caddy, with SQLite in the shared `sr-data` volume.
 
 ### Compatibility
 
-This tree uses wire **VERSION 49** (`core/network/message.odin`); wire 48 and older clients
-cannot join and must update; the launcher fetches the matching release. Wire 49 adds the
-public lobby's gather redirect (`Msg_Gather_Redirect`), so queued players move
+This tree uses wire **VERSION 50** (`core/network/message.odin`); wire 49 and older clients
+cannot join and must update; the launcher fetches the matching release. Wire 50 adds the
+`queue_only` flag to `Msg_Hello`, so JOIN PUBLIC GATHER connects and queues without
+entering the lobby deathmatch while a direct public-server join enters and respawns in it;
+wire 49 adds the public lobby's gather redirect (`Msg_Gather_Redirect`), so queued players move
 automatically from the public deathmatch to a gather match server; wire 48 adds each
 Super Soldat Mates roster fighter's selected gostek look so remote players render their own
 skin; wire 47 restored native 1x Soldat movement, gosteks, hitboxes, bullets and weapon size in

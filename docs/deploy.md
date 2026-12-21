@@ -2,7 +2,7 @@
 
 The stack has **web** (website, accounts, profiles, server-list lobby), **gather-server**
 and **gather-server-2** (gather match workers, each one 3v3 at a time), **public-server**
-(the public deathmatch and gather lobby) and **caddy** (TLS and reverse proxy). The
+(the Gather Lobby Deathmatch) and **caddy** (TLS and reverse proxy). The
 website, the public lobby and both gather workers share one SQLite file in the `sr-data`
 Docker volume. The public lobby hands six queued players to a free worker and the
 worker returns them to the lobby after the match.

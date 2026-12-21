@@ -69,6 +69,7 @@ GTest_Client :: struct {
 	map_time_left: u32,
 	map_rope:    bool,
 	map_downroll: bool,
+	queue_only:  bool, // JOIN PUBLIC GATHER's Hello: don't auto-enter the lobby deathmatch
 	closed:      bool,
 }
 
@@ -83,6 +84,7 @@ gtest_send_hello :: proc(c: ^GTest_Client) {
 		primary   = .AK74,
 		secondary = .Knife,
 		hwid      = utils.short_string(11, "0123456789A"),
+		queue_only = c.queue_only,
 	}
 	utils.short_string_set(&hello.name, c.name)
 	utils.short_string_set(&hello.token, c.token)

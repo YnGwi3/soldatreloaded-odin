@@ -123,7 +123,8 @@ Play :: struct {
 
 // The line to the server at `address` (host:port), saying the config's name and password.
 Connect :: struct {
-	address: string,
+	address:    string,
+	queue_only: bool, // JOIN PUBLIC GATHER: queue without entering the lobby deathmatch
 }
 
 // The line closed, or the joining given up.

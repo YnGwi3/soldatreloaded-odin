@@ -209,6 +209,78 @@ lobby_redirects_six_to_a_worker :: proc(t: ^testing.T) {
 
 LOBBY_WAIT_PORT :: 40063
 LOBBY_WAIT_WORKER_PORT :: 40064
+LOBBY_QUEUE_ONLY_PORT :: 40065
+
+// JOIN PUBLIC GATHER connects with queue_only: it is not added to the lobby deathmatch
+// until it asks to, while a direct public-server join enters and respawns at once.
+@(test)
+lobby_queue_only_join_stays_out_of_deathmatch :: proc(t: ^testing.T) {
+	gather_test_enter_assets()
+	testing.expect(t, net.net_init())
+	defer net.net_shutdown()
+
+	dir, db_path, db, db_ok := gtest_temp_db(t, "soldatreloaded_lobby_queue_only_test")
+	if !db_ok do return
+	defer os.remove_all(dir)
+	now := i64(time.to_unix_seconds(time.now()))
+	testing.expect(t, gtest_seed_account(&db, "Queued", "q1", 1000, now) != 0)
+	testing.expect(t, gtest_seed_account(&db, "Direct", "q2", 1000, now) != 0)
+	gather_db_close(&db)
+
+	lobby_config: res.Server_Config
+	lobby_config = res.DEFAULT_SERVER_CONFIG
+	lobby_config.server.port = LOBBY_QUEUE_ONLY_PORT
+	lobby_config.server.hostname = "Gather Lobby Deathmatch test"
+	lobby_config.server.rcon = false
+	lobby_config.lobby.public = false
+	lobby_sv := new(Server)
+	lobby_ok := server_init(lobby_sv, Options{
+		config = &lobby_config, data_dir = game.DATA_DIR, first_map = "Arena",
+		weapons = res.GATHER_WEAPONS, lobby = true, deathmatch = true,
+		time_limit_minutes = 10, gather_db = db_path,
+	})
+	testing.expect(t, lobby_ok, "the lobby starts")
+	if !lobby_ok do return
+	defer free(lobby_sv)
+	defer server_destroy(lobby_sv)
+
+	queued := new(GTest_Client)
+	defer free(queued)
+	testing.expect(t, gtest_open(queued, "Queued", "q1", LOBBY_QUEUE_ONLY_PORT))
+	queued.queue_only = true
+	defer if queued.link.host != nil do net.net_close(&queued.link)
+	direct := new(GTest_Client)
+	defer free(direct)
+	testing.expect(t, gtest_open(direct, "Direct", "q2", LOBBY_QUEUE_ONLY_PORT))
+	defer if direct.link.host != nil do net.net_close(&direct.link)
+	live := make([]^GTest_Client, 2, context.temp_allocator)
+	live[0], live[1] = queued, direct
+	for _ in 0 ..< 180 {
+		gtest_pump(lobby_sv, live, 1)
+		if queued.welcomed && queued.has_state && direct.welcomed && direct.has_state do break
+	}
+	testing.expect(t, queued.welcomed && direct.welcomed, "both joined")
+	testing.expect(t, !queued.state.dm_joined, "the queue-only connection is not in the deathmatch")
+	testing.expect(t, !lobby_sv.players[queued.slot].dm_joined, "the queue-only player is not dm_joined")
+	queued_soldier := &lobby_sv.game.world.soldiers[queued.slot]
+	testing.expect(t, queued_soldier.team == .Spectator && queued_soldier.vitals.dead, "the queue-only soldier stays out of the map")
+
+	testing.expect(t, direct.state.dm_joined, "the direct public-server join is in the deathmatch")
+	testing.expect(t, lobby_sv.players[direct.slot].dm_joined, "the direct join is dm_joined")
+	testing.expect_value(t, lobby_sv.players[direct.slot].team, res.Team.None)
+	testing.expect(t, lobby_sv.game.world.soldiers[direct.slot].active && !lobby_sv.game.world.soldiers[direct.slot].vitals.dead,
+		"the direct join respawns in the deathmatch")
+
+	// The queue-only player still enters the deathmatch when they press JOIN DEATHMATCH.
+	gtest_action(queued, .Join_Deathmatch, 0)
+	for _ in 0 ..< 20 {
+		gtest_pump(lobby_sv, live, 1)
+		if queued.state.dm_joined && lobby_sv.game.world.soldiers[queued.slot].active do break
+	}
+	testing.expect(t, queued.state.dm_joined, "JOIN DEATHMATCH adds the queue-only player")
+	testing.expect(t, lobby_sv.game.world.soldiers[queued.slot].active && !lobby_sv.game.world.soldiers[queued.slot].vitals.dead,
+		"JOIN DEATHMATCH respawns the queue-only player")
+}
 
 // The public lobby keeps a full queue until a gather worker appears, then hands it over.
 @(test)

@@ -359,7 +359,7 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 	sv.vote_cooldown[slot] = VOTE_COOLDOWN_TICKS // no votes for two minutes after joining
 	if sv.vote.kind != .None do tell_vote(sv, peer)
 	sv.last_joined = slot
-	if sv.gather.enabled do gather_hello(sv, slot)
+	if sv.gather.enabled do gather_hello(sv, slot, m.queue_only)
 	if sv.gather.lobby && account_ok {
 		if redirect_address, found := gather_lobby_reconnect_redirect(sv, account.id); found {
 			m: net.Msg_Gather_Redirect

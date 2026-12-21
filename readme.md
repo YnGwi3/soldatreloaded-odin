@@ -28,7 +28,7 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   commands, bans and mutes, a listing in the server browser and Lua scripts. Its
   **gather mode** (`-gather`) hosts one account-only 3v3 best-of-three at a time, with
   MMR-balanced teams (TrueSkill for 3v3), one-minute team map votes, a random decider and full per-map
-  stats in SQLite. The deployment's public server runs a 10-minute free-for-all
+  stats in SQLite. The deployment's public server, **Gather Lobby Deathmatch**, runs a 10-minute free-for-all
   deathmatch on Arena, Arena2, Arena3, Rok and Jungle; guests may join, and registered
   players' rounds, map stats and weapon stats are saved to the same deathmatch tables.
   The public server is also the gather **lobby**: it owns the six-player queue, hosts
@@ -69,7 +69,8 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   to an account, shows the player's record and puts **JOIN PUBLIC GATHER** first/top, with
   **JOIN FRIEND QUEUE** and **JOIN CLAN QUEUE** below it; JOIN PUBLIC GATHER connects when
   needed and, for a signed-in player, automatically queues the public gather and enters
-  the waiting room, while the other two open friend and clan invite subviews (parties of
+  the waiting room without joining the lobby deathmatch (press JOIN DEATHMATCH to enter
+  it); joining the public server directly enters and respawns in the deathmatch,  while the other two open friend and clan invite subviews (parties of
   up to three, kept on one team; clan wars 3v3). The same three buttons and invite
   subviews live in the in-game **Gather** tab under **Esc → Settings →
   Gather** — a clean, dark settings-style page over the game with **RETURN TO GAME**,
@@ -223,7 +224,7 @@ MMR and leaderboard entry using the same free-for-all TrueSkill mechanic as deat
 and can run concurrently with the deathmatch (joining one leaves the other for that
 player); a gather starting cancels Super Soldat Mates and ends the deathmatch.
  The waiting-room mini-games are secondary to the gather queue:
-**JOIN PUBLIC GATHER** connects and queues you in the public gather automatically, at six
+**JOIN PUBLIC GATHER** connects and queues you in the public gather automatically without entering the lobby deathmatch (use JOIN DEATHMATCH for that), at six
 the gather starts and the mini-game ends, the deathmatch takes 2 or more players with an
 always-visible mini-game bar (public queue strip, JOIN/LEAVE DEATHMATCH, JOIN PUBLIC
 GATHER/LEAVE QUEUE, JOIN MATES, GATHER MENU), Super Soldat Mates keeps its own queue
@@ -237,7 +238,7 @@ teammates do. Normal game sound still uses the system default output, and voice 
 only. Gathers use the **WM-v4** weapon mod (`docs/wm-v4.weapons.ini`; the active numbers
 are `res.GATHER_WEAPONS` and `assets/weapons.ini`).
 
-The current tree uses wire **VERSION 49**: wire 49 adds the public lobby's gather redirect (`Msg_Gather_Redirect`), so queued players move automatically from the public deathmatch to a gather match server; wire 48 adds each Super Soldat Mates roster fighter's selected gostek look so remote players render their own skin; wire 47 restored native 1x Soldat movement, gosteks, hitboxes, bullets and weapon size in Super Soldat Mates while scaling the fight maps to 2/3× (1.5× smaller); wire 46 added Super Soldat Mates round points, weapon-drop rotation and hit-blood cues; wire 45 added the Super Soldat Mates killer/victim kill cue and raised the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the
+The current tree uses wire **VERSION 50**: wire 50 adds the `queue_only` flag to `Msg_Hello` so JOIN PUBLIC GATHER connects and queues without entering the lobby deathmatch, while a direct public-server join enters and respawns in it; wire 49 adds the public lobby's gather redirect (`Msg_Gather_Redirect`), so queued players move automatically from the public deathmatch to a gather match server; wire 48 adds each Super Soldat Mates roster fighter's selected gostek look so remote players render their own skin; wire 47 restored native 1x Soldat movement, gosteks, hitboxes, bullets and weapon size in Super Soldat Mates while scaling the fight maps to 2/3× (1.5× smaller); wire 46 added Super Soldat Mates round points, weapon-drop rotation and hit-blood cues; wire 45 added the Super Soldat Mates killer/victim kill cue and raised the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the
 Super Soldat Mates frame; wire 37 added each fighter's lives and shield state; wire 36 added the
 weapon change/reload input bits; wire 35 added the six-fighter roster, aim input, weapons/kits/bullets/drops in
 the Super Soldat Mates frame, wire 34 added
@@ -435,7 +436,8 @@ current map with `!ffr` after one minute of round play. Accounts
 are required for gathers and optional for the public lobby. The launcher chooses the page
 the game opens on: Gather (the default), Online play, Offline play or the player editor.
 On the Gather page, **JOIN PUBLIC GATHER** connects and, when you are signed in,
-automatically queues you in the public gather and enters the waiting room; it sits
+automatically queues you in the public gather and enters the waiting room without joining
+the lobby deathmatch; it sits
 first/top, with **JOIN FRIEND QUEUE** and **JOIN CLAN QUEUE** below it opening the friend
 and clan invite subviews. While the queue
 fills, play the waiting-room mini-games — **Super Soldat Mates**, or the deathmatch for 2 or more

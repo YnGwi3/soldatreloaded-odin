@@ -282,7 +282,7 @@ words :: proc(t: ^testing.T) {
 @(test)
 messages :: proc(t: ^testing.T) {
 	buf: [net.MTU]u8
-	hello := net.Msg_Hello{version = net.VERSION, name = utils.short_string(net.NAME_LEN, "Tester"), primary = .MP5, secondary = .Chainsaw}
+	hello := net.Msg_Hello{version = net.VERSION, name = utils.short_string(net.NAME_LEN, "Tester"), primary = .MP5, secondary = .Chainsaw, queue_only = true}
 	hello.look.shirt = {1, 2, 3, 4}
 	hello.look.gostek = .Waifu
 	bytes := net.build(buf[:], .Hello, net.msg_hello, &hello)
@@ -829,7 +829,7 @@ gather_redirect_wire :: proc(t: ^testing.T) {
 // Training Dummy challenger (slot SSM_NO_SLOT) and practice=false.
 @(test)
 ssm_practice_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 49)
+	testing.expect_value(t, net.VERSION, 50)
 	buf: [net.MTU]u8
 
 	action := net.Msg_SSM_Action{action = .Practice, fighter = .Dhalsim, primary_power = .Yoga_Fire, secondary_power = .Yoga_Flame}
@@ -930,7 +930,7 @@ ssm_state_fits_mtu :: proc(t: ^testing.T) {
 // per-fighter frame.jetting flag round-trip.
 @(test)
 ssm_jet_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 49)
+	testing.expect_value(t, net.VERSION, 50)
 	testing.expect_value(t, net.SSM_INPUT_JET, u8(1 << 0))
 	testing.expect_value(t, net.SSM_INPUT_PRONE, u8(1 << 1))
 	buf: [net.MTU]u8

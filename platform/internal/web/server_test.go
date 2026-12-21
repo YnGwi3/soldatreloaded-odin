@@ -740,7 +740,7 @@ func TestTutorialSSMContent(t *testing.T) {
 		t.Fatal("tutorial page has unfinished template output")
 	}
 	for _, want := range []string{
-		"This development tree uses wire version 49",
+		"This development tree uses wire version 50",
 		"older clients cannot join and must update",
 		"Super Soldat Mates in the waiting room",
 		"JOIN MATES",

@@ -10,7 +10,7 @@ import "../utils"
 // sent over and over, unreliably, a lost one replaced by the next; news goes once, in
 // order. The two streams' messages are stream.odin's.
 
-VERSION :: 49 // of the wire: a client of another can't join
+VERSION :: 50 // of the wire: a client of another can't join
 DEFAULT_PORT :: 23073
 
 NAME_LEN :: 32
@@ -91,6 +91,7 @@ Msg_Hello :: struct {
 	gear:      res.Gear,
 	token:     Token,      // the account's session token, or empty; public servers ignore it
 	hwid:      Hwid,       // the machine's, for the server's bans and mutes; last, after what a version check needs
+	queue_only: bool,      // JOIN PUBLIC GATHER's auto-queue connection: don't enter the lobby deathmatch automatically
 }
 
 msg_hello :: proc(b: ^Buffer, m: ^Msg_Hello) {
@@ -103,6 +104,7 @@ msg_hello :: proc(b: ^Buffer, m: ^Msg_Hello) {
 	net_enum(b, &m.gear)
 	net_string(b, &m.token)
 	net_string(b, &m.hwid)
+	net_bool(b, &m.queue_only)
 }
 
 Msg_Welcome :: struct {

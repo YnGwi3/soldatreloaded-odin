@@ -403,12 +403,17 @@ gather_reserved_slot :: proc(sv: ^Server, account_id: i64) -> (game.Soldier_Id, 
 	return 0, false
 }
 
-gather_hello :: proc(sv: ^Server, slot: game.Soldier_Id) {
+gather_hello :: proc(sv: ^Server, slot: game.Soldier_Id, queue_only := false) {
 	player := &sv.players[slot]
 	if player.peer == nil do return
 	if sv.gather.lobby {
-		player.dm_joined = true
 		sv.gather.lobby_redirecting[slot] = false
+		// JOIN PUBLIC GATHER connects with queue_only: it queues without joining the
+		// lobby deathmatch until the player asks to. A direct public-server join enters
+		// and respawns in the deathmatch at once.
+		if !queue_only && !player.dm_joined && !player.gather_in_match {
+			gather_dm_enter(sv, slot)
+		}
 	}
 	gather_tell_state(sv, player.peer, slot)
 	gather_tell_party(sv, player.peer, slot)
@@ -1167,14 +1172,22 @@ gather_dm_join :: proc(sv: ^Server, slot: game.Soldier_Id) {
 		return
 	}
 	if player.dm_joined || player.gather_in_match do return
+	gather_dm_enter(sv, slot)
+	tell(sv, slot, "Joined the deathmatch waiting room. You stay in the gather queue.")
+}
+
+// Put `slot` into the idle deathmatch on the free-for-all team and respawn its soldier.
+@(private = "file")
+gather_dm_enter :: proc(sv: ^Server, slot: game.Soldier_Id) {
+	g := &sv.gather
+	player := &sv.players[slot]
 	player.dm_joined = true
 	player.team = .None
 	player.chose_team = true
-	gather_dm_add_player(g, player)
+	if player.account_id != 0 do gather_dm_add_player(g, player)
 	player_place(sv, slot, .None)
 	if gather_dm_count(sv) >= 2 do pause_dm_set(sv, false)
 	g.dirty = true
-	tell(sv, slot, "Joined the deathmatch waiting room. You stay in the gather queue.")
 }
 
 gather_dm_leave :: proc(sv: ^Server, slot: game.Soldier_Id) {

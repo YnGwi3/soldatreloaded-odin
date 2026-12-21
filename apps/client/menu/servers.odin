@@ -205,7 +205,7 @@ join_server :: proc(menu: ^Menu, server: ^online.Browser_Server) {
 	network.server = strings.clone(address, config_allocator(menu))
 	if !server.info.password {
 		menu.join.connect_asked = true
-		menu.request = Connect{network.server}
+		menu.request = Connect{address = network.server}
 		return
 	}
 	network.password = "" // another server's, if any

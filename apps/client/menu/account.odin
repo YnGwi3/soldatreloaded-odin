@@ -322,7 +322,10 @@ account_pool_build :: proc(menu: ^Menu) {
 account_pool_connect :: proc(menu: ^Menu) {
 	a := &menu.account
 	if a.pool_count == 0 || a.pool_at < 0 || a.pool_at >= a.pool_count do return
-	menu.request = Connect{strings.clone(utils.short_string_text(&a.pool[a.pool_at]), account_allocator(menu))}
+	menu.request = Connect{
+		address = strings.clone(utils.short_string_text(&a.pool[a.pool_at]), account_allocator(menu)),
+		queue_only = true,
+	}
 }
 
 @(private = "file")
@@ -384,7 +387,7 @@ account_auto_queue_tick :: proc(menu: ^Menu) {
 // the menu was doing.
 account_take_redirect :: proc(menu: ^Menu) -> (request: Request, redirected: bool) {
 	if m, ok := online.line_take_redirect(menu.line); ok {
-		return Connect{strings.clone(utils.short_string_text(&m.address), account_allocator(menu))}, true
+		return Connect{address = strings.clone(utils.short_string_text(&m.address), account_allocator(menu))}, true
 	}
 	return
 }
