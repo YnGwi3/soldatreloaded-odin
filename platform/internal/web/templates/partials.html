@@ -8,8 +8,8 @@
   <meta name="description" content="{{.Description}}">
   <meta name="theme-color" content="#0b1220">
   <link rel="icon" type="image/png" href="/static/icon.png">
-  <link rel="stylesheet" href="/static/site.css">
-  <script src="/static/site.js" defer></script>
+  <link rel="stylesheet" href="/static/site.css?v=2">
+  <script src="/static/site.js?v=2" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -23,6 +23,7 @@
       <nav class="site-nav" id="site-nav" aria-label="Main">
         <a href="/tutorial"{{if eq .Path "/tutorial"}} aria-current="page"{{end}}>How to play</a>
         <a href="/leaderboard"{{if eq .Path "/leaderboard"}} aria-current="page"{{end}}>Leaderboard</a>
+        <a href="/gathers"{{if or (eq .Path "/gathers") (hasPrefix .Path "/gather/")}} aria-current="page"{{end}}>Gathers</a>
         <a href="/stats"{{if eq .Path "/stats"}} aria-current="page"{{end}}>Stats</a>
         <a href="/clans"{{if or (eq .Path "/clans") (hasPrefix .Path "/clans/")}} aria-current="page"{{end}}>Clans &amp; factions</a>
         <a href="/social"{{if eq .Path "/social"}} aria-current="page"{{end}}>Social</a>
@@ -57,6 +58,7 @@
       <div class="footer-links">
         <a href="/tutorial">How to play</a>
         <a href="/leaderboard">Leaderboard</a>
+        <a href="/gathers">Gathers</a>
         <a href="/stats">Stats</a>
         <a href="/clans">Clans &amp; factions</a>
         <a href="/social">Social</a>

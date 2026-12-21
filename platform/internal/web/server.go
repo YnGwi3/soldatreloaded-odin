@@ -28,7 +28,7 @@ var templateFiles embed.FS
 var staticFiles embed.FS
 
 var pageNames = []string{
-	"home", "tutorial", "leaderboard", "clans", "clan", "player", "stats", "gather", "social", "settings", "downloads", "login", "register", "notfound",
+	"home", "tutorial", "leaderboard", "clans", "clan", "player", "stats", "gather", "gathers", "social", "settings", "downloads", "login", "register", "notfound",
 }
 
 type Server struct {
@@ -102,7 +102,11 @@ func New(cfg Config, st *store.Store, log *slog.Logger) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.routes(http.StripPrefix("/static/", http.FileServer(http.FS(staticFS))))
+	staticHandler := http.StripPrefix("/static/", http.FileServer(http.FS(staticFS)))
+	s.routes(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
+		staticHandler.ServeHTTP(w, r)
+	}))
 	if err := st.PurgeExpiredSessions(context.Background(), time.Now().Unix()); err != nil {
 		log.Warn("purge sessions", "err", err)
 	}
@@ -127,6 +131,7 @@ func (s *Server) routes(static http.Handler) {
 	s.mux.HandleFunc("GET /{$}", s.pageHome)
 	s.mux.HandleFunc("GET /tutorial", s.pageTutorial)
 	s.mux.HandleFunc("GET /leaderboard", s.pageLeaderboard)
+	s.mux.HandleFunc("GET /gathers", s.pageGathers)
 	s.mux.HandleFunc("GET /gather/{id}", s.pageGather)
 	s.mux.HandleFunc("GET /stats", s.pageStats)
 	s.mux.HandleFunc("GET /ssm", redirectTo("/leaderboard#super-soldat-mates"))

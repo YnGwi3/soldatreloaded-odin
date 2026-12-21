@@ -42,7 +42,7 @@
           <h2>{{.Label}}</h2>
         </div>
         <div class="match-head-right">
-          <span class="tag tag-{{.WinnerTeam}}">{{team .WinnerTeam}} won</span>
+          <span class="tag tag-{{.WinnerTeam}}">{{if eq .WinnerTeam "draw"}}Draw{{else}}{{team .WinnerTeam}} won{{end}}</span>
           <span class="map-caps">Alpha {{.AlphaCaps}} – {{.BravoCaps}} Bravo</span>
         </div>
       </div>
@@ -53,9 +53,9 @@
 
       {{if .HasMap}}
       <div class="heat-map-wrap" style="aspect-ratio: {{printf "%.4f" .Aspect}};">
-        <img class="heat-map-bg" src="/static/maps/{{.File}}.svg" alt="{{.Label}} map">
+        <img class="heat-map-bg" src="/static/maps/{{.File}}.svg?v=2" alt="{{.Label}} map">
         <svg class="heat-map-overlay" viewBox="{{printf "%.2f %.2f %.2f %.2f" .Bounds.MinX .Bounds.MinY .Bounds.Width .Bounds.Height}}" preserveAspectRatio="none" aria-hidden="true">
-          {{range .Events}}<circle class="heat-dot" data-player="{{.AccountID}}" data-kind="{{.Kind}}" cx="{{printf "%.1f" .X}}" cy="{{printf "%.1f" .Y}}" r="{{printf "%.2f" $map.Radius}}"></circle>{{end}}
+          {{range .Events}}<circle class="heat-dot" data-player="{{.AccountID}}" data-kind="{{.Kind}}" cx="{{printf "%.1f" .X}}" cy="{{printf "%.1f" .Y}}" r="{{printf "%.2f" $map.Radius}}" fill="{{.Fill}}" fill-opacity="0.78" stroke="#ffffff" stroke-width="2" stroke-opacity="0.9" vector-effect="non-scaling-stroke"></circle>{{end}}
         </svg>
       </div>
       <div class="heat-controls">

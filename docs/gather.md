@@ -1076,13 +1076,13 @@ the website's tutorial for the full default key list.
 | `platform/internal/store/social.go` | profile, avatar, clan and friend data and queries |
 | `platform/internal/store/chat.go` | social chat messages and validation |
 | `platform/internal/store/clanstats.go` | clan and faction stats aggregates |
-| `platform/internal/store/gather.go` | gather detail reads: players, maps, per-map stats, heatmap events |
+| `platform/internal/store/gather.go` | gather list and detail reads: players, maps, per-map stats, heatmap events |
 | `platform/internal/store/ssm.go` | Super Soldat Mates rating reads and the Super Soldat Mates leaderboard query |
 | `platform/internal/web/settings.go` | profile settings and avatar serving |
 | `platform/internal/web/social.go` | social page actions (clans and friends) |
 | `platform/internal/web/chat.go` | `/api/social/chat` |
 | `platform/internal/web/clans.go` | `/clans`, `/clans/{tag}` and the merged clans and factions page (`/factions` redirects) |
-| `platform/internal/web/gather.go` | `/gather/{id}` gather detail page with per-map stats and selectable-player heatmaps |
+| `platform/internal/web/gather.go` | `/gathers` selectable gather list and `/gather/{id}` detail page with per-map stats and selectable-player heatmaps |
 | `platform/internal/web/map_assets.go` | embeds the map SVG bounds metadata for heatmap overlays |
 | `platform/internal/web/ssm_test.go` | Super Soldat Mates API, leaderboard section and profile tests |
 | `apps/server/gather.odin` | gather queue and party orchestration, team balancing, team map votes (with immediate unanimous starts) and the all-six map-3 vote, 10-second map-start hold, effective-damage stats (no overkill) and rope tuning, Bo3, 25%-damage assists, MVP, 15-second honour/stats screens, map heatmap events, MMR, database writes, idle deathmatch (five deathmatch maps) |

@@ -246,7 +246,7 @@
               <time datetime="{{$m.EndedAt}}">{{datetime $m.EndedAt}}</time>
             </div>
             <div class="match-head-right">
-              <span class="tag tag-{{$m.Winner}}">{{team $m.Winner}} won</span>
+              <span class="tag tag-{{$m.Winner}}">{{if eq $m.Winner "draw"}}Draw{{else}}{{team $m.Winner}} won{{end}}</span>
               <span class="outcome outcome-{{outcomeClass $m.Winner $m.Team}}">{{outcome $m.Winner $m.Team}} as {{team $m.Team}}</span>
             </div>
           </div>

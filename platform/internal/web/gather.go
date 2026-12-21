@@ -66,6 +66,23 @@ type gatherMapEventView struct {
 	Kind      string
 	X         float64
 	Y         float64
+	Fill      string
+}
+
+func gatherEventColor(kind string) string {
+	switch kind {
+	case "kill":
+		return "#ff4d4d"
+	case "death":
+		return "#dbe6f5"
+	case "capture":
+		return "#2ee6a0"
+	case "grab":
+		return "#35c8ff"
+	case "return":
+		return "#ffd34d"
+	}
+	return "#ffffff"
 }
 
 func gatherDuration(seconds int) string {
@@ -128,7 +145,7 @@ func (s *Server) pageGather(w http.ResponseWriter, r *http.Request) {
 			vm.HasMap = true
 			vm.Bounds = b
 			vm.Aspect = b.Width / b.Height
-			vm.Radius = math.Max(b.Width, b.Height) * 0.018
+			vm.Radius = math.Max(b.Width, b.Height) * 0.024
 		}
 		seen := map[int64]bool{}
 		for _, p := range m.Players {
@@ -148,9 +165,47 @@ func (s *Server) pageGather(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		for _, e := range m.Events {
-			vm.Events = append(vm.Events, gatherMapEventView{AccountID: e.AccountID, Kind: e.Kind, X: e.X, Y: e.Y})
+			vm.Events = append(vm.Events, gatherMapEventView{AccountID: e.AccountID, Kind: e.Kind, X: e.X, Y: e.Y, Fill: gatherEventColor(e.Kind)})
 		}
 		data.Maps = append(data.Maps, vm)
 	}
 	s.render(w, r, "gather", http.StatusOK, data)
+}
+
+type gathersPageData struct {
+	Base
+	Gathers  []store.GatherListEntry
+	Total    int
+	Page     int
+	Pages    int
+	PrevPage int
+	NextPage int
+}
+
+func (s *Server) pageGathers(w http.ResponseWriter, r *http.Request) {
+	page := 1
+	if n, err := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("page"))); err == nil && n > 0 {
+		page = n
+	}
+	list, err := s.store.GatherListPage(r.Context(), page, 25)
+	if err != nil {
+		s.log.Error("gather list", "err", err)
+		http.Error(w, "could not read the gathers", http.StatusInternalServerError)
+		return
+	}
+	data := gathersPageData{
+		Base: s.baseFor(w, r, "Gathers — Soldat Reloaded",
+			"Browse completed Soldat Reloaded gathers: scores, maps and players, with a link to each gather's stats and heatmaps."),
+		Gathers: list.Entries,
+		Total:   list.Total,
+		Page:    list.Page,
+		Pages:   list.Pages,
+	}
+	if list.Page > 1 {
+		data.PrevPage = list.Page - 1
+	}
+	if list.Page < list.Pages {
+		data.NextPage = list.Page + 1
+	}
+	s.render(w, r, "gathers", http.StatusOK, data)
 }

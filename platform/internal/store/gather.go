@@ -86,8 +86,10 @@ func (s *Store) GatherDetailFor(ctx context.Context, id int64) (GatherDetail, er
 	}
 
 	prows, err := s.db.QueryContext(ctx, `
-		SELECT account_id, username, team, captain, mmr_before, mmr_after
-		FROM match_players WHERE match_id = ? ORDER BY team, username`, id)
+		SELECT mp.account_id, COALESCE(a.username, mp.username), mp.team, mp.captain, mp.mmr_before, mp.mmr_after
+		FROM match_players mp
+		LEFT JOIN accounts a ON a.id = mp.account_id
+		WHERE mp.match_id = ? ORDER BY mp.team, COALESCE(a.username, mp.username)`, id)
 	if err != nil {
 		return GatherDetail{}, err
 	}
@@ -135,14 +137,15 @@ func (s *Store) GatherDetailFor(ctx context.Context, id int64) (GatherDetail, er
 	for i := range g.Maps {
 		m := &g.Maps[i]
 		srows, err := s.db.QueryContext(ctx, `
-			SELECT pms.account_id, COALESCE(mp.username, ''), pms.team,
+			SELECT pms.account_id, COALESCE(a.username, mp.username, ''), pms.team,
 			       pms.kills, pms.deaths, pms.assists, pms.damage_dealt, pms.damage_taken,
 			       pms.captures, pms.flag_grabs, pms.flag_returns, pms.flag_drops, pms.flag_throws,
 			       pms.headshots, pms.shots_fired, pms.shots_hit
 			FROM player_map_stats pms
 			LEFT JOIN match_players mp ON mp.match_id = pms.match_id AND mp.account_id = pms.account_id
+			LEFT JOIN accounts a ON a.id = pms.account_id
 			WHERE pms.match_id = ? AND pms.map_number = ?
-			ORDER BY pms.team, pms.kills DESC, mp.username`, id, m.Number)
+			ORDER BY pms.team, pms.kills DESC, COALESCE(a.username, mp.username)`, id, m.Number)
 		if err != nil {
 			return GatherDetail{}, err
 		}
@@ -183,4 +186,114 @@ func (s *Store) GatherDetailFor(ctx context.Context, id int64) (GatherDetail, er
 		erows.Close()
 	}
 	return g, nil
+}
+
+// GatherListEntry is one completed gather in the website's Gathers listing.
+type GatherListEntry struct {
+	ID         int64
+	EndedAt    int64
+	Winner     string
+	AlphaWins  int
+	BravoWins  int
+	DrawnMaps  int
+	MapsPlayed int
+	Maps       []string
+	Players    []GatherListPlayer
+}
+
+type GatherListPlayer struct {
+	Username string
+	Team     string
+}
+
+type GatherListPage struct {
+	Entries []GatherListEntry
+	Total   int
+	Page    int
+	Pages   int
+}
+
+// GatherListPage returns one page of completed gathers, newest first.
+func (s *Store) GatherListPage(ctx context.Context, page, perPage int) (GatherListPage, error) {
+	if perPage <= 0 || perPage > 50 {
+		perPage = 25
+	}
+	if page < 1 {
+		page = 1
+	}
+	var total int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM matches WHERE status = 'completed'`).Scan(&total); err != nil {
+		return GatherListPage{}, err
+	}
+	pages := (total + perPage - 1) / perPage
+	if pages < 1 {
+		pages = 1
+	}
+	if page > pages {
+		page = pages
+	}
+	out := GatherListPage{Total: total, Page: page, Pages: pages}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, ended_at, COALESCE(winner_team, ''), alpha_wins, bravo_wins, drawn_maps, maps_played
+		FROM matches WHERE status = 'completed'
+		ORDER BY ended_at DESC, id DESC LIMIT ? OFFSET ?`, perPage, (page-1)*perPage)
+	if err != nil {
+		return GatherListPage{}, err
+	}
+	for rows.Next() {
+		var g GatherListEntry
+		if err := rows.Scan(&g.ID, &g.EndedAt, &g.Winner, &g.AlphaWins, &g.BravoWins, &g.DrawnMaps, &g.MapsPlayed); err != nil {
+			rows.Close()
+			return GatherListPage{}, err
+		}
+		out.Entries = append(out.Entries, g)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return GatherListPage{}, err
+	}
+	rows.Close()
+	for i := range out.Entries {
+		g := &out.Entries[i]
+		mrows, err := s.db.QueryContext(ctx, `SELECT map_name FROM match_maps WHERE match_id = ? ORDER BY map_number`, g.ID)
+		if err != nil {
+			return GatherListPage{}, err
+		}
+		for mrows.Next() {
+			var name string
+			if err := mrows.Scan(&name); err != nil {
+				mrows.Close()
+				return GatherListPage{}, err
+			}
+			g.Maps = append(g.Maps, name)
+		}
+		if err := mrows.Err(); err != nil {
+			mrows.Close()
+			return GatherListPage{}, err
+		}
+		mrows.Close()
+		prows, err := s.db.QueryContext(ctx, `
+			SELECT COALESCE(a.username, mp.username), mp.team
+			FROM match_players mp
+			LEFT JOIN accounts a ON a.id = mp.account_id
+			WHERE mp.match_id = ?
+			ORDER BY CASE mp.team WHEN 'alpha' THEN 0 ELSE 1 END, COALESCE(a.username, mp.username)`, g.ID)
+		if err != nil {
+			return GatherListPage{}, err
+		}
+		for prows.Next() {
+			var p GatherListPlayer
+			if err := prows.Scan(&p.Username, &p.Team); err != nil {
+				prows.Close()
+				return GatherListPage{}, err
+			}
+			g.Players = append(g.Players, p)
+		}
+		if err := prows.Err(); err != nil {
+			prows.Close()
+			return GatherListPage{}, err
+		}
+		prows.Close()
+	}
+	return out, nil
 }

@@ -71,6 +71,7 @@ func TestPagesRender(t *testing.T) {
 		{"/tutorial", "How to play Soldat Reloaded gathers"},
 		{"/leaderboard", "Leaderboards"},
 		{"/leaderboard", "Deathmatch"},
+		{"/gathers", "Completed gathers"},
 		{"/stats", "Weapon and map stats"},
 		{"/downloads", "https://github.com/example/soldat/releases/latest/download/soldatreloaded-linux.zip"},
 		{"/login", "Sign in to your account"},

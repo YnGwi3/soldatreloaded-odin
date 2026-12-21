@@ -2,8 +2,10 @@
 """Generate the website's static map SVGs and bounds from the .pms files.
 
 Run from the repository root: python3 scripts/map_svg.py
-Each ctf_*.pms becomes platform/internal/web/static/maps/<stem>.svg and bow bounds are
-written to bounds.json for the heatmap overlay.
+Each ctf_*.pms becomes platform/internal/web/static/maps/<stem>.svg and its bounds are
+written to bounds.json for the heatmap overlay. Only the in-game front layer (Terrain)
+is drawn: Background and Background_Transition polygons are left out. Every front polygon
+is black over a gray background so the map reads clearly under the coloured heatmap dots.
 """
 import json
 import struct
@@ -49,14 +51,11 @@ def parse(path):
             pts.append((x, y))
             cols.append((r, g, b))
         typ = data[base + 120]
-        if typ == 3:
+        if typ in (24, 25): # Background and Background_Transition: not the front layer
             continue
         if not all(abs(x) < 100000 and abs(y) < 100000 for x, y in pts):
             continue
-        r = sum(c[0] for c in cols) // 3
-        g = sum(c[1] for c in cols) // 3
-        b = sum(c[2] for c in cols) // 3
-        polys.append((pts, (r, g, b), typ))
+        polys.append((pts, typ))
     return name, texture, sky_top, sky_bottom, polys
 
 
@@ -67,8 +66,8 @@ def main():
         name, texture, sky_top, sky_bottom, polys = parse(path)
         if not polys:
             continue
-        xs = [x for pts, _, _ in polys for x, y in pts]
-        ys = [y for pts, _, _ in polys for x, y in pts]
+        xs = [x for pts, _ in polys for x, y in pts]
+        ys = [y for pts, _ in polys for x, y in pts]
         minx, maxx = min(xs), max(xs)
         miny, maxy = min(ys), max(ys)
         w, h = max(maxx - minx, 1), max(maxy - miny, 1)
@@ -78,16 +77,13 @@ def main():
         }
         lines = [
             f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{minx:.2f} {miny:.2f} {w:.2f} {h:.2f}" preserveAspectRatio="xMidYMid meet">',
-            '<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">',
-            f'<stop offset="0" stop-color="rgb({sky_top[0]},{sky_top[1]},{sky_top[2]})"/>',
-            f'<stop offset="1" stop-color="rgb({sky_bottom[0]},{sky_bottom[1]},{sky_bottom[2]})"/>',
-            f'</linearGradient></defs><rect x="{minx:.2f}" y="{miny:.2f}" width="{w:.2f}" height="{h:.2f}" fill="url(#sky)"/>',
+            f'<rect x="{minx:.2f}" y="{miny:.2f}" width="{w:.2f}" height="{h:.2f}" fill="#8c8c8c"/>',
+            '<g fill="#000000" stroke="#000000" stroke-width="1.2" stroke-linejoin="round">',
         ]
-        for pts, (r, g, b), typ in polys:
+        for pts, typ in polys:
             p = " ".join(f"{x:.2f},{y:.2f}" for x, y in pts)
-            stroke = f"rgb({max(r-28,0)},{max(g-28,0)},{max(b-28,0)})"
-            lines.append(f'<polygon points="{p}" fill="rgb({r},{g},{b})" stroke="{stroke}" stroke-width="1.5" stroke-linejoin="round"/>')
-        lines.append('</svg>')
+            lines.append(f'<polygon points="{p}"/>')
+        lines.append('</g></svg>')
         (OUT / f"{path.stem}.svg").write_text("\n".join(lines))
     (OUT / "bounds.json").write_text(json.dumps(bounds, indent=2, sort_keys=True))
     print(f"generated {len(bounds)} maps")

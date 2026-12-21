@@ -53,7 +53,7 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   can `!up`; `!up` shows a 4-second resume countdown before the round resumes, and a
   player pause auto-unpauses after 45 seconds (admin and waiting-room pauses unchanged).
   Every completed gather has a `/gather/ID` page with its maps, stats and selectable-player
-  heatmaps. The lobby bar can be hidden with `F7` (or Settings -> Interface).
+  heatmaps, and `/gathers` lists every completed gather so you can pick one to view. The lobby bar can be hidden with `F7` (or Settings -> Interface).
   The waiting room puts **JOIN PUBLIC GATHER** first/top (solo, or a Friends party kept
   on one team in the MMR split), followed by **JOIN FRIEND QUEUE** (a party of up to
   three, with friend invites) and **JOIN CLAN QUEUE** (a clan party of three, fighting

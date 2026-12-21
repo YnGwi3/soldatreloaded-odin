@@ -1,0 +1,58 @@
+{{template "header" .}}
+<section class="page-head">
+  <div class="wrap">
+    <p class="eyebrow">Completed gathers</p>
+    <h1>Gathers</h1>
+    <p class="lede">Every completed 3v3 gather, newest first. Select a gather to see its maps, player stats and heatmaps.</p>
+  </div>
+</section>
+
+<section class="section section-tight">
+  <div class="wrap">
+    {{if .Gathers}}
+    <p class="muted">{{.Total}} gather{{if ne .Total 1}}s{{end}} · page {{.Page}} of {{.Pages}}</p>
+    <div class="gather-list">
+      {{range .Gathers}}
+      <article class="gather-row">
+        <div class="gather-row-head">
+          <div>
+            <a class="gather-id" href="/gather/{{.ID}}">Gather #{{.ID}}</a>
+            <span class="meta"> · <time datetime="{{.EndedAt}}">{{datetime .EndedAt}}</time></span>
+          </div>
+          <div class="result">
+            <span class="tag tag-{{.Winner}}">{{if eq .Winner "draw"}}Draw{{else}}{{team .Winner}} won{{end}}</span>
+            <span class="map-caps">Alpha {{.AlphaWins}} – {{.BravoWins}} Bravo</span>
+            {{if .DrawnMaps}}<span class="meta">{{.DrawnMaps}} drawn</span>{{end}}
+          </div>
+        </div>
+        <p class="result-maps">{{range $i, $m := .Maps}}{{if $i}} · {{end}}{{mapLabel $m}}{{end}}</p>
+        <div class="gather-teams">
+          <span><b>Alpha</b>
+            {{range .Players}}{{if eq .Team "alpha"}} <a href="/player/{{.Username}}">{{.Username}}</a>{{end}}{{end}}
+          </span>
+          <span><b>Bravo</b>
+            {{range .Players}}{{if eq .Team "bravo"}} <a href="/player/{{.Username}}">{{.Username}}</a>{{end}}{{end}}
+          </span>
+        </div>
+        <div class="gather-row-actions">
+          <a class="button button-small" href="/gather/{{.ID}}">View gather</a>
+        </div>
+      </article>
+      {{end}}
+    </div>
+    {{if gt .Pages 1}}
+    <nav class="pagination" aria-label="Gather pages">
+      {{if .PrevPage}}<a class="button button-ghost button-small" href="/gathers?page={{.PrevPage}}">Previous</a>{{end}}
+      <span class="muted">Page {{.Page}} of {{.Pages}}</span>
+      {{if .NextPage}}<a class="button button-ghost button-small" href="/gathers?page={{.NextPage}}">Next</a>{{end}}
+    </nav>
+    {{end}}
+    {{else}}
+    <div class="empty-state">
+      <h3>No completed gathers yet.</h3>
+      <p>Finished gathers will appear here with their score, maps and players.</p>
+    </div>
+    {{end}}
+  </div>
+</section>
+{{template "footer" .}}
