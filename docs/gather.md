@@ -254,8 +254,10 @@ can end the hold early.
 
 Each gather draws a 15-map vote pool: the ten fixed classic maps (Guardian, Rotten,
 IceBeam, Wretch, newLava, Mint, Pod, Spark, Campeche and Blade) plus five randomly chosen
-from the rest of the competitive CTF map pool. The maps' `.pms` files live under
-`assets/data/maps`.
+from the rest of the competitive CTF map pool (45 maps in total, including Chispas and
+redshep). The maps' `.pms` files live under `assets/data/maps`; a map's own textures and
+scenery live in a folder of its name beside them (`assets/data/maps/<map>/...`). Mint's
+description reads "In memory of Nico, best Mint player of all time."
 
 1. **Map 1 — Alpha's turn.** All fifteen maps in this gather's pool are candidates. Only
    Alpha's three players can vote. They have 60 seconds and can change their vote while

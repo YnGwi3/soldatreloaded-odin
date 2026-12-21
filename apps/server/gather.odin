@@ -51,13 +51,13 @@ GATHER_FIXED_MAPS := [10]string {
 }
 
 @(rodata)
-GATHER_ALL_MAPS := [43]string {
+GATHER_ALL_MAPS := [45]string {
 	"ctf_Aftermath", "ctf_Amnesia", "ctf_Arabic", "ctf_Ash", "ctf_B2b", "ctf_Blade",
-	"ctf_Bolanos", "ctf_Campeche", "ctf_Catadon", "ctf_Cobra", "ctf_Death",
+	"ctf_Bolanos", "ctf_Campeche", "ctf_Catadon", "ctf_Chispas", "ctf_Cobra", "ctf_Death",
 	"ctf_Division", "ctf_Dropdown", "ctf_Fl", "ctf_Flash", "ctf_Guardian",
 	"ctf_Hormone", "ctf_IceBeam", "ctf_Mint", "ctf_newLaos", "ctf_newLava",
 	"ctf_newLavaNB", "ctf_Nuubia", "ctf_oldLava", "ctf_Omen", "ctf_Paradigm",
-	"ctf_Pod", "ctf_Razer", "ctf_Rift", "ctf_Rotten", "ctf_Run", "ctf_Scorpion",
+	"ctf_Pod", "ctf_Razer", "ctf_redshep", "ctf_Rift", "ctf_Rotten", "ctf_Run", "ctf_Scorpion",
 	"ctf_Snakebite", "ctf_Spark", "ctf_Steel", "ctf_Triumph", "ctf_Tv", "ctf_Tyrus",
 	"ctf_Viet", "ctf_Voland", "ctf_Wretch", "ctf_WretchNB", "ctf_X",
 }

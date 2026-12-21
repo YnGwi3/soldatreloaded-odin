@@ -100,14 +100,14 @@ func TestPagesRender(t *testing.T) {
 func TestMapPoolConfigurationAndDescriptions(t *testing.T) {
 	pool := mapPool()
 	classic := classicPool()
-	if len(pool) != 43 {
-		t.Fatalf("map pool has %d maps, want 43", len(pool))
+	if len(pool) != 45 {
+		t.Fatalf("map pool has %d maps, want 45", len(pool))
 	}
 	if len(classic) != 10 {
 		t.Fatalf("classic pool has %d maps, want 10", len(classic))
 	}
-	if len(rotatingPool()) != 33 {
-		t.Fatalf("rotating pool has %d maps, want 33", len(rotatingPool()))
+	if len(rotatingPool()) != 35 {
+		t.Fatalf("rotating pool has %d maps, want 35", len(rotatingPool()))
 	}
 	removed := []string{
 		"ctf_Crucifix", "ctf_Equinox", "ctf_Kampf", "ctf_Lanubya", "ctf_Laos",
@@ -133,6 +133,22 @@ func TestMapPoolConfigurationAndDescriptions(t *testing.T) {
 	}
 	if !classicHasBlade {
 		t.Error("Blade is not in the ten fixed classic maps")
+	}
+	seenNew := map[string]bool{}
+	mintTribute := false
+	for _, m := range pool {
+		if m.File == "ctf_Chispas" || m.File == "ctf_redshep" {
+			seenNew[m.File] = true
+		}
+		if m.File == "ctf_Mint" && strings.Contains(m.Blurb, "In memory of Nico, best Mint player of all time.") {
+			mintTribute = true
+		}
+	}
+	if !seenNew["ctf_Chispas"] || !seenNew["ctf_redshep"] {
+		t.Error("the new maps ctf_Chispas and ctf_redshep are not both in the pool")
+	}
+	if !mintTribute {
+		t.Error("Mint's description is missing the Nico tribute")
 	}
 
 	ts, _, _ := newTestServer(t)
