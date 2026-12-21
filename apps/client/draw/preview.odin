@@ -64,7 +64,7 @@ draw_preview :: proc(preview: ^Preview, dress: Dress, at: [2]f32, scale: f32, fa
 	draw_preview_soldier(preview, &soldier, &figure, dress, at, scale)
 }
 
-// The SSF3 minigame's fighting poses: the gostek's own animations, one per frame state.
+// The SSM minigame's fighting poses: the gostek's own animations, one per frame state.
 Fighter_Pose :: enum {
 	Stand,
 	Walk,
@@ -80,7 +80,7 @@ Fighter_Pose :: enum {
 	Prone,  // lying prone, or the airborne superman glide
 }
 
-// A fighter in the SSF3 overlay: the same gostek preview as the menu's, in a fighting
+// A fighter in the SSM overlay: the same gostek preview as the menu's, in a fighting
 // pose. `at` is its feet in window pixels, `scale` window pixels to a world unit, and
 // `frame` the 1-based animation frame (clamped to the animation's own frames). The
 // caller sets the weapon to fists (dress.primary = .Punch) so it stands empty-handed.
@@ -140,7 +140,7 @@ draw_fighter_preview :: proc(preview: ^Preview, dress: Dress, at: [2]f32, scale:
 }
 
 // The same fighter, with the exact Soldat legs/body animations and frames the server's
-// core soldier is playing (SSF3 movement runs on the ordinary game state machines).
+// core soldier is playing (SSM movement runs on the ordinary game state machines).
 draw_fighter_soldat :: proc(preview: ^Preview, dress: Dress, at: [2]f32, scale: f32, facing_left: bool, legs_id: res.Animation_Id, legs_frame: i32, body_id: res.Animation_Id, body_frame: i32, spin := f32(0), airborne := false) {
 	if preview.animations == nil do return
 	lf := clamp(legs_frame, 1, preview.animations[legs_id].frame_count)

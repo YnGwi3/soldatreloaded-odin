@@ -184,44 +184,44 @@
       {{end}}
     </section>
 
-    <section class="recent ssf3">
+    <section class="recent ssm">
       <div class="section-head section-head-split">
         <div>
           <p class="eyebrow">Waiting room</p>
           <h2>Super Soldat Mates</h2>
         </div>
       </div>
-      {{if $p.SSF3.Rounds}}
+      {{if $p.SSM.Rounds}}
       <div class="metric-grid">
         <article class="metric">
           <span>Super Soldat Mates MMR</span>
-          <b>{{$p.SSF3.MMR}}</b>
+          <b>{{$p.SSM.MMR}}</b>
           <small>Separate free-for-all rating</small>
         </article>
         <article class="metric">
           <span>Rounds played</span>
-          <b>{{$p.SSF3.Rounds}}</b>
-          <small>{{$p.SSF3.Kills}} kills · {{$p.SSF3.Deaths}} deaths · {{if $p.SSF3.ShotsFired}}{{pct $p.SSF3.Accuracy}}{{else}}—{{end}} shot accuracy</small>
+          <b>{{$p.SSM.Rounds}}</b>
+          <small>{{$p.SSM.Kills}} kills · {{$p.SSM.Deaths}} deaths · {{if $p.SSM.ShotsFired}}{{pct $p.SSM.Accuracy}}{{else}}—{{end}} shot accuracy</small>
         </article>
         <article class="metric">
           <span>Rounds won</span>
-          <b>{{$p.SSF3.Wins}}</b>
-          <small>{{pct $p.SSF3.WinRate}} win rate</small>
+          <b>{{$p.SSM.Wins}}</b>
+          <small>{{pct $p.SSM.WinRate}} win rate</small>
         </article>
         <article class="metric">
           <span>K/D ratio</span>
-          <b>{{ratio $p.SSF3.KDRatio}}</b>
-          <small>{{$p.SSF3.Kills}} kills ÷ {{$p.SSF3.Deaths}} deaths</small>
+          <b>{{ratio $p.SSM.KDRatio}}</b>
+          <small>{{$p.SSM.Kills}} kills ÷ {{$p.SSM.Deaths}} deaths</small>
         </article>
         <article class="metric">
           <span>Headshot rate</span>
-          <b>{{pct $p.SSF3.HeadshotRatio}}</b>
-          <small>{{$p.SSF3.Headshots}} head hits</small>
+          <b>{{pct $p.SSM.HeadshotRatio}}</b>
+          <small>{{$p.SSM.Headshots}} head hits</small>
         </article>
         <article class="metric">
           <span>Damage ratio</span>
-          <b>{{ratio $p.SSF3.DamageRatio}}</b>
-          <small>{{$p.SSF3.DamageDealt}} dealt · {{$p.SSF3.DamageTaken}} taken</small>
+          <b>{{ratio $p.SSM.DamageRatio}}</b>
+          <small>{{$p.SSM.DamageDealt}} dealt · {{$p.SSM.DamageTaken}} taken</small>
         </article>
       </div>
       {{else}}

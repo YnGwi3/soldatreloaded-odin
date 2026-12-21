@@ -20,7 +20,7 @@ import "../sound"
 // gosteks, guns and bullets; the Super Soldat Mates adds its kits and metal effects itself. The
 // camera auto-zooms from the spread of every active fighter.
 
-Ssf3_Msg_Kind :: enum {
+Ssm_Msg_Kind :: enum {
 	None,
 	Killed_Foe,
 	Killed_By,
@@ -29,7 +29,7 @@ Ssf3_Msg_Kind :: enum {
 	Multi_Kill,
 }
 
-SSF3_View :: struct {
+SSM_View :: struct {
 	loaded:   bool,
 	polymap:  res.Poly_Map,
 	art:      draw.Art,
@@ -40,32 +40,32 @@ SSF3_View :: struct {
 	camera:   draw.Camera,
 	placed:   bool,
 	min, max: utils.Vec2,
-	spawns:   [net.SSF3_MAX_FIGHTERS]utils.Vec2,
+	spawns:   [net.SSM_MAX_FIGHTERS]utils.Vec2,
 	map_name: net.Map_Name, // the fight map currently loaded
 	// Render-only position smoothing: the server's 60Hz positions ease into each
 	// other, so the native-size gosteks move smoothly at any draw rate. Teleports (respawn,
 	// stock loss, countdown placement) snap instead.
-	smooth_pos:   [net.SSF3_MAX_FIGHTERS]utils.Vec2,
-	smooth_lives: [net.SSF3_MAX_FIGHTERS]u8,
-	smooth_ready: [net.SSF3_MAX_FIGHTERS]bool,
+	smooth_pos:   [net.SSM_MAX_FIGHTERS]utils.Vec2,
+	smooth_lives: [net.SSM_MAX_FIGHTERS]u8,
+	smooth_ready: [net.SSM_MAX_FIGHTERS]bool,
 	smooth_time:  f64,
 	sfx_serial:   u32,
 	sfx_valid:    bool,
-	move_ready:   [net.SSF3_MAX_FIGHTERS]bool,
-	move_legs:    [net.SSF3_MAX_FIGHTERS]res.Animation_Id,
-	move_frame:   [net.SSF3_MAX_FIGHTERS]u8,
-	move_state:   [net.SSF3_MAX_FIGHTERS]net.SSF3_Fighter_State,
-	corpse_active: [net.SSF3_MAX_FIGHTERS]bool,
-	was_alive:     [net.SSF3_MAX_FIGHTERS]bool,
-	msg_kind:      Ssf3_Msg_Kind,
+	move_ready:   [net.SSM_MAX_FIGHTERS]bool,
+	move_legs:    [net.SSM_MAX_FIGHTERS]res.Animation_Id,
+	move_frame:   [net.SSM_MAX_FIGHTERS]u8,
+	move_state:   [net.SSM_MAX_FIGHTERS]net.SSM_Fighter_State,
+	corpse_active: [net.SSM_MAX_FIGHTERS]bool,
+	was_alive:     [net.SSM_MAX_FIGHTERS]bool,
+	msg_kind:      Ssm_Msg_Kind,
 	msg_other:     u8,
 	msg_until:     f64,
-	weapon_seen:   [net.SSF3_MAX_FIGHTERS]bool,
-	weapon_last:   [net.SSF3_MAX_FIGHTERS]res.Weapon,
+	weapon_seen:   [net.SSM_MAX_FIGHTERS]bool,
+	weapon_last:   [net.SSM_MAX_FIGHTERS]res.Weapon,
 }
 
 @(private = "file")
-ssf3_view_pick_spawns :: proc(polymap: ^res.Poly_Map, spawns: ^[net.SSF3_MAX_FIGHTERS]utils.Vec2) {
+ssm_view_pick_spawns :: proc(polymap: ^res.Poly_Map, spawns: ^[net.SSM_MAX_FIGHTERS]utils.Vec2) {
 	found: [2]bool
 	for sp in polymap.spawnpoints {
 		if !sp.active do continue
@@ -86,7 +86,7 @@ ssf3_view_pick_spawns :: proc(polymap: ^res.Poly_Map, spawns: ^[net.SSF3_MAX_FIG
 	}
 	if !found[0] do spawns[0] = {-50 * sim.FIGHT_MAP_SCALE, 0}
 	if !found[1] do spawns[1] = {50 * sim.FIGHT_MAP_SCALE, 0}
-	for i in 2 ..< net.SSF3_MAX_FIGHTERS {
+	for i in 2 ..< net.SSM_MAX_FIGHTERS {
 		spawns[i] = spawns[i % 2] + {f32(i - 1) * 18, 0}
 	}
 }
@@ -94,8 +94,8 @@ ssf3_view_pick_spawns :: proc(polymap: ^res.Poly_Map, spawns: ^[net.SSF3_MAX_FIG
 // Load the chosen fight map, its art and the render-only world; another map replaces
 // the old one. False if the map can't be loaded (the overlay then falls back to the
 // plain underlay).
-ssf3_view_ensure :: proc(match: ^Match, map_name_in: string) -> bool {
-	v := &match.ssf3_view
+ssm_view_ensure :: proc(match: ^Match, map_name_in: string) -> bool {
+	v := &match.ssm_view
 	map_name := map_name_in
 	if map_name == "" do map_name = sim.FIGHT_MAPS[0].name
 	if v.loaded && utils.short_string_text(&v.map_name) == map_name do return true
@@ -123,14 +123,14 @@ ssf3_view_ensure :: proc(match: ^Match, map_name_in: string) -> bool {
 		}
 	}
 	if info, known := sim.fight_map_by_name(map_name); known {
-		for i in 0 ..< net.SSF3_MAX_FIGHTERS do v.spawns[i] = info.starts[i] * sim.FIGHT_MAP_SCALE
+		for i in 0 ..< net.SSM_MAX_FIGHTERS do v.spawns[i] = info.starts[i] * sim.FIGHT_MAP_SCALE
 	} else {
-		ssf3_view_pick_spawns(&v.polymap, &v.spawns)
+		ssm_view_pick_spawns(&v.polymap, &v.spawns)
 	}
 	dirs := online.map_art_dirs(map_name)
-	if !match.ssf3_art_loaded {
-		draw.ssf3_art_load(&match.ssf3_art)
-		match.ssf3_art_loaded = true
+	if !match.ssm_art_loaded {
+		draw.ssm_art_load(&match.ssm_art)
+		match.ssm_art_loaded = true
 	}
 	draw.art_load(&v.art, match.mod, &v.polymap, dirs[:], fight_layers = true)
 	// The gosteks are drawn twice their normal size in the Super Soldat Mates; the map, camera
@@ -155,8 +155,8 @@ ssf3_view_ensure :: proc(match: ^Match, map_name_in: string) -> bool {
 	return true
 }
 
-ssf3_view_destroy :: proc(match: ^Match) {
-	v := &match.ssf3_view
+ssm_view_destroy :: proc(match: ^Match) {
+	v := &match.ssm_view
 	if !v.loaded do return
 	draw.art_destroy(&v.art)
 	res.map_destroy(&v.polymap)
@@ -167,7 +167,7 @@ ssf3_view_destroy :: proc(match: ^Match) {
 // with the exact core animation ids/frames, jet, stance, weapon and aim flags. A hidden
 // opponent (Predator's invisibility) is kept in place but not drawn.
 @(private = "file")
-ssf3_view_fighter :: proc(v: ^SSF3_View, match: ^Match, side: int, ff: ^net.SSF3_Fighter_Frame, look: sim.Look, local: bool) {
+ssm_view_fighter :: proc(v: ^SSM_View, match: ^Match, side: int, ff: ^net.SSM_Fighter_Frame, look: sim.Look, local: bool) {
 	sol := &v.game.world.soldiers[sim.Soldier_Id(side)]
 	// Keep the chain/dreadlock Verlet points from the previous frame: resetting them to
 	// zero made dog tags and rasta hair float at the map origin for a moment.
@@ -175,7 +175,7 @@ ssf3_view_fighter :: proc(v: ^SSF3_View, match: ^Match, side: int, ff: ^net.SSF3
 	was_fresh := old_swing[1] == {} && old_swing[3] == {}
 	sol^ = {}
 	sol.pose.swing, sol.pose.swing_old = old_swing, old_swing_old
-	hidden := (ff.kits & net.SSF3_KIT_PREDATOR) != 0 && !local
+	hidden := (ff.kits & net.SSM_KIT_PREDATOR) != 0 && !local
 	sol.active = ff.active && ff.health > 0 && !hidden
 	sol.team = sim.fight_team(side)
 	sol.gear = .Jets
@@ -218,28 +218,28 @@ ssf3_view_fighter :: proc(v: ^SSF3_View, match: ^Match, side: int, ff: ^net.SSF3
 // the zoom variable, with a small padding on each view axis. No upper or lower cap:
 // clustered fighters become big, detailed close-ups; spread-out ones shrink as the view
 // pulls back.
-SSF3_ZOOM_PAD_X :: f32(80)
-SSF3_ZOOM_PAD_Y :: f32(90)
+SSM_ZOOM_PAD_X :: f32(80)
+SSM_ZOOM_PAD_Y :: f32(90)
 
-ssf3_auto_zoom :: proc(base_world_w, base_world_h, base_zoom, dx, dy: f32) -> f32 {
+ssm_auto_zoom :: proc(base_world_w, base_world_h, base_zoom, dx, dy: f32) -> f32 {
 	distance := math.sqrt(dx * dx + dy * dy)
-	fit_x := base_world_w / max(distance + SSF3_ZOOM_PAD_X, 1.0)
-	fit_y := base_world_h / max(distance + SSF3_ZOOM_PAD_Y, 1.0)
+	fit_x := base_world_w / max(distance + SSM_ZOOM_PAD_X, 1.0)
+	fit_y := base_world_h / max(distance + SSM_ZOOM_PAD_Y, 1.0)
 	return base_zoom * min(fit_x, fit_y)
 }
 
 // World position to the overlay's view units (for the kit icons).
-ssf3_view_world_to_ui :: proc(match: ^Match, pos: utils.Vec2) -> (x, y: f32) {
-	v := &match.ssf3_view
+ssm_view_world_to_ui :: proc(match: ^Match, pos: utils.Vec2) -> (x, y: f32) {
+	v := &match.ssm_view
 	cam := v.camera
 	return (pos.x - cam.pos.x) * cam.zoom + cam.view.x / 2, (pos.y - cam.pos.y) * cam.zoom + cam.view.y / 2
 }
 
 // Footsteps, jumps and landing thuds derived from the frame's animation state.
 @(private = "file")
-ssf3_move_sounds :: proc(match: ^Match, frame: ^net.Msg_SSF3_Frame, v: ^SSF3_View, listener: utils.Vec2) {
+ssm_move_sounds :: proc(match: ^Match, frame: ^net.Msg_SSM_Frame, v: ^SSM_View, listener: utils.Vec2) {
 	if match.sounds == nil do return
-	for side in 0 ..< net.SSF3_MAX_FIGHTERS {
+	for side in 0 ..< net.SSM_MAX_FIGHTERS {
 		ff := &frame.fighters[side]
 		if !ff.active || ff.health <= 0 || !v.move_ready[side] {
 			if !ff.active || ff.health <= 0 do v.move_ready[side] = false
@@ -257,12 +257,12 @@ ssf3_move_sounds :: proc(match: ^Match, frame: ^net.Msg_SSF3_Frame, v: ^SSF3_Vie
 		at := utils.Vec2{ff.x, ff.y}
 		running := (legs == .Run || legs == .Run_Back) && prev_legs == legs
 		if running && ((prev_frame < 16 && frame_i >= 16) || (prev_frame < 32 && frame_i >= 32) || frame_i < prev_frame) {
-			sound.ssf3_move_sound(match.sounds, "step.wav", at, listener, 0.05)
+			sound.ssm_move_sound(match.sounds, "step.wav", at, listener, 0.05)
 		}
 		if prev_state != .Jump && ff.state == .Jump {
-			sound.ssf3_move_sound(match.sounds, "jump.wav", at, listener, 0.05)
+			sound.ssm_move_sound(match.sounds, "jump.wav", at, listener, 0.05)
 		} else if prev_state == .Jump && ff.state != .Jump {
-			sound.ssf3_move_sound(match.sounds, "fall.wav", at, listener, 0.05)
+			sound.ssm_move_sound(match.sounds, "fall.wav", at, listener, 0.05)
 		}
 		v.move_legs[side] = legs
 		v.move_frame[side] = frame_i
@@ -270,13 +270,13 @@ ssf3_move_sounds :: proc(match: ^Match, frame: ^net.Msg_SSF3_Frame, v: ^SSF3_Vie
 	}
 }
 
-// Refresh the render world and camera from the SSF3 frame. Called once a frame from
+// Refresh the render world and camera from the SSM frame. Called once a frame from
 // match_draw while the overlay is visible.
-ssf3_view_update :: proc(match: ^Match, state: ^net.Msg_SSF3_State, frame: ^net.Msg_SSF3_Frame, view: draw.View) -> bool {
-	if !ssf3_view_ensure(match, utils.short_string_text(&state.map_name)) do return false
-	v := &match.ssf3_view
-	look := ssf3_player_look(match)
-	offline := ssf3_offline_active(match)
+ssm_view_update :: proc(match: ^Match, state: ^net.Msg_SSM_State, frame: ^net.Msg_SSM_Frame, view: draw.View) -> bool {
+	if !ssm_view_ensure(match, utils.short_string_text(&state.map_name)) do return false
+	v := &match.ssm_view
+	look := ssm_player_look(match)
+	offline := ssm_offline_active(match)
 	now := rl.GetTime()
 	dt := now - v.smooth_time
 	v.smooth_time = now
@@ -284,7 +284,7 @@ ssf3_view_update :: proc(match: ^Match, state: ^net.Msg_SSF3_State, frame: ^net.
 	ease := clamp(1 - f32(math.exp(-f32(dt) * 35)), 0.0, 0.9)
 	// A fresh round or countdown clears the previous round's corpses.
 	if state.phase == .Waiting || state.phase == .Countdown {
-		for side in 0 ..< net.SSF3_MAX_FIGHTERS {
+		for side in 0 ..< net.SSM_MAX_FIGHTERS {
 			if v.corpse_active[side] {
 				v.corpse_active[side] = false
 				v.game.world.corpses[side] = {}
@@ -293,11 +293,11 @@ ssf3_view_update :: proc(match: ^Match, state: ^net.Msg_SSF3_State, frame: ^net.
 			v.was_alive[side] = false
 		}
 		v.msg_kind = .None
-		v.msg_other = net.SSF3_NO_SLOT
+		v.msg_other = net.SSM_NO_SLOT
 		v.msg_until = 0
 	}
-	for side in 0 ..< net.SSF3_MAX_FIGHTERS do v.game.world.soldiers[side].active = false
-	for side in 0 ..< net.SSF3_MAX_FIGHTERS {
+	for side in 0 ..< net.SSM_MAX_FIGHTERS do v.game.world.soldiers[side].active = false
+	for side in 0 ..< net.SSM_MAX_FIGHTERS {
 		ff := &frame.fighters[side]
 		if state.practice && side == 1 && state.phase == .Waiting do ff.active = false
 		alive := ff.active && ff.health > 0
@@ -349,9 +349,9 @@ ssf3_view_update :: proc(match: ^Match, state: ^net.Msg_SSF3_State, frame: ^net.
 		}
 		v.smooth_lives[side] = ff.lives
 		ff.x, ff.y = v.smooth_pos[side].x, v.smooth_pos[side].y
-		local := (offline && side == 0) || (!offline && ff.slot != net.SSF3_NO_SLOT && ff.slot == u8(match.me))
+		local := (offline && side == 0) || (!offline && ff.slot != net.SSM_NO_SLOT && ff.slot == u8(match.me))
 		fighter_look := look
-		if !local && !offline && ff.slot != net.SSF3_NO_SLOT {
+		if !local && !offline && ff.slot != net.SSM_NO_SLOT {
 			for i in 0 ..< int(state.roster_count) {
 				if state.roster[i].slot == ff.slot {
 					fighter_look = state.roster_looks[i]
@@ -359,7 +359,7 @@ ssf3_view_update :: proc(match: ^Match, state: ^net.Msg_SSF3_State, frame: ^net.
 				}
 			}
 		}
-		ssf3_view_fighter(v, match, side, ff, fighter_look, local)
+		ssm_view_fighter(v, match, side, ff, fighter_look, local)
 	}
 
 	// Rebuild the drawing-only weapon things and bullets from the frame.
@@ -376,11 +376,11 @@ ssf3_view_update :: proc(match: ^Match, state: ^net.Msg_SSF3_State, frame: ^net.
 	}
 	// Respawn parachutes: the frame only says which fighters hang from one; the canopy
 	// itself is reconstructed above each of them for the core thing renderer.
-	for side in 0 ..< net.SSF3_MAX_FIGHTERS {
+	for side in 0 ..< net.SSM_MAX_FIGHTERS {
 		ff := &frame.fighters[side]
 		if !ff.active || !ff.parachute do continue
-		local := (offline && side == 0) || (!offline && ff.slot != net.SSF3_NO_SLOT && ff.slot == u8(match.me))
-		if (ff.kits & net.SSF3_KIT_PREDATOR) != 0 && !local do continue
+		local := (offline && side == 0) || (!offline && ff.slot != net.SSM_NO_SLOT && ff.slot == u8(match.me))
+		if (ff.kits & net.SSM_KIT_PREDATOR) != 0 && !local do continue
 		id, ok := sim.thing_create(&v.game.world, &v.game.resources, .Parachute, {ff.x, ff.y - 35}, owner = sim.Soldier_Id(side))
 		if !ok do continue
 		thing := &v.game.world.things[id]
@@ -416,7 +416,7 @@ ssf3_view_update :: proc(match: ^Match, state: ^net.Msg_SSF3_State, frame: ^net.
 	target_zoom := view.zoom
 	min_x, max_x, min_y, max_y := f32(1e9), f32(-1e9), f32(1e9), f32(-1e9)
 	active_count := 0
-	for side in 0 ..< net.SSF3_MAX_FIGHTERS {
+	for side in 0 ..< net.SSM_MAX_FIGHTERS {
 		ff := &frame.fighters[side]
 		if !ff.active || ff.health <= 0 do continue
 		min_x, max_x = min(min_x, ff.x), max(max_x, ff.x)
@@ -428,7 +428,7 @@ ssf3_view_update :: proc(match: ^Match, state: ^net.Msg_SSF3_State, frame: ^net.
 		base_w := cam.view.x / max(view.zoom, 0.01)
 		base_h := cam.view.y / max(view.zoom, 0.01)
 		if active_count > 1 {
-			target_zoom = ssf3_auto_zoom(base_w, base_h, view.zoom, max_x - min_x, max_y - min_y)
+			target_zoom = ssm_auto_zoom(base_w, base_h, view.zoom, max_x - min_x, max_y - min_y)
 		} else {
 			target_zoom = view.zoom * 1.60 // a lone waiting champion, close and clear
 		}
@@ -466,16 +466,16 @@ ssf3_view_update :: proc(match: ^Match, state: ^net.Msg_SSF3_State, frame: ^net.
 	if !v.sfx_valid || frame.sfx_serial != v.sfx_serial {
 		v.sfx_valid = true
 		v.sfx_serial = frame.sfx_serial
-		count := min(int(frame.sfx_count), net.SSF3_SFX_MAX)
+		count := min(int(frame.sfx_count), net.SSM_SFX_MAX)
 		if count > 0 {
-			if match.sounds != nil do sound.ssf3_sound_events(match.sounds, frame.sfx[:count], cam.pos)
+			if match.sounds != nil do sound.ssm_sound_events(match.sounds, frame.sfx[:count], cam.pos)
 			for i in 0 ..< count {
 				e := &frame.sfx[i]
 				if e.kind == .Explosion do draw.sparks_explosion(&v.sparks, {e.x, e.y}, e.weapon)
 				if e.kind == .Blood {
 					vel := utils.Vec2{}
-					if int(e.victim) < net.SSF3_MAX_FIGHTERS && int(e.owner) < net.SSF3_MAX_FIGHTERS &&
-					   e.owner != net.SSF3_NO_SLOT && e.owner != e.victim {
+					if int(e.victim) < net.SSM_MAX_FIGHTERS && int(e.owner) < net.SSM_MAX_FIGHTERS &&
+					   e.owner != net.SSM_NO_SLOT && e.owner != e.victim {
 						attacker := &frame.fighters[int(e.owner)]
 						victim := &frame.fighters[int(e.victim)]
 						diff := utils.Vec2{victim.x - attacker.x, victim.y - attacker.y}
@@ -488,9 +488,9 @@ ssf3_view_update :: proc(match: ^Match, state: ^net.Msg_SSF3_State, frame: ^net.
 			if offline {
 				local_side = 0
 			} else {
-				for side in 0 ..< net.SSF3_MAX_FIGHTERS {
+				for side in 0 ..< net.SSM_MAX_FIGHTERS {
 					ff := &frame.fighters[side]
-					if ff.slot != net.SSF3_NO_SLOT && ff.slot == u8(match.me) {
+					if ff.slot != net.SSM_NO_SLOT && ff.slot == u8(match.me) {
 						local_side = side
 						break
 					}
@@ -513,7 +513,7 @@ ssf3_view_update :: proc(match: ^Match, state: ^net.Msg_SSF3_State, frame: ^net.
 					case .Double_Kill, .Triple_Kill, .Multi_Kill:
 						if int(e.owner) == local_side {
 							v.msg_kind = .Double_Kill if e.kind == .Double_Kill else .Triple_Kill if e.kind == .Triple_Kill else .Multi_Kill
-							v.msg_other = net.SSF3_NO_SLOT
+							v.msg_other = net.SSM_NO_SLOT
 							v.msg_until = rl.GetTime() + 1.8
 						}
 					case .None, .Fire, .Hit, .Shield, .Death, .Explosion, .Wall, .Pickup, .Spawn, .Lightsaber_Hit, .Deflect, .Blood:
@@ -523,36 +523,36 @@ ssf3_view_update :: proc(match: ^Match, state: ^net.Msg_SSF3_State, frame: ^net.
 		}
 		// A lightsaber picked up has its own ignition cue from the Pickup event; switching
 		// to one from another held weapon (Q) ignites it here once the frame shows it in hand.
-		picked_lightsaber: [net.SSF3_MAX_FIGHTERS]bool
+		picked_lightsaber: [net.SSM_MAX_FIGHTERS]bool
 		for i in 0 ..< count {
 			e := &frame.sfx[i]
-			if e.kind == .Pickup && e.weapon == .Lightsaber && int(e.owner) < net.SSF3_MAX_FIGHTERS {
+			if e.kind == .Pickup && e.weapon == .Lightsaber && int(e.owner) < net.SSM_MAX_FIGHTERS {
 				picked_lightsaber[int(e.owner)] = true
 			}
 		}
-		for side in 0 ..< net.SSF3_MAX_FIGHTERS {
+		for side in 0 ..< net.SSM_MAX_FIGHTERS {
 			ff := &frame.fighters[side]
 			if match.sounds != nil && v.weapon_seen[side] && ff.active && ff.health > 0 &&
 			   ff.weapon == .Lightsaber && v.weapon_last[side] != .Lightsaber &&
 			   !picked_lightsaber[side] {
-				sound.ssf3_move_sound(match.sounds, "lightsaber-ignition.wav", {ff.x, ff.y}, cam.pos, 0.9)
+				sound.ssm_move_sound(match.sounds, "lightsaber-ignition.wav", {ff.x, ff.y}, cam.pos, 0.9)
 			}
 			v.weapon_seen[side] = true
 			v.weapon_last[side] = ff.weapon
 		}
 		if match.sounds != nil {
-			sound.ssf3_sustain(match.sounds, frame, cam.pos)
-			ssf3_move_sounds(match, frame, v, cam.pos)
+			sound.ssm_sustain(match.sounds, frame, cam.pos)
+			ssm_move_sounds(match, frame, v, cam.pos)
 		}
 		v.game.world.tick += 1
 		// Berserk fighters visibly bleed while the kit burns: five drops off the drawn torso
 		// every three frames (20x the old one-every-twelve), unless Predator hides them.
 		if state.phase == .Fighting {
-			for side in 0 ..< net.SSF3_MAX_FIGHTERS {
+			for side in 0 ..< net.SSM_MAX_FIGHTERS {
 				ff := &frame.fighters[side]
-				if !ff.active || ff.health <= 0 || (ff.kits & net.SSF3_KIT_BERSERK) == 0 do continue
-				local := (offline && side == 0) || (!offline && ff.slot != net.SSF3_NO_SLOT && ff.slot == u8(match.me))
-				if (ff.kits & net.SSF3_KIT_PREDATOR) != 0 && !local do continue
+				if !ff.active || ff.health <= 0 || (ff.kits & net.SSM_KIT_BERSERK) == 0 do continue
+				local := (offline && side == 0) || (!offline && ff.slot != net.SSM_NO_SLOT && ff.slot == u8(match.me))
+				if (ff.kits & net.SSM_KIT_PREDATOR) != 0 && !local do continue
 				if (int(v.game.world.tick) + side * 5) % 3 != 0 do continue
 				sol := &v.game.world.soldiers[sim.Soldier_Id(side)]
 				if !sol.active || sol.vitals.dead do continue
@@ -562,7 +562,7 @@ ssf3_view_update :: proc(match: ^Match, state: ^net.Msg_SSF3_State, frame: ^net.
 				draw.sparks_berserk_blood(&v.sparks, torso, sol.body.velocity)
 			}
 		}
-		for side in 0 ..< net.SSF3_MAX_FIGHTERS {
+		for side in 0 ..< net.SSM_MAX_FIGHTERS {
 			if !v.corpse_active[side] do continue
 			out: sim.Tick_Output
 			sim.corpse_update(&v.game.world, &v.game.resources, sim.Soldier_Id(side), &out)

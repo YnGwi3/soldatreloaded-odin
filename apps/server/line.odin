@@ -22,10 +22,10 @@ line_poll :: proc(sv: ^Server) {
 		case .Message:
 			slot, known := slot_of(sv, e.peer)
 			// The per-tick streams are not flooding: a client's state (60/s), voice
-			// frames (up to 50/s) and SSF3 input (60/s while fighting) are expected
-			// traffic. Counting them pushed an ordinary voice call or SSF3 fight past
+			// frames (up to 50/s) and SSM input (60/s while fighting) are expected
+			// traffic. Counting them pushed an ordinary voice call or SSM fight past
 			// the 120/s flood limit and got the player kicked for flooding.
-			if known && e.msg != .Client_State && e.msg != .Voice && e.msg != .SSF3_Input {
+			if known && e.msg != .Client_State && e.msg != .Voice && e.msg != .SSM_Input {
 				sv.players[slot].messages += 1
 			}
 			switch {
@@ -37,8 +37,8 @@ line_poll :: proc(sv: ^Server) {
 			case e.msg == .Map_Query:    map_query(sv, e.peer, &e)
 			case e.msg == .Map_Fetch:    map_fetch(sv, e.peer, &e)
 			case e.msg == .Gather_Action: gather_action(sv, slot, &e)
-			case e.msg == .SSF3_Action:   ssf3_action(sv, slot, &e)
-			case e.msg == .SSF3_Input:    ssf3_input(sv, slot, &e)
+			case e.msg == .SSM_Action:   ssm_action(sv, slot, &e)
+			case e.msg == .SSM_Input:    ssm_input(sv, slot, &e)
 			}
 		}
 	}

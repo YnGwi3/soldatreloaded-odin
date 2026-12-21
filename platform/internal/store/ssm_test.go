@@ -2,12 +2,14 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
-func TestSSF3LeaderboardProfileAndMatchContract(t *testing.T) {
+func TestSSMLeaderboardProfileAndMatchContract(t *testing.T) {
 	st := openTest(t)
 	ctx := context.Background()
 	now := int64(1_800_000_000)
@@ -30,27 +32,27 @@ func TestSSF3LeaderboardProfileAndMatchContract(t *testing.T) {
 
 	// Before anyone plays: the board is empty, and an account with no row reads as the
 	// default 1000 MMR with a zero career in both the store and the profile JSON.
-	empty, err := st.SSF3Leaderboard(ctx, 50)
+	empty, err := st.SSMLeaderboard(ctx, 50)
 	if err != nil || empty == nil || len(empty) != 0 {
-		t.Fatalf("empty SSF3 leaderboard: %#v %v", empty, err)
+		t.Fatalf("empty SSM leaderboard: %#v %v", empty, err)
 	}
-	if got, err := st.SSF3For(ctx, alice.ID); err != nil || got != (SSF3Rating{MMR: 1000}) {
+	if got, err := st.SSMFor(ctx, alice.ID); err != nil || got != (SSMRating{MMR: 1000}) {
 		t.Fatalf("default rating: %+v %v", got, err)
 	}
 	profile, err := st.ProfileByID(ctx, alice.ID)
-	if err != nil || profile.SSF3 != (SSF3Rating{MMR: 1000}) {
-		t.Fatalf("default profile ssf3: %+v %v", profile.SSF3, err)
+	if err != nil || profile.SSM != (SSMRating{MMR: 1000}) {
+		t.Fatalf("default profile ssm: %+v %v", profile.SSM, err)
 	}
 	raw, err := json.Marshal(profile)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		`"ssf3":{"rounds":0,"kills":0,"deaths":0,"wins":0`,
+		`"ssm":{"rounds":0,"kills":0,"deaths":0,"wins":0`,
 		`"kd_ratio":0,"win_rate":0`, `"damage_ratio":0`, `"accuracy":0`, `"headshot_ratio":0,"mmr":1000}`,
 	} {
 		if !strings.Contains(string(raw), want) {
-			t.Fatalf("default ssf3 JSON missing %q: %s", want, raw)
+			t.Fatalf("default ssm JSON missing %q: %s", want, raw)
 		}
 	}
 
@@ -69,7 +71,7 @@ func TestSSF3LeaderboardProfileAndMatchContract(t *testing.T) {
 	// The gather server upserts these rows: the free-for-all TrueSkill rating plus the
 	// deathmatch-style career counters. Zero has a games = 0 row and Grace has none;
 	// neither appears on the board.
-	upsert := `INSERT OR REPLACE INTO ssf3_ratings (
+	upsert := `INSERT OR REPLACE INTO ssm_ratings (
 		account_id, mmr, mu, sigma, games, wins, losses,
 		kills, deaths, damage_dealt, damage_taken, headshots, shots_fired, shots_hit, updated_at)
 		VALUES (?, ?, 25.0, 8.333333333333334, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -95,7 +97,7 @@ func TestSSF3LeaderboardProfileAndMatchContract(t *testing.T) {
 	// Order: MMR desc, wins desc, kills desc, fewer deaths, username NOCASE. dave and
 	// Frank tie on every counter except the name, so dave comes first. Zero and Grace are
 	// left out.
-	entries, err := st.SSF3Leaderboard(ctx, 50)
+	entries, err := st.SSMLeaderboard(ctx, 50)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,51 +132,51 @@ func TestSSF3LeaderboardProfileAndMatchContract(t *testing.T) {
 		t.Fatalf("Alice entry: %+v", aliceEntry)
 	}
 	// Limit and default limit.
-	top, err := st.SSF3Leaderboard(ctx, 2)
+	top, err := st.SSMLeaderboard(ctx, 2)
 	if err != nil || len(top) != 2 || top[0].Account.Username != "Eve" || top[1].Account.Username != "Bob" {
 		t.Fatalf("limited leaderboard: %+v %v", top, err)
 	}
-	all, err := st.SSF3Leaderboard(ctx, 0)
+	all, err := st.SSMLeaderboard(ctx, 0)
 	if err != nil || len(all) != 6 {
 		t.Fatalf("default-limit leaderboard: %d %v", len(all), err)
 	}
 
-	// SSF3For: a played row, a games=0 row, and no row.
+	// SSMFor: a played row, a games=0 row, and no row.
 	for _, tc := range []struct {
 		a    Account
-		want SSF3Rating
+		want SSMRating
 	}{
-		{alice, SSF3Rating{
+		{alice, SSMRating{
 			MMR: 1080, Rounds: 3, Kills: 18, Deaths: 6, Wins: 2,
 			KDRatio: 3, WinRate: 2.0 / 3.0, DamageDealt: 1000, DamageTaken: 500,
 			Headshots: 2, ShotsFired: 40, ShotsHit: 15, DamageRatio: 2,
 			Accuracy: 15.0 / 40.0, HeadshotRatio: 2.0 / 15.0,
 		}},
-		{zero, SSF3Rating{MMR: 1000}},
-		{grace, SSF3Rating{MMR: 1000}},
+		{zero, SSMRating{MMR: 1000}},
+		{grace, SSMRating{MMR: 1000}},
 	} {
-		got, err := st.SSF3For(ctx, tc.a.ID)
+		got, err := st.SSMFor(ctx, tc.a.ID)
 		if err != nil || got != tc.want {
-			t.Fatalf("SSF3For(%s): got %+v want %+v (%v)", tc.a.Username, got, tc.want, err)
+			t.Fatalf("SSMFor(%s): got %+v want %+v (%v)", tc.a.Username, got, tc.want, err)
 		}
 	}
 
-	// Profile carries the ssf3 block alongside the existing fields.
+	// Profile carries the ssm block alongside the existing fields.
 	profile, err = st.ProfileByID(ctx, alice.ID)
-	if err != nil || profile.SSF3 != (SSF3Rating{
+	if err != nil || profile.SSM != (SSMRating{
 		MMR: 1080, Rounds: 3, Kills: 18, Deaths: 6, Wins: 2,
 		KDRatio: 3, WinRate: 2.0 / 3.0, DamageDealt: 1000, DamageTaken: 500,
 		Headshots: 2, ShotsFired: 40, ShotsHit: 15, DamageRatio: 2,
 		Accuracy: 15.0 / 40.0, HeadshotRatio: 2.0 / 15.0,
 	}) {
-		t.Fatalf("Alice profile ssf3: %+v %v", profile.SSF3, err)
+		t.Fatalf("Alice profile ssm: %+v %v", profile.SSM, err)
 	}
 	raw, err = json.Marshal(profile)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		`"ssf3":{"rounds":3,"kills":18,"deaths":6,"wins":2`,
+		`"ssm":{"rounds":3,"kills":18,"deaths":6,"wins":2`,
 		`"kd_ratio":3,"win_rate":0.6666666666666666`,
 		`"deathmatch":{`, `"faction":`, `"clan":`, `"recent":`,
 	} {
@@ -183,24 +185,24 @@ func TestSSF3LeaderboardProfileAndMatchContract(t *testing.T) {
 		}
 	}
 	byName, err := st.ProfileByUsername(ctx, "grace")
-	if err != nil || byName.SSF3 != (SSF3Rating{MMR: 1000}) {
-		t.Fatalf("Grace profile ssf3: %+v %v", byName.SSF3, err)
+	if err != nil || byName.SSM != (SSMRating{MMR: 1000}) {
+		t.Fatalf("Grace profile ssm: %+v %v", byName.SSM, err)
 	}
 
 	// Upsert contract: the board reorders when Alice's rating rises past Bob's.
 	exec(upsert, alice.ID, 1090, 4, 3, 1, 24, 8, 1200, 600, 3, 50, 20, now+50)
-	got, err := st.SSF3For(ctx, alice.ID)
+	got, err := st.SSMFor(ctx, alice.ID)
 	if err != nil || got.MMR != 1090 || got.Rounds != 4 || got.Wins != 3 || got.Kills != 24 || got.Deaths != 8 {
 		t.Fatalf("upserted Alice: %+v %v", got, err)
 	}
-	entries, err = st.SSF3Leaderboard(ctx, 50)
+	entries, err = st.SSMLeaderboard(ctx, 50)
 	if err != nil || len(entries) != 6 || entries[0].Account.Username != "Eve" ||
 		entries[1].Account.Username != "Alice" || entries[2].Account.Username != "Bob" {
 		t.Fatalf("order after upsert: %+v %v", entries, err)
 	}
 }
 
-func TestSSF3SchemaConstraintsAndCascade(t *testing.T) {
+func TestSSMSchemaConstraintsAndCascade(t *testing.T) {
 	st := openTest(t)
 	ctx := context.Background()
 	now := int64(1_800_000_000)
@@ -213,18 +215,18 @@ func TestSSF3SchemaConstraintsAndCascade(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Unknown accounts are rejected by the foreign keys.
-	if _, err := st.DB().ExecContext(ctx, `INSERT INTO ssf3_ratings (account_id, mmr) VALUES (999, 1000)`); err == nil {
+	if _, err := st.DB().ExecContext(ctx, `INSERT INTO ssm_ratings (account_id, mmr) VALUES (999, 1000)`); err == nil {
 		t.Fatal("rating for a missing account accepted")
 	}
 	// A bare rating row takes the documented defaults: 1000 MMR, zero career.
-	if _, err := st.DB().ExecContext(ctx, `INSERT INTO ssf3_ratings (account_id) VALUES (?)`, alice.ID); err != nil {
+	if _, err := st.DB().ExecContext(ctx, `INSERT INTO ssm_ratings (account_id) VALUES (?)`, alice.ID); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := st.SSF3For(ctx, alice.ID); err != nil || got != (SSF3Rating{MMR: 1000}) {
+	if got, err := st.SSMFor(ctx, alice.ID); err != nil || got != (SSMRating{MMR: 1000}) {
 		t.Fatalf("default row: %+v %v", got, err)
 	}
 	// A row with no games played is not on the leaderboard.
-	if entries, err := st.SSF3Leaderboard(ctx, 50); err != nil || entries == nil || len(entries) != 0 {
+	if entries, err := st.SSMLeaderboard(ctx, 50); err != nil || entries == nil || len(entries) != 0 {
 		t.Fatalf("games=0 row on the board: %#v %v", entries, err)
 	}
 	// Deleting an account cascades its rating row.
@@ -232,16 +234,71 @@ func TestSSF3SchemaConstraintsAndCascade(t *testing.T) {
 		t.Fatal(err)
 	}
 	var count int
-	if err := st.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM ssf3_ratings WHERE account_id = ?`, alice.ID).Scan(&count); err != nil || count != 0 {
+	if err := st.DB().QueryRowContext(ctx, `SELECT COUNT(*) FROM ssm_ratings WHERE account_id = ?`, alice.ID).Scan(&count); err != nil || count != 0 {
 		t.Fatalf("rating after account delete: %d %v", count, err)
 	}
 	// Once Bob has played, he appears with the deathmatch-style counters.
-	if _, err := st.DB().ExecContext(ctx, `INSERT INTO ssf3_ratings (account_id, mmr, games, wins, kills, deaths, updated_at) VALUES (?, 1016, 1, 1, 5, 1, ?)`, bob.ID, now); err != nil {
+	if _, err := st.DB().ExecContext(ctx, `INSERT INTO ssm_ratings (account_id, mmr, games, wins, kills, deaths, updated_at) VALUES (?, 1016, 1, 1, 5, 1, ?)`, bob.ID, now); err != nil {
 		t.Fatal(err)
 	}
-	entries, err := st.SSF3Leaderboard(ctx, 50)
+	entries, err := st.SSMLeaderboard(ctx, 50)
 	if err != nil || len(entries) != 1 || entries[0].Account.ID != bob.ID || entries[0].MMR != 1016 ||
 		entries[0].WinRate != 1 || entries[0].Kills != 5 || entries[0].Deaths != 1 {
 		t.Fatalf("board with one rated player: %+v %v", entries, err)
+	}
+}
+
+func TestSSMLegacyTablesMigrated(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "gather.db")
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	alice, err := st.CreateAccount(ctx, "Alice", "hash", 1_800_000_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB().ExecContext(ctx, `INSERT INTO ssm_ratings (account_id, mmr, games, wins, kills, deaths) VALUES (?, 1234, 3, 2, 9, 4)`, alice.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{
+		`ALTER TABLE ssm_ratings RENAME TO ssf3_ratings`,
+		`ALTER TABLE ssm_matches RENAME TO ssf3_matches`,
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	st, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	got, err := st.SSMFor(ctx, alice.ID)
+	if err != nil || got.MMR != 1234 || got.Rounds != 3 || got.Wins != 2 || got.Kills != 9 || got.Deaths != 4 {
+		t.Fatalf("migrated SSM rating: %+v %v", got, err)
+	}
+	for _, table := range []string{"ssm_ratings", "ssm_matches"} {
+		if ok, err := tableExists(st.DB(), table); err != nil || !ok {
+			t.Fatalf("migrated table %s missing: %v", table, err)
+		}
+	}
+	for _, table := range []string{"ssf3_ratings", "ssf3_matches"} {
+		if ok, err := tableExists(st.DB(), table); err != nil || ok {
+			t.Fatalf("legacy table %s still present: %v", table, err)
+		}
 	}
 }

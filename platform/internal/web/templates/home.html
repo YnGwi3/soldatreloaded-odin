@@ -67,7 +67,7 @@
       <li>
         <span class="step-num">03</span>
         <h3>Pick the maps</h3>
-        <p>Teams are balanced by MMR. Alpha votes on map one, Bravo on map two. Each team gets a one-minute window and the highest vote wins; the team captain breaks a tie.</p>
+        <p>Teams are balanced by MMR. Every gather's fifteen-map pool is the ten classic maps plus five drawn at random. Alpha votes on map one, Bravo on map two; each team gets a one-minute window and the highest vote wins, with the captain breaking a tie.</p>
       </li>
       <li>
         <span class="step-num">04</span>
@@ -83,19 +83,21 @@
     <div class="section-head section-head-split">
       <div>
         <p class="eyebrow">The map pool</p>
-        <h2>Fifteen maps per gather. Every one can decide a series.</h2>
+        <h2>Ten classic maps, plus five random picks. Fifteen to vote on.</h2>
       </div>
-      <a class="text-link" href="/tutorial#maps">Read the map notes</a>
+      <a class="text-link" href="/tutorial#maps">All {{.PoolSize}} map descriptions</a>
     </div>
+    <p class="section-lede">The ten classic maps below are in every gather. Then {{.Random}} more are drawn at random from the rest of the competitive pool, making fifteen maps to vote on: Alpha picks map one, Bravo picks map two, and if the series reaches a third map all six players vote on it. Maps already played are removed from the next vote.</p>
     <div class="map-grid">
-      {{range .Pool}}
+      {{range .Classic}}
       <article class="map-card">
-        <span class="map-tag">CTF</span>
+        <span class="map-tag">Classic CTF</span>
         <h3>{{.Name}}</h3>
         <p>{{.Blurb}}</p>
       </article>
       {{end}}
     </div>
+    <p class="after-table"><a class="text-link" href="/tutorial#maps">See how the {{.Random}} random picks work and read every map's description on How to play</a></p>
   </div>
 </section>
 

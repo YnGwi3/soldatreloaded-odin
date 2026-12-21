@@ -27,12 +27,12 @@ Menu :: enum {
 }
 
 // What the escape menu's extra "leave the mini-game" row would leave, if anything: the
-// waiting-room deathmatch, or SSF3 (a forfeit while a round is on).
+// waiting-room deathmatch, or SSM (a forfeit while a round is on).
 Minigame_Leave :: enum {
 	None,
 	Deathmatch,
-	SSF3,
-	SSF3_Forfeit,
+	SSM,
+	SSM_Forfeit,
 }
 
 Menus :: struct {
@@ -84,7 +84,7 @@ Pick_Secondary :: struct {
 // The boots: the match toggles the gear, jets to a rope and back.
 Pick_Gear :: struct {}
 
-// Leave the mini-game the player is in: the waiting-room deathmatch, or SSF3 (a forfeit
+// Leave the mini-game the player is in: the waiting-room deathmatch, or SSM (a forfeit
 // while a round is being fought).
 Leave_Minigame :: struct {
 	kind: Minigame_Leave,
@@ -117,7 +117,7 @@ Escape_Choice :: enum {
 	Kick,       // online: the kick window
 	Change_Team,
 	Settings,   // the settings, over the game
-	Leave_Minigame, // the waiting-room deathmatch or SSF3, when in one
+	Leave_Minigame, // the waiting-room deathmatch or SSM, when in one
 }
 
 // The windows' buttons, by their order.
@@ -376,8 +376,8 @@ escape_caption :: proc(menus: ^Menus, choice: Escape_Choice) -> string {
 	case .Leave_Minigame:
 		switch menus.minigame_leave {
 		case .Deathmatch:   return "6 Leave deathmatch"
-		case .SSF3:         return "6 Leave Super Soldat Mates"
-		case .SSF3_Forfeit: return "6 Leave Super Soldat Mates (forfeit)"
+		case .SSM:         return "6 Leave Super Soldat Mates"
+		case .SSM_Forfeit: return "6 Leave Super Soldat Mates (forfeit)"
 		case .None:
 		}
 	}

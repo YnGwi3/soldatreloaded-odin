@@ -135,7 +135,7 @@ Server :: struct {
 	pause_used:  [MAX_PLAYERS]bool,        // this round's !p already spent, per slot
 	pause_deadline: u32,                   // sv.ticks when a player's !p auto-unpauses; 0 for none
 	gather:      Gather,                   // the gather, when started with -gather (gather.odin)
-	ssf3_arena:  SSF3_Arena,               // the core Soldat arena SSF3's fighters move in
+	ssm_arena:  SSM_Arena,               // the core Soldat arena SSM's fighters move in
 }
 
 // Whom the last ban named: an address, a machine, or both.
@@ -238,7 +238,7 @@ server_init :: proc(sv: ^Server, options: Options) -> bool {
 server_destroy :: proc(sv: ^Server) {
 	if sv.gather.enabled || sv.gather.stats_enabled do gather_destroy(sv)
 	if sv.link.host != nil do net.net_close(&sv.link)
-	ssf3_arena_destroy(sv)
+	ssm_arena_destroy(sv)
 	if sv.game != nil {
 		game.game_destroy(sv.game)
 		free(sv.game)

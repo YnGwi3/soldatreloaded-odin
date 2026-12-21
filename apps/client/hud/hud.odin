@@ -224,7 +224,7 @@ hud_draw :: proc(u: ^ui.Ui, hud: ^Hud, data: ^Hud_Data, minimap: ^draw.Minimap) 
 }
 
 // Just the in-game menus and the pointer over them, for an overlay that replaces the
-// HUD while it is up (the SSF3 fighting screen): the escape menu keeps working over it.
+// HUD while it is up (the SSM fighting screen): the escape menu keeps working over it.
 // Nothing is drawn when no menu is open.
 hud_draw_overlay_menus :: proc(u: ^ui.Ui, hud: ^Hud, data: ^Hud_Data) {
 	menus := &hud.menus

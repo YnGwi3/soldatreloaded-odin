@@ -8,12 +8,12 @@ import net "../../core/network"
 import res "../../core/resources"
 import "../../core/utils"
 
-// The Super Soldat Mates arena (SSF3 in the code and wire) is a real Soldat map, picked
+// The Super Soldat Mates arena (SSM) is a real Soldat map, picked
 // at random from game.FIGHT_MAPS for each match, stepped by the core world: up to six
 // soldiers on the map's own polygons with stock gravity, a 0.75% jet tank, weapon drops and
 // the three Super Soldat Mates kits. No flags, map kits or other things are placed.
 
-SSF3_Arena :: struct {
+SSM_Arena :: struct {
 	polymap:   res.Poly_Map,
 	world:     game.World,
 	ready:     bool,
@@ -26,7 +26,7 @@ SSF3_Arena :: struct {
 }
 
 @(private = "file")
-ssf3_arena_rules :: proc() -> game.Rules {
+ssm_arena_rules :: proc() -> game.Rules {
 	return {
 		max_grenades = 0,
 		rope         = false,
@@ -41,8 +41,8 @@ ssf3_arena_rules :: proc() -> game.Rules {
 
 // Load the chosen fight map (another map replaces the old one). False if it can't be
 // loaded. An unknown name falls back to the first fight map.
-ssf3_arena_load :: proc(sv: ^Server, map_name: string) -> bool {
-	arena := &sv.ssf3_arena
+ssm_arena_load :: proc(sv: ^Server, map_name: string) -> bool {
+	arena := &sv.ssm_arena
 	if sv.game == nil || sv.game.resources.animations == nil do return false
 	name := map_name
 	if name == "" do name = game.FIGHT_MAPS[0].name
@@ -65,13 +65,13 @@ ssf3_arena_load :: proc(sv: ^Server, map_name: string) -> bool {
 	arena.polymap = polymap
 	gravity := sv.settings.gravity if sv.settings.gravity > 0.05 else game.DEFAULT_GAME_SETTINGS.gravity
 	game.world_init(&arena.world, &arena.polymap, gravity, seed = 0x53534633)
-	arena.world.rules = ssf3_arena_rules()
+	arena.world.rules = ssm_arena_rules()
 	arena.authority = {}
 	arena.output = {}
 	if info, known := game.fight_map_by_name(name); known {
 		for i in 0 ..< game.FIGHT_MAX_FIGHTERS do arena.spawns[i] = info.starts[i] * game.FIGHT_MAP_SCALE
 	} else {
-		ssf3_arena_pick_spawns(&arena.polymap, &arena.spawns)
+		ssm_arena_pick_spawns(&arena.polymap, &arena.spawns)
 	}
 	utils.short_string_set(&arena.map_name, name)
 	arena.resources = &sv.game.resources
@@ -80,15 +80,15 @@ ssf3_arena_load :: proc(sv: ^Server, map_name: string) -> bool {
 }
 
 // Make sure the arena holds the server's currently chosen fight map.
-ssf3_arena_ensure :: proc(sv: ^Server) -> bool {
-	return ssf3_arena_load(sv, utils.short_string_text(&sv.gather.ssf3.map_name))
+ssm_arena_ensure :: proc(sv: ^Server) -> bool {
+	return ssm_arena_load(sv, utils.short_string_text(&sv.gather.ssm.map_name))
 }
 
 // First active Alpha and Bravo spawns of a map outside game.FIGHT_MAPS, with any other
 // active player spawns as the fallback for a map that lacks one of the teams; the extra
 // Super Soldat Mates spots repeat the first two with small offsets.
 @(private = "file")
-ssf3_arena_pick_spawns :: proc(polymap: ^res.Poly_Map, spawns: ^[game.FIGHT_MAX_FIGHTERS]utils.Vec2) {
+ssm_arena_pick_spawns :: proc(polymap: ^res.Poly_Map, spawns: ^[game.FIGHT_MAX_FIGHTERS]utils.Vec2) {
 	found: [2]bool
 	for sp in polymap.spawnpoints {
 		if !sp.active do continue
@@ -114,8 +114,8 @@ ssf3_arena_pick_spawns :: proc(polymap: ^res.Poly_Map, spawns: ^[game.FIGHT_MAX_
 	}
 }
 
-ssf3_arena_destroy :: proc(sv: ^Server) {
-	arena := &sv.ssf3_arena
+ssm_arena_destroy :: proc(sv: ^Server) {
+	arena := &sv.ssm_arena
 	if arena.ready {
 		res.map_destroy(&arena.polymap)
 	}
@@ -126,9 +126,9 @@ ssf3_arena_destroy :: proc(sv: ^Server) {
 // Super Soldat Mates jet tank. It is not remote, so the core weapons work. Its start hovers a
 // little above the platform; settle it onto the map's own polygons so waiting and
 // countdown screens show it standing.
-ssf3_arena_reset_fighter :: proc(sv: ^Server, i: int) {
-	if !ssf3_arena_ensure(sv) do return
-	arena := &sv.ssf3_arena
+ssm_arena_reset_fighter :: proc(sv: ^Server, i: int) {
+	if !ssm_arena_ensure(sv) do return
+	arena := &sv.ssm_arena
 	if i < 0 || i >= game.FIGHT_MAX_FIGHTERS do return
 	id := game.Soldier_Id(i)
 	pos := arena.spawns[i]
@@ -165,9 +165,9 @@ ssf3_arena_reset_fighter :: proc(sv: ^Server, i: int) {
 // A stock loss: respawn high over the middle of the stage at a random x, under a
 // core parachute. The caller gives the 5s spawn shield; the fighter floats down until
 // landing or freeing the canopy with the jet.
-ssf3_arena_respawn_fighter :: proc(sv: ^Server, i: int) {
-	if !ssf3_arena_ensure(sv) do return
-	arena := &sv.ssf3_arena
+ssm_arena_respawn_fighter :: proc(sv: ^Server, i: int) {
+	if !ssm_arena_ensure(sv) do return
+	arena := &sv.ssm_arena
 	if i < 0 || i >= game.FIGHT_MAX_FIGHTERS do return
 	id := game.Soldier_Id(i)
 	min_x, max_x := arena.spawns[0].x, arena.spawns[0].x
@@ -179,7 +179,7 @@ ssf3_arena_respawn_fighter :: proc(sv: ^Server, i: int) {
 	}
 	// Respawn near the living fighters (their average place), a short fall above them,
 	// so the camera and zoom do not jump across the map when a stock comes back.
-	s := &sv.gather.ssf3
+	s := &sv.gather.ssm
 	live_x, live_y, live_count := f32(0), f32(0), 0
 	for j in 0 ..< game.FIGHT_MAX_FIGHTERS {
 		if j == i do continue
@@ -229,9 +229,9 @@ ssf3_arena_respawn_fighter :: proc(sv: ^Server, i: int) {
 // The start of a fight: every active fighter comes down under a parachute a little above
 // its own stage start, instead of standing there. Used by the Countdown, so the first
 // fall starts when the bell rings.
-ssf3_arena_initial_fighter :: proc(sv: ^Server, i: int) {
-	if !ssf3_arena_ensure(sv) do return
-	arena := &sv.ssf3_arena
+ssm_arena_initial_fighter :: proc(sv: ^Server, i: int) {
+	if !ssm_arena_ensure(sv) do return
+	arena := &sv.ssm_arena
 	if i < 0 || i >= game.FIGHT_MAX_FIGHTERS do return
 	min_x, max_x := arena.spawns[0].x, arena.spawns[0].x
 	for pos in arena.spawns {
@@ -270,19 +270,19 @@ ssf3_arena_initial_fighter :: proc(sv: ^Server, i: int) {
 }
 
 // Clear the arena world and spawn every active Super Soldat Mates fighter.
-ssf3_arena_reset :: proc(sv: ^Server) {
-	if !ssf3_arena_ensure(sv) do return
-	arena := &sv.ssf3_arena
-	s := &sv.gather.ssf3
+ssm_arena_reset :: proc(sv: ^Server) {
+	if !ssm_arena_ensure(sv) do return
+	arena := &sv.ssm_arena
+	s := &sv.gather.ssm
 	gravity := sv.settings.gravity if sv.settings.gravity > 0.05 else game.DEFAULT_GAME_SETTINGS.gravity
 	game.world_init(&arena.world, &arena.polymap, gravity, seed = 0x53534633)
-	arena.world.rules = ssf3_arena_rules()
+	arena.world.rules = ssm_arena_rules()
 	arena.authority = {}
 	arena.output = {}
 	arena.ground_y = 0
 	for i in 0 ..< game.FIGHT_MAX_FIGHTERS {
 		if s.fighters[i].active {
-			ssf3_arena_reset_fighter(sv, i)
+			ssm_arena_reset_fighter(sv, i)
 			if arena.ground_y == 0 do arena.ground_y = arena.world.soldiers[game.Soldier_Id(i)].body.pos.y
 		} else {
 			arena.world.soldiers[game.Soldier_Id(i)].active = false
@@ -294,8 +294,8 @@ ssf3_arena_reset :: proc(sv: ^Server) {
 // above the stage, tumbling under the same physics as the timed drops, and settled before
 // the Countdown frame goes out.
 @(private = "file")
-ssf3_arena_initial_weapons :: proc(sv: ^Server) {
-	arena := &sv.ssf3_arena
+ssm_arena_initial_weapons :: proc(sv: ^Server) {
+	arena := &sv.ssm_arena
 	if !arena.ready do return
 	min_x, max_x, top_y := f32(1e9), f32(-1e9), f32(1e9)
 	for pos in arena.spawns {
@@ -334,22 +334,22 @@ ssf3_arena_initial_weapons :: proc(sv: ^Server) {
 
 // The start of a match: guns on the floor and the fighters under parachutes. The
 // Countdown holds them in the air for a moment; the bell starts the fall.
-ssf3_arena_open_drop :: proc(sv: ^Server) {
-	arena := &sv.ssf3_arena
-	s := &sv.gather.ssf3
+ssm_arena_open_drop :: proc(sv: ^Server) {
+	arena := &sv.ssm_arena
+	s := &sv.gather.ssm
 	if !arena.ready do return
-	ssf3_arena_initial_weapons(sv)
+	ssm_arena_initial_weapons(sv)
 	for i in 0 ..< game.FIGHT_MAX_FIGHTERS {
 		if !s.fighters[i].active do continue
-		ssf3_arena_initial_fighter(sv, i)
-		ssf3_arena_mirror(sv, i)
+		ssm_arena_initial_fighter(sv, i)
+		ssm_arena_mirror(sv, i)
 	}
 }
 
-// Spawn a weapon high over the stage, every 343 ticks (about 5.7 seconds). It falls under the
+// Spawn a weapon high over the stage, every 171 ticks (about 2.9 seconds). It falls under the
 // core thing physics and is picked up by the manual Super Soldat Mates pickup below.
-ssf3_arena_spawn_weapon_drop :: proc(sv: ^Server) -> (weapon: res.Weapon, ok: bool) {
-	arena := &sv.ssf3_arena
+ssm_arena_spawn_weapon_drop :: proc(sv: ^Server) -> (weapon: res.Weapon, ok: bool) {
+	arena := &sv.ssm_arena
 	if !arena.ready do return
 	min_x, max_x, top_y := f32(1e9), f32(-1e9), f32(1e9)
 	for pos in arena.spawns {
@@ -374,15 +374,15 @@ ssf3_arena_spawn_weapon_drop :: proc(sv: ^Server) -> (weapon: res.Weapon, ok: bo
 
 // Giving a weapon replaces whatever is in hand; the core's own pickup only takes guns
 // when empty-handed, which would keep a fighter from ever swapping to the next drop.
-ssf3_arena_pickup_weapons :: proc(sv: ^Server) {
-	arena := &sv.ssf3_arena
-	s := &sv.gather.ssf3
+ssm_arena_pickup_weapons :: proc(sv: ^Server) {
+	arena := &sv.ssm_arena
+	s := &sv.gather.ssm
 	for &thing in arena.world.things {
 		if thing.kind != .Weapon do continue
 		pos := (thing.points[0] + thing.points[1]) * 0.5
 		for i in 0 ..< game.FIGHT_MAX_FIGHTERS {
 			if !s.fighters[i].active do continue
-			if s.practice && s.fighters[i].slot == SSF3_NO_SLOT do continue // Training Dummy
+			if s.practice && s.fighters[i].slot == SSM_NO_SLOT do continue // Training Dummy
 			sol := &arena.world.soldiers[game.Soldier_Id(i)]
 			if !sol.active || sol.vitals.dead do continue
 			if thing.interest < game.FIGHT_WEAPON_PICKUP_RESIST_TICKS do continue // dropped guns resist a moment
@@ -396,7 +396,7 @@ ssf3_arena_pickup_weapons :: proc(sv: ^Server) {
 			} else {
 				sol.arsenal.secondary = fresh
 			}
-			ssf3_sfx_add(s, .Pickup, fresh.weapon, pos, u8(i))
+			ssm_sfx_add(s, .Pickup, fresh.weapon, pos, u8(i))
 			game.thing_kill(&thing)
 			break
 		}
@@ -405,8 +405,8 @@ ssf3_arena_pickup_weapons :: proc(sv: ^Server) {
 
 // Age Super Soldat Mates weapon things: half a second of pickup resistance, a 10-second lying
 // lifetime for used/dropped guns, and knives (melee) left around indefinitely.
-ssf3_arena_age_weapons :: proc(sv: ^Server) {
-	arena := &sv.ssf3_arena
+ssm_arena_age_weapons :: proc(sv: ^Server) {
+	arena := &sv.ssm_arena
 	for &thing in arena.world.things {
 		if thing.kind != .Weapon do continue
 		if thing.interest < 1_000_000 do thing.interest += 1
@@ -421,9 +421,9 @@ ssf3_arena_age_weapons :: proc(sv: ^Server) {
 // One full core world step with authority: movement, weapons and their bullets, weapon
 // pickups, deadly polygons and damage are all judged by the core. The two (or up to six)
 // commands were prepared by the lobby from the wire inputs.
-ssf3_arena_world_step :: proc(sv: ^Server, commands: ^[game.MAX_PLAYERS]game.Command) {
-	arena := &sv.ssf3_arena
-	s := &sv.gather.ssf3
+ssm_arena_world_step :: proc(sv: ^Server, commands: ^[game.MAX_PLAYERS]game.Command) {
+	arena := &sv.ssm_arena
+	s := &sv.gather.ssm
 	if !arena.ready do return
 	for i in 0 ..< game.FIGHT_MAX_FIGHTERS {
 		f := &s.fighters[i]
@@ -431,16 +431,16 @@ ssf3_arena_world_step :: proc(sv: ^Server, commands: ^[game.MAX_PLAYERS]game.Com
 		arena.world.rules.damage_taken[i] = 1.0
 		arena.world.rules.shield[i] = f.shield_ticks > 0
 	}
-	ssf3_arena_pickup_weapons(sv)
+	ssm_arena_pickup_weapons(sv)
 	game.world_step(&arena.world, arena.resources, commands, &arena.output, &arena.authority)
-	ssf3_arena_age_weapons(sv)
+	ssm_arena_age_weapons(sv)
 }
 
 // Copy the core soldier's map position, weapon, health and animation state into the
 // wire-facing fighter.
-ssf3_arena_mirror :: proc(sv: ^Server, i: int) {
-	arena := &sv.ssf3_arena
-	s := &sv.gather.ssf3
+ssm_arena_mirror :: proc(sv: ^Server, i: int) {
+	arena := &sv.ssm_arena
+	s := &sv.gather.ssm
 	if !arena.ready do return
 	f := &s.fighters[i]
 	sol := &arena.world.soldiers[game.Soldier_Id(i)]
@@ -467,12 +467,12 @@ ssf3_arena_mirror :: proc(sv: ^Server, i: int) {
 	f.legs_frame = u8(clamp(sol.pose.legs.frame, 1, 255))
 	f.body_anim = u8(sol.pose.body.id)
 	f.body_frame = u8(clamp(sol.pose.body.frame, 1, 255))
-	f.state = ssf3_arena_state(sol, sol.body.on_ground)
+	f.state = ssm_arena_state(sol, sol.body.on_ground)
 	f.parachute = sol.carrying.held != nil
 }
 
 // Movement state from the core legs animation.
-ssf3_arena_state :: proc(sol: ^game.Soldier, grounded: bool) -> net.SSF3_Fighter_State {
+ssm_arena_state :: proc(sol: ^game.Soldier, grounded: bool) -> net.SSM_Fighter_State {
 	legs := sol.pose.legs.id
 	#partial switch legs {
 	case .Roll, .Roll_Back:

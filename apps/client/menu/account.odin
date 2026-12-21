@@ -786,9 +786,9 @@ account_invite_subview :: proc(menu: ^Menu, in_game: bool) {
 	}
 }
 
-// The in-game Gather tab's mini-game controls: JOIN/LEAVE DEATHMATCH, JOIN/LEAVE SSF3
-// and the custom SSF3 power loadout, always available while connected and the gather is
-// idle. The same two power rows live in the SSF3 overlay during a match/waiting room.
+// The in-game Gather tab's mini-game controls: JOIN/LEAVE DEATHMATCH, JOIN/LEAVE SSM
+// and the custom SSM power loadout, always available while connected and the gather is
+// idle. The same two power rows live in the SSM overlay during a match/waiting room.
 @(private = "file")
 account_minigame_block :: proc(menu: ^Menu) {
 	k := &menu.kit
@@ -808,13 +808,13 @@ account_minigame_block :: proc(menu: ^Menu) {
 		return
 	}
 	state := &menu.line.gather
-	ssf3 := &menu.line.ssf3
-	ssf3_known := menu.line.ssf3_known
+	ssm := &menu.line.ssm
+	ssm_known := menu.line.ssm_known
 	my_slot := u8(menu.line.slot)
-	role: online.SSF3_Role = .None
-	if ssf3_known do role, _ = online.ssf3_role_of(ssf3, my_slot)
-	can_join, join_note := online.ssf3_can_join(ssf3, ssf3_known, my_slot, signed_in)
-	ssf3_on := ssf3_known && ssf3.active
+	role: online.SSM_Role = .None
+	if ssm_known do role, _ = online.ssm_role_of(ssm, my_slot)
+	can_join, join_note := online.ssm_can_join(ssm, ssm_known, my_slot, signed_in)
+	ssm_on := ssm_known && ssm.active
 	gather_idle := state.phase == .Idle
 	dm_open := gather_idle && role == .None
 	dm_joined := state.dm_joined
@@ -828,12 +828,12 @@ account_minigame_block :: proc(menu: ^Menu) {
 		}
 		if role != .None {
 			if ui.button_at(k, row.x + 10 + bw + 8, row.y + 4, bw, ui.CTRL_H, "LEAVE SUPER SOLDAT MATES", false, false) {
-				online.line_ssf3_action(menu.line, .Leave)
+				online.line_ssm_action(menu.line, .Leave)
 			}
 		} else {
-			ssf3_enabled := gather_idle && can_join
-			if ui.button_at(k, row.x + 10 + bw + 8, row.y + 4, bw, ui.CTRL_H, "JOIN SUPER SOLDAT MATES", ssf3_enabled, !ssf3_enabled) && ssf3_enabled {
-				online.line_ssf3_action(menu.line, .Join)
+			ssm_enabled := gather_idle && can_join
+			if ui.button_at(k, row.x + 10 + bw + 8, row.y + 4, bw, ui.CTRL_H, "JOIN SUPER SOLDAT MATES", ssm_enabled, !ssm_enabled) && ssm_enabled {
+				online.line_ssm_action(menu.line, .Join)
 			}
 		}
 	}
@@ -841,17 +841,17 @@ account_minigame_block :: proc(menu: ^Menu) {
 	case !gather_idle:
 		account_small_note(menu, "A gather is under way; the mini-games open when it ends.", ui.MUTED)
 	case dm_joined:
-		if ssf3_on {
+		if ssm_on {
 			account_small_note(menu, "You are in the deathmatch; Super Soldat Mates is running too. Leave either mini-game independently.", ui.ACCENT)
 		} else {
 			account_small_note(menu, "You are in the deathmatch; leave it here or with Esc > Leave deathmatch.", ui.ACCENT)
 		}
-	case ssf3_on && role == .None:
+	case ssm_on && role == .None:
 		account_small_note(menu, "Super Soldat Mates is running; the deathmatch opens independently while the gather is idle.", ui.MUTED)
 	}
 	if role != .None {
 		account_small_note(menu, "You are in Super Soldat Mates; leave it here or with Esc > Leave Super Soldat Mates.", ui.ACCENT)
-	} else if !ssf3_known {
+	} else if !ssm_known {
 		account_small_note(menu, "Waiting for the Super Soldat Mates state...", ui.MUTED)
 	} else if !can_join && join_note != "" && gather_idle {
 		account_small_note(menu, join_note, ui.WARN)

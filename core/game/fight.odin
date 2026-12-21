@@ -4,7 +4,7 @@ import "../resources"
 
 import "../utils"
 
-// Super Soldat Mates (SSF3 in the wire and code): the real Soldat maps it
+// Super Soldat Mates (SSM): the real Soldat maps it
 // picks from at random, one per match, with the two starting spots for each. The maps
 // ship no Soldat spawn points, so the stage starts are given here on their main
 // platforms, slightly above the surface; the arena settles the fighters onto the map's
@@ -17,7 +17,7 @@ FIGHT_SIM_SPEED_DEN :: 1
 FIGHT_MAP_SCALE :: f32(2.0 / 3.0) // the fight maps are 1.5x smaller than original; gosteks and movement stay 1:1
 FIGHT_JET_SCALE :: f32(0.0075) // Super Soldat Mates jets carry 0.75% of the map's real fuel (effectively none)
 FIGHT_SOLDIER_GRAVITY_SCALE :: f32(1.0) // stock Soldat soldier gravity (no map-scale compensation)
-FIGHT_WEAPON_DROP_TICKS :: 343 // 10 seconds / 1.75, rounded to whole ticks
+FIGHT_WEAPON_DROP_TICKS :: 171 // twice the previous 343-tick rate, rounded to whole ticks (about 2.9s)
 FIGHT_KIT_DROP_TICKS :: 30 * TICK_RATE
 FIGHT_INITIAL_WEAPONS :: 4 // guns already lying on the floor when a fight starts
 FIGHT_LIVES :: 3
@@ -30,7 +30,7 @@ FIGHT_RESPAWN_ABOVE :: f32(300) // respawn this far above the living fighters
 FIGHT_GOSTEK_SCALE :: f32(1) // native Soldat gostek, hitbox, bullet and drop scale
 FIGHT_DAMAGE_SCALE :: f32(0.2) // all Super Soldat Mates damage is one fifth of its weapon/base value
 FIGHT_USSOCOM_DAMAGE_SCALE :: f32(0.2) // USSOCOM is one fifth of normal, before FIGHT_DAMAGE_SCALE
-FIGHT_AK_DAMAGE_SCALE :: f32(0.4) // AK-74 does twice USSOCOM's bullet damage
+FIGHT_AK_DAMAGE_SCALE :: f32(0.6) // AK-74 does three times USSOCOM's bullet damage (1.5x the old value)
 FIGHT_CHAINSAW_DAMAGE :: f32(13.5) // chainsaw stock 9, +50%
 FIGHT_KNIFE_HEAD_MULTIPLIER :: f32(3.0) // knife headshots are twice the old 1.5x head damage
 FIGHT_RUGER_DAMAGE :: f32(25.0) // Ruger torso hit: 25% of a full life, before the 1.5/0.5 part modifiers

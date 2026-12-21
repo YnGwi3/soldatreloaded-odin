@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""Prepare the SSF3 special/power VFX sheets from the Brackeys VFX bundle.
+"""Prepare the SSM special/power VFX sheets from the Brackeys VFX bundle.
 
 Source: the CC0 Brackeys VFX bundle the user placed in ../sparks/brackeys_vfx_bundle.zip
-(unzipped in ../sparks/extracted). Only the pre-drawn sprites used by SSF3 are converted:
+(unzipped in ../sparks/extracted). Only the pre-drawn sprites used by SSM are converted:
 each source sheet is cut into its grid cells, downscaled to a small game-sized cell and
-saved as a transparent PNG sheet under assets/data/ssf3/sparks. Two palette variants are
+saved as a transparent PNG sheet under assets/data/ssm/sparks. Two palette variants are
 made for the blue fireball and the green electric ring.
 
-Run from the repository root:  python3 scripts/ssf3_sparks.py
+Run from the repository root:  python3 scripts/ssm_sparks.py
 """
 from pathlib import Path
 
 from PIL import Image
 
 SRC = Path("../sparks/extracted")
-OUT = Path("assets/data/ssf3/sparks")
+OUT = Path("assets/data/ssm/sparks")
 
 # name: (source file, columns, rows, frames to keep, output cell px)
 SHEETS = {
@@ -73,7 +73,7 @@ def main():
             recolor(im.copy(), green_ring).save(OUT / "electric_green.png", optimize=True)
             print("electric_green.png: green palette variant")
     (OUT / "LICENSE.txt").write_text(
-        "SSF3 special/power VFX sheets derived from the Brackeys VFX Bundle (CC0).\n"
+        "SSM special/power VFX sheets derived from the Brackeys VFX Bundle (CC0).\n"
         "Source: brackeys_vfx_bundle/predrawn: fire_point, wavy_blue, electric_ring,\n"
         "big_hit and blood_impact; cells downscaled for the game.\n"
         "CREDIT: pre-drawn spritesheets by CodeManu (https://codemanu.itch.io/vfx-free-pack),\n"

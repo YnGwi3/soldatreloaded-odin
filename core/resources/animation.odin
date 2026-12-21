@@ -62,8 +62,8 @@ Animation_Id :: enum {
 	Breakdown,
 	Dab,
 	Yeah,
-	// the SSF3 minigame's low leg kick (scripts/ssf3_poa.py)
-	SSF3_Kick,
+	// the SSM minigame's low leg kick (scripts/ssm_poa.py)
+	SSM_Kick,
 }
 
 // Where an animation's keyframes are, and how it plays: the ticks each frame is held
@@ -123,7 +123,7 @@ ANIMATION_INFO := [Animation_Id]Animation_Info {
 	.Breakdown       = {"cieszy_breakdown.poa", 3, false},
 	.Dab             = {"cieszy_dab.poa", 3, false},
 	.Yeah            = {"cieszy_yeah.poa", 3, false},
-	.SSF3_Kick       = {"ssf3_kick.poa", 1, false},
+	.SSM_Kick       = {"ssm_kick.poa", 1, false},
 }
 
 // Where each of the skeleton's points is in one frame. Point n of the file is index n-1.

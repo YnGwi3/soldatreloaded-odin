@@ -37,7 +37,7 @@ Client_Config :: struct {
 	mutes:     Mute_Settings `jsoncomment:"the chat kept off your screen: kinds of it, and players by name"`,
 	account:   Account_Settings `jsoncomment:"your optional Soldat Reloaded account: the session token the Gather and Account page keeps"`,
 	binds:     map[string]string `jsoncomment:"your keys: a key to a command; an empty command lets one of the game's own go (client_config_bind)"`,
-	ssf3_binds: map[string]string `jsoncomment:"the SSF3 mini-game's own keys: a key to an SSF3 command (+ssf3_left, +ssf3_light, ...)"`,
+	ssm_binds: map[string]string `jsoncomment:"the SSM mini-game's own keys: a key to an SSM command (+ssm_left, +ssm_light, ...)"`,
 
 	arena:     virtual.Arena `json:"-"`, // everything the config's strings and binds are allocated in
 	broken:    bool `json:"-"`,          // its file couldn't be read, so it is never written over
@@ -562,33 +562,33 @@ DEFAULT_BINDS := [?][2]string {
 	{"alt+h", "say Bye!"},
 }
 
-// The SSF3 mini-game's alternates: its own section on the Keybinds page. Fight Game
+// The SSM mini-game's alternates: its own section on the Keybinds page. Fight Game
 // weapons use the normal Soldat bindings above (LMB fire, RMB jet, Q change weapon, R
 // reload, F drop/throw); these extra keys also fire (LMB/J/U), jet (RMB/Shift), drop/throw
 // (M4/K), block (M5/L) and prone (X). Everything is rebindable like the game's own keys.
 @(rodata)
-SSF3_DEFAULT_BINDS := [?][2]string {
-	{"a", "+ssf3_left"},
-	{"leftarrow", "+ssf3_left"},
-	{"d", "+ssf3_right"},
-	{"rightarrow", "+ssf3_right"},
-	{"w", "+ssf3_jump"},
-	{"uparrow", "+ssf3_jump"},
-	{"s", "+ssf3_crouch"},
-	{"downarrow", "+ssf3_crouch"},
-	{"mouse1", "+ssf3_light"},
-	{"j", "+ssf3_light"},
-	{"mouse2", "+ssf3_jet"},
-	{"shift", "+ssf3_jet"},
-	{"mouse3", "+ssf3_secondary"},
-	{"u", "+ssf3_secondary"},
-	{"mouse4", "+ssf3_heavy"},
-	{"k", "+ssf3_heavy"},
-	{"f", "+ssf3_kick"},
-	{"c", "+ssf3_kick"},
-	{"mouse5", "+ssf3_block"},
-	{"l", "+ssf3_block"},
-	{"x", "+ssf3_prone"},
+SSM_DEFAULT_BINDS := [?][2]string {
+	{"a", "+ssm_left"},
+	{"leftarrow", "+ssm_left"},
+	{"d", "+ssm_right"},
+	{"rightarrow", "+ssm_right"},
+	{"w", "+ssm_jump"},
+	{"uparrow", "+ssm_jump"},
+	{"s", "+ssm_crouch"},
+	{"downarrow", "+ssm_crouch"},
+	{"mouse1", "+ssm_light"},
+	{"j", "+ssm_light"},
+	{"mouse2", "+ssm_jet"},
+	{"shift", "+ssm_jet"},
+	{"mouse3", "+ssm_secondary"},
+	{"u", "+ssm_secondary"},
+	{"mouse4", "+ssm_heavy"},
+	{"k", "+ssm_heavy"},
+	{"f", "+ssm_kick"},
+	{"c", "+ssm_kick"},
+	{"mouse5", "+ssm_block"},
+	{"l", "+ssm_block"},
+	{"x", "+ssm_prone"},
 }
 
 
@@ -613,14 +613,10 @@ client_config_load :: proc(path: string, old_path := "") -> ^Client_Config {
 		if unbound do log.infof("%s: vsync is the graphics menu's alone now, its key let go (F4 takes the screenshot)", path)
 		dropped_keys := settings_unbound(config)
 		if dropped_keys do log.infof("%s: the keys that toggled the frame rate or the player names let go: they are the Settings page's", path)
-		ssf3_carried := ssf3_binds_carried(from, config)
-		if ssf3_carried do log.infof("%s: the SSF3 keys moved to the jet layout (LMB light, RMB jet, MMB secondary, M4 heavy, M5 block, X prone)", path)
-		kick_added := ssf3_kick_binds_added(from, config)
-		if kick_added do log.infof("%s: the SSF3 kick is F/C by default", path)
 		backup_carried := gather_backup_carried(from, config)
 		lobby_moved := gather_lobby_moved(config)
 		if lobby_moved do log.infof("%s: the gather lobby is %s now", path, GATHER_URL)
-		if from != path || carried || unbound || dropped_keys || ssf3_carried || kick_added || backup_carried || lobby_moved do client_config_save(config, path)
+		if from != path || carried || unbound || dropped_keys || backup_carried || lobby_moved do client_config_save(config, path)
 		if dropped > 0 {
 			config.problem = fmt.aprintf("%d settings weren't understood and are at their defaults; the file as it was is %s.bak", dropped, from, allocator = arena)
 		}
@@ -682,62 +678,6 @@ mod_carried :: proc(path: string, config: ^Client_Config) -> bool {
 	config.graphics.mods = mods
 	log.infof("%s: the mod %s is the first of graphics.mods now", path, name)
 	return true
-}
-
-// The SSF3 keys of a config from before the jet layout (v0.40 and earlier): it has an
-// ssf3_binds map but neither +ssf3_jet nor +ssf3_prone in its file. The old mouse defaults
-// move to the new layout (M2 heavy becomes M4 heavy, M4 block becomes M5 block, M2 the
-// jet) and the new commands' keys are added where nothing is bound, keeping any custom
-// bind. True when the file had no jet layout and was migrated.
-@(private = "file")
-ssf3_binds_carried :: proc(from: string, config: ^Client_Config) -> bool {
-	raw := utils.read_file(from, context.temp_allocator) or_return
-	text := string(raw)
-	if !strings.contains(text, "ssf3_binds") do return false
-	if strings.contains(text, "+ssf3_jet") || strings.contains(text, "+ssf3_prone") do return false
-	binds := &config.ssf3_binds
-	// The old defaults move to the new places (a custom key elsewhere is left alone).
-	if binds["mouse2"] == "+ssf3_heavy" do binds["mouse2"] = "+ssf3_jet"
-	if binds["mouse4"] == "+ssf3_block" do binds["mouse4"] = "+ssf3_heavy"
-	// Add the new commands and keys where nothing is bound yet; a key the player left
-	// empty is free to take its default back.
-	for entry in ([5][2]string{
-		{"mouse5", "+ssf3_block"},
-		{"shift", "+ssf3_jet"},
-		{"x", "+ssf3_prone"},
-		{"mouse2", "+ssf3_jet"},
-		{"mouse4", "+ssf3_heavy"},
-	}) {
-		key, command := entry[0], entry[1]
-		if ssf3_bind_has(binds, command) do continue
-		if current, ok := binds[key]; ok && current != "" do continue
-		binds[key] = command
-	}
-	return true
-}
-
-@(private = "file")
-ssf3_bind_has :: proc(binds: ^map[string]string, command: string) -> bool {
-	for _, bound in binds do if bound == command do return true
-	return false
-}
-
-// Configs made before the foot kick have an ssf3_binds map without +ssf3_kick. Add its
-// default keys where they are free, keeping any bind the player made.
-@(private = "file")
-ssf3_kick_binds_added :: proc(from: string, config: ^Client_Config) -> bool {
-	raw := utils.read_file(from, context.temp_allocator) or_return
-	text := string(raw)
-	if !strings.contains(text, "ssf3_binds") || strings.contains(text, "+ssf3_kick") do return false
-	binds := &config.ssf3_binds
-	added := false
-	for entry in ([2][2]string{{"f", "+ssf3_kick"}, {"c", "+ssf3_kick"}}) {
-		key, command := entry[0], entry[1]
-		if current, ok := binds[key]; ok && current != "" do continue
-		binds[key] = command
-		added = true
-	}
-	return added
 }
 
 // A lobby address of a config read, moved to LOBBY_URL if it is still the old lobby's
@@ -821,8 +761,8 @@ client_config_reset :: proc(config: ^Client_Config) {
 	for bind in DEFAULT_BINDS {
 		config.binds[bind[0]] = bind[1]
 	}
-	config.ssf3_binds = make(map[string]string, virtual.arena_allocator(&config.arena))
-	for bind in SSF3_DEFAULT_BINDS {
-		config.ssf3_binds[bind[0]] = bind[1]
+	config.ssm_binds = make(map[string]string, virtual.arena_allocator(&config.arena))
+	for bind in SSM_DEFAULT_BINDS {
+		config.ssm_binds[bind[0]] = bind[1]
 	}
 }

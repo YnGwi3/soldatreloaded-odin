@@ -55,7 +55,7 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   `/f`, `/c`, `/faction`, `/w` in game and a shared Social page. It also relays native
   voice chat and hosts
   the waiting-room mini-games that run while the public gather queue fills: **Super Soldat
-  Mates** (SSF3 in code, wire and `/ssf3`), an up-to-six-player free-for-all on six real
+  Mates** (SSM), an up-to-six-player free-for-all on six real
   Soldat maps with real Soldat movement at native 60Hz speed, a 0.75% jet tank, 1.5×-smaller
   fight maps with native-size gosteks, weapon drops and bonus kits, mouse aim, offline practice against
   1–3 bots and its own MMR, and
@@ -103,7 +103,7 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   Jets carry only **0.75% of the map's real jet fuel** (effectively none). Soldier gravity is
 stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   dropping in under a parachute while some guns already lie on the floor. A weapon falls
-  from the sky every **343 ticks (about 5.7 seconds, 1.75× the old rate)** — USSOCOM with
+  from the sky every **171 ticks (about 2.9 seconds, 2× the previous rate)** — USSOCOM with
   12 bullets and no reload, Desert Eagles with 3 trigger pulls (a pair of 4.9% bullets each)
   and no reload, AK-74 with 10 bullets and no reload, Ruger 77 with 2 bullets and no reload,
   Barrett uncharged (R loads its one shot,
@@ -117,7 +117,7 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   their rotation is rendered; every hit throws blood from the body part struck. Hit
   locations are 1.5× head, 1× torso and 0.5× legs/feet: Punch takes 7% of a life, knife
   and Lightsaber 10%, chainsaw 2.7% a hit (knife headshots are 3×); USSOCOM is 1/25 of
-  normal, AK-74 2/25, Spas-12 keeps its one-fifth pellet scale, Desert Eagles 4.9% per
+  normal, AK-74 3/25, Spas-12 keeps its one-fifth pellet scale, Desert Eagles 4.9% per
   bullet, Ruger 25% and Barrett 50%. M79 blasts hit for a flat **100% of a life (100 HP)**
   and LAW blasts for **50% (50 HP)**, each capped there. The round's winner is the fighter with the most points: +2 a kill, +1
   for the top damage dealer when a fighter selfkills, -1 for a selfkill; ties go to more
@@ -186,7 +186,7 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   has profile settings (faction, gender, hobbies and a picture), a `/social` page for
   clans and friends, combined clan and faction stats at `/clans`, and the unified
   social chat API. Profiles carry the deathmatch, Super Soldat Mates, weapon and map
-  breakdowns; `/api/ssf3` and `/api/stats` expose those tables. It shares one SQLite
+  breakdowns; `/api/ssm` and `/api/stats` expose those tables. It shares one SQLite
   database with the gather server.
 - **Releases** are built and published by tagging (docs/git.md), each package with a
   manifest of its files. **The launcher** keeps a player's install at the newest
@@ -197,8 +197,7 @@ The game has capture the flag and a teamless deathmatch waiting room; the C game
 other modes, the bonus kits, the flamer and the bows are left out. The **shuriken**
 secondary and the **rope** boots are in the game and enabled in gathers: the weapons
 menu's boots row switches **Boots: Jet** / **Boots: Rope**, and the shuriken secondary
-is allowed. The waiting room also has **Super Soldat Mates** (SSF3 in code, wire and `/ssf3`
-commands): a Smash-style free-for-all for **up to six fighters** on six real Soldat
+is allowed. The waiting room also has **Super Soldat Mates** (SSM): a Smash-style free-for-all for **up to six fighters** on six real Soldat
 maps — **Peach's Castle, Sector Z, Dream Land, Hyrule Castle, Planet Zebes and Saffron City** —
 chosen at random each match. Each map's real polygons, texture and scenery are drawn
 full-screen by the ordinary world renderer, with normal Soldat movement and stock gravity,
@@ -214,8 +213,8 @@ fighter's profile shows points, weapon and remaining life. The **Lightsaber**, *
 alongside USSOCOM, LAW, Chainsaw, Knife and Shuriken; loose guns tumble under 1.2×
 gravity physics. Footsteps, jumps and landings are kept at 5% volume; shield rings are
 drawn at 0.25× their previous size. Auto-zoom uses the spread of all active fighters (including a hidden
-Predator). Lobby buttons appear only outside a live round; a weapon falls every 343
-ticks (about 5.7 seconds) and Berserk/Predator kits every 30 seconds. Its key/mouse bindings live on the
+Predator). Lobby buttons appear only outside a live round; a weapon falls every 171
+ticks (about 2.9 seconds) and Berserk/Predator kits every 30 seconds. Its key/mouse bindings live on the
 main menu's **Super Soldat Mates** page and in Settings → Keybinds. There are no
 starting guns, powers, grenades or map pickups. The waiting champion can also run solo **PRACTICE** against the idle
 **Training Dummy** on a random fight map (unrated, no stats, continuous; **STOP
@@ -242,17 +241,17 @@ The current tree uses wire **VERSION 49**: wire 49 adds the public lobby's gathe
 Super Soldat Mates frame; wire 37 added each fighter's lives and shield state; wire 36 added the
 weapon change/reload input bits; wire 35 added the six-fighter roster, aim input, weapons/kits/bullets/drops in
 the Super Soldat Mates frame, wire 34 added
-`Msg_SSF3_State.map_name` for the randomly chosen map, wire 33 added `Msg_Map.downroll`
+`Msg_SSM_State.map_name` for the randomly chosen map, wire 33 added `Msg_Map.downroll`
 for the server's `sv_downroll` switch, and wire 32 added the glide-roll inputs/state
 (`glide_roll_dir`, `glide_roll_used`) to the owned soldier controls, so v0.48.1 and older
 clients must update. In v0.48.1 (wire **VERSION 31**), the Super Soldat Mates
 pose/effect pass is corrected: light/heavy and all power bodies are back on Soldat's
 original animations (`bije.poa`/`kolba.poa`/roll), and only the foot **kick** uses a
-separate bounded leg POA (`ssf3_kick.poa`, generated by `scripts/ssf3_poa.py`; the earlier
+separate bounded leg POA (`ssm_kick.poa`, generated by `scripts/ssm_poa.py`; the earlier
 generated body poses had a height-sign bug and were dropped). The oversized effects are
 replaced by the **Brackeys VFX** sprites supplied in the `sparks` folder (`fire_point`,
 `fire_blue`, `wavy_blue`, `electric_ring`, `electric_green`, `big_hit`, `blood_impact`),
-converted to small transparent sheets by `scripts/ssf3_sparks.py` and drawn at the old
+converted to small transparent sheets by `scripts/ssm_sparks.py` and drawn at the old
 footprints (~22-unit fireballs, ~18-24-unit power bursts, ~50-unit electric rings,
 ~30-unit hit impacts).
 
@@ -281,9 +280,9 @@ tested at their hand height and a new low foot **kick** (F/C by default) hits cr
 and rolls but is cleared by jumping. Offline Super Soldat Mates training replaces the fighter picker
 with a custom-character builder: mix a primary special and secondary power, see each
 power's melee/throw damage ratio and the combined damage. Each gather draws a 15-map
-pool: the nine fixed maps (Guardian, Rotten, IceBeam, Wretch, newLava, Mint, Pod, Spark,
-Campeche) plus six random maps from every other installed CTF map; votes use
-1-9/0/Q/W/E/R/T or the mouse.
+pool: the ten fixed classic maps (Guardian, Rotten, IceBeam, Wretch, newLava, Mint, Pod,
+Spark, Campeche and Blade) plus five random maps from the rest of the competitive CTF
+pool; votes use 1-9/0/Q/W/E/R/T or the mouse.
 
 In v0.45.0 (wire **VERSION 27**, unchanged since v0.44.0/v0.43.0 so those clients remain
 compatible), the 3v3 gather ladder uses **TrueSkill** (per-account mean and uncertainty,
@@ -323,7 +322,7 @@ health, rounds and powers on top. The client draws the server's real Soldat legs
 animations, jet flames and a fuel bar. The backdrop is fitted whole (contained, never
 cropped) and the overlay is restyled in arcade neon colours; the movement guide is gone
 (only the fighter picker and the selected fighter's superpower inputs remain), and the
-superpowers and hits/KOs have dedicated sounds (`assets/mods/classic/sfx/ssf3_*.wav`).
+superpowers and hits/KOs have dedicated sounds (`assets/mods/classic/sfx/ssm_*.wav`).
 The wire moves to **VERSION 26** (frame fuel and Soldat animation ids/frames): v0.41.0
 and older clients cannot join and must update.
 
@@ -333,11 +332,7 @@ rolls/jet rolls/hard rolls/glide rolls/inverse rolls, backflips (mini/late/rever
 cannonballs (inverse/semi/reverse/backjump/chained) and the prone superman glide; the
 flat stage cannot reproduce terrain-dependent guide tricks (kickjump on slopes, incline
 roll, polycatch, ice slides, wall climbing). The default layout is now LMB light, RMB
-jet, MMB secondary, M4 heavy, M5 block and X prone (all rebindable; v0.40 configs
-migrate the old mouse defaults). The Ash-centre playfield is replaced by the supplied
-Soldat map image `assets/data/ssf3/background.png` (1926×686), drawn full-height,
-cover-cropped and horizontally centred with the deck/feet line on the fighter floor; the
-old Ash render, source map and generator were removed. The wire moves to **VERSION 25**
+jet, MMB secondary, M4 heavy, M5 block and X prone (all rebindable). The wire moves to **VERSION 25**
 (the `Prone` state, jet/prone input bits and frame `jetting` flag): v0.40.0 and older
 clients cannot join and must update. Solo practice, the gather queue, chat,
 effective-damage stats and the rest of v0.40 are unchanged.

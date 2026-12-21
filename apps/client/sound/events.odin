@@ -209,7 +209,7 @@ distant_sample :: proc(s: ^Sound, name: string) -> string {
 // wall knocks, pickups and respawns); here they play through the same Soldat sample bank
 // and 3D-ish placement as an ordinary match.
 
-ssf3_sound_events :: proc(s: ^Sound, events: []net.SSF3_Sfx, listener: utils.Vec2) {
+ssm_sound_events :: proc(s: ^Sound, events: []net.SSM_Sfx, listener: utils.Vec2) {
 	if !s.ready do return
 	s.listener = listener
 	s.camera = listener
@@ -222,7 +222,7 @@ ssf3_sound_events :: proc(s: ^Sound, events: []net.SSF3_Sfx, listener: utils.Vec
 				// The chainsaw is a loop, not a one-shot per bullet: keep its voice alive
 				// for a few frames after the last shot so the sound bank never piles up
 				// hundreds of stuck streams.
-				if int(event.owner) < sim.MAX_PLAYERS do s.ssf3_chain_hold[event.owner] = 12
+				if int(event.owner) < sim.MAX_PLAYERS do s.ssm_chain_hold[event.owner] = 12
 			} else {
 				name := FIRE_SOUNDS[event.weapon]
 				#partial switch event.weapon {
@@ -237,8 +237,8 @@ ssf3_sound_events :: proc(s: ^Sound, events: []net.SSF3_Sfx, listener: utils.Vec
 			// The hit sound carries the cue; blood has no separate sound.
 		case .Shield:
 			// A blocked hit is one quiet metallic tick, never a pile of loud hit samples.
-			if s.ssf3_shield_hold <= 0 {
-				s.ssf3_shield_hold = 6
+			if s.ssm_shield_hold <= 0 {
+				s.ssm_shield_hold = 6
 				play_at(s, "ts.wav", at, false, 0.3)
 			}
 		case .Lightsaber_Hit:
@@ -273,7 +273,7 @@ ssf3_sound_events :: proc(s: ^Sound, events: []net.SSF3_Sfx, listener: utils.Vec
 }
 
 // A movement sound inferred by the Super Soldat Mates view from the frame's leg/state changes.
-ssf3_move_sound :: proc(s: ^Sound, name: string, at, listener: utils.Vec2, gain_scale := f32(1)) {
+ssm_move_sound :: proc(s: ^Sound, name: string, at, listener: utils.Vec2, gain_scale := f32(1)) {
 	if !s.ready do return
 	s.listener = listener
 	s.camera = listener
@@ -282,42 +282,42 @@ ssf3_move_sound :: proc(s: ^Sound, name: string, at, listener: utils.Vec2, gain_
 
 // Per-frame loops for the Super Soldat Mates: the chainsaw while its shots keep the hold alive,
 // and the jet while the frame says it is firing. Called once for each new server frame.
-ssf3_sustain :: proc(s: ^Sound, frame: ^net.Msg_SSF3_Frame, listener: utils.Vec2) {
+ssm_sustain :: proc(s: ^Sound, frame: ^net.Msg_SSM_Frame, listener: utils.Vec2) {
 	if !s.ready do return
 	s.listener = listener
 	s.camera = listener
-	if s.ssf3_shield_hold > 0 do s.ssf3_shield_hold -= 1
+	if s.ssm_shield_hold > 0 do s.ssm_shield_hold -= 1
 	chainsaw := "chainsaw-r.wav"
-	for side in 0 ..< net.SSF3_MAX_FIGHTERS {
+	for side in 0 ..< net.SSM_MAX_FIGHTERS {
 		ff := &frame.fighters[side]
 		alive := ff.active && ff.health > 0
-		if s.ssf3_chain_hold[side] > 0 do s.ssf3_chain_hold[side] -= 1
+		if s.ssm_chain_hold[side] > 0 do s.ssm_chain_hold[side] -= 1
 		at := utils.Vec2{ff.x, ff.y}
-		if s.ssf3_chain_hold[side] > 0 && alive && ff.weapon == .Chainsaw {
-			reserved_play(s, &s.ssf3_chain[side], chainsaw, at)
+		if s.ssm_chain_hold[side] > 0 && alive && ff.weapon == .Chainsaw {
+			reserved_play(s, &s.ssm_chain[side], chainsaw, at)
 		} else {
-			reserved_stop(s, &s.ssf3_chain[side])
+			reserved_stop(s, &s.ssm_chain[side])
 		}
 		if alive && ff.jetting {
-			reserved_play(s, &s.ssf3_jet[side], "rocketz.wav", at)
+			reserved_play(s, &s.ssm_jet[side], "rocketz.wav", at)
 		} else {
-			reserved_stop(s, &s.ssf3_jet[side])
+			reserved_stop(s, &s.ssm_jet[side])
 		}
 		if alive && ff.weapon == .Lightsaber {
-			reserved_play(s, &s.ssf3_saber[side], "lightsaber-hum.wav", at)
+			reserved_play(s, &s.ssm_saber[side], "lightsaber-hum.wav", at)
 		} else {
-			reserved_stop(s, &s.ssf3_saber[side])
+			reserved_stop(s, &s.ssm_saber[side])
 		}
 	}
 }
 
-ssf3_stop_loops :: proc(s: ^Sound) {
+ssm_stop_loops :: proc(s: ^Sound) {
 	if !s.ready do return
-	for side in 0 ..< net.SSF3_MAX_FIGHTERS {
-		reserved_stop(s, &s.ssf3_chain[side])
-		reserved_stop(s, &s.ssf3_jet[side])
-		reserved_stop(s, &s.ssf3_saber[side])
-		s.ssf3_chain_hold[side] = 0
+	for side in 0 ..< net.SSM_MAX_FIGHTERS {
+		reserved_stop(s, &s.ssm_chain[side])
+		reserved_stop(s, &s.ssm_jet[side])
+		reserved_stop(s, &s.ssm_saber[side])
+		s.ssm_chain_hold[side] = 0
 	}
-	s.ssf3_shield_hold = 0
+	s.ssm_shield_hold = 0
 }

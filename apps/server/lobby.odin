@@ -34,7 +34,7 @@ gather_lobby_init :: proc(sv: ^Server) -> bool {
 	g.last_phase = .Idle
 	g.last_second = -1
 	gather_parties_reset(g)
-	ssf3_reset(sv)
+	ssm_reset(sv)
 	log.infof("gather lobby: queue open on %s, waiting for gather workers", g.db.path)
 	return true
 }

@@ -6,11 +6,11 @@ import (
 	"errors"
 )
 
-// SSF3Rating is an account's Super Soldat Mates career: a free-for-all TrueSkill rating
+// SSMRating is an account's Super Soldat Mates career: a free-for-all TrueSkill rating
 // and the same counters the waiting-room deathmatch records (rounds/matches, wins,
 // kills, deaths, damage and shots). It is separate from gather and deathmatch MMR;
 // accounts that never played read as an empty career.
-type SSF3Rating struct {
+type SSMRating struct {
 	Rounds        int     `json:"rounds"`
 	Kills         int     `json:"kills"`
 	Deaths        int     `json:"deaths"`
@@ -28,9 +28,9 @@ type SSF3Rating struct {
 	MMR           int     `json:"mmr"`
 }
 
-// SSF3Entry is one player on the Super Soldat Mates leaderboard: their gather account and
+// SSMEntry is one player on the Super Soldat Mates leaderboard: their gather account and
 // their free-for-all career, ranked like the deathmatch ladder.
-type SSF3Entry struct {
+type SSMEntry struct {
 	Account Account `json:"account"`
 	Kills   int     `json:"kills"`
 	Deaths  int     `json:"deaths"`
@@ -41,21 +41,21 @@ type SSF3Entry struct {
 	MMR     int     `json:"mmr"`
 }
 
-// SSF3For returns an account's Super Soldat Mates career. An account with no matches
+// SSMFor returns an account's Super Soldat Mates career. An account with no matches
 // reads as zeroes in every counter, as does one whose stored row has no finished match.
-func (s *Store) SSF3For(ctx context.Context, accountID int64) (SSF3Rating, error) {
-	var st SSF3Rating
+func (s *Store) SSMFor(ctx context.Context, accountID int64) (SSMRating, error) {
+	var st SSMRating
 	err := s.db.QueryRowContext(ctx, `
 		SELECT games, kills, deaths, wins,
 		       damage_dealt, damage_taken, headshots, shots_fired, shots_hit, mmr
-		FROM ssf3_ratings WHERE account_id = ? AND games > 0`, accountID).Scan(
+		FROM ssm_ratings WHERE account_id = ? AND games > 0`, accountID).Scan(
 		&st.Rounds, &st.Kills, &st.Deaths, &st.Wins,
 		&st.DamageDealt, &st.DamageTaken, &st.Headshots, &st.ShotsFired, &st.ShotsHit, &st.MMR)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return SSF3Rating{MMR: 1000}, nil
+			return SSMRating{MMR: 1000}, nil
 		}
-		return SSF3Rating{}, err
+		return SSMRating{}, err
 	}
 	st.KDRatio = ratio(st.Kills, st.Deaths)
 	st.WinRate = ratio(st.Wins, st.Rounds)
@@ -65,18 +65,18 @@ func (s *Store) SSF3For(ctx context.Context, accountID int64) (SSF3Rating, error
 	return st, nil
 }
 
-// SSF3Leaderboard ranks accounts that have finished at least one Super Soldat Mates
+// SSMLeaderboard ranks accounts that have finished at least one Super Soldat Mates
 // match: TrueSkill MMR first, then wins, then kills, then fewer deaths, then username —
 // the same ordering and columns as the deathmatch ladder. Accounts with no finished
 // match are left out.
-func (s *Store) SSF3Leaderboard(ctx context.Context, limit int) ([]SSF3Entry, error) {
+func (s *Store) SSMLeaderboard(ctx context.Context, limit int) ([]SSMEntry, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT `+accountColumns+`,
 		       r.kills, r.deaths, r.games, r.wins, r.mmr
-		FROM ssf3_ratings r
+		FROM ssm_ratings r
 		JOIN accounts a ON a.id = r.account_id
 		`+accountHonourJoin+`
 		WHERE r.games > 0
@@ -86,9 +86,9 @@ func (s *Store) SSF3Leaderboard(ctx context.Context, limit int) ([]SSF3Entry, er
 		return nil, err
 	}
 	defer rows.Close()
-	out := make([]SSF3Entry, 0)
+	out := make([]SSMEntry, 0)
 	for rows.Next() {
-		var e SSF3Entry
+		var e SSMEntry
 		if err := rows.Scan(accountScanTargets(&e.Account, &e.Kills, &e.Deaths, &e.Rounds, &e.Wins, &e.MMR)...); err != nil {
 			return nil, err
 		}

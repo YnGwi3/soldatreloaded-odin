@@ -62,7 +62,7 @@ gather_dm_active :: proc(match: ^Match) -> bool {
 // weapons menu and HUD work as on any server.
 gather_waiting_for_play :: proc(match: ^Match) -> bool {
 	if match.mode != .Online || match.line == nil do return false
-	if ssf3_overlay_active(match) do return true // the fighting screen owns the waiting room
+	if ssm_overlay_active(match) do return true // the fighting screen owns the waiting room
 	if !match.line.gather_known do return false
 	if match.line.gather.phase == .Playing do return false
 	if match.line.gather.phase == .Idle && gather_dm_active(match) do return false
@@ -183,7 +183,7 @@ Gather_Bar_Action :: enum {
 	Leave_Queue,
 	Join_Deathmatch,
 	Leave_Deathmatch,
-	Join_SSF3,
+	Join_SSM,
 	Gather_Menu,
 }
 
@@ -193,7 +193,7 @@ Gather_Bar_Kind :: enum {
 }
 
 // The compact mini-game bar over the waiting room and the running deathmatch: the public
-// gather queue's state, the mini-game's status, and direct controls. The SSF3 overlay
+// gather queue's state, the mini-game's status, and direct controls. The SSM overlay
 // draws its own strip and picker in its place.
 Gather_Bar :: struct {
 	kind:         Gather_Bar_Kind,
@@ -222,7 +222,7 @@ gather_bar_layout :: proc(match: ^Match, state: ^net.Msg_Gather_State, pui_in: o
 	bar.queue_color = ui.ACCENT if qkind == .In else ui.TEXT if qkind == .Waiting else ui.MUTED
 
 	signed_in := match.line.hello.token.length > 0
-	can_ssf3, _ := online.ssf3_can_join(&match.line.ssf3, match.line.ssf3_known, u8(match.me), signed_in)
+	can_ssm, _ := online.ssm_can_join(&match.line.ssm, match.line.ssm_known, u8(match.me), signed_in)
 	if bar.kind == .Deathmatch {
 		map_name := gather_map_title(utils.short_string_text(&state.dm_map))
 		if map_name == "" do map_name = gather_map_title(utils.short_string_text(&match.line.map_name))
@@ -240,9 +240,9 @@ gather_bar_layout :: proc(match: ^Match, state: ^net.Msg_Gather_State, pui_in: o
 		bar.primary[1] = pui.queue_enabled && !pui.queue_leave
 		bar.action[1] = .Leave_Queue if pui.queue_leave else .Join_Queue
 		bar.caption[2] = "JOIN MATES"
-		bar.enabled[2] = can_ssf3
-		bar.primary[2] = can_ssf3
-		bar.action[2] = .Join_SSF3
+		bar.enabled[2] = can_ssm
+		bar.primary[2] = can_ssm
+		bar.action[2] = .Join_SSM
 		bar.caption[3] = "GATHER MENU"
 		bar.enabled[3] = true
 		bar.primary[3] = false
@@ -256,9 +256,9 @@ gather_bar_layout :: proc(match: ^Match, state: ^net.Msg_Gather_State, pui_in: o
 		bar.primary[0] = !state.dm_joined
 		bar.action[0] = .Leave_Deathmatch if state.dm_joined else .Join_Deathmatch
 		bar.caption[1] = "JOIN MATES"
-		bar.enabled[1] = can_ssf3
-		bar.primary[1] = can_ssf3
-		bar.action[1] = .Join_SSF3
+		bar.enabled[1] = can_ssm
+		bar.primary[1] = can_ssm
+		bar.action[1] = .Join_SSM
 		bar.caption[2] = "GATHER MENU"
 		bar.enabled[2] = true
 		bar.primary[2] = false
@@ -280,10 +280,10 @@ gather_bar_layout :: proc(match: ^Match, state: ^net.Msg_Gather_State, pui_in: o
 }
 
 // Whether the mini-game bar is on screen for this match: the gather is idle (waiting room
-// or deathmatch) and the SSF3 overlay has not taken the screen.
+// or deathmatch) and the SSM overlay has not taken the screen.
 gather_bar_shown :: proc(match: ^Match) -> bool {
 	if match.mode != .Online || match.line == nil || !match.line.gather_known do return false
-	if match.line.gather.phase != .Idle || ssf3_overlay_active(match) do return false
+	if match.line.gather.phase != .Idle || ssm_overlay_active(match) do return false
 	return true
 }
 
@@ -545,12 +545,12 @@ gather_take_click :: proc(match: ^Match) {
 // targets. While a map is played the panel is a scoreboard, so it never takes a click.
 gather_panel_input :: proc(match: ^Match) {
 	if match.mode != .Online || match.line == nil do return
-	// While SSF3 runs, the fighting overlay has the whole screen and its own buttons.
-	if ssf3_overlay_active(match) {
+	// While SSM runs, the fighting overlay has the whole screen and its own buttons.
+	if ssm_overlay_active(match) {
 		match.hud.scoreboard = false
 		match.hud.stats = false
 		if match.settings || hud.menus_any_open(&match.hud.menus) do return
-		ssf3_panel_input(match)
+		ssm_panel_input(match)
 		return
 	}
 	if !match.line.gather_known do return
@@ -592,7 +592,7 @@ gather_panel_input :: proc(match: ^Match) {
 				case .Leave_Queue:     online.line_gather_action(match.line, .Leave_Queue)
 				case .Join_Deathmatch: online.line_gather_action(match.line, .Join_Deathmatch)
 				case .Leave_Deathmatch: online.line_gather_action(match.line, .Leave_Deathmatch)
-				case .Join_SSF3:       ssf3_join(match)
+				case .Join_SSM:       ssm_join(match)
 				case .Gather_Menu:     match.request = Open_Settings{gather = true}
 				}
 				return
@@ -676,7 +676,7 @@ gather_honour_input :: proc(match: ^Match, state: ^net.Msg_Gather_State, point: 
 
 gather_panel_draw :: proc(match: ^Match, u: ^ui.Ui) {
 	if match.mode != .Online || match.line == nil do return
-	if ssf3_overlay_active(match) do return // the SSF3 overlay is drawn in match_draw in its place
+	if ssm_overlay_active(match) do return // the SSM overlay is drawn in match_draw in its place
 	if !match.line.gather_known do return
 	if .Escape in match.hud.menus.open do return
 	state := match.line.gather

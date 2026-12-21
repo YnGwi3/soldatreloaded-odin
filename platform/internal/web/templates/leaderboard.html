@@ -136,7 +136,7 @@
         <h2>Super Soldat Mates</h2>
       </div>
     </div>
-    {{if .SSF3}}
+    {{if .SSM}}
     <div class="table-wrap">
       <table class="data-table">
         <thead>
@@ -153,7 +153,7 @@
           </tr>
         </thead>
         <tbody>
-          {{range $i, $e := .SSF3}}
+          {{range $i, $e := .SSM}}
           <tr>
             <td class="rank">{{add $i 1}}</td>
             <td><a class="player-cell" href="/player/{{$e.Account.Username}}"><span class="avatar">{{initial $e.Account.Username}}</span>{{$e.Account.Username}}</a></td>

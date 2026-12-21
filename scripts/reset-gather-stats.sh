@@ -11,7 +11,7 @@
 #     --db /var/lib/docker/volumes/soldat-reloaded_sr-data/_data/gather.db
 #
 #   # Off-peak, after reviewing the counts. Stop the gather server (no match, deathmatch
-#   # or SSF3 result can be written) and the web container (no login/chat/last_seen_at
+#   # or SSM result can be written) and the web container (no login/chat/last_seen_at
 #   # update lands while the backup and reset run); a brief 502 is fine off-peak:
 #   docker compose stop gather-server web
 #   scripts/reset-gather-stats.sh --apply \

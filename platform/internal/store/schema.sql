@@ -286,11 +286,11 @@ CREATE INDEX IF NOT EXISTS social_messages_clan ON social_messages(clan_id, id);
 CREATE INDEX IF NOT EXISTS social_messages_target ON social_messages(target_account_id, id);
 CREATE INDEX IF NOT EXISTS social_messages_sender ON social_messages(sender_account_id, id);
 
--- Super Soldat Mates (SSF3) ratings and career stats: one row per account that has
+-- Super Soldat Mates (SSM) ratings and career stats: one row per account that has
 -- played, with its own free-for-all TrueSkill rating separate from gather and deathmatch
 -- MMR. games/wins/losses count matches, and kills/deaths/damage/shots are summed over
--- matches. The gather server upserts these rows at the end of each completed SSF3 match.
-CREATE TABLE IF NOT EXISTS ssf3_ratings (
+-- matches. The gather server upserts these rows at the end of each completed SSM match.
+CREATE TABLE IF NOT EXISTS ssm_ratings (
 	account_id     INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
 	mmr            INTEGER NOT NULL DEFAULT 1000,
 	mu             REAL NOT NULL DEFAULT 25.0,
@@ -308,9 +308,9 @@ CREATE TABLE IF NOT EXISTS ssf3_ratings (
 	updated_at     INTEGER NOT NULL DEFAULT 0
 );
 
--- Legacy 1v1 SSF3 match history: retained for existing databases, no longer written.
--- The free-for-all rating and career totals live in ssf3_ratings above.
-CREATE TABLE IF NOT EXISTS ssf3_matches (
+-- Legacy 1v1 SSM match history: retained for existing databases, no longer written.
+-- The free-for-all rating and career totals live in ssm_ratings above.
+CREATE TABLE IF NOT EXISTS ssm_matches (
 	id                INTEGER PRIMARY KEY AUTOINCREMENT,
 	winner_account_id INTEGER NOT NULL REFERENCES accounts(id),
 	loser_account_id  INTEGER NOT NULL REFERENCES accounts(id),
@@ -325,10 +325,10 @@ CREATE TABLE IF NOT EXISTS ssf3_matches (
 	ended_at          INTEGER NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS ssf3_matches_ended ON ssf3_matches(ended_at DESC);
-CREATE INDEX IF NOT EXISTS ssf3_matches_winner ON ssf3_matches(winner_account_id, id);
-CREATE INDEX IF NOT EXISTS ssf3_matches_loser ON ssf3_matches(loser_account_id, id);
-CREATE INDEX IF NOT EXISTS ssf3_ratings_mmr ON ssf3_ratings(mmr DESC, wins DESC);
+CREATE INDEX IF NOT EXISTS ssm_matches_ended ON ssm_matches(ended_at DESC);
+CREATE INDEX IF NOT EXISTS ssm_matches_winner ON ssm_matches(winner_account_id, id);
+CREATE INDEX IF NOT EXISTS ssm_matches_loser ON ssm_matches(loser_account_id, id);
+CREATE INDEX IF NOT EXISTS ssm_ratings_mmr ON ssm_ratings(mmr DESC, wins DESC);
 
 -- Public-lobby handoff. The public server keeps the queue and deathmatch; a free
 -- gather match server advertises itself in gather_workers. When six players are queued

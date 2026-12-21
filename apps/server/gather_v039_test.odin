@@ -9,7 +9,7 @@ import net "../../core/network"
 import res "../../core/resources"
 
 // v0.39.0 server batch: gather effective-damage stats, rope, 45-second player pause limit, and the
-// 10-second map-start countdown. SSF3 mouse-aim facing has its own test in ssf3_test.odin.
+// 10-second map-start countdown. SSM mouse-aim facing has its own test in ssm_test.odin.
 
 GATHER_V039_PORT_HOLD :: 40054
 GATHER_V039_PORT_PAUSE :: 40055

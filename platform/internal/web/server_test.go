@@ -96,6 +96,75 @@ func TestPagesRender(t *testing.T) {
 	body(t, resp)
 }
 
+func TestMapPoolConfigurationAndDescriptions(t *testing.T) {
+	pool := mapPool()
+	classic := classicPool()
+	if len(pool) != 43 {
+		t.Fatalf("map pool has %d maps, want 43", len(pool))
+	}
+	if len(classic) != 10 {
+		t.Fatalf("classic pool has %d maps, want 10", len(classic))
+	}
+	if len(rotatingPool()) != 33 {
+		t.Fatalf("rotating pool has %d maps, want 33", len(rotatingPool()))
+	}
+	removed := []string{
+		"ctf_Crucifix", "ctf_Equinox", "ctf_Kampf", "ctf_Lanubya", "ctf_Laos",
+		"ctf_Maya", "ctf_Mayapan", "ctf_MFM", "ctf_Raspberry", "ctf_Ruins",
+	}
+	for _, file := range removed {
+		for _, m := range pool {
+			if m.File == file {
+				t.Errorf("removed map %s is still in the pool", file)
+			}
+		}
+	}
+	for _, m := range pool {
+		if strings.TrimSpace(m.Blurb) == "" || m.Blurb == "In the rotating gather pool." {
+			t.Errorf("map %s has no description", m.File)
+		}
+	}
+	classicHasBlade := false
+	for _, m := range classic {
+		if m.File == "ctf_Blade" {
+			classicHasBlade = true
+		}
+	}
+	if !classicHasBlade {
+		t.Error("Blade is not in the ten fixed classic maps")
+	}
+
+	ts, _, _ := newTestServer(t)
+	client := ts.Client()
+	home := body(t, get(t, client, ts.URL+"/"))
+	for _, want := range []string{
+		"Ten classic maps, plus five random picks",
+		`href="/tutorial#maps"`,
+		"the ten classic maps plus five drawn at random",
+	} {
+		if !strings.Contains(home, want) {
+			t.Errorf("home page missing %q", want)
+		}
+	}
+	if got := strings.Count(home, `<article class="map-card">`); got != 10 {
+		t.Errorf("home page shows %d map cards, want the 10 classic maps", got)
+	}
+	for _, m := range removed {
+		if strings.Contains(home, mapDisplayName(m)) {
+			t.Errorf("home page mentions removed map %s", m)
+		}
+	}
+	tutorial := body(t, get(t, client, ts.URL+"/tutorial"))
+	if got := strings.Count(tutorial, `<div class="map-row">`); got != len(pool) {
+		t.Errorf("tutorial shows %d map descriptions, want %d", got, len(pool))
+	}
+	for _, m := range pool {
+		if !strings.Contains(tutorial, "<h3>"+m.Name+"</h3>") {
+			t.Errorf("tutorial is missing the description for %s", m.Name)
+		}
+	}
+}
+
 func TestAPIRegisterLoginMeLogout(t *testing.T) {
 	ts, _, _ := newTestServer(t)
 	client := ts.Client()
@@ -658,7 +727,7 @@ func TestHonourScoreOnLeaderboardProfileAndAPI(t *testing.T) {
 	}
 }
 
-func TestTutorialSSF3Content(t *testing.T) {
+func TestTutorialSSMContent(t *testing.T) {
 	ts, _, _ := newTestServer(t)
 	client := ts.Client()
 
@@ -770,7 +839,7 @@ func TestTutorialSSF3Content(t *testing.T) {
 		"Soldat movement without jet", "No jets ·",
 		"RMB heavy", "Heavy RMB", "RMB/K", "Heavy (RMB", "Mouse4 block", "Block Mouse4",
 		"Crouch / roll / cannon",
-		"Ash-centre real-map playfield", "ash_center.png", "ctf_Ash", "render_ssf3_ash.py",
+		"Ash-centre real-map playfield", "ash_center.png", "ctf_Ash", "render_ssm_ash.py",
 		"1600×1200", "79% of the height", "always Ash centre", "zoomed-in centre",
 		"v0.39.1 and older clients",
 		"wire version 24", "VERSION 24",
@@ -787,7 +856,7 @@ func TestRemovedTabsRedirectAndLeaderboardsInline(t *testing.T) {
 	client := ts.Client()
 	resp := get(t, client, ts.URL+"/")
 	home := body(t, resp)
-	for _, removed := range []string{`href="/roadmap"`, `href="/servers"`, `href="/factions"`, `href="/ssf3"`, `href="/super-soldat-mates"`} {
+	for _, removed := range []string{`href="/roadmap"`, `href="/servers"`, `href="/factions"`, `href="/ssm"`, `href="/super-soldat-mates"`} {
 		if strings.Contains(home, removed) {
 			t.Errorf("home page still has removed tab link %q", removed)
 		}
@@ -796,7 +865,7 @@ func TestRemovedTabsRedirectAndLeaderboardsInline(t *testing.T) {
 		"/roadmap":            "/",
 		"/servers":            "/tutorial",
 		"/factions":           "/clans",
-		"/ssf3":               "/leaderboard",
+		"/ssm":               "/leaderboard",
 		"/super-soldat-mates": "/leaderboard",
 	} {
 		resp := get(t, client, ts.URL+path)

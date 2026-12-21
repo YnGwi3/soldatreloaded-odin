@@ -16,7 +16,9 @@ type homeData struct {
 	Overview store.Overview
 	Leaders  []store.Profile
 	Recent   []store.GatherSummary
-	Pool     []MapInfo
+	Classic  []MapInfo
+	PoolSize int
+	Random   int
 }
 
 func (s *Server) pageHome(w http.ResponseWriter, r *http.Request) {
@@ -46,20 +48,24 @@ func (s *Server) pageHome(w http.ResponseWriter, r *http.Request) {
 		Overview: overview,
 		Leaders:  leaders,
 		Recent:   recent,
-		Pool:     mapPool(),
+		Classic:  classicPool(),
+		PoolSize: len(mapPool()),
+		Random:   poolRandomCount,
 	}
 	s.render(w, r, "home", http.StatusOK, data)
 }
 
 type tutorialData struct {
 	Base
-	Pool []MapInfo
+	Classic  []MapInfo
+	Rotating []MapInfo
 }
 
 func (s *Server) pageTutorial(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "tutorial", http.StatusOK, tutorialData{
 		Base: s.baseFor(w, r, "How to play — Soldat Reloaded", "How Soldat Reloaded gathers work: accounts, the 3v3 best-of-three format, map voting, CTF roles, movement, aiming, communication and the map pool."),
-		Pool: mapPool(),
+		Classic:  classicPool(),
+		Rotating: rotatingPool(),
 	})
 }
 
@@ -77,7 +83,7 @@ type leaderboardData struct {
 	Base
 	Entries    []leaderEntry
 	Deathmatch []store.DeathmatchEntry
-	SSF3       []store.SSF3Entry
+	SSM       []store.SSMEntry
 }
 
 func (s *Server) pageLeaderboard(w http.ResponseWriter, r *http.Request) {
@@ -101,7 +107,7 @@ func (s *Server) pageLeaderboard(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not read the deathmatch leaderboard", http.StatusInternalServerError)
 		return
 	}
-	ssf3, err := s.store.SSF3Leaderboard(r.Context(), 50)
+	ssm, err := s.store.SSMLeaderboard(r.Context(), 50)
 	if err != nil {
 		s.log.Error("Super Soldat Mates leaderboard", "err", err)
 		http.Error(w, "could not read the Super Soldat Mates leaderboard", http.StatusInternalServerError)
@@ -111,7 +117,7 @@ func (s *Server) pageLeaderboard(w http.ResponseWriter, r *http.Request) {
 		Base:       s.baseFor(w, r, "Leaderboard — Soldat Reloaded", "The Soldat Reloaded gather ladder, ordered by MMR, and the waiting-room deathmatch and Super Soldat Mates rankings by rounds won, kills, deaths and K/D."),
 		Entries:    entries,
 		Deathmatch: deathmatch,
-		SSF3:       ssf3,
+		SSM:       ssm,
 	})
 }
 
@@ -135,24 +141,6 @@ func (s *Server) pageStats(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "stats", http.StatusOK, statsData{
 		Base:  s.baseFor(w, r, "Stats — Soldat Reloaded", "Weapon and map statistics across all completed gathers and deathmatch rounds, with player profiles linked to their own records."),
 		Stats: stats,
-	})
-}
-
-type ssf3Data struct {
-	Base
-	Entries []store.SSF3Entry
-}
-
-func (s *Server) pageSSF3(w http.ResponseWriter, r *http.Request) {
-	entries, err := s.store.SSF3Leaderboard(r.Context(), 50)
-	if err != nil {
-		s.log.Error("ssf3 leaderboard", "err", err)
-		http.Error(w, "could not read the Super Soldat Mates leaderboard", http.StatusInternalServerError)
-		return
-	}
-	s.render(w, r, "ssf3", http.StatusOK, ssf3Data{
-		Base:    s.baseFor(w, r, "Super Soldat Mates — Soldat Reloaded", "The Soldat Reloaded Super Soldat Mates leaderboard (SSF3 in code and wire): a separate waiting-room free-for-all TrueSkill rating with rounds, wins, kills, deaths and K/D, the same leaderboard mechanic as deathmatch."),
-		Entries: entries,
 	})
 }
 

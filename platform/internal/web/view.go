@@ -17,56 +17,93 @@ type MapInfo struct {
 	Blurb string
 }
 
-// mapPool is every installed CTF map. Each gather exposes fifteen of them: the nine fixed
-// maps plus six randomly drawn from the rest. The names are the .pms stems under
-// assets/data/maps/.
+// mapPool is every competitive CTF map. Each gather exposes fifteen of them: the ten
+// fixed classic maps plus five randomly drawn from the rest. The names are the .pms
+// stems under assets/data/maps/.
 func mapPool() []MapInfo {
-	fixed := []MapInfo{
-		{"ctf_Guardian", "Guardian", "The classic gather map: fast, tight routes and a bridge that decides mid."},
-		{"ctf_Rotten", "Rotten", "Vertical, aggressive and built around flag throws and quick regroups."},
-		{"ctf_IceBeam", "IceBeam", "Open sightlines and a skeleton of routes that rewards coordination."},
-		{"ctf_Wretch", "Wretch", "A warren of tight paths with punishing flag routes."},
-		{"ctf_newLava", "newLava", "A lava-flow layout where map control and safe escapes matter."},
-		{"ctf_Mint", "Mint", "A small, slippery map where a single pick can turn a cap."},
-		{"ctf_Pod", "Pod", "A compact arena of close flag fights."},
-		{"ctf_Spark", "Spark", "Fast rotations and a midfield that rewards early pressure."},
+	return []MapInfo{
+		{"ctf_Aftermath", "Aftermath", "A post-blast layout of broken ground and long, exposed crossing lanes."},
+		{"ctf_Amnesia", "Amnesia", "An open, flowing map with forgiving routes and plenty of flanking space."},
+		{"ctf_Arabic", "Arabic", "Desert-town corridors where patience and grenade timing open the middle."},
+		{"ctf_Ash", "Ash", "An ash-covered valley with long sightlines and a risky, open flag route."},
+		{"ctf_B2b", "B2b", "A compact back-to-basics layout: straight lanes and constant close-range contact."},
+		{"ctf_Blade", "Blade", "A classic fast CTF layout with sharp lanes and quick flag exchanges."},
+		{"ctf_Bolanos", "Bolanos", "A remake of the classic that mixes tight interiors with a fast, open centre."},
 		{"ctf_Campeche", "Campeche", "Tight corridors and a contested middle."},
+		{"ctf_Catadon", "Catadon", "A wide, layered map that rewards route switching and coordinated pushes."},
+		{"ctf_Cobra", "Cobra", "A winding, snake-like course with choke points around every corner."},
+		{"ctf_Death", "Death", "A dark, rugged arena built for close fights and aggressive flag runs."},
+		{"ctf_Division", "Division", "A divided map with two distinct halves and a contest for the connecting routes."},
+		{"ctf_Dropdown", "Dropdown", "Vertical drops and ledges that make falling and climbing part of every push."},
+		{"ctf_Fl", "Fl", "Frozen Lake: open ice crossings with long shots and slippery commitments."},
+		{"ctf_Flash", "Flash", "A fast, compact map that keeps rotations short and fights constant."},
+		{"ctf_Guardian", "Guardian", "The classic gather map: fast, tight routes and a bridge that decides mid."},
+		{"ctf_Hormone", "Hormone", "Tight, twisting passages with sudden close-range ambushes."},
+		{"ctf_IceBeam", "IceBeam", "Open sightlines and a skeleton of routes that rewards coordination."},
+		{"ctf_Mint", "Mint", "A small, slippery map where a single pick can turn a cap."},
+		{"ctf_newLaos", "newLaos", "A refreshed Laos layout with dense jungle routes and close-quarters gunfights."},
+		{"ctf_newLava", "newLava", "A lava-flow layout where map control and safe escapes matter."},
+		{"ctf_newLavaNB", "newLavaNB", "A faster newLava variant built around quick routes and constant movement."},
+		{"ctf_Nuubia", "Nuubia", "An open desert map with winding dunes and long-range duels."},
+		{"ctf_oldLava", "oldLava", "The original lava map: dangerous floors, tight ledges and classic escapes."},
+		{"ctf_Omen", "Omen", "A moody, tight map where small mistakes snowball into flag losses."},
+		{"ctf_Paradigm", "Paradigm", "A symmetrical, tactical layout with clear attack lanes and defendable bases."},
+		{"ctf_Pod", "Pod", "A compact arena of close flag fights."},
+		{"ctf_Razer", "Razer", "A sharp, narrow map that rewards quick aim and precise movement."},
+		{"ctf_Rift", "Rift", "A split arena with a contested centre and two very different approaches."},
+		{"ctf_Rotten", "Rotten", "Vertical, aggressive and built around flag throws and quick regroups."},
+		{"ctf_Run", "Run", "A sprint-friendly map built for fast flag runs and quick returns."},
+		{"ctf_Scorpion", "Scorpion", "A twisting desert arena with a dangerous sting in every corridor."},
+		{"ctf_Snakebite", "Snakebite", "Tight, winding passages and a close, bite-sized battlefield."},
+		{"ctf_Spark", "Spark", "Fast rotations and a midfield that rewards early pressure."},
+		{"ctf_Steel", "Steel", "An industrial map of metal corridors, ledges and strong defensive angles."},
+		{"ctf_Triumph", "Triumph", "A large, balanced map that rewards teamwork and coordinated map control."},
+		{"ctf_Tv", "TV", "A compact studio-like layout with short lanes and fast rotations."},
+		{"ctf_Tyrus", "Tyrus", "A classic vertical map with layered platforms and quick route changes."},
+		{"ctf_Viet", "Viet", "Dense jungle cover and close-quarters fights with plenty of ambush spots."},
+		{"ctf_Voland", "Voland", "A fortress-like map with narrow entries and strong holdout positions."},
+		{"ctf_Wretch", "Wretch", "A warren of tight paths with punishing flag routes."},
+		{"ctf_WretchNB", "WretchNB", "A stripped-back Wretch variant offering cleaner routes and raw duels."},
+		{"ctf_X", "X", "A small, symmetrical cross-shaped arena where every lane meets in the middle."},
 	}
-	all := []string{
-		"ctf_Aftermath", "ctf_Amnesia", "ctf_Arabic", "ctf_Ash", "ctf_B2b", "ctf_Blade",
-		"ctf_Bolanos", "ctf_Campeche", "ctf_Catadon", "ctf_Cobra", "ctf_Crucifix",
-		"ctf_Death", "ctf_Division", "ctf_Dropdown", "ctf_Equinox", "ctf_Fl", "ctf_Flash",
-		"ctf_Guardian", "ctf_Hormone", "ctf_IceBeam", "ctf_Kampf", "ctf_Lanubya",
-		"ctf_Laos", "ctf_Maya", "ctf_Mayapan", "ctf_MFM", "ctf_Mint", "ctf_newLaos",
-		"ctf_newLava", "ctf_newLavaNB", "ctf_Nuubia", "ctf_oldLava", "ctf_Omen",
-		"ctf_Paradigm", "ctf_Pod", "ctf_Raspberry", "ctf_Razer", "ctf_Rift", "ctf_Rotten",
-		"ctf_Ruins", "ctf_Run", "ctf_Scorpion", "ctf_Snakebite", "ctf_Spark", "ctf_Steel",
-		"ctf_Triumph", "ctf_Tv", "ctf_Tyrus", "ctf_Viet", "ctf_Voland", "ctf_Wretch",
-		"ctf_WretchNB", "ctf_X",
-	}
-	out := make([]MapInfo, 0, len(all))
-	for _, file := range all {
-		known := false
-		for _, entry := range fixed {
+}
+
+// classicMapFiles are the ten maps always in a gather's pool.
+var classicMapFiles = []string{
+	"ctf_Guardian", "ctf_Rotten", "ctf_IceBeam", "ctf_Wretch", "ctf_newLava",
+	"ctf_Mint", "ctf_Pod", "ctf_Spark", "ctf_Campeche", "ctf_Blade",
+}
+
+const poolRandomCount = 5
+
+// classicPool returns the ten fixed classic maps in pool order.
+func classicPool() []MapInfo {
+	out := make([]MapInfo, 0, len(classicMapFiles))
+	for _, file := range classicMapFiles {
+		for _, entry := range mapPool() {
 			if entry.File == file {
 				out = append(out, entry)
-				known = true
 				break
 			}
 		}
-		if known {
-			continue
+	}
+	return out
+}
+
+// rotatingPool returns every pool map outside the fixed classic ten.
+func rotatingPool() []MapInfo {
+	out := make([]MapInfo, 0, len(mapPool())-len(classicMapFiles))
+	for _, entry := range mapPool() {
+		fixed := false
+		for _, file := range classicMapFiles {
+			if entry.File == file {
+				fixed = true
+				break
+			}
 		}
-		name := strings.TrimPrefix(file, "ctf_")
-		switch file {
-		case "ctf_Tv":
-			name = "TV"
-		case "ctf_B2b":
-			name = "B2b"
-		case "ctf_MFM":
-			name = "MFM"
+		if !fixed {
+			out = append(out, entry)
 		}
-		out = append(out, MapInfo{File: file, Name: name, Blurb: "In the rotating gather pool."})
 	}
 	return out
 }

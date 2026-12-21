@@ -112,7 +112,7 @@ func capturePreservedRows(t *testing.T, db *sql.DB) []string {
 }
 
 // seedResetScenario builds a database with real gather history, deathmatch rounds,
-// honours, SSF3 data and social/community data, then checks the reset both through SQL
+// honours, SSM data and social/community data, then checks the reset both through SQL
 // and through the store's read APIs.
 func seedResetScenario(t *testing.T, st *Store) (alice, bob, carol Account, clan Clan, aliceSession []byte, now int64) {
 	t.Helper()
@@ -210,7 +210,7 @@ func seedResetScenario(t *testing.T, st *Store) (alice, bob, carol Account, clan
 		(1, ?, ?, 'honour', ?)`,
 		bob.ID, alice.ID, now+2810, carol.ID, alice.ID, now+2811, alice.ID, bob.ID, now+2812)
 
-	// Deathmatch rounds and SSF3 ratings/matches.
+	// Deathmatch rounds and SSM ratings/matches.
 	exec(`INSERT INTO deathmatch_rounds (id, map_name, started_at, ended_at, duration_seconds, reason) VALUES
 		(1, 'Arena', ?, ?, 300, 'time'),
 		(2, 'Jungle', ?, ?, 240, 'gather')`, now+3000, now+3300, now+3400, now+3640)
@@ -218,10 +218,10 @@ func seedResetScenario(t *testing.T, st *Store) (alice, bob, carol Account, clan
 		(1, ?, 'Alice', 9, 4, 700, 350, 3, 20, 10),
 		(1, ?, 'Bob', 4, 2, 300, 400, 1, 15, 5),
 		(2, ?, 'Alice', 3, 1, 200, 100, 1, 10, 4)`, alice.ID, bob.ID, alice.ID)
-	exec(`INSERT INTO ssf3_ratings (account_id, mmr, games, wins, losses, updated_at) VALUES
+	exec(`INSERT INTO ssm_ratings (account_id, mmr, games, wins, losses, updated_at) VALUES
 		(?, 1080, 3, 2, 1, ?), (?, 1040, 2, 1, 1, ?), (?, 1000, 0, 0, 0, ?)`,
 		alice.ID, now+4000, bob.ID, now+4001, carol.ID, now+4002)
-	exec(`INSERT INTO ssf3_matches (winner_account_id, loser_account_id, winner_fighter, loser_fighter,
+	exec(`INSERT INTO ssm_matches (winner_account_id, loser_account_id, winner_fighter, loser_fighter,
 			winner_mmr_before, winner_mmr_after, loser_mmr_before, loser_mmr_after, winner_rounds, loser_rounds, ended_at)
 		VALUES (?, ?, 'Ryu', 'Ken', 1064, 1080, 1056, 1040, 2, 1, ?)`, alice.ID, bob.ID, now+4100)
 	return alice, bob, carol, clan, aliceSession, now
@@ -229,7 +229,7 @@ func seedResetScenario(t *testing.T, st *Store) (alice, bob, carol Account, clan
 
 var resetTablesForTest = []string{
 	"matches", "match_players", "match_maps", "player_map_stats", "gather_weapon_stats", "gather_honours",
-	"deathmatch_rounds", "deathmatch_stats", "deathmatch_weapon_stats", "deathmatch_ratings", "ssf3_ratings", "ssf3_matches",
+	"deathmatch_rounds", "deathmatch_stats", "deathmatch_weapon_stats", "deathmatch_ratings", "ssm_ratings", "ssm_matches",
 }
 
 var keepTablesForTest = []string{
@@ -273,7 +273,7 @@ func TestGatherStatsResetScriptDryRunAndApply(t *testing.T) {
 		beforeCounts[table] = resetRowCount(t, st.DB(), table)
 	}
 	beforePreserved := capturePreservedRows(t, st.DB())
-	sequenceNames := []string{"matches", "deathmatch_rounds", "ssf3_matches"}
+	sequenceNames := []string{"matches", "deathmatch_rounds", "ssm_matches"}
 	for _, name := range sequenceNames {
 		var n int64
 		if err := st.DB().QueryRow(`SELECT COUNT(*) FROM sqlite_sequence WHERE name = ?`, name).Scan(&n); err != nil || n != 1 {
@@ -282,7 +282,7 @@ func TestGatherStatsResetScriptDryRunAndApply(t *testing.T) {
 	}
 	if beforeCounts["matches"] != 2 || beforeCounts["match_players"] != 4 || beforeCounts["player_map_stats"] != 6 ||
 		beforeCounts["gather_honours"] != 3 || beforeCounts["deathmatch_rounds"] != 2 || beforeCounts["deathmatch_stats"] != 3 ||
-		beforeCounts["ssf3_ratings"] != 3 || beforeCounts["ssf3_matches"] != 1 {
+		beforeCounts["ssm_ratings"] != 3 || beforeCounts["ssm_matches"] != 1 {
 		t.Fatalf("unexpected seeded reset counts: %v", beforeCounts)
 	}
 	if beforeCounts["accounts"] != 3 || beforeCounts["sessions"] != 1 || beforeCounts["clans"] != 1 ||
@@ -299,7 +299,7 @@ func TestGatherStatsResetScriptDryRunAndApply(t *testing.T) {
 	for _, want := range []string{
 		"mode: DRY RUN", "database checks: PRAGMA integrity_check = ok; PRAGMA foreign_key_check = clean",
 		"Before:", "accounts: 3; with gather stats (mmr != 1000 or mmr_games != 0): 2",
-		"matches                     2", "player_map_stats            6", "ssf3_matches                1",
+		"matches                     2", "player_map_stats            6", "ssm_matches                 1",
 		"sessions                    1", "social_messages             4",
 		"Dry run: nothing was changed and no backup was made.",
 	} {
@@ -421,7 +421,7 @@ func TestGatherStatsResetScriptDryRunAndApply(t *testing.T) {
 	}
 
 	// Account reads: login hash and session intact, profile keeps social fields and clan
-	// while all gather/deathmatch/SSF3 numbers are zero.
+	// while all gather/deathmatch/SSM numbers are zero.
 	id, hash, err := st.PasswordHash(ctx, "Alice")
 	if err != nil || id != alice.ID || hash != "hash-alice" {
 		t.Fatalf("Alice password hash after reset: %d %q %v", id, hash, err)
@@ -436,8 +436,8 @@ func TestGatherStatsResetScriptDryRunAndApply(t *testing.T) {
 	if profile.Account.MMR != 1000 || profile.Account.MMRGames != 0 || profile.Account.Honour != 0 || profile.Account.HonourScore != 0 {
 		t.Errorf("Alice account stats not reset: %+v", profile.Account)
 	}
-	if profile.Stats != (Stats{}) || profile.Deathmatch != (DeathmatchStats{}) || profile.SSF3 != (SSF3Rating{MMR: 1000}) || len(profile.Recent) != 0 {
-		t.Errorf("Alice gather/deathmatch/SSF3 profile not reset: stats=%+v dm=%+v ssf3=%+v recent=%d", profile.Stats, profile.Deathmatch, profile.SSF3, len(profile.Recent))
+	if profile.Stats != (Stats{}) || profile.Deathmatch != (DeathmatchStats{}) || profile.SSM != (SSMRating{MMR: 1000}) || len(profile.Recent) != 0 {
+		t.Errorf("Alice gather/deathmatch/SSM profile not reset: stats=%+v dm=%+v ssm=%+v recent=%d", profile.Stats, profile.Deathmatch, profile.SSM, len(profile.Recent))
 	}
 	if profile.Faction != FactionCommunists || profile.Gender != "she/her" || profile.Hobbies != "gathers and music" ||
 		profile.AvatarURL == "" || profile.UpdatedAt != now+5 {
@@ -450,16 +450,16 @@ func TestGatherStatsResetScriptDryRunAndApply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if carolProfile.Faction != FactionFascists || carolProfile.Clan != nil || carolProfile.SSF3 != (SSF3Rating{MMR: 1000}) || carolProfile.Stats != (Stats{}) {
+	if carolProfile.Faction != FactionFascists || carolProfile.Clan != nil || carolProfile.SSM != (SSMRating{MMR: 1000}) || carolProfile.Stats != (Stats{}) {
 		t.Errorf("Carol profile after reset: %+v", carolProfile)
 	}
 
-	// Empty deathmatch and SSF3 boards; clan/faction stats keep the community but read 0.
+	// Empty deathmatch and SSM boards; clan/faction stats keep the community but read 0.
 	if entries, err := st.DeathmatchLeaderboard(ctx, 50); err != nil || len(entries) != 0 {
 		t.Errorf("deathmatch board after reset: %+v %v", entries, err)
 	}
-	if entries, err := st.SSF3Leaderboard(ctx, 50); err != nil || len(entries) != 0 {
-		t.Errorf("SSF3 board after reset: %+v %v", entries, err)
+	if entries, err := st.SSMLeaderboard(ctx, 50); err != nil || len(entries) != 0 {
+		t.Errorf("SSM board after reset: %+v %v", entries, err)
 	}
 	clanStats, err := st.ClanStatsForTag(ctx, "RS")
 	if err != nil {

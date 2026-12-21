@@ -11,18 +11,18 @@ import net "../../core/network"
 import res "../../core/resources"
 import "../../core/utils"
 
-// Super Soldat Mates (SSF3 in the code) tests: the six real fight maps and core movement,
+// Super Soldat Mates (SSM) tests: the six real fight maps and core movement,
 // no spawned things, no powers/specials, random map choice, the round timer, and a
 // real-socket lobby flow.
 //
 //   odin test apps/server -define:ODIN_TEST_THREADS=1
 
-SSF3_TEST_PORT_1 :: 40052
+SSM_TEST_PORT_1 :: 40052
 
 // ── Direct simulation helpers (no sockets, no DB) ─────────────────────────────────
 
-ssf3_test_release :: proc(sv: ^Server) {
-	ssf3_arena_destroy(sv)
+ssm_test_release :: proc(sv: ^Server) {
+	ssm_arena_destroy(sv)
 	if sv.game != nil {
 		game.game_destroy(sv.game)
 		free(sv.game)
@@ -30,11 +30,11 @@ ssf3_test_release :: proc(sv: ^Server) {
 	free(sv)
 }
 
-ssf3_test_server :: proc() -> ^Server {
+ssm_test_server :: proc() -> ^Server {
 	gather_test_enter_assets()
 	sv := new(Server)
 	sv.game = new(game.Game)
-	if !game.game_init(sv.game, game.DEFAULT_GAME_SETTINGS, authority = false) do panic("SSF3 test resources")
+	if !game.game_init(sv.game, game.DEFAULT_GAME_SETTINGS, authority = false) do panic("SSM test resources")
 	sv.gather.enabled = true
 	sv.gather.phase = .Idle
 	for i in 0 ..< 2 {
@@ -44,24 +44,24 @@ ssf3_test_server :: proc() -> ^Server {
 	return sv
 }
 
-// An active, idle SSF3 lobby with one waiting champion and nothing else.
-ssf3_test_lobby :: proc(sv: ^Server, champion: game.Soldier_Id) {
-	s := &sv.gather.ssf3
+// An active, idle SSM lobby with one waiting champion and nothing else.
+ssm_test_lobby :: proc(sv: ^Server, champion: game.Soldier_Id) {
+	s := &sv.gather.ssm
 	s^ = {}
 	s.active = true
 	s.phase = .Waiting
 	s.round = 1
-	ssf3_clear_roles(s)
-	ssf3_roster_add(sv, champion, .Hadouken, .Shoryuken)
-	ssf3_sync_legacy(s)
-	for i in 0 ..< SSF3_QUEUE_MAX do s.queue[i] = ssf3_player_empty()
+	ssm_clear_roles(s)
+	ssm_roster_add(sv, champion, .Hadouken, .Shoryuken)
+	ssm_sync_legacy(s)
+	for i in 0 ..< SSM_QUEUE_MAX do s.queue[i] = ssm_player_empty()
 	s.queue_count = 0
 }
 
 // Put the server straight into a live two-player Fighting phase, on `map_name` or on a
 // random fight map when it is empty.
-ssf3_test_match_map :: proc(sv: ^Server, map_name: string) {
-	s := &sv.gather.ssf3
+ssm_test_match_map :: proc(sv: ^Server, map_name: string) {
+	s := &sv.gather.ssm
 	s^ = {}
 	sv.gather.enabled = true
 	sv.gather.phase = .Idle
@@ -69,27 +69,27 @@ ssf3_test_match_map :: proc(sv: ^Server, map_name: string) {
 	s.active = true
 	s.phase = .Fighting
 	s.round = 1
-	s.timer = u16(SSF3_ROUND_SECONDS * game.TICK_RATE)
-	ssf3_clear_roles(s)
-	ssf3_roster_add(sv, 0, .Hadouken, .Shoryuken)
-	ssf3_roster_add(sv, 1, .Hadouken, .Shoryuken)
+	s.timer = u16(SSM_ROUND_SECONDS * game.TICK_RATE)
+	ssm_clear_roles(s)
+	ssm_roster_add(sv, 0, .Hadouken, .Shoryuken)
+	ssm_roster_add(sv, 1, .Hadouken, .Shoryuken)
 	for i in 0 ..< game.FIGHT_MAX_FIGHTERS do s.round_wins[i] = 0
-	ssf3_sync_legacy(s)
+	ssm_sync_legacy(s)
 	for i in 0 ..< game.FIGHT_MAX_FIGHTERS do s.total_health[i] = 0
 	s.queue_count = 0
 	if map_name != "" do utils.short_string_set(&s.map_name, map_name)
-	ssf3_setup_fighters(sv)
+	ssm_setup_fighters(sv)
 }
 
-ssf3_test_match :: proc(sv: ^Server) {
-	ssf3_test_match_map(sv, "")
+ssm_test_match :: proc(sv: ^Server) {
+	ssm_test_match_map(sv, "")
 }
 
-ssf3_test_step :: proc(sv: ^Server, dir0, btn0, dir1, btn1: u8, extra0: u8 = 0, extra1: u8 = 0) {
-	s := &sv.gather.ssf3
+ssm_test_step :: proc(sv: ^Server, dir0, btn0, dir1, btn1: u8, extra0: u8 = 0, extra1: u8 = 0) {
+	s := &sv.gather.ssm
 	s.fighters[0].input = {dir = dir0, buttons = btn0, extra = extra0}
 	s.fighters[1].input = {dir = dir1, buttons = btn1, extra = extra1}
-	ssf3_tick(sv)
+	ssm_tick(sv)
 }
 
 // ── Fight maps and movement ──────────────────────────────────────────────────────
@@ -99,12 +99,12 @@ ssf3_test_step :: proc(sv: ^Server, dir0, btn0, dir1, btn1: u8, extra0: u8 = 0, 
 // inputs do nothing and no projectiles appear. Dream Land's flat main stage is used here
 // for the movement sequence; every map's loading and settling is checked separately.
 @(test)
-ssf3_fight_map_movement :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	ssf3_test_match_map(sv, "SMB_DreamLand")
-	s := &sv.gather.ssf3
-	arena := &sv.ssf3_arena
+ssm_fight_map_movement :: proc(t: ^testing.T) {
+	sv := ssm_test_server()
+	defer ssm_test_release(sv)
+	ssm_test_match_map(sv, "SMB_DreamLand")
+	s := &sv.gather.ssm
+	arena := &sv.ssm_arena
 	testing.expect(t, arena.ready, "the fight map is loaded")
 	testing.expect_value(t, utils.short_string_text(&arena.map_name), "SMB_DreamLand")
 	testing.expect_value(t, utils.short_string_text(&s.map_name), "SMB_DreamLand")
@@ -117,11 +117,11 @@ ssf3_fight_map_movement :: proc(t: ^testing.T) {
 	testing.expect(t, known && arena.spawns[0] == info.spawns[0] * game.FIGHT_MAP_SCALE &&
 		arena.spawns[1] == info.spawns[1] * game.FIGHT_MAP_SCALE, "the map's two stage starts, scaled with the map")
 	testing.expect(t, arena.spawns[0] != arena.spawns[1], "two different starts")
-	testing.expect(t, arena.spawns[0].x != SSF3_START_X_0 && arena.spawns[1].x != SSF3_START_X_1, "spawns are the map's, not the old flat stage's")
+	testing.expect(t, arena.spawns[0].x != SSM_START_X_0 && arena.spawns[1].x != SSM_START_X_1, "spawns are the map's, not the old flat stage's")
 
 	// Settle on the map's ground; the frame carries map coordinates.
 	for _ in 0 ..< 240 {
-		ssf3_test_step(sv, 0, 0, 0, 0)
+		ssm_test_step(sv, 0, 0, 0, 0)
 		if s.fighters[0].grounded do break
 	}
 	sol0 := &arena.world.soldiers[0]
@@ -134,7 +134,7 @@ ssf3_fight_map_movement :: proc(t: ^testing.T) {
 
 	// Running on the map.
 	x0 := s.fighters[0].x
-	for _ in 0 ..< 20 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
+	for _ in 0 ..< 20 do ssm_test_step(sv, net.SSM_INPUT_RIGHT, 0, 0, 0)
 	testing.expect(t, s.fighters[0].x > x0 + 5.0, "P1 runs right on the fight map")
 	testing.expect(t, s.fighters[0].state == .Walk || s.fighters[0].state == .Jump, "running state")
 
@@ -143,50 +143,50 @@ ssf3_fight_map_movement :: proc(t: ^testing.T) {
 	y0 := s.fighters[0].y
 	jumped := false
 	for _ in 0 ..< 40 {
-		ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_UP, 0, 0, 0)
+		ssm_test_step(sv, net.SSM_INPUT_RIGHT | net.SSM_INPUT_UP, 0, 0, 0)
 		if !s.fighters[0].grounded && s.fighters[0].y < y0 - 4.0 {
 			jumped = true
 			break
 		}
 	}
 	testing.expect(t, jumped, "P1 jumps on the fight map")
-	ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN, 0, 0, 0, net.SSF3_INPUT_JET)
+	ssm_test_step(sv, net.SSM_INPUT_RIGHT | net.SSM_INPUT_DOWN, 0, 0, 0, net.SSM_INPUT_JET)
 	core0 := &arena.world.soldiers[0]
 	testing.expect(t, game.glide_roll_active(core0), "airborne Crouch + direction + Jet starts the glide roll")
-	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.Roll)
+	testing.expect_value(t, s.fighters[0].state, net.SSM_Fighter_State.Roll)
 	testing.expect(t, s.fighters[0].legs == u8(res.Animation_Id.Roll) || s.fighters[0].legs == u8(res.Animation_Id.Roll_Back) || s.fighters[0].body_anim == u8(res.Animation_Id.Roll_Back),
 		"the glide roll plays a roll animation")
 	testing.expectf(t, abs(s.fighters[0].vx) <= game.GLIDE_ROLL_SPEED + 0.5, "the glide cuts momentum to the low glide speed, got %v", s.fighters[0].vx)
 	testing.expect(t, !s.fighters[0].jetting, "the glide roll has no jet flame")
-	for _ in 0 ..< 4 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN, 0, 0, 0, net.SSF3_INPUT_JET)
+	for _ in 0 ..< 4 do ssm_test_step(sv, net.SSM_INPUT_RIGHT | net.SSM_INPUT_DOWN, 0, 0, 0, net.SSM_INPUT_JET)
 	testing.expectf(t, abs(s.fighters[0].vx) <= game.GLIDE_ROLL_SPEED + 0.5, "holding the glide keeps the low speed, got %v", s.fighters[0].vx)
 
 	// No powers, specials or projectiles remain: attack/power bits do nothing.
-	ssf3_test_match(sv)
-	s = &sv.gather.ssf3
+	ssm_test_match(sv)
+	s = &sv.gather.ssm
 	for k in 0 ..< 12 {
-		ssf3_test_step(sv, net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_DOWN, net.SSF3_INPUT_LIGHT | net.SSF3_INPUT_HEAVY | net.SSF3_INPUT_BLOCK | net.SSF3_INPUT_SECONDARY, 0, 0, net.SSF3_INPUT_JET | net.SSF3_INPUT_KICK | net.SSF3_INPUT_PRONE)
-		testing.expect_value(t, s.fighters[0].attack, net.SSF3_Attack.None)
+		ssm_test_step(sv, net.SSM_INPUT_RIGHT | net.SSM_INPUT_DOWN, net.SSM_INPUT_LIGHT | net.SSM_INPUT_HEAVY | net.SSM_INPUT_BLOCK | net.SSM_INPUT_SECONDARY, 0, 0, net.SSM_INPUT_JET | net.SSM_INPUT_KICK | net.SSM_INPUT_PRONE)
+		testing.expect_value(t, s.fighters[0].attack, net.SSM_Attack.None)
 		testing.expect_value(t, s.fighters[0].health, i32(100))
 		testing.expect_value(t, s.fighters[1].health, i32(100))
 		for &p in s.projectiles do testing.expect(t, !p.active, "no projectiles with powers removed")
 		_ = k
 	}
-	frame := ssf3_frame_of(sv)
+	frame := ssm_frame_of(sv)
 	for &p in frame.projectiles do testing.expect(t, !p.active, "the frame carries no projectiles")
 }
 
 // All six fight maps load, give the two fighters their stage starts and settle them on
 // their own polygons, with no things; repeated picks cover the six maps at random.
 @(test)
-ssf3_six_maps_random_and_playable :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	s := &sv.gather.ssf3
+ssm_six_maps_random_and_playable :: proc(t: ^testing.T) {
+	sv := ssm_test_server()
+	defer ssm_test_release(sv)
+	s := &sv.gather.ssm
 
 	seen: [game.FIGHT_MAP_COUNT]bool
 	for _ in 0 ..< 128 {
-		ssf3_pick_map(sv)
+		ssm_pick_map(sv)
 		name := utils.short_string_text(&s.map_name)
 		for info, i in game.FIGHT_MAPS do if info.name == name do seen[i] = true
 		testing.expect(t, utils.short_string_text(&s.map_name) != "", "a map is picked")
@@ -198,8 +198,8 @@ ssf3_six_maps_random_and_playable :: proc(t: ^testing.T) {
 	testing.expectf(t, found_count == game.FIGHT_MAP_COUNT, "128 random picks cover all six maps, saw %d", found_count)
 
 	for info in game.FIGHT_MAPS {
-		ssf3_test_match_map(sv, info.name)
-		arena := &sv.ssf3_arena
+		ssm_test_match_map(sv, info.name)
+		arena := &sv.ssm_arena
 		testing.expect(t, arena.ready && utils.short_string_text(&arena.map_name) == info.name, "the chosen map loads")
 		testing.expect(t, len(arena.polymap.polygons) > 30, "real polygons")
 		testing.expect_value(t, len(arena.polymap.background_polygons), 0) // decorative art is non-colliding Doesnt
@@ -219,7 +219,7 @@ ssf3_six_maps_random_and_playable :: proc(t: ^testing.T) {
 		for &thing in arena.world.things do if thing.kind != .None do things += 1
 		testing.expect_value(t, things, 0)
 		for _ in 0 ..< 240 {
-			ssf3_test_step(sv, 0, 0, 0, 0)
+			ssm_test_step(sv, 0, 0, 0, 0)
 			if s.fighters[0].grounded && s.fighters[1].grounded do break
 		}
 		testing.expectf(t, s.fighters[0].grounded, "%s: the champion stands on the map", info.name)
@@ -227,7 +227,7 @@ ssf3_six_maps_random_and_playable :: proc(t: ^testing.T) {
 		testing.expectf(t, abs(s.fighters[0].x - info.spawns[0].x * game.FIGHT_MAP_SCALE) < 80.0, "%s: the champion starts at its stage start", info.name)
 		testing.expectf(t, abs(s.fighters[1].x - info.spawns[1].x * game.FIGHT_MAP_SCALE) < 80.0, "%s: the challenger starts at its stage start", info.name)
 		x0 := s.fighters[0].x
-		for _ in 0 ..< 20 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
+		for _ in 0 ..< 20 do ssm_test_step(sv, net.SSM_INPUT_RIGHT, 0, 0, 0)
 		testing.expectf(t, s.fighters[0].x > x0 + 4.0, "%s: the champion can move right", info.name)
 	}
 }
@@ -236,7 +236,7 @@ ssf3_six_maps_random_and_playable :: proc(t: ^testing.T) {
 // map points are scaled to 2/3x, the gosteks and hitboxes are 1x, soldier gravity is
 // stock Soldat, and one world step runs per tick.
 @(test)
-ssf3_maps_are_scaled_and_movement_is_native :: proc(t: ^testing.T) {
+ssm_maps_are_scaled_and_movement_is_native :: proc(t: ^testing.T) {
 	testing.expect_value(t, game.FIGHT_MAP_SCALE, f32(2.0 / 3.0))
 	testing.expect_value(t, game.FIGHT_GOSTEK_SCALE, f32(1))
 	testing.expect_value(t, game.FIGHT_JET_SCALE, f32(0.0075))
@@ -248,10 +248,10 @@ ssf3_maps_are_scaled_and_movement_is_native :: proc(t: ^testing.T) {
 	testing.expect(t, loaded, "the raw Peach's Castle map loads")
 	if !loaded do return
 
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	ssf3_test_match_map(sv, "SMB_PeachsCastle")
-	arena := &sv.ssf3_arena
+	sv := ssm_test_server()
+	defer ssm_test_release(sv)
+	ssm_test_match_map(sv, "SMB_PeachsCastle")
+	arena := &sv.ssm_arena
 	testing.expect_value(t, arena.world.rules.soldier_gravity_scale, game.FIGHT_SOLDIER_GRAVITY_SCALE)
 	testing.expect_value(t, len(arena.polymap.polygons), len(raw.polygons))
 	testing.expect_value(t, arena.polymap.polygons[0].vertices[0],
@@ -269,12 +269,12 @@ ssf3_maps_are_scaled_and_movement_is_native :: proc(t: ^testing.T) {
 	if known do testing.expect_value(t, arena.spawns[0], info.starts[0] * game.FIGHT_MAP_SCALE)
 }
 
-// Each SSF3 roster entry carries the gostek look its player selected, so the client can
+// Each SSM roster entry carries the gostek look its player selected, so the client can
 // draw every remote fighter in their own skin.
 @(test)
-ssf3_state_carries_roster_looks :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
+ssm_state_carries_roster_looks :: proc(t: ^testing.T) {
+	sv := ssm_test_server()
+	defer ssm_test_release(sv)
 	look0 := game.Look{
 		gostek = .Waifu, shirt = {20, 30, 40, 255}, pants = {50, 60, 70, 255}, skin = {80, 90, 100, 255},
 		hair = {110, 120, 130, 255}, jet = {140, 150, 160, 255}, hair_style = .Afro, hair_custom = 3,
@@ -287,9 +287,9 @@ ssf3_state_carries_roster_looks :: proc(t: ^testing.T) {
 	}
 	sv.game.world.soldiers[0].player.look = look0
 	sv.game.world.soldiers[1].player.look = look1
-	ssf3_join(sv, 0, .Hadouken, .Shoryuken)
-	ssf3_join(sv, 1, .Hadouken, .Shoryuken)
-	m := ssf3_state_of(sv)
+	ssm_join(sv, 0, .Hadouken, .Shoryuken)
+	ssm_join(sv, 1, .Hadouken, .Shoryuken)
+	m := ssm_state_of(sv)
 	testing.expect_value(t, m.roster_count, u8(2))
 	testing.expect_value(t, m.roster[0].slot, u8(0))
 	testing.expect_value(t, m.roster[1].slot, u8(1))
@@ -300,13 +300,13 @@ ssf3_state_carries_roster_looks :: proc(t: ^testing.T) {
 // The Bloody_Deadly floor kills instantly, like Soldat; each death takes one of the
 // three stocks, and after the third the other fighter takes the round.
 @(test)
-ssf3_deadly_floor_stock_losses :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	ssf3_test_match_map(sv, "SMB_DreamLand")
-	s := &sv.gather.ssf3
+ssm_deadly_floor_stock_losses :: proc(t: ^testing.T) {
+	sv := ssm_test_server()
+	defer ssm_test_release(sv)
+	ssm_test_match_map(sv, "SMB_DreamLand")
+	s := &sv.gather.ssm
 	for _ in 0 ..< 120 {
-		ssf3_test_step(sv, 0, 0, 0, 0)
+		ssm_test_step(sv, 0, 0, 0, 0)
 		if s.fighters[0].grounded && s.fighters[1].grounded do break
 	}
 	testing.expect_value(t, s.fighters[0].lives, u8(3))
@@ -314,30 +314,30 @@ ssf3_deadly_floor_stock_losses :: proc(t: ^testing.T) {
 		// Wait for the previous 5s respawn wait to finish before killing again.
 		if death > 0 {
 			for _ in 0 ..< game.FIGHT_RESPAWN_TICKS + 10 {
-				ssf3_test_step(sv, 0, 0, 0, 0)
+				ssm_test_step(sv, 0, 0, 0, 0)
 				if s.fighters[0].respawn_ticks == 0 do break
 			}
 		}
-		core0 := &sv.ssf3_arena.world.soldiers[0]
+		core0 := &sv.ssm_arena.world.soldiers[0]
 		core0.body.pos = {-500, 290}
 		core0.body.old_pos = core0.body.pos
 		core0.body.velocity = {0, 4}
 		core0.body.on_ground = false
 		before := s.fighters[0].lives
 		for _ in 0 ..< 180 {
-			ssf3_test_step(sv, 0, 0, 0, 0)
+			ssm_test_step(sv, 0, 0, 0, 0)
 			if s.fighters[0].lives < before || s.phase == .Round_End do break
 		}
 		testing.expectf(t, s.fighters[0].lives == u8(3 - death - 1), "death %d takes a stock", death)
 		if death < 2 {
-			testing.expect_value(t, s.phase, net.SSF3_Phase.Fighting)
+			testing.expect_value(t, s.phase, net.SSM_Phase.Fighting)
 			testing.expect_value(t, s.fighters[0].health, i32(0))
 			testing.expect_value(t, s.fighters[0].respawn_ticks, game.FIGHT_RESPAWN_TICKS)
 		}
 	}
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Round_End)
+	testing.expect_value(t, s.phase, net.SSM_Phase.Round_End)
 	testing.expect_value(t, s.fighters[0].lives, u8(0))
-	testing.expect_value(t, s.fighters[0].state, net.SSF3_Fighter_State.KO)
+	testing.expect_value(t, s.fighters[0].state, net.SSM_Fighter_State.KO)
 	testing.expect_value(t, s.champion_rounds, u8(0))
 	testing.expect_value(t, s.challenger_rounds, u8(1))
 	testing.expect_value(t, s.fighters[1].health, i32(100))
@@ -346,40 +346,40 @@ ssf3_deadly_floor_stock_losses :: proc(t: ^testing.T) {
 // The 90-second bell is decided by round points. Points ties go to more kills, then more
 // stocks, then less damage taken.
 @(test)
-ssf3_points_winner_and_tiebreaks :: proc(t: ^testing.T) {
+ssm_points_winner_and_tiebreaks :: proc(t: ^testing.T) {
 	// More points wins even with fewer stocks.
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	ssf3_test_match_map(sv, "SMB_DreamLand")
-	s := &sv.gather.ssf3
+	sv := ssm_test_server()
+	defer ssm_test_release(sv)
+	ssm_test_match_map(sv, "SMB_DreamLand")
+	s := &sv.gather.ssm
 	s.fighters[0].points = 2
 	s.fighters[1].points = 5
 	s.timer = 1
-	ssf3_test_step(sv, 0, 0, 0, 0)
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Round_End)
+	ssm_test_step(sv, 0, 0, 0, 0)
+	testing.expect_value(t, s.phase, net.SSM_Phase.Round_End)
 	testing.expect_value(t, s.champion_rounds, u8(0))
 	testing.expect_value(t, s.challenger_rounds, u8(1))
 
 	// Equal points: more kills wins.
-	sv2 := ssf3_test_server()
-	defer ssf3_test_release(sv2)
-	ssf3_test_match_map(sv2, "SMB_DreamLand")
-	s2 := &sv2.gather.ssf3
+	sv2 := ssm_test_server()
+	defer ssm_test_release(sv2)
+	ssm_test_match_map(sv2, "SMB_DreamLand")
+	s2 := &sv2.gather.ssm
 	s2.fighters[0].points = 2
 	s2.fighters[0].kills = 0
 	s2.fighters[1].points = 2
 	s2.fighters[1].kills = 1
 	s2.timer = 1
-	ssf3_test_step(sv2, 0, 0, 0, 0)
-	testing.expect_value(t, s2.phase, net.SSF3_Phase.Round_End)
+	ssm_test_step(sv2, 0, 0, 0, 0)
+	testing.expect_value(t, s2.phase, net.SSM_Phase.Round_End)
 	testing.expect_value(t, s2.champion_rounds, u8(0))
 	testing.expect_value(t, s2.challenger_rounds, u8(1))
 
 	// Equal points and kills: more stocks wins.
-	sv3 := ssf3_test_server()
-	defer ssf3_test_release(sv3)
-	ssf3_test_match_map(sv3, "SMB_DreamLand")
-	s3 := &sv3.gather.ssf3
+	sv3 := ssm_test_server()
+	defer ssm_test_release(sv3)
+	ssm_test_match_map(sv3, "SMB_DreamLand")
+	s3 := &sv3.gather.ssm
 	s3.fighters[0].points = 2
 	s3.fighters[0].kills = 1
 	s3.fighters[0].lives = 3
@@ -387,48 +387,48 @@ ssf3_points_winner_and_tiebreaks :: proc(t: ^testing.T) {
 	s3.fighters[1].kills = 1
 	s3.fighters[1].lives = 2
 	s3.timer = 1
-	ssf3_test_step(sv3, 0, 0, 0, 0)
-	testing.expect_value(t, s3.phase, net.SSF3_Phase.Round_End)
+	ssm_test_step(sv3, 0, 0, 0, 0)
+	testing.expect_value(t, s3.phase, net.SSM_Phase.Round_End)
 	testing.expect_value(t, s3.champion_rounds, u8(1))
 	testing.expect_value(t, s3.challenger_rounds, u8(0))
 
 	// Equal points, kills and stocks: less damage taken wins.
-	sv4 := ssf3_test_server()
-	defer ssf3_test_release(sv4)
-	ssf3_test_match_map(sv4, "SMB_DreamLand")
-	s4 := &sv4.gather.ssf3
+	sv4 := ssm_test_server()
+	defer ssm_test_release(sv4)
+	ssm_test_match_map(sv4, "SMB_DreamLand")
+	s4 := &sv4.gather.ssm
 	s4.fighters[0].points, s4.fighters[0].kills, s4.fighters[0].lives, s4.fighters[0].damage_taken = 2, 1, 3, 80
 	s4.fighters[1].points, s4.fighters[1].kills, s4.fighters[1].lives, s4.fighters[1].damage_taken = 2, 1, 3, 20
 	s4.timer = 1
-	ssf3_test_step(sv4, 0, 0, 0, 0)
-	testing.expect_value(t, s4.phase, net.SSF3_Phase.Round_End)
+	ssm_test_step(sv4, 0, 0, 0, 0)
+	testing.expect_value(t, s4.phase, net.SSM_Phase.Round_End)
 	testing.expect_value(t, s4.champion_rounds, u8(0))
 	testing.expect_value(t, s4.challenger_rounds, u8(1))
 }
 
 // The shield blocks all attack damage while it is up.
 @(test)
-ssf3_shield_blocks_damage :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	ssf3_test_match_map(sv, "SMB_DreamLand")
-	s := &sv.gather.ssf3
+ssm_shield_blocks_damage :: proc(t: ^testing.T) {
+	sv := ssm_test_server()
+	defer ssm_test_release(sv)
+	ssm_test_match_map(sv, "SMB_DreamLand")
+	s := &sv.gather.ssm
 	for _ in 0 ..< 120 {
-		ssf3_test_step(sv, 0, 0, 0, 0)
+		ssm_test_step(sv, 0, 0, 0, 0)
 		if s.fighters[0].grounded && s.fighters[1].grounded do break
 	}
-	core0, core1 := &sv.ssf3_arena.world.soldiers[0], &sv.ssf3_arena.world.soldiers[1]
+	core0, core1 := &sv.ssm_arena.world.soldiers[0], &sv.ssm_arena.world.soldiers[1]
 	core1.body.pos = {core0.body.pos.x + 55, core0.body.pos.y}
 	core1.body.old_pos = core1.body.pos
 	s.fighters[1].x, s.fighters[1].y = core1.body.pos.x, core1.body.pos.y
-	core1.arsenal.primary = game.weapon_state(sv.ssf3_arena.resources, .USSOCOM)
+	core1.arsenal.primary = game.weapon_state(sv.ssm_arena.resources, .USSOCOM)
 	core1.arsenal.primary.ammo = 6
-	s.fighters[0].input = {buttons = net.SSF3_INPUT_BLOCK, aim_x = -1, aim_y = -0.05}
-	s.fighters[1].input = {buttons = net.SSF3_INPUT_LIGHT, aim_x = -1, aim_y = -0.05}
-	ssf3_tick(sv)
+	s.fighters[0].input = {buttons = net.SSM_INPUT_BLOCK, aim_x = -1, aim_y = -0.05}
+	s.fighters[1].input = {buttons = net.SSM_INPUT_LIGHT, aim_x = -1, aim_y = -0.05}
+	ssm_tick(sv)
 	testing.expect(t, s.fighters[0].shield_ticks > 0, "Block raises the shield")
 	s.fighters[0].input = {aim_x = -1, aim_y = -0.05}
-	for _ in 0 ..< 20 do ssf3_tick(sv)
+	for _ in 0 ..< 20 do ssm_tick(sv)
 	testing.expect_value(t, s.fighters[0].lives, u8(3))
 	testing.expect_value(t, s.fighters[0].damage_taken, i32(0))
 	testing.expect(t, s.fighters[0].health == 100, "the shield blocked every shot")
@@ -436,47 +436,47 @@ ssf3_shield_blocks_damage :: proc(t: ^testing.T) {
 
 // The shield lasts 0.5s and cannot be raised again until its 2s cooldown has passed.
 @(test)
-ssf3_shield_cooldown :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	ssf3_test_match_map(sv, "SMB_DreamLand")
-	s := &sv.gather.ssf3
-	s.fighters[0].input = {buttons = net.SSF3_INPUT_BLOCK}
-	ssf3_tick(sv)
+ssm_shield_cooldown :: proc(t: ^testing.T) {
+	sv := ssm_test_server()
+	defer ssm_test_release(sv)
+	ssm_test_match_map(sv, "SMB_DreamLand")
+	s := &sv.gather.ssm
+	s.fighters[0].input = {buttons = net.SSM_INPUT_BLOCK}
+	ssm_tick(sv)
 	testing.expect_value(t, s.fighters[0].shield_ticks, game.FIGHT_SHIELD_TICKS)
 	testing.expect_value(t, s.fighters[0].shield_cd, game.FIGHT_SHIELD_COOLDOWN_TICKS)
 	s.fighters[0].input = {}
-	for _ in 0 ..< 10 do ssf3_tick(sv)
+	for _ in 0 ..< 10 do ssm_tick(sv)
 	testing.expect_value(t, s.fighters[0].shield_ticks, game.FIGHT_SHIELD_TICKS - 10)
 	// A fresh press while the cooldown runs does not refresh the shield.
-	s.fighters[0].input = {buttons = net.SSF3_INPUT_BLOCK}
-	ssf3_tick(sv)
+	s.fighters[0].input = {buttons = net.SSM_INPUT_BLOCK}
+	ssm_tick(sv)
 	testing.expect_value(t, s.fighters[0].shield_ticks, game.FIGHT_SHIELD_TICKS - 11)
 	s.fighters[0].input = {}
-	for _ in 0 ..< 30 do ssf3_tick(sv)
+	for _ in 0 ..< 30 do ssm_tick(sv)
 	testing.expect_value(t, s.fighters[0].shield_ticks, 0)
 	// Wait out the 2 seconds from the first use; then a fresh press raises it again.
 	for _ in 0 ..< 120 {
 		if s.fighters[0].shield_cd == 0 do break
-		ssf3_tick(sv)
+		ssm_tick(sv)
 	}
-	s.fighters[0].input = {buttons = net.SSF3_INPUT_BLOCK}
-	ssf3_tick(sv)
+	s.fighters[0].input = {buttons = net.SSM_INPUT_BLOCK}
+	ssm_tick(sv)
 	testing.expect(t, s.fighters[0].shield_ticks > 0, "the shield is ready again after 2 seconds")
 }
 
 // The round clock ends a movement-only round with both fighters level: a draw round,
 // with no KO or health loss and positions kept on the map.
 @(test)
-ssf3_round_clock_draw :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	ssf3_test_match(sv)
-	s := &sv.gather.ssf3
-	for _ in 0 ..< 10 do ssf3_test_step(sv, net.SSF3_INPUT_RIGHT, 0, 0, 0)
+ssm_round_clock_draw :: proc(t: ^testing.T) {
+	sv := ssm_test_server()
+	defer ssm_test_release(sv)
+	ssm_test_match(sv)
+	s := &sv.gather.ssm
+	for _ in 0 ..< 10 do ssm_test_step(sv, net.SSM_INPUT_RIGHT, 0, 0, 0)
 	s.timer = 1
-	ssf3_test_step(sv, 0, 0, 0, 0)
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Round_End)
+	ssm_test_step(sv, 0, 0, 0, 0)
+	testing.expect_value(t, s.phase, net.SSM_Phase.Round_End)
 	testing.expect_value(t, s.champion_rounds, u8(0))
 	testing.expect_value(t, s.challenger_rounds, u8(0))
 	testing.expect_value(t, s.fighters[0].health, i32(100))
@@ -485,34 +485,34 @@ ssf3_round_clock_draw :: proc(t: ^testing.T) {
 
 // ── Real-socket lobby smoke test ──────────────────────────────────────────────────
 
-ssf3_clients_ready :: proc(sv: ^Server, live: []^GTest_Client) -> bool {
+ssm_clients_ready :: proc(sv: ^Server, live: []^GTest_Client) -> bool {
 	for _ in 0 ..< 300 {
 		ready := true
-		for c in live do ready = ready && c.welcomed && c.has_state && c.has_pool && c.has_party && c.has_ssf3_state
+		for c in live do ready = ready && c.welcomed && c.has_state && c.has_pool && c.has_party && c.has_ssm_state
 		if ready do return true
 		gtest_pump(sv, live, 1)
 	}
 	return false
 }
 
-ssf3_wait_phase :: proc(sv: ^Server, live: []^GTest_Client, phase: net.SSF3_Phase, ticks := 120) -> bool {
+ssm_wait_phase :: proc(sv: ^Server, live: []^GTest_Client, phase: net.SSM_Phase, ticks := 120) -> bool {
 	for _ in 0 ..< ticks {
-		if sv.gather.ssf3.phase == phase do return true
+		if sv.gather.ssm.phase == phase do return true
 		gtest_pump(sv, live, 1)
 	}
-	return sv.gather.ssf3.phase == phase
+	return sv.gather.ssm.phase == phase
 }
 
 // Two players join the Super Soldat Mates over the real wire, count down into a match on a
 // random fight map, move on the map, and the challenger leaving forfeits the match to
 // the champion.
 @(test)
-ssf3_lobby_fight_game_forfeit :: proc(t: ^testing.T) {
+ssm_lobby_fight_game_forfeit :: proc(t: ^testing.T) {
 	gather_test_enter_assets()
 	testing.expect(t, net.net_init())
 	defer net.net_shutdown()
 
-	dir, db_path, db, db_ok := gtest_temp_db(t, "soldatreloaded_ssf3_fight_game_test")
+	dir, db_path, db, db_ok := gtest_temp_db(t, "soldatreloaded_ssm_fight_game_test")
 	if !db_ok do return
 	defer os.remove_all(dir)
 	now := i64(time.to_unix_seconds(time.now()))
@@ -522,127 +522,127 @@ ssf3_lobby_fight_game_forfeit :: proc(t: ^testing.T) {
 	gather_db_close(&db)
 
 	config: res.Server_Config
-	sv := gtest_start_gather(t, &config, SSF3_TEST_PORT_1, db_path)
+	sv := gtest_start_gather(t, &config, SSM_TEST_PORT_1, db_path)
 	defer free(sv)
 	defer server_destroy(sv)
 
 	p1, p2 := new(GTest_Client), new(GTest_Client)
-	testing.expect(t, gtest_open(p1, "P1", "ss1", SSF3_TEST_PORT_1))
+	testing.expect(t, gtest_open(p1, "P1", "ss1", SSM_TEST_PORT_1))
 	defer free(p1)
 	defer if p1.link.host != nil do net.net_close(&p1.link)
-	testing.expect(t, gtest_open(p2, "P2", "ss2", SSF3_TEST_PORT_1))
+	testing.expect(t, gtest_open(p2, "P2", "ss2", SSM_TEST_PORT_1))
 	defer free(p2)
 	defer if p2.link.host != nil do net.net_close(&p2.link)
 	live := [2]^GTest_Client{p1, p2}
-	testing.expect(t, ssf3_clients_ready(sv, live[:]), "both clients are connected")
+	testing.expect(t, ssm_clients_ready(sv, live[:]), "both clients are connected")
 
 	// P1 joins as waiting champion; P2 joins as challenger and starts the Countdown.
-	gtest_ssf3_action(p1, .Join, .Ryu)
+	gtest_ssm_action(p1, .Join, .Ryu)
 	for _ in 0 ..< 60 {
 		gtest_pump(sv, live[:], 1)
-		if sv.gather.ssf3.active do break
+		if sv.gather.ssm.active do break
 	}
-	testing.expect(t, sv.gather.ssf3.active && sv.gather.ssf3.phase == .Waiting, "P1 opens SSF3")
-	gtest_ssf3_action(p2, .Join, .Ken)
-	testing.expect(t, ssf3_wait_phase(sv, live[:], .Countdown, 60), "P2 starts the Countdown")
+	testing.expect(t, sv.gather.ssm.active && sv.gather.ssm.phase == .Waiting, "P1 opens SSM")
+	gtest_ssm_action(p2, .Join, .Ken)
+	testing.expect(t, ssm_wait_phase(sv, live[:], .Countdown, 60), "P2 starts the Countdown")
 	gtest_pump(sv, live[:], 4)
-	testing.expect(t, p1.has_ssf3_frame && p1.ssf3_frame.phase == .Countdown, "frames arrive during the Countdown")
-	chosen := utils.short_string_text(&sv.gather.ssf3.map_name)
+	testing.expect(t, p1.has_ssm_frame && p1.ssm_frame.phase == .Countdown, "frames arrive during the Countdown")
+	chosen := utils.short_string_text(&sv.gather.ssm.map_name)
 	_, chosen_known := game.fight_map_by_name(chosen)
 	testing.expectf(t, chosen_known, "the chosen fight map is one of the six, got %q", chosen)
-	testing.expect_value(t, utils.short_string_text(&p1.ssf3_state.map_name), chosen)
-	testing.expect(t, p1.ssf3_frame.fighters[0].x != SSF3_START_X_0 || p1.ssf3_frame.fighters[1].x != SSF3_START_X_1, "frames carry map coordinates, not the old flat stage")
+	testing.expect_value(t, utils.short_string_text(&p1.ssm_state.map_name), chosen)
+	testing.expect(t, p1.ssm_frame.fighters[0].x != SSM_START_X_0 || p1.ssm_frame.fighters[1].x != SSM_START_X_1, "frames carry map coordinates, not the old flat stage")
 
-	sv.gather.ssf3.timer = 1
-	testing.expect(t, ssf3_wait_phase(sv, live[:], .Fighting, 30), "the round starts")
-	testing.expect_value(t, utils.short_string_text(&sv.ssf3_arena.map_name), chosen)
+	sv.gather.ssm.timer = 1
+	testing.expect(t, ssm_wait_phase(sv, live[:], .Fighting, 30), "the round starts")
+	testing.expect_value(t, utils.short_string_text(&sv.ssm_arena.map_name), chosen)
 	// The starting fighters drop in under parachutes; let P1 land before walking.
 	for _ in 0 ..< 300 {
 		gtest_pump(sv, live[:], 1)
-		if sv.gather.ssf3.fighters[0].grounded do break
+		if sv.gather.ssm.fighters[0].grounded do break
 	}
-	testing.expect(t, sv.gather.ssf3.fighters[0].grounded, "P1 lands from the starting parachute")
+	testing.expect(t, sv.gather.ssm.fighters[0].grounded, "P1 lands from the starting parachute")
 
 	// P1 runs right on the chosen map; the server frame and P1's client frame show the move.
-	gtest_ssf3_input(p1, net.SSF3_INPUT_RIGHT)
+	gtest_ssm_input(p1, net.SSM_INPUT_RIGHT)
 	for _ in 0 ..< 30 {
 		gtest_pump(sv, live[:], 1)
-		if sv.gather.ssf3.fighters[0].state == .Walk do break
+		if sv.gather.ssm.fighters[0].state == .Walk do break
 	}
-	testing.expect(t, sv.gather.ssf3.fighters[0].state == .Walk, "P1 walks on the fight map from the client input")
-	testing.expect(t, p1.ssf3_frame.fighters[0].slot == u8(p1.slot), "P1 sees its fighter in the frame")
-	gtest_ssf3_input(p1, 0)
+	testing.expect(t, sv.gather.ssm.fighters[0].state == .Walk, "P1 walks on the fight map from the client input")
+	testing.expect(t, p1.ssm_frame.fighters[0].slot == u8(p1.slot), "P1 sees its fighter in the frame")
+	gtest_ssm_input(p1, 0)
 
 	// Challenger leaves: champion wins by forfeit and the state reports it.
-	gtest_ssf3_action(p2, .Leave, .Ken)
+	gtest_ssm_action(p2, .Leave, .Ken)
 	for _ in 0 ..< 120 {
 		gtest_pump(sv, live[:], 1)
-		if sv.gather.ssf3.phase == .Match_End do break
+		if sv.gather.ssm.phase == .Match_End do break
 	}
-	testing.expect_value(t, sv.gather.ssf3.phase, net.SSF3_Phase.Match_End)
-	testing.expect_value(t, sv.gather.ssf3.winner_slot, u8(p1.slot))
-	testing.expect_value(t, utils.short_string_text(&sv.gather.ssf3.winner_name), "P1")
+	testing.expect_value(t, sv.gather.ssm.phase, net.SSM_Phase.Match_End)
+	testing.expect_value(t, sv.gather.ssm.winner_slot, u8(p1.slot))
+	testing.expect_value(t, utils.short_string_text(&sv.gather.ssm.winner_name), "P1")
 }
 
 // Up to six players can join the same Super Soldat Mates match; extra joiners during the
 // Countdown become active fighters in the same round and frame.
 @(test)
-ssf3_six_players_in_one_match :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
+ssm_six_players_in_one_match :: proc(t: ^testing.T) {
+	sv := ssm_test_server()
+	defer ssm_test_release(sv)
 	for i in 0 ..< game.FIGHT_MAX_FIGHTERS {
 		sv.players[game.Soldier_Id(i)].joined = true
 		utils.short_string_set(&sv.players[game.Soldier_Id(i)].name, "P")
 	}
-	ssf3_join(sv, 0, .Hadouken, .Shoryuken)
-	ssf3_join(sv, 1, .Hadouken, .Shoryuken)
-	testing.expect_value(t, sv.gather.ssf3.phase, net.SSF3_Phase.Countdown)
-	testing.expect_value(t, sv.gather.ssf3.roster_count, 2)
+	ssm_join(sv, 0, .Hadouken, .Shoryuken)
+	ssm_join(sv, 1, .Hadouken, .Shoryuken)
+	testing.expect_value(t, sv.gather.ssm.phase, net.SSM_Phase.Countdown)
+	testing.expect_value(t, sv.gather.ssm.roster_count, 2)
 	for slot in 2 ..< game.FIGHT_MAX_FIGHTERS {
-		ssf3_join(sv, game.Soldier_Id(slot), .Hadouken, .Shoryuken)
+		ssm_join(sv, game.Soldier_Id(slot), .Hadouken, .Shoryuken)
 	}
-	testing.expect_value(t, sv.gather.ssf3.roster_count, game.FIGHT_MAX_FIGHTERS)
+	testing.expect_value(t, sv.gather.ssm.roster_count, game.FIGHT_MAX_FIGHTERS)
 	active := 0
-	for f in sv.gather.ssf3.fighters do if f.active do active += 1
+	for f in sv.gather.ssm.fighters do if f.active do active += 1
 	testing.expect_value(t, active, game.FIGHT_MAX_FIGHTERS)
-	frame := ssf3_frame_of(sv)
+	frame := ssm_frame_of(sv)
 	frame_active := 0
 	for f in frame.fighters do if f.active do frame_active += 1
 	testing.expect_value(t, frame_active, game.FIGHT_MAX_FIGHTERS)
-	sv.gather.ssf3.timer = 1
-	ssf3_tick(sv)
-	testing.expect_value(t, sv.gather.ssf3.phase, net.SSF3_Phase.Fighting)
-	testing.expect_value(t, ssf3_active_fighter_count(&sv.gather.ssf3), game.FIGHT_MAX_FIGHTERS)
+	sv.gather.ssm.timer = 1
+	ssm_tick(sv)
+	testing.expect_value(t, sv.gather.ssm.phase, net.SSM_Phase.Fighting)
+	testing.expect_value(t, ssm_active_fighter_count(&sv.gather.ssm), game.FIGHT_MAX_FIGHTERS)
 	// All six step and frame together for a second without a crash.
-	for _ in 0 ..< 60 do ssf3_tick(sv)
-	testing.expect(t, ssf3_active_fighter_count(&sv.gather.ssf3) == game.FIGHT_MAX_FIGHTERS, "all six stay alive and in the round")
-	testing.expect_value(t, ssf3_frame_of(sv).fighters[5].active, true)
+	for _ in 0 ..< 60 do ssm_tick(sv)
+	testing.expect(t, ssm_active_fighter_count(&sv.gather.ssm) == game.FIGHT_MAX_FIGHTERS, "all six stay alive and in the round")
+	testing.expect_value(t, ssm_frame_of(sv).fighters[5].active, true)
 }
 
-// The timed sky drops: a weapon (with its Super Soldat Mates ammo) every 343 ticks
-// (1.75x the old 10-second rate) and a Berserk -> Predator kit every 30 seconds.
+// The timed sky drops: a weapon (with its Super Soldat Mates ammo) every 171 ticks
+// (2x the previous 343-tick rate) and a Berserk -> Predator kit every 30 seconds.
 @(test)
-ssf3_weapon_and_kit_drops :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	ssf3_test_match_map(sv, "SMB_DreamLand")
-	s := &sv.gather.ssf3
-	// Weapon drops land 1.75x as often as the old 10 seconds; kits every 30.
-	testing.expect_value(t, game.FIGHT_WEAPON_DROP_TICKS, 343)
+ssm_weapon_and_kit_drops :: proc(t: ^testing.T) {
+	sv := ssm_test_server()
+	defer ssm_test_release(sv)
+	ssm_test_match_map(sv, "SMB_DreamLand")
+	s := &sv.gather.ssm
+	// Weapon drops land twice as often as the previous 343 ticks; kits every 30.
+	testing.expect_value(t, game.FIGHT_WEAPON_DROP_TICKS, 171)
 	// Ammo policy.
-	usso := game.weapon_state(sv.ssf3_arena.resources, .Punch)
+	usso := game.weapon_state(sv.ssm_arena.resources, .Punch)
 	_ = usso
-	testing.expect_value(t, game.fight_secondary_ammo(.USSOCOM, sv.ssf3_arena.resources), i32(12))
-	testing.expect_value(t, game.fight_secondary_ammo(.Desert_Eagles, sv.ssf3_arena.resources), i32(3))
-	testing.expect_value(t, game.fight_secondary_ammo(.AK74, sv.ssf3_arena.resources), i32(10))
-	testing.expect_value(t, game.fight_secondary_ammo(.Ruger77, sv.ssf3_arena.resources), i32(2))
-	testing.expect_value(t, game.fight_secondary_ammo(.Barrett, sv.ssf3_arena.resources), i32(0))
-	testing.expect_value(t, game.fight_secondary_ammo(.LAW, sv.ssf3_arena.resources), i32(0))
-	testing.expect_value(t, game.fight_secondary_ammo(.M79, sv.ssf3_arena.resources), i32(0))
-	testing.expect_value(t, game.fight_secondary_ammo(.Spas12, sv.ssf3_arena.resources), i32(3))
-	testing.expect_value(t, game.fight_secondary_ammo(.Chainsaw, sv.ssf3_arena.resources), i32(50))
-	testing.expect_value(t, game.fight_secondary_ammo(.Knife, sv.ssf3_arena.resources), sv.ssf3_arena.resources.weapons[.Knife].stats.ammo)
-	testing.expect_value(t, game.fight_secondary_ammo(.Shuriken, sv.ssf3_arena.resources), sv.ssf3_arena.resources.weapons[.Shuriken].stats.ammo)
+	testing.expect_value(t, game.fight_secondary_ammo(.USSOCOM, sv.ssm_arena.resources), i32(12))
+	testing.expect_value(t, game.fight_secondary_ammo(.Desert_Eagles, sv.ssm_arena.resources), i32(3))
+	testing.expect_value(t, game.fight_secondary_ammo(.AK74, sv.ssm_arena.resources), i32(10))
+	testing.expect_value(t, game.fight_secondary_ammo(.Ruger77, sv.ssm_arena.resources), i32(2))
+	testing.expect_value(t, game.fight_secondary_ammo(.Barrett, sv.ssm_arena.resources), i32(0))
+	testing.expect_value(t, game.fight_secondary_ammo(.LAW, sv.ssm_arena.resources), i32(0))
+	testing.expect_value(t, game.fight_secondary_ammo(.M79, sv.ssm_arena.resources), i32(0))
+	testing.expect_value(t, game.fight_secondary_ammo(.Spas12, sv.ssm_arena.resources), i32(3))
+	testing.expect_value(t, game.fight_secondary_ammo(.Chainsaw, sv.ssm_arena.resources), i32(50))
+	testing.expect_value(t, game.fight_secondary_ammo(.Knife, sv.ssm_arena.resources), sv.ssm_arena.resources.weapons[.Knife].stats.ammo)
+	testing.expect_value(t, game.fight_secondary_ammo(.Shuriken, sv.ssm_arena.resources), sv.ssm_arena.resources.weapons[.Shuriken].stats.ammo)
 	testing.expect(t, !game.fight_secondary_no_recharge(.Knife) && !game.fight_secondary_no_recharge(.Shuriken), "knife and shuriken keep normal recharge")
 	testing.expect(t, !game.fight_secondary_no_recharge(.M79) && !game.fight_secondary_no_recharge(.LAW), "M79 and LAW load with R")
 	testing.expect(t, game.fight_secondary_no_recharge(.Spas12), "Spas-12 cannot be reloaded")
@@ -658,15 +658,15 @@ ssf3_weapon_and_kit_drops :: proc(t: ^testing.T) {
 	// One weapon drop and the first kit.
 	s.weapon_drop_timer = 1
 	s.kit_drop_timer = 1
-	ssf3_test_step(sv, 0, 0, 0, 0)
+	ssm_test_step(sv, 0, 0, 0, 0)
 	weapons := 0
-	for &thing in sv.ssf3_arena.world.things {
+	for &thing in sv.ssm_arena.world.things {
 		if thing.kind != .Weapon do continue
 		weapons += 1
 		found := false
 		for w in game.FIGHT_SECONDARY_WEAPONS do if w == thing.weapon do found = true
 		testing.expect(t, found, "the falling gun is one of the drop-pool weapons")
-		testing.expect_value(t, thing.ammo, game.fight_secondary_ammo(thing.weapon, sv.ssf3_arena.resources))
+		testing.expect_value(t, thing.ammo, game.fight_secondary_ammo(thing.weapon, sv.ssm_arena.resources))
 	}
 	testing.expect_value(t, weapons, 1)
 	kits := 0
@@ -685,12 +685,12 @@ ssf3_weapon_and_kit_drops :: proc(t: ^testing.T) {
 
 // USSOCOM fire damages the opponent; twelve bullets and then no more, with no reload.
 @(test)
-ssf3_usso_fire_damage_and_no_recharge :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	ssf3_test_match_map(sv, "SMB_DreamLand")
-	s := &sv.gather.ssf3
-	arena := &sv.ssf3_arena
+ssm_usso_fire_damage_and_no_recharge :: proc(t: ^testing.T) {
+	sv := ssm_test_server()
+	defer ssm_test_release(sv)
+	ssm_test_match_map(sv, "SMB_DreamLand")
+	s := &sv.gather.ssm
+	arena := &sv.ssm_arena
 	// Put the two fighters close together on the flat stage.
 	core0, core1 := &arena.world.soldiers[0], &arena.world.soldiers[1]
 	core1.body.pos = {core0.body.pos.x + 70, core0.body.pos.y}
@@ -698,66 +698,66 @@ ssf3_usso_fire_damage_and_no_recharge :: proc(t: ^testing.T) {
 	s.fighters[1].x, s.fighters[1].y = core1.body.pos.x, core1.body.pos.y
 	core0.arsenal.primary = game.weapon_state(arena.resources, .USSOCOM)
 	core0.arsenal.primary.ammo = 12
-	s.fighters[0].input = {buttons = net.SSF3_INPUT_LIGHT, aim_x = 1, aim_y = -0.05}
+	s.fighters[0].input = {buttons = net.SSM_INPUT_LIGHT, aim_x = 1, aim_y = -0.05}
 	for _ in 0 ..< 120 {
-		ssf3_tick(sv)
+		ssm_tick(sv)
 		if s.fighters[1].health < 100 do break
 	}
 	testing.expectf(t, s.fighters[1].health < 100, "USSOCOM bullets damage the opponent, health %d", s.fighters[1].health)
 	// Let the rest of the clip go (aimed up, away from the target), then check no reload.
-	s.fighters[0].input = {buttons = net.SSF3_INPUT_LIGHT, aim_x = 0, aim_y = -1}
-	for _ in 0 ..< 240 do ssf3_tick(sv)
+	s.fighters[0].input = {buttons = net.SSM_INPUT_LIGHT, aim_x = 0, aim_y = -1}
+	for _ in 0 ..< 240 do ssm_tick(sv)
 	core0 = &arena.world.soldiers[0]
 	testing.expect_value(t, core0.arsenal.primary.weapon, res.Weapon.Punch) // empty guns disappear
-	for _ in 0 ..< 180 do ssf3_tick(sv)
+	for _ in 0 ..< 180 do ssm_tick(sv)
 	testing.expect_value(t, core0.arsenal.primary.weapon, res.Weapon.Punch)
 }
 
 // Kit timers set the core damage multipliers and a pickup starts its effect. The kit
 // rotation is Berserk then Predator; Vest is no longer dropped.
 @(test)
-ssf3_kit_effects :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	ssf3_test_match_map(sv, "SMB_DreamLand")
-	s := &sv.gather.ssf3
+ssm_kit_effects :: proc(t: ^testing.T) {
+	sv := ssm_test_server()
+	defer ssm_test_release(sv)
+	ssm_test_match_map(sv, "SMB_DreamLand")
+	s := &sv.gather.ssm
 	testing.expect_value(t, game.FIGHT_BERSERK_TICKS, 7 * game.TICK_RATE)
 	testing.expect_value(t, game.FIGHT_PREDATOR_TICKS, 14 * game.TICK_RATE)
 	s.fighters[0].berserk_ticks = game.FIGHT_BERSERK_TICKS
-	ssf3_test_step(sv, 0, 0, 0, 0)
-	testing.expect_value(t, sv.ssf3_arena.world.rules.damage_dealt[0], f32(4))
-	testing.expect_value(t, sv.ssf3_arena.world.rules.damage_taken[1], f32(1))
+	ssm_test_step(sv, 0, 0, 0, 0)
+	testing.expect_value(t, sv.ssm_arena.world.rules.damage_dealt[0], f32(4))
+	testing.expect_value(t, sv.ssm_arena.world.rules.damage_taken[1], f32(1))
 
 	// Drop a Predator kit on the champion and step once: it is taken and starts its timer.
-	core0 := &sv.ssf3_arena.world.soldiers[0]
+	core0 := &sv.ssm_arena.world.soldiers[0]
 	s.fighters[0].berserk_ticks = 0
 	s.kit_drops[0] = {active = true, kind = .Predator, x = core0.body.pos.x, y = core0.body.pos.y, resting = true, timeout = 1000}
-	ssf3_test_step(sv, 0, 0, 0, 0)
+	ssm_test_step(sv, 0, 0, 0, 0)
 	testing.expect(t, s.fighters[0].predator_ticks > 0, "the Predator kit is picked up")
 	testing.expect(t, !s.kit_drops[0].active, "the taken kit is gone")
 }
 
 // A player joining during a live Super Soldat Mates round becomes a fighter in that round.
 @(test)
-ssf3_join_during_fighting :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
+ssm_join_during_fighting :: proc(t: ^testing.T) {
+	sv := ssm_test_server()
+	defer ssm_test_release(sv)
 	for i in 0 ..< 3 {
 		sv.players[game.Soldier_Id(i)].joined = true
 		utils.short_string_set(&sv.players[game.Soldier_Id(i)].name, "P")
 	}
-	ssf3_join(sv, 0, .Hadouken, .Shoryuken)
-	ssf3_join(sv, 1, .Hadouken, .Shoryuken)
-	sv.gather.ssf3.timer = 1
-	ssf3_tick(sv)
-	testing.expect_value(t, sv.gather.ssf3.phase, net.SSF3_Phase.Fighting)
-	ssf3_join(sv, 2, .Hadouken, .Shoryuken)
-	testing.expect_value(t, sv.gather.ssf3.roster_count, 3)
+	ssm_join(sv, 0, .Hadouken, .Shoryuken)
+	ssm_join(sv, 1, .Hadouken, .Shoryuken)
+	sv.gather.ssm.timer = 1
+	ssm_tick(sv)
+	testing.expect_value(t, sv.gather.ssm.phase, net.SSM_Phase.Fighting)
+	ssm_join(sv, 2, .Hadouken, .Shoryuken)
+	testing.expect_value(t, sv.gather.ssm.roster_count, 3)
 	active := 0
-	for f in sv.gather.ssf3.fighters do if f.active do active += 1
+	for f in sv.gather.ssm.fighters do if f.active do active += 1
 	testing.expect_value(t, active, 3)
-	for _ in 0 ..< 30 do ssf3_tick(sv)
-	frame := ssf3_frame_of(sv)
+	for _ in 0 ..< 30 do ssm_tick(sv)
+	frame := ssm_frame_of(sv)
 	testing.expect_value(t, frame.fighters[2].active, true)
 	testing.expect_value(t, frame.fighters[2].slot, u8(2))
 }
@@ -765,19 +765,19 @@ ssf3_join_during_fighting :: proc(t: ^testing.T) {
 // Weapon slots and Soldat's change key: the first pickup is in hand, a second goes to
 // the other slot, and Change (Q) swaps primary and secondary.
 @(test)
-ssf3_weapon_swap_primary_secondary :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	ssf3_test_match_map(sv, "SMB_DreamLand")
-	s := &sv.gather.ssf3
-	arena := &sv.ssf3_arena
+ssm_weapon_swap_primary_secondary :: proc(t: ^testing.T) {
+	sv := ssm_test_server()
+	defer ssm_test_release(sv)
+	ssm_test_match_map(sv, "SMB_DreamLand")
+	s := &sv.gather.ssm
+	arena := &sv.ssm_arena
 	core0 := &arena.world.soldiers[0]
 	// First pickup: USSOCOM, into the hand.
 	id, made := game.thing_create(&arena.world, arena.resources, .Weapon, core0.body.pos, .USSOCOM)
 	testing.expect(t, made)
 	arena.world.things[id].ammo = 6
 	arena.world.things[id].interest = 100
-	ssf3_test_step(sv, 0, 0, 0, 0)
+	ssm_test_step(sv, 0, 0, 0, 0)
 	testing.expect_value(t, core0.arsenal.primary.weapon, res.Weapon.USSOCOM)
 	testing.expect_value(t, core0.arsenal.primary.ammo, i32(6))
 	// Second pickup: Knife, into the secondary slot.
@@ -785,15 +785,15 @@ ssf3_weapon_swap_primary_secondary :: proc(t: ^testing.T) {
 	testing.expect(t, made)
 	arena.world.things[id].ammo = 1
 	arena.world.things[id].interest = 100
-	ssf3_test_step(sv, 0, 0, 0, 0)
+	ssm_test_step(sv, 0, 0, 0, 0)
 	testing.expect_value(t, core0.arsenal.primary.weapon, res.Weapon.USSOCOM)
 	testing.expect_value(t, core0.arsenal.secondary.weapon, res.Weapon.Knife)
 	// Q (Change): fresh press, then wait for the change animation to swap the guns.
-	s.fighters[0].input = {extra = net.SSF3_INPUT_CHANGE, aim_x = 1, aim_y = -0.05}
-	ssf3_tick(sv)
+	s.fighters[0].input = {extra = net.SSM_INPUT_CHANGE, aim_x = 1, aim_y = -0.05}
+	ssm_tick(sv)
 	s.fighters[0].input = {aim_x = 1, aim_y = -0.05}
 	for _ in 0 ..< 120 {
-		ssf3_tick(sv)
+		ssm_tick(sv)
 		if core0.arsenal.primary.weapon == .Knife do break
 	}
 	testing.expect_value(t, core0.arsenal.primary.weapon, res.Weapon.Knife)
@@ -803,13 +803,13 @@ ssf3_weapon_swap_primary_secondary :: proc(t: ^testing.T) {
 // LAW comes uncharged and can be charged with Reload; it then fires while crouched
 // ("sitting") and while prone, as Soldat's LAW does.
 @(test)
-ssf3_law_charge_and_crouch_or_prone_fire :: proc(t: ^testing.T) {
+ssm_law_charge_and_crouch_or_prone_fire :: proc(t: ^testing.T) {
 	for prone in ([2]bool{false, true}) {
-		sv := ssf3_test_server()
-		defer ssf3_test_release(sv)
-		ssf3_test_match_map(sv, "SMB_DreamLand")
-		s := &sv.gather.ssf3
-		arena := &sv.ssf3_arena
+		sv := ssm_test_server()
+		defer ssm_test_release(sv)
+		ssm_test_match_map(sv, "SMB_DreamLand")
+		s := &sv.gather.ssm
+		arena := &sv.ssm_arena
 		core0, core1 := &arena.world.soldiers[0], &arena.world.soldiers[1]
 		core1.body.pos = {core0.body.pos.x + 70, core0.body.pos.y}
 		core1.body.old_pos = core1.body.pos
@@ -819,12 +819,12 @@ ssf3_law_charge_and_crouch_or_prone_fire :: proc(t: ^testing.T) {
 		testing.expect_value(t, core0.arsenal.primary.ammo, i32(0))
 		testing.expect(t, !game.fight_secondary_no_recharge(.LAW), "LAW can be charged")
 		// One Reload press starts the charge; hold crouch or go prone, aim and fire.
-		extra: u8 = net.SSF3_INPUT_RELOAD | net.SSF3_INPUT_PRONE if prone else net.SSF3_INPUT_RELOAD
-		s.fighters[0].input = {dir = net.SSF3_INPUT_DOWN if !prone else 0, extra = extra, aim_x = 1, aim_y = -0.02}
-		ssf3_tick(sv)
-		s.fighters[0].input = {dir = net.SSF3_INPUT_DOWN if !prone else 0, buttons = net.SSF3_INPUT_LIGHT, aim_x = 1, aim_y = -0.02}
+		extra: u8 = net.SSM_INPUT_RELOAD | net.SSM_INPUT_PRONE if prone else net.SSM_INPUT_RELOAD
+		s.fighters[0].input = {dir = net.SSM_INPUT_DOWN if !prone else 0, extra = extra, aim_x = 1, aim_y = -0.02}
+		ssm_tick(sv)
+		s.fighters[0].input = {dir = net.SSM_INPUT_DOWN if !prone else 0, buttons = net.SSM_INPUT_LIGHT, aim_x = 1, aim_y = -0.02}
 		for _ in 0 ..< 520 {
-			ssf3_tick(sv)
+			ssm_tick(sv)
 			if s.fighters[1].lives < game.FIGHT_LIVES || s.fighters[1].health < 100 do break
 		}
 		testing.expectf(t, s.fighters[1].lives < game.FIGHT_LIVES || s.fighters[1].health < 100, "LAW fires and hurts the opponent (prone=%v, lives %d, health %d)", prone, s.fighters[1].lives, s.fighters[1].health)
@@ -835,61 +835,61 @@ ssf3_law_charge_and_crouch_or_prone_fire :: proc(t: ^testing.T) {
 // M79 starts uncharged, loads its one grenade with R, and vanishes after the shot;
 // Spas-12 has three shells, cannot reload, and vanishes after its last shell.
 @(test)
-ssf3_m79_and_spas_single_use :: proc(t: ^testing.T) {
+ssm_m79_and_spas_single_use :: proc(t: ^testing.T) {
 	{
-		sv := ssf3_test_server()
-		defer ssf3_test_release(sv)
-		ssf3_test_match_map(sv, "SMB_DreamLand")
-		arena := &sv.ssf3_arena
-		s := &sv.gather.ssf3
+		sv := ssm_test_server()
+		defer ssm_test_release(sv)
+		ssm_test_match_map(sv, "SMB_DreamLand")
+		arena := &sv.ssm_arena
+		s := &sv.gather.ssm
 		core0 := &arena.world.soldiers[0]
 		core0.arsenal.primary = game.weapon_state(arena.resources, .M79)
 		testing.expect_value(t, core0.arsenal.primary.ammo, i32(0))
-		s.fighters[0].input = {extra = net.SSF3_INPUT_RELOAD, aim_x = 0, aim_y = -1}
-		ssf3_tick(sv)
-		s.fighters[0].input = {buttons = net.SSF3_INPUT_LIGHT, aim_x = 0, aim_y = -1}
+		s.fighters[0].input = {extra = net.SSM_INPUT_RELOAD, aim_x = 0, aim_y = -1}
+		ssm_tick(sv)
+		s.fighters[0].input = {buttons = net.SSM_INPUT_LIGHT, aim_x = 0, aim_y = -1}
 		loaded := false
 		for _ in 0 ..< 800 {
-			ssf3_tick(sv)
+			ssm_tick(sv)
 			if core0.arsenal.primary.weapon != .M79 do break
 			if core0.arsenal.primary.ammo > 0 do loaded = true
 		}
 		testing.expect(t, loaded, "the M79 loads its grenade from uncharged")
 		testing.expect_value(t, core0.arsenal.primary.weapon, res.Weapon.Punch)
-		for _ in 0 ..< 120 do ssf3_tick(sv)
+		for _ in 0 ..< 120 do ssm_tick(sv)
 		testing.expect_value(t, core0.arsenal.primary.weapon, res.Weapon.Punch)
 	}
 	{
-		sv := ssf3_test_server()
-		defer ssf3_test_release(sv)
-		ssf3_test_match_map(sv, "SMB_DreamLand")
-		arena := &sv.ssf3_arena
-		s := &sv.gather.ssf3
+		sv := ssm_test_server()
+		defer ssm_test_release(sv)
+		ssm_test_match_map(sv, "SMB_DreamLand")
+		arena := &sv.ssm_arena
+		s := &sv.gather.ssm
 		core0 := &arena.world.soldiers[0]
 		core0.arsenal.primary = game.weapon_state(arena.resources, .Spas12)
 		core0.arsenal.primary.ammo = game.fight_secondary_ammo(.Spas12, arena.resources)
-		s.fighters[0].input = {buttons = net.SSF3_INPUT_LIGHT, aim_x = 0, aim_y = -1}
+		s.fighters[0].input = {buttons = net.SSM_INPUT_LIGHT, aim_x = 0, aim_y = -1}
 		for _ in 0 ..< 400 {
-			ssf3_tick(sv)
+			ssm_tick(sv)
 			if core0.arsenal.primary.weapon == .Punch do break
 		}
 		testing.expect_value(t, core0.arsenal.primary.weapon, res.Weapon.Punch)
-		for _ in 0 ..< 120 do ssf3_tick(sv)
+		for _ in 0 ..< 120 do ssm_tick(sv)
 		testing.expect_value(t, core0.arsenal.primary.weapon, res.Weapon.Punch)
 	}
 }
 
 // Super Soldat Mates stock damage: punch 7% of a life, knife 10%, chainsaw 2.7% a hit;
 // gun head shots are 1.5x, legs and feet 0.5x, torso 1x (knife head shots are 3x).
-// USSOCOM is 1/25, AK-74 twice that, Spas-12 the normal one-fifth scale; Desert Eagles
+// USSOCOM is 1/25, AK-74 three times that, Spas-12 the normal one-fifth scale; Desert Eagles
 // 4.9% a bullet, Ruger 25%, Barrett 50%. M79 blasts hit flat for a full life, LAW for
 // half; the shield blocks non-polygon hits.
 @(test)
-ssf3_stock_damage_numbers_and_shield_rule :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	ssf3_test_match_map(sv, "SMB_DreamLand")
-	arena := &sv.ssf3_arena
+ssm_stock_damage_numbers_and_shield_rule :: proc(t: ^testing.T) {
+	sv := ssm_test_server()
+	defer ssm_test_release(sv)
+	ssm_test_match_map(sv, "SMB_DreamLand")
+	arena := &sv.ssm_arena
 	torso, legs, head := u8(10), u8(1), u8(12)
 	hit := game.Hit{shooter = 0, target = 1, weapon = .Punch, amount = 10, part = torso}
 	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(7)) < 0.0001, "punch damage %v", game.hit_damage(&arena.world, hit))
@@ -902,19 +902,19 @@ ssf3_stock_damage_numbers_and_shield_rule :: proc(t: ^testing.T) {
 	hit.weapon = .USSOCOM
 	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(0.4)) < 0.0001, "USSOCOM damage %v", game.hit_damage(&arena.world, hit))
 	hit.weapon = .AK74
-	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(0.8)) < 0.0001, "AK-74 does twice USSOCOM damage %v", game.hit_damage(&arena.world, hit))
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(1.2)) < 0.0001, "AK-74 does three times USSOCOM damage %v", game.hit_damage(&arena.world, hit))
 
 	hit.part = legs
 	hit.weapon = .USSOCOM
 	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(0.2)) < 0.0001, "USSOCOM legs damage %v", game.hit_damage(&arena.world, hit))
 	hit.weapon = .AK74
-	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(0.4)) < 0.0001, "AK-74 legs damage %v", game.hit_damage(&arena.world, hit))
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(0.6)) < 0.0001, "AK-74 legs damage %v", game.hit_damage(&arena.world, hit))
 	hit.part = head
 	hit.weapon = .USSOCOM
 	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(0.6)) < 0.0001, "USSOCOM head damage %v", game.hit_damage(&arena.world, hit))
 	hit.weapon = .AK74
 	hit.part = head
-	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(1.2)) < 0.0001, "AK-74 head damage %v", game.hit_damage(&arena.world, hit))
+	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(1.8)) < 0.0001, "AK-74 head damage %v", game.hit_damage(&arena.world, hit))
 	hit.weapon = .Knife
 	testing.expectf(t, abs(game.hit_damage(&arena.world, hit) - f32(30)) < 0.0001, "knife head damage %v", game.hit_damage(&arena.world, hit))
 	hit.weapon = .Thrown_Knife
@@ -994,16 +994,16 @@ ssf3_stock_damage_numbers_and_shield_rule :: proc(t: ^testing.T) {
 // A selfkill costs a point and gives the top damage dealer one; an enemy kill gives two.
 // Every damaging hit queues a blood cue for the client.
 @(test)
-ssf3_points_selfkill_damage_and_blood_cues :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	ssf3_test_match_map(sv, "SMB_DreamLand")
-	s := &sv.gather.ssf3
-	out := &sv.ssf3_arena.output
+ssm_points_selfkill_damage_and_blood_cues :: proc(t: ^testing.T) {
+	sv := ssm_test_server()
+	defer ssm_test_release(sv)
+	ssm_test_match_map(sv, "SMB_DreamLand")
+	s := &sv.gather.ssm
+	out := &sv.ssm_arena.output
 	sa.clear(&out.rulings)
 	sa.push_back(&out.rulings, game.Damage{attacker = 0, target = 1, weapon = .USSOCOM, amount = 40, part = 10, pos = {12, 13}, health_before = 100})
 	sa.push_back(&out.rulings, game.Kill{killer = 1, target = 1, weapon = .Punch, part = game.POLYGON_HIT_PART, pos = {12, 13}})
-	ssf3_collect_sfx(sv)
+	ssm_collect_sfx(sv)
 	testing.expect_value(t, s.fighters[0].points, i32(1))
 	testing.expect_value(t, s.fighters[1].points, i32(-1))
 	bloods := 0
@@ -1019,11 +1019,11 @@ ssf3_points_selfkill_damage_and_blood_cues :: proc(t: ^testing.T) {
 	sa.clear(&out.rulings)
 	sa.push_back(&out.rulings, game.Damage{attacker = 0, target = 1, weapon = .AK74, amount = 25, part = 10, pos = {14, 15}, health_before = 100})
 	sa.push_back(&out.rulings, game.Kill{killer = 0, target = 1, weapon = .AK74, part = 10, pos = {14, 15}})
-	ssf3_collect_sfx(sv)
+	ssm_collect_sfx(sv)
 	testing.expect_value(t, s.fighters[0].kills, i32(1))
 	testing.expect_value(t, s.fighters[0].points, i32(3))
 	testing.expect_value(t, s.fighters[1].points, i32(-1))
-	frame := ssf3_frame_of(sv)
+	frame := ssm_frame_of(sv)
 	testing.expect_value(t, frame.fighters[0].points, i32(3))
 	testing.expect_value(t, frame.fighters[1].points, i32(-1))
 }
@@ -1031,14 +1031,14 @@ ssf3_points_selfkill_damage_and_blood_cues :: proc(t: ^testing.T) {
 // A real match begins with the fighters under parachutes and guns already lying on the
 // floor; a timed sky drop is a tumbling, falling thing and its drawn angle changes.
 @(test)
-ssf3_match_start_parachutes_and_floor_weapons :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	ssf3_join(sv, 0, .Hadouken, .Shoryuken)
-	ssf3_join(sv, 1, .Hadouken, .Shoryuken)
-	s := &sv.gather.ssf3
-	arena := &sv.ssf3_arena
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Countdown)
+ssm_match_start_parachutes_and_floor_weapons :: proc(t: ^testing.T) {
+	sv := ssm_test_server()
+	defer ssm_test_release(sv)
+	ssm_join(sv, 0, .Hadouken, .Shoryuken)
+	ssm_join(sv, 1, .Hadouken, .Shoryuken)
+	s := &sv.gather.ssm
+	arena := &sv.ssm_arena
+	testing.expect_value(t, s.phase, net.SSM_Phase.Countdown)
 	weapons := 0
 	for &thing in arena.world.things {
 		if thing.kind != .Weapon do continue
@@ -1059,9 +1059,9 @@ ssf3_match_start_parachutes_and_floor_weapons :: proc(t: ^testing.T) {
 	}
 	// Start the fight and add a sky drop: it falls and spins instead of standing upright.
 	s.timer = 1
-	ssf3_tick(sv)
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Fighting)
-	ssf3_arena_spawn_weapon_drop(sv)
+	ssm_tick(sv)
+	testing.expect_value(t, s.phase, net.SSM_Phase.Fighting)
+	ssm_arena_spawn_weapon_drop(sv)
 	drop_id := -1
 	for &thing, i in arena.world.things {
 		if thing.kind == .Weapon && !thing.resting {
@@ -1073,7 +1073,7 @@ ssf3_match_start_parachutes_and_floor_weapons :: proc(t: ^testing.T) {
 	if drop_id >= 0 {
 		y0 := arena.world.things[drop_id].points[0].y
 		a0 := game.thing_angle(&arena.world.things[drop_id])
-		for _ in 0 ..< 20 do ssf3_tick(sv)
+		for _ in 0 ..< 20 do ssm_tick(sv)
 		if arena.world.things[drop_id].kind == .Weapon {
 			testing.expect(t, arena.world.things[drop_id].points[0].y > y0, "the falling gun falls under gravity")
 			testing.expect(t, abs(game.thing_angle(&arena.world.things[drop_id]) - a0) > 0.001, "the falling gun tumbles")
@@ -1083,39 +1083,39 @@ ssf3_match_start_parachutes_and_floor_weapons :: proc(t: ^testing.T) {
 
 // A fully loaded Super Soldat Mates frame still fits one unreliable packet.
 @(test)
-ssf3_frame_fits_mtu :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	ssf3_test_match_map(sv, "SMB_DreamLand")
-	m := ssf3_frame_of(sv)
+ssm_frame_fits_mtu :: proc(t: ^testing.T) {
+	sv := ssm_test_server()
+	defer ssm_test_release(sv)
+	ssm_test_match_map(sv, "SMB_DreamLand")
+	m := ssm_frame_of(sv)
 	for &d in m.drops do d = {active = true, weapon = .Barrett, x = 123, y = 456, flip = true, angle = 1.5}
 	for &bl in m.bullets do bl = {active = true, owner = 2, weapon = .AK74, x = 1, y = 2, vx = 3, vy = 4, timeout = 5, stuck = true}
 	for &p in m.projectiles do p = {active = true, owner = 0, x = 1, y = 2, kind = 3}
-	m.sfx_count = net.SSF3_SFX_MAX
+	m.sfx_count = net.SSM_SFX_MAX
 	for &e in m.sfx do e = {kind = .Blood, weapon = .Barrett, owner = 2, victim = 3, x = 12.5, y = 13.5}
 	buf: [net.MTU]u8
-	bytes := net.build(buf[:], .SSF3_Frame, net.msg_ssf3_frame, &m)
+	bytes := net.build(buf[:], .SSM_Frame, net.msg_ssm_frame, &m)
 	testing.expectf(t, bytes != nil, "the maximum Super Soldat Mates frame is built")
 	if bytes != nil do testing.expectf(t, len(bytes) <= net.MTU, "the maximum frame fits the MTU (%d bytes)", len(bytes))
 }
 
 // Barrett comes uncharged, loads exactly one round with R, and vanishes after that shot.
 @(test)
-ssf3_barrett_uncharged_one_shot :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	ssf3_test_match_map(sv, "SMB_DreamLand")
-	s := &sv.gather.ssf3
-	arena := &sv.ssf3_arena
+ssm_barrett_uncharged_one_shot :: proc(t: ^testing.T) {
+	sv := ssm_test_server()
+	defer ssm_test_release(sv)
+	ssm_test_match_map(sv, "SMB_DreamLand")
+	s := &sv.gather.ssm
+	arena := &sv.ssm_arena
 	core0 := &arena.world.soldiers[0]
 	core0.arsenal.primary = game.weapon_state(arena.resources, .Barrett)
 	core0.arsenal.primary.ammo = 0
-	s.fighters[0].input = {extra = net.SSF3_INPUT_RELOAD, aim_x = 0, aim_y = -1}
-	ssf3_tick(sv)
+	s.fighters[0].input = {extra = net.SSM_INPUT_RELOAD, aim_x = 0, aim_y = -1}
+	ssm_tick(sv)
 	s.fighters[0].input = {aim_x = 0, aim_y = -1}
 	loaded := false
 	for _ in 0 ..< 500 {
-		ssf3_tick(sv)
+		ssm_tick(sv)
 		if core0.arsenal.primary.weapon != .Barrett do break
 		if core0.arsenal.primary.ammo > 0 {
 			loaded = true
@@ -1124,34 +1124,34 @@ ssf3_barrett_uncharged_one_shot :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, loaded, "the Barrett loads a round with R")
 	testing.expect_value(t, core0.arsenal.primary.ammo, i32(1))
-	s.fighters[0].input = {buttons = net.SSF3_INPUT_LIGHT, aim_x = 0, aim_y = -1}
+	s.fighters[0].input = {buttons = net.SSM_INPUT_LIGHT, aim_x = 0, aim_y = -1}
 	for _ in 0 ..< 300 {
-		ssf3_tick(sv)
+		ssm_tick(sv)
 		if core0.arsenal.primary.weapon != .Barrett do break
 	}
 	testing.expect_value(t, core0.arsenal.primary.weapon, res.Weapon.Punch)
-	for _ in 0 ..< 120 do ssf3_tick(sv)
+	for _ in 0 ..< 120 do ssm_tick(sv)
 	testing.expect_value(t, core0.arsenal.primary.weapon, res.Weapon.Punch)
 }
 
 // The drop/throw key throws a gun like Soldat (it is not re-picked in the same instant),
 // and ground weapons expire after 10 seconds; knives are the melee exception.
 @(test)
-ssf3_throw_weapon_and_ground_lifetime :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	ssf3_test_match_map(sv, "SMB_DreamLand")
-	s := &sv.gather.ssf3
-	arena := &sv.ssf3_arena
+ssm_throw_weapon_and_ground_lifetime :: proc(t: ^testing.T) {
+	sv := ssm_test_server()
+	defer ssm_test_release(sv)
+	ssm_test_match_map(sv, "SMB_DreamLand")
+	s := &sv.gather.ssm
+	arena := &sv.ssm_arena
 	s.weapon_drop_timer = 1_000_000
 	s.kit_drop_timer = 1_000_000
 	core0 := &arena.world.soldiers[0]
 	core0.arsenal.primary = game.weapon_state(arena.resources, .USSOCOM)
 	core0.arsenal.primary.ammo = 6
-	s.fighters[0].input = {buttons = net.SSF3_INPUT_HEAVY, aim_x = 1, aim_y = -0.05}
+	s.fighters[0].input = {buttons = net.SSM_INPUT_HEAVY, aim_x = 1, aim_y = -0.05}
 	thrown := false
 	for _ in 0 ..< 90 {
-		ssf3_tick(sv)
+		ssm_tick(sv)
 		if core0.arsenal.primary.weapon == .Punch {
 			thrown = true
 			break
@@ -1165,7 +1165,7 @@ ssf3_throw_weapon_and_ground_lifetime :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, gun_thing >= 0, "the thrown gun lies on the map")
 	// For the half-second pickup resistance it cannot be taken straight back.
-	for _ in 0 ..< 10 do ssf3_tick(sv)
+	for _ in 0 ..< 10 do ssm_tick(sv)
 	testing.expect_value(t, arena.world.things[game.Thing_Id(gun_thing)].kind, game.Thing_Kind.Weapon)
 
 	// A loose gun vanishes after 10 seconds; a knife stays.
@@ -1173,7 +1173,7 @@ ssf3_throw_weapon_and_ground_lifetime :: proc(t: ^testing.T) {
 	testing.expect(t, made)
 	knife_id, knife_made := game.thing_create(&arena.world, arena.resources, .Weapon, {core0.body.pos.x - 120, core0.body.pos.y}, .Knife)
 	testing.expect(t, knife_made)
-	for _ in 0 ..< 620 do ssf3_tick(sv)
+	for _ in 0 ..< 620 do ssm_tick(sv)
 	testing.expect_value(t, arena.world.things[gun_id].kind, game.Thing_Kind.None)
 	testing.expect_value(t, arena.world.things[knife_id].kind, game.Thing_Kind.Weapon)
 }
@@ -1181,14 +1181,14 @@ ssf3_throw_weapon_and_ground_lifetime :: proc(t: ^testing.T) {
 // A stock loss respawns high over the map centre under a core parachute, with the 5s
 // spawn shield, and the fighter floats down rather than falling at the stage start.
 @(test)
-ssf3_respawn_sky_parachute_and_shield :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	ssf3_test_match_map(sv, "SMB_DreamLand")
-	s := &sv.gather.ssf3
-	arena := &sv.ssf3_arena
+ssm_respawn_sky_parachute_and_shield :: proc(t: ^testing.T) {
+	sv := ssm_test_server()
+	defer ssm_test_release(sv)
+	ssm_test_match_map(sv, "SMB_DreamLand")
+	s := &sv.gather.ssm
+	arena := &sv.ssm_arena
 	for _ in 0 ..< 120 {
-		ssf3_test_step(sv, 0, 0, 0, 0)
+		ssm_test_step(sv, 0, 0, 0, 0)
 		if s.fighters[0].grounded && s.fighters[1].grounded do break
 	}
 	core0 := &arena.world.soldiers[0]
@@ -1197,7 +1197,7 @@ ssf3_respawn_sky_parachute_and_shield :: proc(t: ^testing.T) {
 	core0.body.velocity = {0, 4}
 	core0.body.on_ground = false
 	for _ in 0 ..< 120 {
-		ssf3_tick(sv)
+		ssm_tick(sv)
 		if s.fighters[0].lives < game.FIGHT_LIVES do break
 	}
 	testing.expect_value(t, s.fighters[0].lives, u8(2))
@@ -1205,7 +1205,7 @@ ssf3_respawn_sky_parachute_and_shield :: proc(t: ^testing.T) {
 	testing.expect_value(t, s.fighters[0].respawn_ticks, game.FIGHT_RESPAWN_TICKS)
 	// Five seconds pass before the sky respawn.
 	for _ in 0 ..< game.FIGHT_RESPAWN_TICKS {
-		ssf3_tick(sv)
+		ssm_tick(sv)
 		if s.fighters[0].respawn_ticks == 0 do break
 	}
 	testing.expect_value(t, s.fighters[0].respawn_ticks, 0)
@@ -1217,7 +1217,7 @@ ssf3_respawn_sky_parachute_and_shield :: proc(t: ^testing.T) {
 	if id, has := held.?; has && arena.world.things[id].kind == .Parachute do parachute = true
 	testing.expect(t, parachute, "the respawned fighter hangs from a parachute")
 	y_before := s.fighters[0].y
-	for _ in 0 ..< 30 do ssf3_tick(sv)
+	for _ in 0 ..< 30 do ssm_tick(sv)
 	testing.expect(t, s.fighters[0].y > y_before, "the parachute slows the fall")
 	testing.expect(t, arena.world.rules.shield[0], "spawn shield is up after respawn")
 }
@@ -1225,17 +1225,17 @@ ssf3_respawn_sky_parachute_and_shield :: proc(t: ^testing.T) {
 // Weapons collide with the Smash-style Only_Player platforms too, not just the main
 // stage: a gun dropped over Peach's Castle's top platform lands on it.
 @(test)
-ssf3_weapon_collides_with_player_platforms :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	ssf3_test_match_map(sv, "SMB_PeachsCastle")
-	s := &sv.gather.ssf3
-	arena := &sv.ssf3_arena
+ssm_weapon_collides_with_player_platforms :: proc(t: ^testing.T) {
+	sv := ssm_test_server()
+	defer ssm_test_release(sv)
+	ssm_test_match_map(sv, "SMB_PeachsCastle")
+	s := &sv.gather.ssm
+	arena := &sv.ssm_arena
 	s.weapon_drop_timer = 1_000_000
 	s.kit_drop_timer = 1_000_000
 	id, made := game.thing_create(&arena.world, arena.resources, .Weapon, {20, -110}, .USSOCOM)
 	testing.expect(t, made)
-	for _ in 0 ..< 220 do ssf3_tick(sv)
+	for _ in 0 ..< 220 do ssm_tick(sv)
 	thing := &arena.world.things[id]
 	testing.expect_value(t, thing.kind, game.Thing_Kind.Weapon)
 	mid := (thing.points[0] + thing.points[1]) * 0.5
@@ -1245,11 +1245,11 @@ ssf3_weapon_collides_with_player_platforms :: proc(t: ^testing.T) {
 // The Super Soldat Mates hit tests use the drawn gostek scale (native 1x now): a shot at the
 // visual head lands on the head, with the head damage modifier.
 @(test)
-ssf3_hitboxes_scale_with_gostek :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	ssf3_test_match_map(sv, "SMB_DreamLand")
-	arena := &sv.ssf3_arena
+ssm_hitboxes_scale_with_gostek :: proc(t: ^testing.T) {
+	sv := ssm_test_server()
+	defer ssm_test_release(sv)
+	ssm_test_match_map(sv, "SMB_DreamLand")
+	arena := &sv.ssm_arena
 	testing.expect_value(t, arena.world.rules.hitbox_scale, game.FIGHT_GOSTEK_SCALE)
 	core1 := &arena.world.soldiers[1]
 	joints := game.soldier_pose(arena.resources.animations, core1, core1.body.pos)
@@ -1265,23 +1265,23 @@ ssf3_hitboxes_scale_with_gostek :: proc(t: ^testing.T) {
 
 // The server turns core shots/hits/deaths into compact sound cues for the clients.
 @(test)
-ssf3_sound_cues_from_shots_and_deaths :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	ssf3_test_match_map(sv, "SMB_DreamLand")
-	s := &sv.gather.ssf3
-	arena := &sv.ssf3_arena
+ssm_sound_cues_from_shots_and_deaths :: proc(t: ^testing.T) {
+	sv := ssm_test_server()
+	defer ssm_test_release(sv)
+	ssm_test_match_map(sv, "SMB_DreamLand")
+	s := &sv.gather.ssm
+	arena := &sv.ssm_arena
 	for _ in 0 ..< 120 {
-		ssf3_test_step(sv, 0, 0, 0, 0)
+		ssm_test_step(sv, 0, 0, 0, 0)
 		if s.fighters[0].grounded && s.fighters[1].grounded do break
 	}
 	core0 := &arena.world.soldiers[0]
 	core0.arsenal.primary = game.weapon_state(arena.resources, .USSOCOM)
 	core0.arsenal.primary.ammo = 6
-	s.fighters[0].input = {buttons = net.SSF3_INPUT_LIGHT, aim_x = 1, aim_y = -0.05}
+	s.fighters[0].input = {buttons = net.SSM_INPUT_LIGHT, aim_x = 1, aim_y = -0.05}
 	found_fire := false
 	for _ in 0 ..< 40 {
-		ssf3_tick(sv)
+		ssm_tick(sv)
 		for i in 0 ..< s.sfx_count {
 			if s.sfx[i].kind == .Fire do found_fire = true
 		}
@@ -1295,7 +1295,7 @@ ssf3_sound_cues_from_shots_and_deaths :: proc(t: ^testing.T) {
 	core0.body.velocity = {0, 4}
 	core0.body.on_ground = false
 	for _ in 0 ..< 120 {
-		ssf3_tick(sv)
+		ssm_tick(sv)
 		if s.fighters[0].lives < game.FIGHT_LIVES do break
 	}
 	found_death := false
@@ -1308,14 +1308,14 @@ ssf3_sound_cues_from_shots_and_deaths :: proc(t: ^testing.T) {
 // The lightsaber is a knife-like melee weapon with triple reach; its throw/drop is a
 // harmless normal weapon drop, never a thrown damaging blade.
 @(test)
-ssf3_lightsaber_reach_and_harmless_throw :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	ssf3_test_match_map(sv, "SMB_HyruleCastle")
-	s := &sv.gather.ssf3
-	arena := &sv.ssf3_arena
+ssm_lightsaber_reach_and_harmless_throw :: proc(t: ^testing.T) {
+	sv := ssm_test_server()
+	defer ssm_test_release(sv)
+	ssm_test_match_map(sv, "SMB_HyruleCastle")
+	s := &sv.gather.ssm
+	arena := &sv.ssm_arena
 	for _ in 0 ..< 120 {
-		ssf3_test_step(sv, 0, 0, 0, 0)
+		ssm_test_step(sv, 0, 0, 0, 0)
 		if s.fighters[0].grounded && s.fighters[1].grounded do break
 	}
 	core0, core1 := &arena.world.soldiers[0], &arena.world.soldiers[1]
@@ -1324,16 +1324,16 @@ ssf3_lightsaber_reach_and_harmless_throw :: proc(t: ^testing.T) {
 	core1.body.old_pos = core1.body.pos
 	s.fighters[1].x, s.fighters[1].y = core1.body.pos.x, core1.body.pos.y
 	core0.arsenal.primary = game.weapon_state(arena.resources, .Knife)
-	s.fighters[0].input = {buttons = net.SSF3_INPUT_LIGHT, aim_x = 1, aim_y = 0}
-	for _ in 0 ..< 90 do ssf3_tick(sv)
+	s.fighters[0].input = {buttons = net.SSM_INPUT_LIGHT, aim_x = 1, aim_y = 0}
+	for _ in 0 ..< 90 do ssm_tick(sv)
 	testing.expect_value(t, s.fighters[1].health, i32(100))
 	s.fighters[0].input = {aim_x = 1, aim_y = 0}
-	for _ in 0 ..< 20 do ssf3_tick(sv)
+	for _ in 0 ..< 20 do ssm_tick(sv)
 	core0.arsenal.primary = game.weapon_state(arena.resources, .Lightsaber)
-	s.fighters[0].input = {buttons = net.SSF3_INPUT_LIGHT, aim_x = 1, aim_y = 0}
+	s.fighters[0].input = {buttons = net.SSM_INPUT_LIGHT, aim_x = 1, aim_y = 0}
 	hit := false
 	for _ in 0 ..< 90 {
-		ssf3_tick(sv)
+		ssm_tick(sv)
 		if s.fighters[1].health < 100 do hit = true
 		if hit do break
 	}
@@ -1349,7 +1349,7 @@ ssf3_lightsaber_reach_and_harmless_throw :: proc(t: ^testing.T) {
 	testing.expect(t, core0.arsenal.primary.fire_count > 0, "a lightsaber hit starts its cooldown")
 	// A held swing cannot land again during the one-second hit cooldown.
 	health_after, lives_after := s.fighters[1].health, s.fighters[1].lives
-	for _ in 0 ..< 20 do ssf3_tick(sv)
+	for _ in 0 ..< 20 do ssm_tick(sv)
 	testing.expect(t, core0.arsenal.primary.fire_count > 0, "the lightsaber cooldown is still running after 20 ticks")
 	testing.expect_value(t, s.fighters[1].health, health_after)
 	testing.expect_value(t, s.fighters[1].lives, lives_after)
@@ -1359,10 +1359,10 @@ ssf3_lightsaber_reach_and_harmless_throw :: proc(t: ^testing.T) {
 	core0.arsenal.primary = game.weapon_state(arena.resources, .Lightsaber)
 	core0.arsenal.primary.ammo = 1
 	health_before := s.fighters[1].health
-	s.fighters[0].input = {buttons = net.SSF3_INPUT_HEAVY, aim_x = 1, aim_y = 0}
+	s.fighters[0].input = {buttons = net.SSM_INPUT_HEAVY, aim_x = 1, aim_y = 0}
 	dropped := false
 	for _ in 0 ..< 100 {
-		ssf3_tick(sv)
+		ssm_tick(sv)
 		for &thing in arena.world.things {
 			if thing.kind == .Weapon && thing.weapon == .Lightsaber do dropped = true
 		}
@@ -1374,15 +1374,15 @@ ssf3_lightsaber_reach_and_harmless_throw :: proc(t: ^testing.T) {
 
 // Fast consecutive kills earn the Double/Triple/Multi kill cues for the killer.
 @(test)
-ssf3_multi_kill_cues :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	ssf3_test_match_map(sv, "SMB_DreamLand")
-	s := &sv.gather.ssf3
+ssm_multi_kill_cues :: proc(t: ^testing.T) {
+	sv := ssm_test_server()
+	defer ssm_test_release(sv)
+	ssm_test_match_map(sv, "SMB_DreamLand")
+	s := &sv.gather.ssm
 	for target in 1 ..= 3 {
-		sa.push_back(&sv.ssf3_arena.output.rulings, game.Kill{killer = 0, target = game.Soldier_Id(target), weapon = .Punch, pos = {f32(target), 0}})
+		sa.push_back(&sv.ssm_arena.output.rulings, game.Kill{killer = 0, target = game.Soldier_Id(target), weapon = .Punch, pos = {f32(target), 0}})
 	}
-	ssf3_collect_sfx(sv)
+	ssm_collect_sfx(sv)
 	double, triple := false, false
 	for i in 0 ..< s.sfx_count {
 		switch s.sfx[i].kind {
@@ -1397,13 +1397,13 @@ ssf3_multi_kill_cues :: proc(t: ^testing.T) {
 
 // A shuriken turning a bullet or grenade aside uses the sword-deflection cue.
 @(test)
-ssf3_shuriken_deflect_cue :: proc(t: ^testing.T) {
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
-	ssf3_test_match_map(sv, "SMB_DreamLand")
-	s := &sv.gather.ssf3
-	game.emit(&sv.ssf3_arena.output, game.Ricochet{deflected = true, pos = {4, 5}})
-	ssf3_collect_sfx(sv)
+ssm_shuriken_deflect_cue :: proc(t: ^testing.T) {
+	sv := ssm_test_server()
+	defer ssm_test_release(sv)
+	ssm_test_match_map(sv, "SMB_DreamLand")
+	s := &sv.gather.ssm
+	game.emit(&sv.ssm_arena.output, game.Ricochet{deflected = true, pos = {4, 5}})
+	ssm_collect_sfx(sv)
 	found := false
 	for i in 0 ..< s.sfx_count {
 		if s.sfx[i].kind == .Deflect do found = true
@@ -1415,8 +1415,8 @@ ssf3_shuriken_deflect_cue :: proc(t: ^testing.T) {
 // updates their TrueSkill ratings from their kills (the deathmatch mechanic), and its
 // frame carries the kill cues behind "You killed X" and DOUBLE KILL.
 @(test)
-ssf3_ffa_match_records_stats_and_trueskill :: proc(t: ^testing.T) {
-	dir, _, db, db_ok := gtest_temp_db(t, "soldatreloaded_ssf3_ffa_rating_test")
+ssm_ffa_match_records_stats_and_trueskill :: proc(t: ^testing.T) {
+	dir, _, db, db_ok := gtest_temp_db(t, "soldatreloaded_ssm_ffa_rating_test")
 	if !db_ok do return
 	defer os.remove_all(dir)
 	now := i64(time.to_unix_seconds(time.now()))
@@ -1427,8 +1427,8 @@ ssf3_ffa_match_records_stats_and_trueskill :: proc(t: ^testing.T) {
 		ids[i] = gtest_seed_account(&db, names[i], tokens[i], 1000, now)
 		testing.expectf(t, ids[i] != 0, "seed account %s", names[i])
 	}
-	sv := ssf3_test_server()
-	defer ssf3_test_release(sv)
+	sv := ssm_test_server()
+	defer ssm_test_release(sv)
 	sv.gather.db = db
 	defer gather_db_close(&sv.gather.db)
 	sv.gather.enabled = true
@@ -1440,30 +1440,30 @@ ssf3_ffa_match_records_stats_and_trueskill :: proc(t: ^testing.T) {
 		sv.players[game.Soldier_Id(i)].name = utils.short_string(net.NAME_LEN, names[i])
 		sv.players[game.Soldier_Id(i)].account_id = ids[i]
 	}
-	s := &sv.gather.ssf3
+	s := &sv.gather.ssm
 	s^ = {}
 	s.active = true
 	s.phase = .Fighting
 	s.round = 1
-	s.timer = u16(SSF3_ROUND_SECONDS * game.TICK_RATE)
-	ssf3_clear_roles(s)
-	for i in 0 ..< 3 do _ = ssf3_roster_add(sv, game.Soldier_Id(i), .Hadouken, .Shoryuken)
-	ssf3_sync_legacy(s)
+	s.timer = u16(SSM_ROUND_SECONDS * game.TICK_RATE)
+	ssm_clear_roles(s)
+	for i in 0 ..< 3 do _ = ssm_roster_add(sv, game.Soldier_Id(i), .Hadouken, .Shoryuken)
+	ssm_sync_legacy(s)
 	s.queue_count = 0
 	utils.short_string_set(&s.map_name, "SMB_DreamLand")
 	s.match_players = {}
 	s.match_player_count = 0
 	s.match_recorded = false
 	s.match_started_at = now
-	ssf3_setup_fighters(sv)
+	ssm_setup_fighters(sv)
 
 	// P2 headshots P1 and body-shots P3, then kills both in quick succession.
-	out := &sv.ssf3_arena.output
+	out := &sv.ssm_arena.output
 	sa.append(&out.rulings, game.Ruling(game.Damage{attacker = 1, target = 0, weapon = .AK74, amount = 60, part = 12, pos = {0, 0}, health_before = 100}))
 	sa.append(&out.rulings, game.Ruling(game.Damage{attacker = 1, target = 2, weapon = .AK74, amount = 30, part = 5, pos = {0, 0}, health_before = 100}))
 	sa.append(&out.rulings, game.Ruling(game.Kill{killer = 1, target = 0, weapon = .AK74, pos = {0, 0}, part = 12, kills = 1}))
 	sa.append(&out.rulings, game.Ruling(game.Kill{killer = 1, target = 2, weapon = .AK74, pos = {0, 0}, part = 5, kills = 2}))
-	ssf3_collect_sfx(sv)
+	ssm_collect_sfx(sv)
 
 	kill_cues, double_cues := 0, 0
 	for i in 0 ..< s.sfx_count {
@@ -1479,34 +1479,34 @@ ssf3_ffa_match_records_stats_and_trueskill :: proc(t: ^testing.T) {
 	testing.expect_value(t, kill_cues, 2)
 	testing.expect_value(t, double_cues, 1)
 
-	ssf3_finish_decisive(sv, 1)
-	testing.expect_value(t, s.phase, net.SSF3_Phase.Match_End)
+	ssm_finish_decisive(sv, 1)
+	testing.expect_value(t, s.phase, net.SSM_Phase.Match_End)
 	testing.expect(t, s.winner_mmr > 0 && s.winner_gain > 0, "the FFA winner's MMR rose and is in the result")
 
 	// All three accounts have one match and their own stats.
-	count, _, count_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM ssf3_ratings", nil)
+	count, _, count_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM ssm_ratings", nil)
 	testing.expect(t, count_ok)
 	testing.expect_value(t, count, i64(3))
-	wins, _, _ := gtest_scalar(&sv.gather.db, "SELECT wins FROM ssf3_ratings WHERE account_id = ?", []i64{ids[1]})
+	wins, _, _ := gtest_scalar(&sv.gather.db, "SELECT wins FROM ssm_ratings WHERE account_id = ?", []i64{ids[1]})
 	testing.expect_value(t, wins, i64(1))
-	games0, _, _ := gtest_scalar(&sv.gather.db, "SELECT games FROM ssf3_ratings WHERE account_id = ?", []i64{ids[0]})
+	games0, _, _ := gtest_scalar(&sv.gather.db, "SELECT games FROM ssm_ratings WHERE account_id = ?", []i64{ids[0]})
 	testing.expect_value(t, games0, i64(1))
-	kills1, _, _ := gtest_scalar(&sv.gather.db, "SELECT kills FROM ssf3_ratings WHERE account_id = ?", []i64{ids[1]})
+	kills1, _, _ := gtest_scalar(&sv.gather.db, "SELECT kills FROM ssm_ratings WHERE account_id = ?", []i64{ids[1]})
 	testing.expect_value(t, kills1, i64(2))
-	deaths0, _, _ := gtest_scalar(&sv.gather.db, "SELECT deaths FROM ssf3_ratings WHERE account_id = ?", []i64{ids[0]})
+	deaths0, _, _ := gtest_scalar(&sv.gather.db, "SELECT deaths FROM ssm_ratings WHERE account_id = ?", []i64{ids[0]})
 	testing.expect_value(t, deaths0, i64(1))
-	damage1, _, _ := gtest_scalar(&sv.gather.db, "SELECT damage_dealt FROM ssf3_ratings WHERE account_id = ?", []i64{ids[1]})
+	damage1, _, _ := gtest_scalar(&sv.gather.db, "SELECT damage_dealt FROM ssm_ratings WHERE account_id = ?", []i64{ids[1]})
 	testing.expect_value(t, damage1, i64(90))
-	head1, _, _ := gtest_scalar(&sv.gather.db, "SELECT headshots FROM ssf3_ratings WHERE account_id = ?", []i64{ids[1]})
+	head1, _, _ := gtest_scalar(&sv.gather.db, "SELECT headshots FROM ssm_ratings WHERE account_id = ?", []i64{ids[1]})
 	testing.expect_value(t, head1, i64(1))
-	hit1, _, _ := gtest_scalar(&sv.gather.db, "SELECT shots_hit FROM ssf3_ratings WHERE account_id = ?", []i64{ids[1]})
+	hit1, _, _ := gtest_scalar(&sv.gather.db, "SELECT shots_hit FROM ssm_ratings WHERE account_id = ?", []i64{ids[1]})
 	testing.expect_value(t, hit1, i64(2))
-	taken0, _, _ := gtest_scalar(&sv.gather.db, "SELECT damage_taken FROM ssf3_ratings WHERE account_id = ?", []i64{ids[0]})
+	taken0, _, _ := gtest_scalar(&sv.gather.db, "SELECT damage_taken FROM ssm_ratings WHERE account_id = ?", []i64{ids[0]})
 	testing.expect_value(t, taken0, i64(60))
 
 	// Free-for-all TrueSkill: the killer rises, both others fall.
-	mmr0, _, _ := gtest_scalar(&sv.gather.db, "SELECT mmr FROM ssf3_ratings WHERE account_id = ?", []i64{ids[0]})
-	mmr1, _, _ := gtest_scalar(&sv.gather.db, "SELECT mmr FROM ssf3_ratings WHERE account_id = ?", []i64{ids[1]})
-	mmr2, _, _ := gtest_scalar(&sv.gather.db, "SELECT mmr FROM ssf3_ratings WHERE account_id = ?", []i64{ids[2]})
+	mmr0, _, _ := gtest_scalar(&sv.gather.db, "SELECT mmr FROM ssm_ratings WHERE account_id = ?", []i64{ids[0]})
+	mmr1, _, _ := gtest_scalar(&sv.gather.db, "SELECT mmr FROM ssm_ratings WHERE account_id = ?", []i64{ids[1]})
+	mmr2, _, _ := gtest_scalar(&sv.gather.db, "SELECT mmr FROM ssm_ratings WHERE account_id = ?", []i64{ids[2]})
 	testing.expect(t, mmr1 > 1000 && mmr0 < 1000 && mmr2 < 1000, "the multi-kill winner's TrueSkill rises while the others fall")
 }

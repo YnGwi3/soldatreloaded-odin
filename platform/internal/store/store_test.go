@@ -324,7 +324,7 @@ func TestSchemaUpgradesExistingDatabase(t *testing.T) {
 	}
 	// Simulate a database created before deathmatch, honours and the social layer existed.
 	for _, stmt := range []string{
-		`DROP TABLE ssf3_matches`, `DROP TABLE ssf3_ratings`,
+		`DROP TABLE ssm_matches`, `DROP TABLE ssm_ratings`,
 		`DROP TABLE social_messages`,
 		`DROP TABLE friend_requests`, `DROP TABLE friends`, `DROP TABLE clan_members`, `DROP TABLE clans`,
 		`DROP TABLE account_avatars`, `DROP TABLE account_profiles`,
@@ -413,7 +413,7 @@ func TestSchemaUpgradesExistingDatabase(t *testing.T) {
 		chat[0].Channel != "faction" || chat[0].Faction != FactionCommunists || chat[0].Sender != "Alice" {
 		t.Fatalf("chat after upgrade: %+v %v", chat, err)
 	}
-	// SSF3 ratings and matches work after the upgrade too: upsert both rating rows and
+	// SSM ratings and matches work after the upgrade too: upsert both rating rows and
 	// insert one completed match in a transaction, then read the board and profile.
 	tx, err := st.DB().BeginTx(ctx, nil)
 	if err != nil {
@@ -429,7 +429,7 @@ func TestSchemaUpgradesExistingDatabase(t *testing.T) {
 		{bob.ID, 984, 0, 1},
 	} {
 		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO ssf3_ratings (account_id, mmr, games, wins, losses, updated_at) VALUES (?, ?, 1, ?, ?, ?)
+			INSERT INTO ssm_ratings (account_id, mmr, games, wins, losses, updated_at) VALUES (?, ?, 1, ?, ?, ?)
 			ON CONFLICT(account_id) DO UPDATE SET
 				mmr = excluded.mmr, games = excluded.games,
 				wins = excluded.wins, losses = excluded.losses, updated_at = excluded.updated_at`,
@@ -438,7 +438,7 @@ func TestSchemaUpgradesExistingDatabase(t *testing.T) {
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO ssf3_matches (winner_account_id, loser_account_id, winner_fighter, loser_fighter,
+		INSERT INTO ssm_matches (winner_account_id, loser_account_id, winner_fighter, loser_fighter,
 			winner_mmr_before, winner_mmr_after, loser_mmr_before, loser_mmr_after, winner_rounds, loser_rounds, ended_at)
 		VALUES (?, ?, 'Ryu', 'Ken', 1000, 1016, 1000, 984, 2, 1, ?)`, alice.ID, bob.ID, now+200); err != nil {
 		t.Fatal(err)
@@ -446,14 +446,14 @@ func TestSchemaUpgradesExistingDatabase(t *testing.T) {
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	ssf3Board, err := st.SSF3Leaderboard(ctx, 50)
-	if err != nil || len(ssf3Board) != 2 || ssf3Board[0].Account.Username != "Alice" || ssf3Board[0].MMR != 1016 ||
-		ssf3Board[0].WinRate != 1 || ssf3Board[1].Account.Username != "Bob" || ssf3Board[1].MMR != 984 || ssf3Board[1].WinRate != 0 {
-		t.Fatalf("SSF3 board after upgrade: %+v %v", ssf3Board, err)
+	ssmBoard, err := st.SSMLeaderboard(ctx, 50)
+	if err != nil || len(ssmBoard) != 2 || ssmBoard[0].Account.Username != "Alice" || ssmBoard[0].MMR != 1016 ||
+		ssmBoard[0].WinRate != 1 || ssmBoard[1].Account.Username != "Bob" || ssmBoard[1].MMR != 984 || ssmBoard[1].WinRate != 0 {
+		t.Fatalf("SSM board after upgrade: %+v %v", ssmBoard, err)
 	}
-	ssf3Profile, err := st.ProfileByID(ctx, alice.ID)
-	if err != nil || ssf3Profile.SSF3.MMR != 1016 || ssf3Profile.SSF3.Rounds != 1 || ssf3Profile.SSF3.Wins != 1 || ssf3Profile.SSF3.WinRate != 1 {
-		t.Fatalf("SSF3 profile after upgrade: %+v %v", ssf3Profile.SSF3, err)
+	ssmProfile, err := st.ProfileByID(ctx, alice.ID)
+	if err != nil || ssmProfile.SSM.MMR != 1016 || ssmProfile.SSM.Rounds != 1 || ssmProfile.SSM.Wins != 1 || ssmProfile.SSM.WinRate != 1 {
+		t.Fatalf("SSM profile after upgrade: %+v %v", ssmProfile.SSM, err)
 	}
 }
 
@@ -478,7 +478,7 @@ func TestOdinSchemaCopyMatchesSQL(t *testing.T) {
 		"deathmatch_rounds", "deathmatch_stats", "gather_weapon_stats", "deathmatch_weapon_stats", "gather_honours",
 		"gather_workers", "gather_assignments",
 		"account_profiles", "account_avatars", "clans", "clan_members", "friends", "friend_requests",
-		"social_messages", "ssf3_ratings", "ssf3_matches",
+		"social_messages", "ssm_ratings", "ssm_matches",
 	} {
 		if !strings.Contains(got, "CREATE TABLE IF NOT EXISTS "+table+" (") {
 			t.Fatalf("Odin schema copy is missing table %s", table)
@@ -507,12 +507,12 @@ func TestOdinSchemaCopyMatchesSQL(t *testing.T) {
 		"CREATE INDEX IF NOT EXISTS social_messages_clan ON social_messages(clan_id, id);",
 		"CREATE INDEX IF NOT EXISTS social_messages_target ON social_messages(target_account_id, id);",
 		"CREATE INDEX IF NOT EXISTS social_messages_sender ON social_messages(sender_account_id, id);",
-		"CREATE TABLE IF NOT EXISTS ssf3_ratings (",
-		"CREATE TABLE IF NOT EXISTS ssf3_matches (",
-		"CREATE INDEX IF NOT EXISTS ssf3_matches_ended ON ssf3_matches(ended_at DESC);",
-		"CREATE INDEX IF NOT EXISTS ssf3_matches_winner ON ssf3_matches(winner_account_id, id);",
-		"CREATE INDEX IF NOT EXISTS ssf3_matches_loser ON ssf3_matches(loser_account_id, id);",
-		"CREATE INDEX IF NOT EXISTS ssf3_ratings_mmr ON ssf3_ratings(mmr DESC, wins DESC);",
+		"CREATE TABLE IF NOT EXISTS ssm_ratings (",
+		"CREATE TABLE IF NOT EXISTS ssm_matches (",
+		"CREATE INDEX IF NOT EXISTS ssm_matches_ended ON ssm_matches(ended_at DESC);",
+		"CREATE INDEX IF NOT EXISTS ssm_matches_winner ON ssm_matches(winner_account_id, id);",
+		"CREATE INDEX IF NOT EXISTS ssm_matches_loser ON ssm_matches(loser_account_id, id);",
+		"CREATE INDEX IF NOT EXISTS ssm_ratings_mmr ON ssm_ratings(mmr DESC, wins DESC);",
 	} {
 		if !containsSchemaLine(want) {
 			t.Fatalf("schema.sql is missing %q", want)

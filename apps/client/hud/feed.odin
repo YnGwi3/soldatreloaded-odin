@@ -27,8 +27,8 @@ KILL_LINE_WAIT :: 70
 MAX_CONSOLE_LINES :: 16
 BIG_CONSOLE_LINES :: 256 // the big console keeps the scrollback (CONSOLE_MAX_MESSAGES)
 BIG_CONSOLE_SHOWN :: 30  // and shows what fits 85% of the view while a line is typed
-SSF3_CHAT_LINES :: 6     // player chat lines shown over the fight
-SSF3_CHAT_TICKS :: 300   // they expire after 5 seconds instead of sitting there
+SSM_CHAT_LINES :: 6     // player chat lines shown over the fight
+SSM_CHAT_TICKS :: 300   // they expire after 5 seconds instead of sitting there
 CONSOLE_SCROLL_TICKS :: 150
 CONSOLE_LINE_WAIT :: 150
 KILL_MESSAGE_TICKS :: 4 * 60 // KILLMESSAGEWAIT
@@ -45,7 +45,7 @@ Feed :: struct {
 	kill_scroll:    i32,
 	console:        sa.Small_Array(MAX_CONSOLE_LINES, Console_Line), // newest last
 	console_scroll: i32,
-	ssf3_chat:      sa.Small_Array(SSF3_CHAT_LINES, Ssf3_Chat_Line), // chat only, timed, over the fight
+	ssm_chat:      sa.Small_Array(SSM_CHAT_LINES, Ssm_Chat_Line), // chat only, timed, over the fight
 	scrollback:     sa.Small_Array(BIG_CONSOLE_LINES, Console_Line), // the same lines kept long, newest last: the big console
 	console_length: int, // the lines it shows, as the config has it
 	kill_length:    int, // the kill feed's lines kept, as the config has it (0 for none); set before each tick
@@ -80,7 +80,7 @@ Console_Line :: struct {
 	color: rl.Color,
 }
 
-Ssf3_Chat_Line :: struct {
+Ssm_Chat_Line :: struct {
 	text:  Line_Text,
 	color: rl.Color,
 	ticks: i32, // left before it disappears
@@ -225,13 +225,13 @@ console_add :: proc(feed: ^Feed, color: rl.Color, text: string) {
 	sa.append(&feed.scrollback, line)
 }
 
-// A player's chat line: into the console as usual, and into SSF3's timed chat-only
+// A player's chat line: into the console as usual, and into SSM's timed chat-only
 // overlay so connection/status/server lines never pile up over the fight.
 console_chat :: proc(feed: ^Feed, color: rl.Color, text: string) {
 	console_add(feed, color, text)
-	line := Ssf3_Chat_Line{text = utils.short_string(LINE_TEXT, text), color = color, ticks = SSF3_CHAT_TICKS}
-	for sa.len(feed.ssf3_chat) >= SSF3_CHAT_LINES do sa.ordered_remove(&feed.ssf3_chat, 0)
-	sa.append(&feed.ssf3_chat, line)
+	line := Ssm_Chat_Line{text = utils.short_string(LINE_TEXT, text), color = color, ticks = SSM_CHAT_TICKS}
+	for sa.len(feed.ssm_chat) >= SSM_CHAT_LINES do sa.ordered_remove(&feed.ssm_chat, 0)
+	sa.append(&feed.ssm_chat, line)
 }
 
 // How far back the big console can be paged.
@@ -275,10 +275,10 @@ feed_scroll :: proc(feed: ^Feed) {
 	}
 	feed.console_scroll += 1
 	if feed.console_scroll == CONSOLE_SCROLL_TICKS && sa.len(feed.console) > 0 do sa.ordered_remove(&feed.console, 0)
-	chat := sa.slice(&feed.ssf3_chat)
+	chat := sa.slice(&feed.ssm_chat)
 	for i := len(chat) - 1; i >= 0; i -= 1 {
 		chat[i].ticks -= 1
-		if chat[i].ticks <= 0 do sa.ordered_remove(&feed.ssf3_chat, i)
+		if chat[i].ticks <= 0 do sa.ordered_remove(&feed.ssm_chat, i)
 	}
 }
 

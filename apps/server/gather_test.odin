@@ -55,13 +55,13 @@ GTest_Client :: struct {
 	has_redirect: bool,
 	redirect:     net.Msg_Gather_Redirect,
 	redirects:    int,
-	has_ssf3_state: bool,
-	ssf3_state:     net.Msg_SSF3_State,
-	ssf3_states:    int,
-	has_ssf3_frame: bool,
-	ssf3_frame:     net.Msg_SSF3_Frame,
-	ssf3_frames:    int,
-	ssf3_frame_log: sa.Small_Array(64, net.Msg_SSF3_Frame),
+	has_ssm_state: bool,
+	ssm_state:     net.Msg_SSM_State,
+	ssm_states:    int,
+	has_ssm_frame: bool,
+	ssm_frame:     net.Msg_SSM_Frame,
+	ssm_frames:    int,
+	ssm_frame_log: sa.Small_Array(64, net.Msg_SSM_Frame),
 	chat_lines:  sa.Small_Array(32, net.Msg_Chat),
 	maps:        int,
 	map_mode:    game.Game_Mode,
@@ -159,39 +159,39 @@ gtest_pump_client :: proc(c: ^GTest_Client) {
 				c.redirect = m
 				c.has_redirect = true
 				c.redirects += 1
-			case .SSF3_State:
-				m: net.Msg_SSF3_State
-				net.msg_ssf3_state(&b, &m)
-				c.ssf3_state = m
-				c.has_ssf3_state = true
-				c.ssf3_states += 1
-			case .SSF3_Frame:
-				m: net.Msg_SSF3_Frame
-				net.msg_ssf3_frame(&b, &m)
-				c.ssf3_frame = m
-				c.has_ssf3_frame = true
-				c.ssf3_frames += 1
-				sa.append(&c.ssf3_frame_log, m)
+			case .SSM_State:
+				m: net.Msg_SSM_State
+				net.msg_ssm_state(&b, &m)
+				c.ssm_state = m
+				c.has_ssm_state = true
+				c.ssm_states += 1
+			case .SSM_Frame:
+				m: net.Msg_SSM_Frame
+				net.msg_ssm_frame(&b, &m)
+				c.ssm_frame = m
+				c.has_ssm_frame = true
+				c.ssm_frames += 1
+				sa.append(&c.ssm_frame_log, m)
 			case .Weapons, .Snapshot, .Text, .Vote, .Map_Change, .Map_Art, .Map_Part, .Map_Reply:
 			}
 		}
 	}
 }
 
-gtest_ssf3_action :: proc(c: ^GTest_Client, action: net.SSF3_Action_Kind, fighter: net.SSF3_Fighter = .Ryu) {
+gtest_ssm_action :: proc(c: ^GTest_Client, action: net.SSM_Action_Kind, fighter: net.SSM_Fighter = .Ryu) {
 	// The old tests name a legacy fighter; send the powers that fighter had, so those
-	// moves keep testing the same specials. Custom-power tests use gtest_ssf3_powers.
-	gtest_ssf3_powers(c, action, ssf3_primary_power_of(fighter), ssf3_secondary_power_of(fighter), fighter)
+	// moves keep testing the same specials. Custom-power tests use gtest_ssm_powers.
+	gtest_ssm_powers(c, action, ssm_primary_power_of(fighter), ssm_secondary_power_of(fighter), fighter)
 }
 
-gtest_ssf3_powers :: proc(c: ^GTest_Client, action: net.SSF3_Action_Kind, primary: net.SSF3_Primary_Power, secondary: net.SSF3_Secondary_Power, fighter: net.SSF3_Fighter = .Ryu) {
-	m := net.Msg_SSF3_Action{action = action, fighter = fighter, primary_power = primary, secondary_power = secondary}
-	net.net_send_message(c.link.peer, .SSF3_Action, net.msg_ssf3_action, &m)
+gtest_ssm_powers :: proc(c: ^GTest_Client, action: net.SSM_Action_Kind, primary: net.SSM_Primary_Power, secondary: net.SSM_Secondary_Power, fighter: net.SSM_Fighter = .Ryu) {
+	m := net.Msg_SSM_Action{action = action, fighter = fighter, primary_power = primary, secondary_power = secondary}
+	net.net_send_message(c.link.peer, .SSM_Action, net.msg_ssm_action, &m)
 }
 
-gtest_ssf3_input :: proc(c: ^GTest_Client, dir: u8 = 0, buttons: u8 = 0, extra: u8 = 0) {
-	m := net.Msg_SSF3_Input{dir = dir, buttons = buttons, extra = extra}
-	net.net_send_message(c.link.peer, .SSF3_Input, net.msg_ssf3_input, &m)
+gtest_ssm_input :: proc(c: ^GTest_Client, dir: u8 = 0, buttons: u8 = 0, extra: u8 = 0) {
+	m := net.Msg_SSM_Input{dir = dir, buttons = buttons, extra = extra}
+	net.net_send_message(c.link.peer, .SSM_Input, net.msg_ssm_input, &m)
 }
 
 gtest_say :: proc(c: ^GTest_Client, text: string) {

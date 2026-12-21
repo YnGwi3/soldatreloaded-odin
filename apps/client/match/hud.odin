@@ -254,16 +254,16 @@ menus_follow :: proc(match: ^Match) {
 		menus.map_index = clamp(menus.map_index, 0, max(menus.map_count - 1, 0))
 	}
 	// The escape menu's "leave the mini-game" row: what there is to leave, if anything.
-	// SSF3 counts for the champion, the challenger and the challenger queue; while a round
+	// SSM counts for the champion, the challenger and the challenger queue; while a round
 	// is being fought, leaving is a forfeit.
 	menus.minigame_leave = .None
 	if match.mode == .Online && match.line != nil {
 		n := match.line
-		if n.ssf3_known && n.ssf3.active {
-			if role, _ := online.ssf3_role_of(&n.ssf3, u8(match.me)); role != .None {
+		if n.ssm_known && n.ssm.active {
+			if role, _ := online.ssm_role_of(&n.ssm, u8(match.me)); role != .None {
 				// Practice is a solo session with no rating: leaving it is not a forfeit.
-				fighting := !n.ssf3.practice && role != .Queued && (n.ssf3.phase == .Countdown || n.ssf3.phase == .Fighting || n.ssf3.phase == .Round_End)
-				menus.minigame_leave = .SSF3_Forfeit if fighting else .SSF3
+				fighting := !n.ssm.practice && role != .Queued && (n.ssm.phase == .Countdown || n.ssm.phase == .Fighting || n.ssm.phase == .Round_End)
+				menus.minigame_leave = .SSM_Forfeit if fighting else .SSM
 			}
 		}
 		if menus.minigame_leave == .None && n.gather_known && n.gather.phase == .Idle && n.gather.dm_joined {
@@ -330,8 +330,8 @@ menu_choice :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.So
 		#partial switch a.kind {
 		case .Deathmatch:
 			online.line_gather_action(match.line, .Leave_Deathmatch)
-		case .SSF3, .SSF3_Forfeit:
-			ssf3_leave(match)
+		case .SSM, .SSM_Forfeit:
+			ssm_leave(match)
 		case .None:
 		}
 	case hud.Menu_Changed:

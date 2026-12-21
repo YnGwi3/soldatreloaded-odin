@@ -14,16 +14,16 @@ import net "../../core/network"
 //    round is one while its round phase is Playing.
 //  - Lobby / waiting room / deathmatch: every joined player but the sender, spectators
 //    included. That is the gather while it is idle (its waiting room, its deathmatch and
-//    SSF3 later) and a public server outside a CTF round (pre-round/waiting, the ended
+//    SSM later) and a public server outside a CTF round (pre-round/waiting, the ended
 //    round, and deathmatch mode, which has no teams).
 //
 // voice_team_only and voice_allowed are the whole rule; the relay and the tests use them,
-// so party/SSF3 work needn't touch the relay.
+// so party/SSM work needn't touch the relay.
 
 // Whether voice is team-only right now.
 voice_team_only :: proc(sv: ^Server) -> bool {
 	if sv.gather.active do return true
-	if sv.gather.enabled do return false // the gather's idle phase is the lobby (deathmatch, SSF3)
+	if sv.gather.enabled do return false // the gather's idle phase is the lobby (deathmatch, SSM)
 	if sv.settings.mode != .CTF do return false // deathmatch has no teams
 	_, playing := sv.game.round.phase.(game.Playing)
 	return playing

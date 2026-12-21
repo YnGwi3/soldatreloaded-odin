@@ -93,10 +93,10 @@ Match :: struct {
 	loadout:    sim.Loadout, // the weapons menu's picks: no primary (the fists) till one is this round; the secondary last picked, the config's till one is
 	honour_preview: draw.Preview, // the Honour screen's gosteks, loaded as it is first shown
 	honour_previewed: bool,
-	ssf3_art: draw.Ssf3_Art, // SSF3's Soldat spark sprites, loaded with the fighting screen
-	ssf3_art_loaded: bool,
-	ssf3_offline: Ssf3_Offline, // local offline training against the Training Dummy
-	ssf3_view: SSF3_View, // Super Soldat Mates real-map view, render-only
+	ssm_art: draw.Ssm_Art, // SSM's Soldat spark sprites, loaded with the fighting screen
+	ssm_art_loaded: bool,
+	ssm_offline: Ssm_Offline, // local offline training against the Training Dummy
+	ssm_view: SSM_View, // Super Soldat Mates real-map view, render-only
 	gather_honour_mode: Gather_Honour_Mode, // which pick the Honour screen is making
 	auto_queue: bool, // JOIN PUBLIC GATHER's public-queue join, carried over from the menu while the line comes up
 	team_asked: Maybe(res.Team), // offline, chosen in the team menu, for the next tick to place me on
@@ -181,20 +181,20 @@ match_start :: proc(match: ^Match, maps: []string, config: ^res.Client_Config, m
 		return false
 	}
 	art_reload(match) // the first map's, and the sprites
-	if !match.ssf3_art_loaded {
-		draw.ssf3_art_load(&match.ssf3_art)
-		match.ssf3_art_loaded = true
+	if !match.ssm_art_loaded {
+		draw.ssm_art_load(&match.ssm_art)
+		match.ssm_art_loaded = true
 	}
 	view_open(match, sounds)
 	return true
 }
 
-// Offline SSF3 training: an ordinary local match is made so the HUD, input and preview
-// resources exist, then the SSF3 practice simulation takes the screen instead of the
+// Offline SSM training: an ordinary local match is made so the HUD, input and preview
+// resources exist, then the SSM practice simulation takes the screen instead of the
 // captured-flag world. No server, account or gather queue is involved.
-match_start_ssf3 :: proc(match: ^Match, map_name: string, config: ^res.Client_Config, mod: res.Mod, sounds: ^sound.Sound, fighter: net.SSF3_Fighter, bots := 1) -> bool {
+match_start_ssm :: proc(match: ^Match, map_name: string, config: ^res.Client_Config, mod: res.Mod, sounds: ^sound.Sound, fighter: net.SSM_Fighter, bots := 1) -> bool {
 	if !match_start(match, []string{map_name}, config, mod, sounds) do return false
-	if !ssf3_offline_start(&match.ssf3_offline, &match.game.resources, config.player.name, fighter, bots) {
+	if !ssm_offline_start(&match.ssm_offline, &match.game.resources, config.player.name, fighter, bots) {
 		match_end(match)
 		return false
 	}
@@ -227,9 +227,9 @@ match_join :: proc(match: ^Match, n: ^online.Line, config: ^res.Client_Config, m
 		match_end(match)
 		return false
 	}
-	if !match.ssf3_art_loaded {
-		draw.ssf3_art_load(&match.ssf3_art)
-		match.ssf3_art_loaded = true
+	if !match.ssm_art_loaded {
+		draw.ssm_art_load(&match.ssm_art)
+		match.ssm_art_loaded = true
 	}
 	view_open(match, sounds)
 	return true
@@ -239,7 +239,7 @@ match_end :: proc(match: ^Match) {
 	recording_stop(match)
 	clips_drop(match)
 	if match.sounds != nil {
-		sound.ssf3_stop_loops(match.sounds)   // the Super Soldat Mates's chainsaw/jet loops
+		sound.ssm_stop_loops(match.sounds)   // the Super Soldat Mates's chainsaw/jet loops
 		sound.voice_talk(match.sounds, false) // nothing more is captured
 		sound.voice_clear(match.sounds)       // nor is anything queued still played
 	}
@@ -253,8 +253,8 @@ match_end :: proc(match: ^Match) {
 	}
 	delete(match.playback.caps)
 	input.input_stop(&match.input)
-	ssf3_view_destroy(match)
-	if match.ssf3_offline.active do ssf3_offline_destroy(&match.ssf3_offline)
+	ssm_view_destroy(match)
+	if match.ssm_offline.active do ssm_offline_destroy(&match.ssm_offline)
 	draw.minimap_destroy(&match.minimap)
 	draw.canvas_destroy(&match.canvas)
 	draw.art_destroy(&match.art)
@@ -263,9 +263,9 @@ match_end :: proc(match: ^Match) {
 		match.honour_previewed = false
 		match.honour_preview = {}
 	}
-	if match.ssf3_art_loaded {
-		draw.ssf3_art_destroy(&match.ssf3_art)
-		match.ssf3_art_loaded = false
+	if match.ssm_art_loaded {
+		draw.ssm_art_destroy(&match.ssm_art)
+		match.ssm_art_loaded = false
 	}
 	match.gather_honour_mode = .Honour
 	match.auto_queue = false
@@ -319,7 +319,7 @@ match_update :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.S
 		keys(match, config, sounds)
 	}
 	if match.mode == .Online && !held do gather_panel_input(match)
-	if match.mode == .Offline && !held && ssf3_offline_active(match) do ssf3_panel_input(match)
+	if match.mode == .Offline && !held && ssm_offline_active(match) do ssm_panel_input(match)
 	if match.request != nil do return match.request
 
 	if match.mode == .Demo && match.playback.seeking do demo_seek_run(match, sounds)
@@ -352,13 +352,13 @@ match_draw :: proc(match: ^Match, u: ^ui.Ui, config: ^res.Client_Config) {
 	view := draw.view_of(&config.graphics)
 	area := view.area
 	ui.ui_fit(u, area)
-	overlay := ssf3_overlay_active(match)
-	if !overlay && match.sounds != nil do sound.ssf3_stop_loops(match.sounds)
+	overlay := ssm_overlay_active(match)
+	if !overlay && match.sounds != nil do sound.ssm_stop_loops(match.sounds)
 	view_world := false
 	if overlay {
-		if state := ssf3_state_ptr(match); state != nil {
-			sframe, _ := ssf3_frame_view(match)
-			view_world = ssf3_view_update(match, state, &sframe, view)
+		if state := ssm_state_ptr(match); state != nil {
+			sframe, _ := ssm_frame_view(match)
+			view_world = ssm_view_update(match, state, &sframe, view)
 		}
 	}
 	// Super Soldat Mates always draws the map's own sky and polygon colours: the client's
@@ -370,13 +370,13 @@ match_draw :: proc(match: ^Match, u: ^ui.Ui, config: ^res.Client_Config) {
 		draw_graphics.original_soldiers = false
 	}
 	sky := draw.sky_of(&match.game.polymap, &config.graphics)
-	if view_world do sky = draw.sky_of(&match.ssf3_view.polymap, &draw_graphics)
+	if view_world do sky = draw.sky_of(&match.ssm_view.polymap, &draw_graphics)
 	if !view_world do draw.minimap_fit(&match.minimap, &match.art, &match.game.polymap, u.scale, sky, draw.map_look_of(&config.graphics)) // into its own texture: before the scissor
 	art, game, frame, sparks := &match.art, match.game, &match.frame, &match.sparks
 	camera := match.seen
 	if view_world {
-		art, game, frame, sparks = &match.ssf3_view.art, &match.ssf3_view.game, &match.ssf3_view.frame, &match.ssf3_view.sparks
-		camera = match.ssf3_view.camera
+		art, game, frame, sparks = &match.ssm_view.art, &match.ssm_view.game, &match.ssm_view.frame, &match.ssm_view.sparks
+		camera = match.ssm_view.camera
 	}
 	direct := draw.view_direct(view)
 	if !direct { // into the canvas too, before the scissor
@@ -397,10 +397,10 @@ match_draw :: proc(match: ^Match, u: ^ui.Ui, config: ^res.Client_Config) {
 	rlgl.PushMatrix() // the HUD's units are from the view's top-left
 	rlgl.Translatef(area.x, area.y, 0)
 	if overlay {
-		// SSF3 owns this player's screen: its fighting screen replaces the HUD and gather
+		// SSM owns this player's screen: its fighting screen replaces the HUD and gather
 		// panel; the Escape menu (leave, settings) still draws over it. A player staying
-		// on the deathmatch keeps the normal HUD while SSF3 runs for others.
-		ssf3_draw(match, u, config, &data)
+		// on the deathmatch keeps the normal HUD while SSM runs for others.
+		ssm_draw(match, u, config, &data)
 		hud.hud_draw_overlay_menus(u, &match.hud, &data)
 	} else {
 		hud.hud_draw(u, &match.hud, &data, &match.minimap)
@@ -442,11 +442,11 @@ view_open :: proc(match: ^Match, sounds: ^sound.Sound) {
 keys :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.Sound) {
 	scoreboard_mute_take(match) // a mute a scoreboard click asked for last frame
 	demo_bar_take(match) // and what the demo bar asked
-	// While SSF3 runs, the Escape menu keeps to leaving, changing team and the settings:
+	// While SSM runs, the Escape menu keeps to leaving, changing team and the settings:
 	// the map and kick windows open votes and the prompt under the fight.
-	match.hud.menus.online = match.mode == .Online && !ssf3_overlay_active(match)
-	if ssf3_overlay_active(match) {
-		ssf3_keys(match, config, sounds)
+	match.hud.menus.online = match.mode == .Online && !ssm_overlay_active(match)
+	if ssm_overlay_active(match) {
+		ssm_keys(match, config, sounds)
 		return
 	}
 	typing := prompt_up(match)
@@ -508,8 +508,8 @@ keys :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.Sound) {
 tick :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.Sound) {
 	match.camera.prev = match.camera.pos
 	input.input_tick_begin(&match.input, config.controls.classic_mouse)
-	if match.mode == .Offline && match.ssf3_offline.active {
-		ssf3_offline_tick(match)
+	if match.mode == .Offline && match.ssm_offline.active {
+		ssm_offline_tick(match)
 		return
 	}
 	mine: sim.Command
@@ -529,7 +529,7 @@ tick :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.Sound) {
 	camera_tick(match)
 	chat_tick(match)
 	voice_tick(match, config, sounds)
-	ssf3_tick(match) // the fighting input, every tick while a match is fought
+	ssm_tick(match) // the fighting input, every tick while a match is fought
 }
 
 // What the tick decided and did, seen and heard: the sparks, the sounds and the HUD's

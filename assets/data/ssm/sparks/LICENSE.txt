@@ -1,4 +1,4 @@
-SSF3 special/power VFX sheets derived from the Brackeys VFX Bundle (CC0).
+SSM special/power VFX sheets derived from the Brackeys VFX Bundle (CC0).
 Source: brackeys_vfx_bundle/predrawn: fire_point, wavy_blue, electric_ring,
 big_hit and blood_impact; cells downscaled for the game.
 CREDIT: pre-drawn spritesheets by CodeManu (https://codemanu.itch.io/vfx-free-pack),

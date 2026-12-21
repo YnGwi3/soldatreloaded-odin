@@ -26,12 +26,12 @@ WHAT IS RESET
     deathmatch_stats      all rows
     deathmatch_weapon_stats all rows
     deathmatch_ratings    all rows (the separate free-for-all TrueSkill rating resets)
-    ssf3_ratings          all rows (the mini-game rating returns to its 1000 default)
-    ssf3_matches          all rows
+    ssm_ratings          all rows (the mini-game rating returns to its 1000 default)
+    ssm_matches          all rows
     sqlite_sequence       the AUTOINCREMENT counters of matches, deathmatch_rounds and
-                          ssf3_matches, so a fresh history starts from id 1 again
+                          ssm_matches, so a fresh history starts from id 1 again
 
-SSF3 and deathmatch are reset together with the gather stats: they are waiting-room
+SSM and deathmatch are reset together with the gather stats: they are waiting-room
 mini-games whose ratings live in the same database, kept apart from the accounts (no
 account identity is touched). Their leaderboards and profile blocks return to the
 1000 MMR / 0 games (or rounds) defaults.
@@ -75,7 +75,7 @@ RECOMMENDED USE ON THE DROPLET (off-peak)
     scripts/reset-gather-stats.sh --dry-run \\
       --db /var/lib/docker/volumes/soldat-reloaded_sr-data/_data/gather.db
 
-    # Stop the gather server (so no match, deathmatch or SSF3 result can be written) and
+    # Stop the gather server (so no match, deathmatch or SSM result can be written) and
     # the web container (so no login/chat/last_seen_at update lands while the backup and
     # reset run; a brief 502 during off-peak is fine). Then:
     docker compose stop gather-server web
@@ -90,7 +90,7 @@ RECOMMENDED USE ON THE DROPLET (off-peak)
     # The backup is /var/lib/docker/volumes/soldat-reloaded_sr-data/_data/\\
     # gather.db.backup-YYYYMMDD-HHMMSS (copy it off the host if wanted).
 
-If the database schema is older than this script (for example the ssf3_* tables do not
+If the database schema is older than this script (for example the ssm_* tables do not
 exist yet), it refuses to run and names the missing tables: start the new platform once
 so it creates the schema, then run this again.
 """
@@ -120,8 +120,8 @@ RESET_TABLES = (
     "deathmatch_stats",
     "deathmatch_rounds",
     "deathmatch_ratings",
-    "ssf3_matches",
-    "ssf3_ratings",
+    "ssm_matches",
+    "ssm_ratings",
 )
 
 # Tables a gather-stats reset must leave exactly as they are.
@@ -138,7 +138,7 @@ KEEP_TABLES = (
 
 # AUTOINCREMENT counters: reset tables start from 1 again after a reset; the counters of
 # the preserved tables (accounts, clans, social_messages) must stay as they are.
-SEQUENCE_TABLES = ("matches", "deathmatch_rounds", "ssf3_matches")
+SEQUENCE_TABLES = ("matches", "deathmatch_rounds", "ssm_matches")
 KEPT_SEQUENCE_TABLES = ("accounts", "clans", "social_messages")
 
 ACCOUNT_COLUMNS = (
@@ -473,7 +473,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="reset-gather-stats.py",
         description=(
-            "Safely reset Soldat Reloaded's gather, deathmatch and SSF3 statistics in "
+            "Safely reset Soldat Reloaded's gather, deathmatch and SSM statistics in "
             "the shared SQLite database. Backs up first (SQLite online backup API), "
             "resets in one transaction, verifies the result, and keeps accounts, "
             "sessions, profiles, clans, friends and chat."
@@ -489,7 +489,7 @@ def build_parser() -> argparse.ArgumentParser:
             "\n"
             "The backup is written next to the database as "
             "gather.db.backup-YYYYMMDD-HHMMSS (UTC), or in --backup-dir DIR.\n"
-            "The database must already have the current schema (including the ssf3_* "
+            "The database must already have the current schema (including the ssm_* "
             "tables); starting the new platform once creates it."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -596,7 +596,7 @@ def main(argv: list[str] | None = None) -> int:
         if backup_snap != before or backup_fp != before_fp:
             raise ResetError(
                 "the database changed while the backup was taken (a gather, deathmatch "
-                "or SSF3 match was written), so nothing was reset; stop the gather "
+                "or SSM match was written), so nothing was reset; stop the gather "
                 "server (docker compose stop gather-server) and run again. The backup "
                 "at " + backup_path + " is a valid snapshot, but it was not used."
             )
@@ -648,7 +648,7 @@ def main(argv: list[str] | None = None) -> int:
         print(
             "  cleared: gather history (matches, match_players, match_maps, "
             "player_map_stats, gather_honours), deathmatch (rounds, stats, ratings) and "
-            "SSF3 (ratings, matches)"
+            "SSM (ratings, matches)"
         )
         print(
             "  accounts: mmr="
@@ -670,7 +670,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(
             "  reads now: leaderboard/profile MMR 1000 with 0 games, no gathers, no "
-            "deathmatch or SSF3 stats; accounts still log in with the same passwords."
+            "deathmatch or SSM stats; accounts still log in with the same passwords."
         )
         return 0
     except ResetError as exc:

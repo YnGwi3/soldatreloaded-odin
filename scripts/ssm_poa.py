@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Generate the SSF3 kick leg animation (ssf3_kick.poa).
+"""Generate the SSM kick leg animation (ssm_kick.poa).
 
-SSF3 keeps Soldat's own punch and melee body animations for light/heavy and the old
+SSM keeps Soldat's own punch and melee body animations for light/heavy and the old
 special poses; only the foot kick needed its own legs animation. This script builds a
 small, bounded leg kick from the standing skeleton (stoi.poa; parsed pose space has x to
 the right and y negative upwards): the front leg cocks, the
@@ -9,7 +9,7 @@ foot snaps forward at shin height (around x=11, matching the 82-unit kick reach 
 gostek scale), holds, then retracts. The back leg stays planted and every point remains
 inside the gostek's normal envelope.
 
-Run from the repository root:  python3 scripts/ssf3_poa.py
+Run from the repository root:  python3 scripts/ssm_poa.py
 """
 from pathlib import Path
 
@@ -96,7 +96,7 @@ def main():
         blend(cock, stand, 0.85),
         stand,
     ]
-    write("ssf3_kick.poa", frames)
+    write("ssm_kick.poa", frames)
 
 
 if __name__ == "__main__":

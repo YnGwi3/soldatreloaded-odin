@@ -252,7 +252,7 @@ CREATE INDEX IF NOT EXISTS social_messages_clan ON social_messages(clan_id, id);
 CREATE INDEX IF NOT EXISTS social_messages_target ON social_messages(target_account_id, id);
 CREATE INDEX IF NOT EXISTS social_messages_sender ON social_messages(sender_account_id, id);
 
-CREATE TABLE IF NOT EXISTS ssf3_ratings (
+CREATE TABLE IF NOT EXISTS ssm_ratings (
 	account_id     INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
 	mmr            INTEGER NOT NULL DEFAULT 1000,
 	mu             REAL NOT NULL DEFAULT 25.0,
@@ -270,7 +270,7 @@ CREATE TABLE IF NOT EXISTS ssf3_ratings (
 	updated_at     INTEGER NOT NULL DEFAULT 0
 );
 
-CREATE TABLE IF NOT EXISTS ssf3_matches (
+CREATE TABLE IF NOT EXISTS ssm_matches (
 	id                INTEGER PRIMARY KEY AUTOINCREMENT,
 	winner_account_id INTEGER NOT NULL REFERENCES accounts(id),
 	loser_account_id  INTEGER NOT NULL REFERENCES accounts(id),
@@ -285,10 +285,10 @@ CREATE TABLE IF NOT EXISTS ssf3_matches (
 	ended_at          INTEGER NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS ssf3_matches_ended ON ssf3_matches(ended_at DESC);
-CREATE INDEX IF NOT EXISTS ssf3_matches_winner ON ssf3_matches(winner_account_id, id);
-CREATE INDEX IF NOT EXISTS ssf3_matches_loser ON ssf3_matches(loser_account_id, id);
-CREATE INDEX IF NOT EXISTS ssf3_ratings_mmr ON ssf3_ratings(mmr DESC, wins DESC);
+CREATE INDEX IF NOT EXISTS ssm_matches_ended ON ssm_matches(ended_at DESC);
+CREATE INDEX IF NOT EXISTS ssm_matches_winner ON ssm_matches(winner_account_id, id);
+CREATE INDEX IF NOT EXISTS ssm_matches_loser ON ssm_matches(loser_account_id, id);
+CREATE INDEX IF NOT EXISTS ssm_ratings_mmr ON ssm_ratings(mmr DESC, wins DESC);
 -- Public-lobby handoff. The public server keeps the queue and deathmatch; a free
 -- gather match server advertises itself in gather_workers. When six players are queued
 -- the lobby reserves a worker in gather_assignments and writes the six accounts in

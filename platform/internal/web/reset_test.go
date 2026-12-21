@@ -17,14 +17,14 @@ import (
 )
 
 // resetProfileView is the public profile JSON as the reset test checks it: the flattened
-// social fields, the reset gather/deathmatch/SSF3 blocks, and the preserved clan.
+// social fields, the reset gather/deathmatch/SSM blocks, and the preserved clan.
 type resetProfileView struct {
 	Account    store.Account         `json:"account"`
 	Stats      store.Stats           `json:"stats"`
 	Deathmatch store.DeathmatchStats `json:"deathmatch"`
 	store.ProfileDetails
 	Clan   *store.Clan         `json:"clan"`
-	SSF3   store.SSF3Rating    `json:"ssf3"`
+	SSM   store.SSMRating    `json:"ssm"`
 	Recent []store.RecentMatch `json:"recent"`
 }
 
@@ -63,7 +63,7 @@ func runWebReset(t *testing.T, python, script string, args ...string) (string, i
 // TestGatherStatsResetKeepsLoginCommunityAndResetsReads drives the host reset tool against
 // a live test server's database and then checks every public read path: login still
 // works, the leaderboard/profile/API and pages show 1000 MMR, 0 games and no gather,
-// deathmatch or SSF3 history, while factions, clan, friends and chat are untouched.
+// deathmatch or SSM history, while factions, clan, friends and chat are untouched.
 func TestGatherStatsResetKeepsLoginCommunityAndResetsReads(t *testing.T) {
 	python, script := webResetTool(t)
 	ts, _, st := newTestServer(t)
@@ -125,7 +125,7 @@ func TestGatherStatsResetKeepsLoginCommunityAndResetsReads(t *testing.T) {
 		}
 	}
 
-	// One completed gather with stats and honours, deathmatch rounds, SSF3 rating/match.
+	// One completed gather with stats and honours, deathmatch rounds, SSM rating/match.
 	exec(`INSERT INTO matches (id, started_at, ended_at, status, alpha_wins, bravo_wins, drawn_maps, maps_played, winner_team, map1, map2, pick1_team)
 		VALUES (1, ?, ?, 'completed', 2, 0, 0, 2, 'alpha', 'ctf_Guardian', 'ctf_Blade', 'alpha')`, now+1000, now+2800)
 	exec(`INSERT INTO match_players (match_id, account_id, username, team, captain, mmr_before, mmr_after) VALUES
@@ -144,9 +144,9 @@ func TestGatherStatsResetKeepsLoginCommunityAndResetsReads(t *testing.T) {
 		(1, ?, ?, 'honour', ?), (1, ?, ?, 'dishonour', ?)`,
 		bobID, aliceID, now+2810, carolID, aliceID, now+2811)
 	seedDeathmatch(t, st, aliceID, bobID)
-	exec(`INSERT INTO ssf3_ratings (account_id, mmr, games, wins, losses, updated_at) VALUES
+	exec(`INSERT INTO ssm_ratings (account_id, mmr, games, wins, losses, updated_at) VALUES
 		(?, 1080, 3, 2, 1, ?), (?, 1040, 2, 1, 1, ?)`, aliceID, now+4000, bobID, now+4001)
-	exec(`INSERT INTO ssf3_matches (winner_account_id, loser_account_id, winner_fighter, loser_fighter,
+	exec(`INSERT INTO ssm_matches (winner_account_id, loser_account_id, winner_fighter, loser_fighter,
 			winner_mmr_before, winner_mmr_after, loser_mmr_before, loser_mmr_after, winner_rounds, loser_rounds, ended_at)
 		VALUES (?, ?, 'Ryu', 'Ken', 1064, 1080, 1056, 1040, 2, 1, ?)`, aliceID, bobID, now+4100)
 
@@ -155,7 +155,7 @@ func TestGatherStatsResetKeepsLoginCommunityAndResetsReads(t *testing.T) {
 	beforeText := body(t, resp)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(beforeText, `"mmr":1450,"mmr_games":7`) ||
 		!strings.Contains(beforeText, `"rounds":2,"kills":12,"deaths":5`) ||
-		!strings.Contains(beforeText, `"ssf3":{"rounds":3,"kills":0,"deaths":0,"wins":2,`) {
+		!strings.Contains(beforeText, `"ssm":{"rounds":3,"kills":0,"deaths":0,"wins":2,`) {
 		t.Fatalf("/api/players/Alice before reset: %d %s", resp.StatusCode, beforeText)
 	}
 
@@ -227,7 +227,7 @@ func TestGatherStatsResetKeepsLoginCommunityAndResetsReads(t *testing.T) {
 		t.Fatalf("/api/me with the old token after reset: %d %s", meResp.StatusCode, meText)
 	}
 	if !strings.Contains(meText, `"mmr":1000,"mmr_games":0`) ||
-		!strings.Contains(meText, `"ssf3":{"rounds":0,"kills":0,"deaths":0,"wins":0`) {
+		!strings.Contains(meText, `"ssm":{"rounds":0,"kills":0,"deaths":0,"wins":0`) {
 		t.Errorf("/api/me after reset not at defaults: %s", meText)
 	}
 
@@ -266,18 +266,18 @@ func TestGatherStatsResetKeepsLoginCommunityAndResetsReads(t *testing.T) {
 		}
 	}
 
-	// --- Deathmatch and SSF3 boards are empty; home counts are zero ---
+	// --- Deathmatch and SSM boards are empty; home counts are zero ---
 	if resp = get(t, ts.Client(), base+"/api/deathmatch"); resp.StatusCode != http.StatusOK {
 		t.Fatalf("/api/deathmatch after reset: %d", resp.StatusCode)
 	}
 	if text := body(t, resp); strings.TrimSpace(text) != `{"entries":[]}` {
 		t.Errorf("/api/deathmatch after reset: %q", text)
 	}
-	if resp = get(t, ts.Client(), base+"/api/ssf3"); resp.StatusCode != http.StatusOK {
-		t.Fatalf("/api/ssf3 after reset: %d", resp.StatusCode)
+	if resp = get(t, ts.Client(), base+"/api/ssm"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("/api/ssm after reset: %d", resp.StatusCode)
 	}
 	if text := body(t, resp); strings.TrimSpace(text) != `{"entries":[]}` {
-		t.Errorf("/api/ssf3 after reset: %q", text)
+		t.Errorf("/api/ssm after reset: %q", text)
 	}
 	resp = get(t, ts.Client(), base+"/")
 	home := body(t, resp)
@@ -301,9 +301,9 @@ func TestGatherStatsResetKeepsLoginCommunityAndResetsReads(t *testing.T) {
 		t.Errorf("profile account not reset: %+v", profile.Account)
 	}
 	if profile.Stats != (store.Stats{}) || profile.Deathmatch != (store.DeathmatchStats{}) ||
-		profile.SSF3 != (store.SSF3Rating{MMR: 1000}) || len(profile.Recent) != 0 {
-		t.Errorf("profile gather/deathmatch/SSF3 data not reset: stats=%+v dm=%+v ssf3=%+v recent=%d",
-			profile.Stats, profile.Deathmatch, profile.SSF3, len(profile.Recent))
+		profile.SSM != (store.SSMRating{MMR: 1000}) || len(profile.Recent) != 0 {
+		t.Errorf("profile gather/deathmatch/SSM data not reset: stats=%+v dm=%+v ssm=%+v recent=%d",
+			profile.Stats, profile.Deathmatch, profile.SSM, len(profile.Recent))
 	}
 	if profile.Faction != store.FactionCommunists || profile.Gender != "she/her" || profile.Hobbies != "gathers and music" ||
 		profile.Clan == nil || profile.Clan.Tag != "RS" {
@@ -311,7 +311,7 @@ func TestGatherStatsResetKeepsLoginCommunityAndResetsReads(t *testing.T) {
 	}
 	for _, want := range []string{
 		`"mmr":1000,"mmr_games":0`,
-		`"ssf3":{"rounds":0,"kills":0,"deaths":0,"wins":0`,
+		`"ssm":{"rounds":0,"kills":0,"deaths":0,"wins":0`,
 		`"deathmatch":{"rounds":0,"kills":0,"deaths":0`,
 		`"stats":{"matches":0,"match_wins":0,"match_losses":0,"match_draws":0,"maps_played":0`,
 		`"faction":"communists","gender":"she/her","hobbies":"gathers and music"`,
@@ -450,7 +450,7 @@ func TestGatherStatsResetKeepsLoginCommunityAndResetsReads(t *testing.T) {
 	if err := backupDB.QueryRow(`SELECT mmr FROM accounts WHERE id = ?`, aliceID).Scan(&gotMMR); err != nil || gotMMR != 1450 {
 		t.Errorf("backup Alice mmr: %d %v", gotMMR, err)
 	}
-	for table, want := range map[string]int{"matches": 1, "deathmatch_rounds": 2, "ssf3_matches": 1, "social_messages": 4} {
+	for table, want := range map[string]int{"matches": 1, "deathmatch_rounds": 2, "ssm_matches": 1, "social_messages": 4} {
 		var n int
 		if err := backupDB.QueryRow(`SELECT COUNT(*) FROM ` + table).Scan(&n); err != nil || n != want {
 			t.Errorf("backup %s: %d, want %d (%v)", table, n, want, err)

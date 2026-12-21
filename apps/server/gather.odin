@@ -40,31 +40,29 @@ GATHER_DM_POOL_MAX :: 5
 GATHER_ASSIST_TICKS :: 5 * game.TICK_RATE // a teammate's damage counts for an assist this long
 GATHER_HEAD_PART :: 12 // Hit.part for the head (skeleton labels are stored 1-based)
 
-// Every installed CTF map, by the .pms stem under data/maps. Each gather draws a
-// 15-map pool: the nine fixed maps below plus six random maps from the rest (9 + 6 = 15).
+// Every competitive CTF map, by the .pms stem under data/maps. Each gather draws a
+// 15-map pool: the ten fixed maps below plus five random maps from the rest (10 + 5 = 15).
 @(rodata)
-GATHER_FIXED_MAPS := [9]string {
+GATHER_FIXED_MAPS := [10]string {
 	"ctf_Guardian", "ctf_Rotten", "ctf_IceBeam", "ctf_Wretch", "ctf_newLava",
-	"ctf_Mint", "ctf_Pod", "ctf_Spark", "ctf_Campeche",
+	"ctf_Mint", "ctf_Pod", "ctf_Spark", "ctf_Campeche", "ctf_Blade",
 }
 
 @(rodata)
-GATHER_ALL_MAPS := [53]string {
+GATHER_ALL_MAPS := [43]string {
 	"ctf_Aftermath", "ctf_Amnesia", "ctf_Arabic", "ctf_Ash", "ctf_B2b", "ctf_Blade",
-	"ctf_Bolanos", "ctf_Campeche", "ctf_Catadon", "ctf_Cobra", "ctf_Crucifix",
-	"ctf_Death", "ctf_Division", "ctf_Dropdown", "ctf_Equinox", "ctf_Fl", "ctf_Flash",
-	"ctf_Guardian", "ctf_Hormone", "ctf_IceBeam", "ctf_Kampf", "ctf_Lanubya",
-	"ctf_Laos", "ctf_Maya", "ctf_Mayapan", "ctf_MFM", "ctf_Mint", "ctf_newLaos",
-	"ctf_newLava", "ctf_newLavaNB", "ctf_Nuubia", "ctf_oldLava", "ctf_Omen",
-	"ctf_Paradigm", "ctf_Pod", "ctf_Raspberry", "ctf_Razer", "ctf_Rift", "ctf_Rotten",
-	"ctf_Ruins", "ctf_Run", "ctf_Scorpion", "ctf_Snakebite", "ctf_Spark", "ctf_Steel",
-	"ctf_Triumph", "ctf_Tv", "ctf_Tyrus", "ctf_Viet", "ctf_Voland", "ctf_Wretch",
-	"ctf_WretchNB", "ctf_X",
+	"ctf_Bolanos", "ctf_Campeche", "ctf_Catadon", "ctf_Cobra", "ctf_Death",
+	"ctf_Division", "ctf_Dropdown", "ctf_Fl", "ctf_Flash", "ctf_Guardian",
+	"ctf_Hormone", "ctf_IceBeam", "ctf_Mint", "ctf_newLaos", "ctf_newLava",
+	"ctf_newLavaNB", "ctf_Nuubia", "ctf_oldLava", "ctf_Omen", "ctf_Paradigm",
+	"ctf_Pod", "ctf_Razer", "ctf_Rift", "ctf_Rotten", "ctf_Run", "ctf_Scorpion",
+	"ctf_Snakebite", "ctf_Spark", "ctf_Steel", "ctf_Triumph", "ctf_Tv", "ctf_Tyrus",
+	"ctf_Viet", "ctf_Voland", "ctf_Wretch", "ctf_WretchNB", "ctf_X",
 }
 
 GATHER_ALL_MAPS_MAX :: 64
-GATHER_FIXED_MAP_COUNT :: 9
-GATHER_RANDOM_MAP_COUNT :: 6 // 9 fixed + 6 random = the 15 selectable maps
+GATHER_FIXED_MAP_COUNT :: 10
+GATHER_RANDOM_MAP_COUNT :: 5 // 10 fixed + 5 random = the 15 selectable maps
 
 // The deathmatch pool, random each map: only the teamless deathmatch maps, never a CTF
 // map. The public lobby and every gather worker draw their deathmatch rounds from these.
@@ -142,7 +140,7 @@ Gather :: struct {
 	parties:        [MAX_PLAYERS]Gather_Party_State,
 	party_of:       [MAX_PLAYERS]Maybe(game.Soldier_Id),
 	invites:        [MAX_PLAYERS]Gather_Party_Invite_State,
-	ssf3:           SSF3, // the waiting room's Super Soldat Mates free-for-all (ssf3.odin)
+	ssm:           SSM, // the waiting room's Super Soldat Mates free-for-all (ssm.odin)
 	all_maps:       [GATHER_ALL_MAPS_MAX]net.Map_Name,
 	all_map_count:  int,
 	maps:           [net.GATHER_POOL_MAX]net.Map_Name,
@@ -243,7 +241,7 @@ gather_init :: proc(sv: ^Server) -> bool {
 	}
 	g.db = db
 	gather_parties_reset(g) // no parties before the first player joins
-	ssf3_reset(sv)          // SSF3 is inactive until someone joins it
+	ssm_reset(sv)          // SSM is inactive until someone joins it
 	// Multiple gather servers can share this database. Do not mark other servers' live
 	// matches aborted here; a crashed server's row is excluded by its 'live' status.
 	// Don't replay the social chat that came before this server started: the poll begins
@@ -292,7 +290,7 @@ gather_init :: proc(sv: ^Server) -> bool {
 	return true
 }
 
-// The nine fixed maps are always in a gather's vote pool; six more are drawn from all
+// The ten fixed maps are always in a gather's vote pool; five more are drawn from all
 // other installed maps. The selected pool is stored in g.maps and sent to clients.
 @(private = "file")
 gather_choose_map_pool :: proc(g: ^Gather) -> bool {
@@ -415,7 +413,7 @@ gather_hello :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	gather_tell_state(sv, player.peer, slot)
 	gather_tell_party(sv, player.peer, slot)
 	if !sv.gather.lobby do gather_tell_pool(sv, player.peer)
-	ssf3_tell_state(sv, player.peer)
+	ssm_tell_state(sv, player.peer)
 	if sv.gather.phase == .Results do gather_tell_summary(sv, player.peer)
 	// A new online player changes the leaders' candidate lists; broadcast to everyone.
 	sv.gather.dirty = true
@@ -498,7 +496,7 @@ gather_player_left :: proc(sv: ^Server, slot: game.Soldier_Id) -> (reserved: boo
 	player := &sv.players[slot]
 	player.dm_joined = false
 	if g.lobby do g.lobby_redirecting[slot] = false
-	ssf3_player_left(sv, slot)
+	ssm_player_left(sv, slot)
 	// Party membership first: a leader disbands (unqueuing everyone), a member is removed
 	// (and unqueued or the clan wait cancelled). A solo queued player is removed here.
 	handled := gather_party_player_left(sv, slot)
@@ -764,7 +762,7 @@ gather_launch_match :: proc(sv: ^Server, roster: [net.GATHER_ROSTER_MAX]game.Sol
 		return false
 	}
 	// A gather starting cancels the waiting-room minigame without rating an unfinished match.
-	ssf3_cancel(sv)
+	ssm_cancel(sv)
 	g.roster = roster
 	g.roster_count = GATHER_QUEUE_SIZE
 	g.active = true
@@ -1164,7 +1162,7 @@ gather_dm_join :: proc(sv: ^Server, slot: game.Soldier_Id) {
 		tell(sv, slot, "Deathmatch opens while the gather is idle.")
 		return
 	}
-	if ssf3_is_participant(&g.ssf3, u8(slot)) {
+	if ssm_is_participant(&g.ssm, u8(slot)) {
 		tell(sv, slot, "Leave the Super Soldat Mates before joining the deathmatch.")
 		return
 	}
@@ -1200,7 +1198,7 @@ gather_dm_interrupt :: proc(sv: ^Server, reason: string) {
 	if g.active || g.phase != .Idle do return
 	// A gather forming also ends the waiting-room minigame without rating an unfinished
 	// match; the gather's six are placed on their teams immediately afterwards.
-	if g.ssf3.active do ssf3_cancel(sv)
+	if g.ssm.active do ssm_cancel(sv)
 	playing := g.dm_player_count > 0 || gather_dm_count(sv) > 0
 	if g.dm_player_count > 0 && !g.dm_recorded {
 		if !gather_dm_finalize(sv, reason) do log.error("gather: the deathmatch waiting-room map couldn't be saved")
@@ -1226,7 +1224,7 @@ gather_dm_interrupt :: proc(sv: ^Server, reason: string) {
 
 // One tick while the gather is idle: keep the DM clock in step with the number of
 // players, record a map that reached five minutes, and roll the next random map. It runs
-// alongside SSF3: the two mini-games are independent.
+// alongside SSM: the two mini-games are independent.
 @(private = "file")
 gather_dm_tick :: proc(sv: ^Server) {
 	g := &sv.gather
@@ -1283,7 +1281,7 @@ gather_reset_idle :: proc(sv: ^Server) {
 	g.queue_count = 0
 	gather_queue_reset_mode(g)
 	gather_parties_reset(g)
-	ssf3_reset(sv)
+	ssm_reset(sv)
 	g.roster_count = 0
 	g.map_number = 0
 	g.picking_map = 0
@@ -1775,7 +1773,7 @@ gather_tick :: proc(sv: ^Server) {
 	if !g.enabled do return
 	if g.lobby {
 		gather_lobby_tick(sv)
-		ssf3_tick(sv)
+		ssm_tick(sv)
 		if g.dirty {
 			gather_broadcast(sv)
 			g.dirty = false
@@ -1784,9 +1782,9 @@ gather_tick :: proc(sv: ^Server) {
 	}
 	if g.worker do gather_worker_tick(sv)
 	social_poll(sv) // new social_messages rows, delivered as Chat
-	ssf3_tick(sv) // the waiting room's Super Soldat Mates free-for-all
+	ssm_tick(sv) // the waiting room's Super Soldat Mates free-for-all
 	// Both waiting-room mini-games tick independently: the deathmatch keeps its own map,
-	// clock and pause state whether or not SSF3 is also running.
+	// clock and pause state whether or not SSM is also running.
 	if !g.active do gather_dm_tick(sv)
 	if g.active {
 		switch g.phase {

@@ -52,16 +52,16 @@ Msg_Kind :: enum u8 {
 	Pause,        // server -> client: a player or admin paused or unpaused the match
 	Gather_Party, // server -> client: the waiting-room party, invites and candidates
 	Voice,        // either way: one 20 ms voice frame, unreliable
-	SSF3_Action,  // client -> server: join, leave or pick a fighter
-	SSF3_State,   // server -> client: the SSF3 queue, champion, match and result
-	SSF3_Frame,   // server -> client: the fighting frame, unreliable
-	SSF3_Input,   // client -> server: a fighting input state, unreliable
+	SSM_Action,  // client -> server: join, leave or pick a fighter
+	SSM_State,   // server -> client: the SSM queue, champion, match and result
+	SSM_Frame,   // server -> client: the fighting frame, unreliable
+	SSM_Input,   // client -> server: a fighting input state, unreliable
 	Gather_Redirect, // server -> client: the lobby sent this player to a gather match server
 }
 
 // Every kind but the two streams, which are state sent anew every tick; so a kind added
 // goes reliably unless it is said otherwise here.
-RELIABLE :: ~bit_set[Msg_Kind]{.Invalid, .Client_State, .Snapshot, .Voice, .SSF3_Frame, .SSF3_Input}
+RELIABLE :: ~bit_set[Msg_Kind]{.Invalid, .Client_State, .Snapshot, .Voice, .SSM_Frame, .SSM_Input}
 
 // The kind, first in every message; reading one past the table, or Invalid, is bad.
 msg_kind :: proc(b: ^Buffer, kind: ^Msg_Kind) {
@@ -740,31 +740,31 @@ msg_voice :: proc(b: ^Buffer, m: ^Msg_Voice) {
 }
 
 // ---------------------------------------------------------------------------------
-// SSF3: the waiting-room Super Soldat Mates free-for-all fighting minigame.
+// SSM: the waiting-room Super Soldat Mates free-for-all fighting minigame.
 
-SSF3_QUEUE_MAX :: 8
-SSF3_PROJECTILES_MAX :: 4
-SSF3_MAX_FIGHTERS :: 6
-SSF3_DROPS_MAX :: 8
-SSF3_KIT_DROPS_MAX :: 4
-SSF3_BULLETS_MAX :: 24
-SSF3_SFX_MAX :: 16
-SSF3_NO_SLOT :: 0xFF
-SSF3_FIGHTER_COUNT :: 4
+SSM_QUEUE_MAX :: 8
+SSM_PROJECTILES_MAX :: 4
+SSM_MAX_FIGHTERS :: 6
+SSM_DROPS_MAX :: 8
+SSM_KIT_DROPS_MAX :: 4
+SSM_BULLETS_MAX :: 24
+SSM_SFX_MAX :: 16
+SSM_NO_SLOT :: 0xFF
+SSM_FIGHTER_COUNT :: 4
 
 // Fight Game active kit flags (Fighter_Frame.kits).
-SSF3_KIT_BERSERK :: u8(1 << 0)
-SSF3_KIT_VEST :: u8(1 << 1)
-SSF3_KIT_PREDATOR :: u8(1 << 2)
+SSM_KIT_BERSERK :: u8(1 << 0)
+SSM_KIT_VEST :: u8(1 << 1)
+SSM_KIT_PREDATOR :: u8(1 << 2)
 
-SSF3_Fighter :: enum u8 {
+SSM_Fighter :: enum u8 {
 	Ryu,
 	Ken,
 	Blanka,
 	Dhalsim,
 }
 
-SSF3_Phase :: enum u8 {
+SSM_Phase :: enum u8 {
 	Inactive,
 	Waiting,    // no fight yet: a champion waits and/or challengers queue
 	Countdown,  // the next round is about to begin
@@ -773,7 +773,7 @@ SSF3_Phase :: enum u8 {
 	Match_End,  // the match is decided; the result stands before the next challenger
 }
 
-SSF3_Fighter_State :: enum u8 {
+SSM_Fighter_State :: enum u8 {
 	Idle,
 	Walk,
 	Jump,
@@ -787,7 +787,7 @@ SSF3_Fighter_State :: enum u8 {
 	Prone,  // lying down; with the jet held, the superman glide
 }
 
-SSF3_Attack :: enum u8 {
+SSM_Attack :: enum u8 {
 	None,
 	Light,
 	Heavy,
@@ -796,49 +796,49 @@ SSF3_Attack :: enum u8 {
 	Secondary, // the fighter's second power, on a cooldown
 }
 
-// The selectable powers. Offline training and online SSF3 both mix these independently:
+// The selectable powers. Offline training and online SSM both mix these independently:
 // the chosen primary special and secondary power define the fighter.
-SSF3_Primary_Power :: enum u8 {
+SSM_Primary_Power :: enum u8 {
 	Hadouken,
 	Shoryuken,
 	Electric_Thunder,
 	Yoga_Fire,
 }
 
-SSF3_PRIMARY_COUNT :: 4
+SSM_PRIMARY_COUNT :: 4
 
-SSF3_Secondary_Power :: enum u8 {
+SSM_Secondary_Power :: enum u8 {
 	Shoryuken,
 	Hadouken,
 	Rolling_Attack,
 	Yoga_Flame,
 }
 
-SSF3_SECONDARY_COUNT :: 4
+SSM_SECONDARY_COUNT :: 4
 
-SSF3_Action_Kind :: enum u8 {
+SSM_Action_Kind :: enum u8 {
 	Join,
 	Leave,
 	Select_Fighter,
 	Practice, // toggle solo practice against the Training Dummy
 }
 
-SSF3_Player :: struct {
-	slot:    u8, // SSF3_NO_SLOT when empty
-	fighter: SSF3_Fighter, // legacy gostek archetype, derived from the primary power
+SSM_Player :: struct {
+	slot:    u8, // SSM_NO_SLOT when empty
+	fighter: SSM_Fighter, // legacy gostek archetype, derived from the primary power
 	name:    Name,
-	primary_power:   SSF3_Primary_Power,
-	secondary_power: SSF3_Secondary_Power,
+	primary_power:   SSM_Primary_Power,
+	secondary_power: SSM_Secondary_Power,
 }
 
-Msg_SSF3_Action :: struct {
-	action:  SSF3_Action_Kind,
-	fighter: SSF3_Fighter, // legacy gostek archetype, derived from primary_power
-	primary_power:   SSF3_Primary_Power, // the chosen primary special
-	secondary_power: SSF3_Secondary_Power, // the chosen secondary power
+Msg_SSM_Action :: struct {
+	action:  SSM_Action_Kind,
+	fighter: SSM_Fighter, // legacy gostek archetype, derived from primary_power
+	primary_power:   SSM_Primary_Power, // the chosen primary special
+	secondary_power: SSM_Secondary_Power, // the chosen secondary power
 }
 
-msg_ssf3_action :: proc(b: ^Buffer, m: ^Msg_SSF3_Action) {
+msg_ssm_action :: proc(b: ^Buffer, m: ^Msg_SSM_Action) {
 	net_enum(b, &m.action)
 	net_enum(b, &m.fighter)
 	net_enum(b, &m.primary_power)
@@ -846,33 +846,33 @@ msg_ssf3_action :: proc(b: ^Buffer, m: ^Msg_SSF3_Action) {
 }
 
 // The queue, champion, current match, round score and last result. Sent reliably
-// whenever any of it changes, and to a player joining while SSF3 is running.
-Msg_SSF3_State :: struct {
+// whenever any of it changes, and to a player joining while SSM is running.
+Msg_SSM_State :: struct {
 	active:           bool,
-	phase:            SSF3_Phase,
+	phase:            SSM_Phase,
 	practice:         bool, // solo practice against the Training Dummy
 	map_name:         Map_Name, // the real Soldat map chosen for this match/practice
 	round:            u8, // current/next round, 1..3
 	queue_count:      u8,
-	queue:            [SSF3_QUEUE_MAX]SSF3_Player,
+	queue:            [SSM_QUEUE_MAX]SSM_Player,
 	roster_count:     u8, // fighters in the current match/lobby, 0..6 (includes champion/challenger)
-	roster:           [SSF3_MAX_FIGHTERS]SSF3_Player,
-	roster_looks:     [SSF3_MAX_FIGHTERS]game.Look, // each roster fighter's selected gostek
-	champion:         SSF3_Player,
-	challenger:       SSF3_Player,
+	roster:           [SSM_MAX_FIGHTERS]SSM_Player,
+	roster_looks:     [SSM_MAX_FIGHTERS]game.Look, // each roster fighter's selected gostek
+	champion:         SSM_Player,
+	challenger:       SSM_Player,
 	champion_rounds:  u8,
 	challenger_rounds: u8,
-	winner_slot:      u8, // last match's winner, SSF3_NO_SLOT when none
+	winner_slot:      u8, // last match's winner, SSM_NO_SLOT when none
 	winner_name:      Name,
-	winner_fighter:   SSF3_Fighter,
+	winner_fighter:   SSM_Fighter,
 	loser_name:       Name,
-	loser_fighter:    SSF3_Fighter,
+	loser_fighter:    SSM_Fighter,
 	winner_mmr:       u32,
 	loser_mmr:        u32,
 	winner_gain:      i32,
 }
 
-msg_ssf3_player :: proc(b: ^Buffer, m: ^SSF3_Player) {
+msg_ssm_player :: proc(b: ^Buffer, m: ^SSM_Player) {
 	net_u8(b, &m.slot)
 	net_enum(b, &m.fighter)
 	net_string(b, &m.name)
@@ -880,27 +880,27 @@ msg_ssf3_player :: proc(b: ^Buffer, m: ^SSF3_Player) {
 	net_enum(b, &m.secondary_power)
 }
 
-msg_ssf3_state :: proc(b: ^Buffer, m: ^Msg_SSF3_State) {
+msg_ssm_state :: proc(b: ^Buffer, m: ^Msg_SSM_State) {
 	net_bool(b, &m.active)
 	net_enum(b, &m.phase)
 	net_bool(b, &m.practice)
 	net_string(b, &m.map_name)
 	net_u8(b, &m.round)
 	net_u8(b, &m.queue_count)
-	if m.queue_count > SSF3_QUEUE_MAX {
+	if m.queue_count > SSM_QUEUE_MAX {
 		b.bad = true
 		return
 	}
-	for i in 0 ..< int(m.queue_count) do msg_ssf3_player(b, &m.queue[i])
+	for i in 0 ..< int(m.queue_count) do msg_ssm_player(b, &m.queue[i])
 	net_u8(b, &m.roster_count)
-	if m.roster_count > SSF3_MAX_FIGHTERS {
+	if m.roster_count > SSM_MAX_FIGHTERS {
 		b.bad = true
 		return
 	}
-	for i in 0 ..< int(m.roster_count) do msg_ssf3_player(b, &m.roster[i])
+	for i in 0 ..< int(m.roster_count) do msg_ssm_player(b, &m.roster[i])
 	for i in 0 ..< int(m.roster_count) do fields_serialize(b, LOOK_FIELDS, &m.roster_looks[i], nil)
-	msg_ssf3_player(b, &m.champion)
-	msg_ssf3_player(b, &m.challenger)
+	msg_ssm_player(b, &m.champion)
+	msg_ssm_player(b, &m.challenger)
 	net_u8(b, &m.champion_rounds)
 	net_u8(b, &m.challenger_rounds)
 	net_u8(b, &m.winner_slot)
@@ -913,19 +913,19 @@ msg_ssf3_state :: proc(b: ^Buffer, m: ^Msg_SSF3_State) {
 	net_signed(b, &m.winner_gain, 16)
 }
 
-SSF3_Fighter_Frame :: struct {
+SSM_Fighter_Frame :: struct {
 	active:      bool,
 	slot:        u8,
 	lives:       u8, // stocks left (0 when eliminated)
 	points:      i32, // this round's score
 	shield:      bool, // the damage-blocking shield is up (0.5s, or 5s on respawn)
 	parachute:   bool, // falling from the respawn sky under a parachute
-	character:   SSF3_Fighter,
+	character:   SSM_Fighter,
 	x, y:        f32, // world coordinates on the chosen Soldat map
 	facing_left: bool,
 	health:      u16,
-	state:       SSF3_Fighter_State,
-	attack:      SSF3_Attack,
+	state:       SSM_Fighter_State,
+	attack:      SSM_Attack,
 	timer:       u16, // attack / state ticks gone or left; the client only animates
 	hitstun:     u16,
 	blocking:    bool,
@@ -937,18 +937,18 @@ SSF3_Fighter_Frame :: struct {
 	legs_frame:  u8,   // its 1-based frame
 	body:        u8,   // Soldat body animation id
 	body_frame:  u8,   // its 1-based frame
-	primary_power:   SSF3_Primary_Power,
-	secondary_power: SSF3_Secondary_Power,
+	primary_power:   SSM_Primary_Power,
+	secondary_power: SSM_Secondary_Power,
 	weapon:          res.Weapon, // the weapon in hand (Punch when empty)
 	ammo:            u16, // charges/bullets left in it
-	kits:            u8, // active kit flags (SSF3_KIT_*)
+	kits:            u8, // active kit flags (SSM_KIT_*)
 	aim_x, aim_y:    f32, // unit aim direction
 	death_health:    i32, // health at death (negative: Soldat's gore tiers)
 	death_part:      u8,  // pose point last hit, for the corpse's cuts
 	death_vx, death_vy: f32, // body velocity at death, for the ragdoll's fling
 }
 
-SSF3_Projectile_Frame :: struct {
+SSM_Projectile_Frame :: struct {
 	active: bool,
 	owner:  u8, // fighter index, 0 or 1
 	x, y:   f32,
@@ -956,7 +956,7 @@ SSF3_Projectile_Frame :: struct {
 }
 
 // A weapon lying on the ground in the Fight Game.
-SSF3_Drop_Frame :: struct {
+SSM_Drop_Frame :: struct {
 	active: bool,
 	weapon: res.Weapon,
 	x, y:   f32,
@@ -965,14 +965,14 @@ SSF3_Drop_Frame :: struct {
 }
 
 // A Berserk or Predator kit falling or lying on the stage (Vest is reserved).
-SSF3_Kit_Frame :: struct {
+SSM_Kit_Frame :: struct {
 	active: bool,
 	kind:   game.Fight_Kit_Kind,
 	x, y:   f32,
 }
 
 // A bullet in flight (or a stuck shuriken), enough to draw it with the core art.
-SSF3_Bullet_Frame :: struct {
+SSM_Bullet_Frame :: struct {
 	active: bool,
 	owner:  u8,
 	weapon: res.Weapon,
@@ -984,7 +984,7 @@ SSF3_Bullet_Frame :: struct {
 
 // A Fight Game sound cue for the client's Soldat sound bank (shots, hits, deaths,
 // explosions, wall knocks, pickups and respawns). Positions are in map space.
-SSF3_Sfx_Kind :: enum u8 {
+SSM_Sfx_Kind :: enum u8 {
 	None,
 	Fire,
 	Hit,
@@ -1003,29 +1003,29 @@ SSF3_Sfx_Kind :: enum u8 {
 	Blood, // a hit's blood burst; no sound of its own
 }
 
-SSF3_Sfx :: struct {
-	kind:   SSF3_Sfx_Kind,
+SSM_Sfx :: struct {
+	kind:   SSM_Sfx_Kind,
 	weapon: res.Weapon,
-	owner:  u8, // fighter the cue belongs to (SSF3_NO_SLOT when none)
-	victim: u8, // Kill: the fighter killed (SSF3_NO_SLOT when none)
+	owner:  u8, // fighter the cue belongs to (SSM_NO_SLOT when none)
+	victim: u8, // Kill: the fighter killed (SSM_NO_SLOT when none)
 	x, y:   f32,
 }
 
-Msg_SSF3_Frame :: struct {
-	phase:       SSF3_Phase,
+Msg_SSM_Frame :: struct {
+	phase:       SSM_Phase,
 	round:       u8,
 	timer_ticks: u16, // round clock, or the phase's countdown
-	fighters:    [SSF3_MAX_FIGHTERS]SSF3_Fighter_Frame,
-	projectiles: [SSF3_PROJECTILES_MAX]SSF3_Projectile_Frame,
-	drops:       [SSF3_DROPS_MAX]SSF3_Drop_Frame,
-	kits:        [SSF3_KIT_DROPS_MAX]SSF3_Kit_Frame,
-	bullets:     [SSF3_BULLETS_MAX]SSF3_Bullet_Frame,
+	fighters:    [SSM_MAX_FIGHTERS]SSM_Fighter_Frame,
+	projectiles: [SSM_PROJECTILES_MAX]SSM_Projectile_Frame,
+	drops:       [SSM_DROPS_MAX]SSM_Drop_Frame,
+	kits:        [SSM_KIT_DROPS_MAX]SSM_Kit_Frame,
+	bullets:     [SSM_BULLETS_MAX]SSM_Bullet_Frame,
 	sfx_serial:  u32,
 	sfx_count:   u8,
-	sfx:         [SSF3_SFX_MAX]SSF3_Sfx,
+	sfx:         [SSM_SFX_MAX]SSM_Sfx,
 }
 
-msg_ssf3_frame :: proc(b: ^Buffer, m: ^Msg_SSF3_Frame) {
+msg_ssm_frame :: proc(b: ^Buffer, m: ^Msg_SSM_Frame) {
 	net_enum(b, &m.phase)
 	net_u8(b, &m.round)
 	net_u16(b, &m.timer_ticks)
@@ -1110,35 +1110,35 @@ msg_ssf3_frame :: proc(b: ^Buffer, m: ^Msg_SSF3_Frame) {
 	}
 }
 
-SSF3_INPUT_LEFT :: u8(1 << 0)
-SSF3_INPUT_RIGHT :: u8(1 << 1)
-SSF3_INPUT_UP :: u8(1 << 2)
-SSF3_INPUT_DOWN :: u8(1 << 3)
-SSF3_INPUT_LIGHT :: u8(1 << 4)
-SSF3_INPUT_HEAVY :: u8(1 << 5)
-SSF3_INPUT_BLOCK :: u8(1 << 6)
-SSF3_INPUT_SECONDARY :: u8(1 << 7)
-// Aim bits in Msg_SSF3_Input.dir (the high bits; movement uses the low four). Exactly one
+SSM_INPUT_LEFT :: u8(1 << 0)
+SSM_INPUT_RIGHT :: u8(1 << 1)
+SSM_INPUT_UP :: u8(1 << 2)
+SSM_INPUT_DOWN :: u8(1 << 3)
+SSM_INPUT_LIGHT :: u8(1 << 4)
+SSM_INPUT_HEAVY :: u8(1 << 5)
+SSM_INPUT_BLOCK :: u8(1 << 6)
+SSM_INPUT_SECONDARY :: u8(1 << 7)
+// Aim bits in Msg_SSM_Input.dir (the high bits; movement uses the low four). Exactly one
 // set overrides the automatic facing that way; neither or both keep facing the opponent.
-SSF3_INPUT_AIM_LEFT :: u8(1 << 4)
-SSF3_INPUT_AIM_RIGHT :: u8(1 << 5)
-// Extra bits in Msg_SSF3_Input.extra. The jet is held to fly on the real fuel tank; prone
+SSM_INPUT_AIM_LEFT :: u8(1 << 4)
+SSM_INPUT_AIM_RIGHT :: u8(1 << 5)
+// Extra bits in Msg_SSM_Input.extra. The jet is held to fly on the real fuel tank; prone
 // is a fresh press that toggles lying down.
-SSF3_INPUT_JET :: u8(1 << 0)
-SSF3_INPUT_PRONE :: u8(1 << 1)
-SSF3_INPUT_KICK :: u8(1 << 2)
-SSF3_INPUT_CHANGE :: u8(1 << 3) // fresh press: switch primary/secondary weapon
-SSF3_INPUT_RELOAD :: u8(1 << 4) // fresh press: reload / charge the weapon
+SSM_INPUT_JET :: u8(1 << 0)
+SSM_INPUT_PRONE :: u8(1 << 1)
+SSM_INPUT_KICK :: u8(1 << 2)
+SSM_INPUT_CHANGE :: u8(1 << 3) // fresh press: switch primary/secondary weapon
+SSM_INPUT_RELOAD :: u8(1 << 4) // fresh press: reload / charge the weapon
 
-Msg_SSF3_Input :: struct {
+Msg_SSM_Input :: struct {
 	dir:     u8, // left/right/up/down bits, plus the aim-left/aim-right bits
 	buttons: u8, // light/secondary held = Fire; heavy = throw/drop (knife, shuriken)
-	extra:   u8, // jet/prone/change/reload bits (SSF3_INPUT_*)
+	extra:   u8, // jet/prone/change/reload bits (SSM_INPUT_*)
 	aim_x:   f32, // unit aim direction from the client's cursor; zero = auto-face nearest
 	aim_y:   f32,
 }
 
-msg_ssf3_input :: proc(b: ^Buffer, m: ^Msg_SSF3_Input) {
+msg_ssm_input :: proc(b: ^Buffer, m: ^Msg_SSM_Input) {
 	net_u8(b, &m.dir)
 	net_u8(b, &m.buttons)
 	net_u8(b, &m.extra)

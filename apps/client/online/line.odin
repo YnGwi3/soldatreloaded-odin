@@ -107,10 +107,10 @@ Line :: struct {
 	gather_party: network.Msg_Gather_Party, // the waiting-room party, invites and candidates
 	gather_party_known: bool, // a Gather_Party has come
 	redirect: Maybe(network.Msg_Gather_Redirect), // the lobby sent us to a gather server; taken once
-	ssf3:        network.Msg_SSF3_State, // the waiting room's Super Soldat Mates state, as the server last said
-	ssf3_known:  bool, // an SSF3_State has come: this server runs SSF3
-	ssf3_frame:  network.Msg_SSF3_Frame, // the latest fighting frame, while a match exists
-	ssf3_frame_known: bool, // an SSF3_Frame has come
+	ssm:        network.Msg_SSM_State, // the waiting room's Super Soldat Mates state, as the server last said
+	ssm_known:  bool, // an SSM_State has come: this server runs SSM
+	ssm_frame:  network.Msg_SSM_Frame, // the latest fighting frame, while a match exists
+	ssm_frame_known: bool, // an SSM_Frame has come
 	playback:    bool, // a demo plays: joined with no line
 	said:        sa.Small_Array(SAID_KEPT, Said), // for the HUD's console, oldest first; the oldest goes when full
 	status:      Said, // the last thing said, for the menu
@@ -174,7 +174,7 @@ line_connect :: proc(n: ^Line, address: string, hello: network.Msg_Hello) {
 	n.gather_party = {}
 	n.gather_party_known = false
 	n.redirect = nil
-	line_ssf3_clear(n)
+	line_ssm_clear(n)
 	line_clear_pause(n)
 	sa.clear(&n.inbox)
 	line_voice_clear(n)
@@ -203,7 +203,7 @@ line_disconnect :: proc(n: ^Line) {
 	line_clear_pause(n)
 	n.redirect = nil
 	line_voice_clear(n) // voice frames don't outlive the line
-	line_ssf3_clear(n) // nor does the fighting minigame
+	line_ssm_clear(n) // nor does the fighting minigame
 	if n.playback {
 		n.playback = false
 		n.state = .Off
@@ -270,7 +270,7 @@ line_poll :: proc(n: ^Line, game: ^sim.Game) {
 			network.net_close(&n.link)
 			n.state = .Off
 			line_voice_clear(n) // no voice from a line that is gone
-			line_ssf3_clear(n)
+			line_ssm_clear(n)
 			fetch_stop(&n.fetch)
 			return
 		case .Message:
@@ -309,7 +309,7 @@ line_play :: proc(n: ^Line, slot: sim.Soldier_Id) {
 	n.gather_party = {}
 	n.gather_party_known = false
 	n.redirect = nil
-	line_ssf3_clear(n)
+	line_ssm_clear(n)
 	line_clear_pause(n)
 	n.vote_seq = 0
 	n.hostname = {}
@@ -589,20 +589,20 @@ heard :: proc(n: ^Line, game: ^sim.Game, data: []u8) {
 		if !network.buffer_done(&b) do return
 		n.redirect = m
 		say(n, .Plain, "Gather starting: moving to %s", utils.short_string_text(&m.address))
-	case .SSF3_State:
-		m: network.Msg_SSF3_State
-		network.msg_ssf3_state(&b, &m)
+	case .SSM_State:
+		m: network.Msg_SSM_State
+		network.msg_ssm_state(&b, &m)
 		if !network.buffer_done(&b) do return
-		n.ssf3 = m
-		n.ssf3_known = true
+		n.ssm = m
+		n.ssm_known = true
 		// No frame while the lobby waits: a previous match's last frame is not this state's.
-		if m.phase == .Waiting || m.phase == .Inactive do n.ssf3_frame_known = false
-	case .SSF3_Frame:
-		m: network.Msg_SSF3_Frame
-		network.msg_ssf3_frame(&b, &m)
+		if m.phase == .Waiting || m.phase == .Inactive do n.ssm_frame_known = false
+	case .SSM_Frame:
+		m: network.Msg_SSM_Frame
+		network.msg_ssm_frame(&b, &m)
 		if !network.buffer_done(&b) do return
-		n.ssf3_frame = m
-		n.ssf3_frame_known = true
+		n.ssm_frame = m
+		n.ssm_frame_known = true
 	case .Pause:
 		m: network.Msg_Pause
 		network.msg_pause(&b, &m)
@@ -665,46 +665,46 @@ line_gather_action :: proc(n: ^Line, action: network.Gather_Action, map_index: u
 	return network.net_send_message(n.link.peer, .Gather_Action, network.msg_gather_action, &m)
 }
 
-// An SSF3 action to the server: join, leave or toggle practice. Reliable; only while
-// joined to a real server (not before the Welcome, not in a demo). SSF3 is movement-only,
+// An SSM action to the server: join, leave or toggle practice. Reliable; only while
+// joined to a real server (not before the Welcome, not in a demo). SSM is movement-only,
 // so the old fighter/power fields ride as their defaults and are ignored by the server.
-line_ssf3_action :: proc(n: ^Line, action: network.SSF3_Action_Kind) -> bool {
+line_ssm_action :: proc(n: ^Line, action: network.SSM_Action_Kind) -> bool {
 	if !line_live(n) do return false
-	m := network.Msg_SSF3_Action{action = action}
-	return network.net_send_message(n.link.peer, .SSF3_Action, network.msg_ssf3_action, &m)
+	m := network.Msg_SSM_Action{action = action}
+	return network.net_send_message(n.link.peer, .SSM_Action, network.msg_ssm_action, &m)
 }
 
 // One tick's fighting input (the held direction, button and extra jet/prone bits),
 // unreliable. Only while joined, while a match is being fought, and only for the two
 // fighters of that match: spectators, the waiting champion and the queue send nothing.
-line_ssf3_input :: proc(n: ^Line, dir, buttons: u8, extra := u8(0), aim_x := f32(0), aim_y := f32(0)) -> bool {
-	if !line_live(n) || !n.ssf3_known || !n.ssf3.active do return false
-	#partial switch n.ssf3.phase {
+line_ssm_input :: proc(n: ^Line, dir, buttons: u8, extra := u8(0), aim_x := f32(0), aim_y := f32(0)) -> bool {
+	if !line_live(n) || !n.ssm_known || !n.ssm.active do return false
+	#partial switch n.ssm.phase {
 	case .Countdown, .Fighting:
 	case .Inactive, .Waiting, .Round_End, .Match_End:
 		return false
 	}
 	slot := u8(n.slot)
-	participant := slot == n.ssf3.champion.slot || slot == n.ssf3.challenger.slot
-	if n.ssf3.roster_count > 0 {
+	participant := slot == n.ssm.champion.slot || slot == n.ssm.challenger.slot
+	if n.ssm.roster_count > 0 {
 		participant = false
-		for i in 0 ..< min(int(n.ssf3.roster_count), network.SSF3_MAX_FIGHTERS) {
-			if n.ssf3.roster[i].slot == slot do participant = true
+		for i in 0 ..< min(int(n.ssm.roster_count), network.SSM_MAX_FIGHTERS) {
+			if n.ssm.roster[i].slot == slot do participant = true
 		}
 	}
 	if !participant do return false
-	m := network.Msg_SSF3_Input{dir = dir, buttons = buttons, extra = extra, aim_x = aim_x, aim_y = aim_y}
-	return network.net_send_message(n.link.peer, .SSF3_Input, network.msg_ssf3_input, &m)
+	m := network.Msg_SSM_Input{dir = dir, buttons = buttons, extra = extra, aim_x = aim_x, aim_y = aim_y}
+	return network.net_send_message(n.link.peer, .SSM_Input, network.msg_ssm_input, &m)
 }
 
 // The fighting minigame's state let go of: a new line, a lost line, a demo playing. No
 // roles, no frame: the next server's state says what it runs.
 @(private = "file")
-line_ssf3_clear :: proc(n: ^Line) {
-	n.ssf3 = {}
-	n.ssf3_known = false
-	n.ssf3_frame = {}
-	n.ssf3_frame_known = false
+line_ssm_clear :: proc(n: ^Line) {
+	n.ssm = {}
+	n.ssm_known = false
+	n.ssm_frame = {}
+	n.ssm_frame_known = false
 }
 
 // Each frame: what the corrections of the others still have to show eases away, nine

@@ -8,7 +8,7 @@ import res "../../core/resources"
 // The Super Soldat Mates explosion cue makes the normal Soldat blast sparks: the
 // M79/LAW explosion animation, smoke, dirt and flying sparks, not just the sound.
 @(test)
-ssf3_explosion_cue_makes_soldat_explosion_sparks :: proc(t: ^testing.T) {
+ssm_explosion_cue_makes_soldat_explosion_sparks :: proc(t: ^testing.T) {
 	sparks: draw.Sparks
 	draw.sparks_init(&sparks)
 	draw.sparks_explosion(&sparks, {10, 20}, res.Weapon.M79)

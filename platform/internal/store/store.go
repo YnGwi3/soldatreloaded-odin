@@ -31,6 +31,10 @@ func Open(path string) (*Store, error) {
 	db.SetMaxOpenConns(4)
 	db.SetMaxIdleConns(4)
 	db.SetConnMaxLifetime(time.Hour)
+	if err := migrateLegacyTableNames(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("migrate legacy tables: %w", err)
+	}
 	if _, err := db.Exec(schema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("create schema: %w", err)
@@ -40,6 +44,53 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("migrate schema: %w", err)
 	}
 	return &Store{db: db}, nil
+}
+
+func tableExists(db *sql.DB, name string) (bool, error) {
+	var count int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, name).Scan(&count); err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+// migrateLegacyTableNames moves databases created with the old Super Soldat Mates
+// table names onto the current ssm_* tables before schema.sql creates any missing ones.
+func migrateLegacyTableNames(db *sql.DB) error {
+	for _, pair := range [][2]string{
+		{"ssf3_ratings", "ssm_ratings"},
+		{"ssf3_matches", "ssm_matches"},
+	} {
+		oldName, newName := pair[0], pair[1]
+		oldExists, err := tableExists(db, oldName)
+		if err != nil {
+			return err
+		}
+		if !oldExists {
+			continue
+		}
+		newExists, err := tableExists(db, newName)
+		if err != nil {
+			return err
+		}
+		if newExists {
+			if _, err := db.Exec(`DROP TABLE ` + oldName); err != nil {
+				return err
+			}
+			continue
+		}
+		if _, err := db.Exec(`ALTER TABLE ` + oldName + ` RENAME TO ` + newName); err != nil {
+			return err
+		}
+	}
+	for _, index := range []string{
+		"ssf3_matches_ended", "ssf3_matches_winner", "ssf3_matches_loser", "ssf3_ratings_mmr",
+	} {
+		if _, err := db.Exec(`DROP INDEX IF EXISTS ` + index); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func columnExists(db *sql.DB, table, column string) (bool, error) {
@@ -122,23 +173,23 @@ func migrateSchema(db *sql.DB) error {
 			return err
 		}
 	}
-	ssf3Columns := []struct {
+	ssmColumns := []struct {
 		name string
 		sql  string
 	}{
-		{"mu", `ALTER TABLE ssf3_ratings ADD COLUMN mu REAL NOT NULL DEFAULT 25.0`},
-		{"sigma", `ALTER TABLE ssf3_ratings ADD COLUMN sigma REAL NOT NULL DEFAULT 8.333333333333334`},
-		{"kills", `ALTER TABLE ssf3_ratings ADD COLUMN kills INTEGER NOT NULL DEFAULT 0`},
-		{"deaths", `ALTER TABLE ssf3_ratings ADD COLUMN deaths INTEGER NOT NULL DEFAULT 0`},
-		{"damage_dealt", `ALTER TABLE ssf3_ratings ADD COLUMN damage_dealt INTEGER NOT NULL DEFAULT 0`},
-		{"damage_taken", `ALTER TABLE ssf3_ratings ADD COLUMN damage_taken INTEGER NOT NULL DEFAULT 0`},
-		{"headshots", `ALTER TABLE ssf3_ratings ADD COLUMN headshots INTEGER NOT NULL DEFAULT 0`},
-		{"shots_fired", `ALTER TABLE ssf3_ratings ADD COLUMN shots_fired INTEGER NOT NULL DEFAULT 0`},
-		{"shots_hit", `ALTER TABLE ssf3_ratings ADD COLUMN shots_hit INTEGER NOT NULL DEFAULT 0`},
+		{"mu", `ALTER TABLE ssm_ratings ADD COLUMN mu REAL NOT NULL DEFAULT 25.0`},
+		{"sigma", `ALTER TABLE ssm_ratings ADD COLUMN sigma REAL NOT NULL DEFAULT 8.333333333333334`},
+		{"kills", `ALTER TABLE ssm_ratings ADD COLUMN kills INTEGER NOT NULL DEFAULT 0`},
+		{"deaths", `ALTER TABLE ssm_ratings ADD COLUMN deaths INTEGER NOT NULL DEFAULT 0`},
+		{"damage_dealt", `ALTER TABLE ssm_ratings ADD COLUMN damage_dealt INTEGER NOT NULL DEFAULT 0`},
+		{"damage_taken", `ALTER TABLE ssm_ratings ADD COLUMN damage_taken INTEGER NOT NULL DEFAULT 0`},
+		{"headshots", `ALTER TABLE ssm_ratings ADD COLUMN headshots INTEGER NOT NULL DEFAULT 0`},
+		{"shots_fired", `ALTER TABLE ssm_ratings ADD COLUMN shots_fired INTEGER NOT NULL DEFAULT 0`},
+		{"shots_hit", `ALTER TABLE ssm_ratings ADD COLUMN shots_hit INTEGER NOT NULL DEFAULT 0`},
 	}
-	addedSSF3Mu := false
-	for _, col := range ssf3Columns {
-		has, err := columnExists(db, "ssf3_ratings", col.name)
+	addedSSMMu := false
+	for _, col := range ssmColumns {
+		has, err := columnExists(db, "ssm_ratings", col.name)
 		if err != nil {
 			return err
 		}
@@ -149,11 +200,11 @@ func migrateSchema(db *sql.DB) error {
 			return err
 		}
 		if col.name == "mu" {
-			addedSSF3Mu = true
+			addedSSMMu = true
 		}
 	}
-	if addedSSF3Mu {
-		if _, err := db.Exec(`UPDATE ssf3_ratings SET mu = 25.0 + (mmr - 1000) / 8.0`); err != nil {
+	if addedSSMMu {
+		if _, err := db.Exec(`UPDATE ssm_ratings SET mu = 25.0 + (mmr - 1000) / 8.0`); err != nil {
 			return err
 		}
 	}

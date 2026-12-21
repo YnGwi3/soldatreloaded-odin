@@ -8,27 +8,27 @@ import game "../../core/game"
 import net "../../core/network"
 import res "../../core/resources"
 
-LOBBY_SSF3_PORT :: 40066
+LOBBY_SSM_PORT :: 40066
 
 // The public lobby keeps the gather queue and its deathmatch, and also hosts Super
 // Soldat Mates while the queue is idle.
 @(test)
-public_lobby_allows_ssf3 :: proc(t: ^testing.T) {
+public_lobby_allows_ssm :: proc(t: ^testing.T) {
 	gather_test_enter_assets()
 	testing.expect(t, net.net_init())
 	defer net.net_shutdown()
 
-	dir, db_path, db, db_ok := gtest_temp_db(t, "soldatreloaded_lobby_ssf3_test")
+	dir, db_path, db, db_ok := gtest_temp_db(t, "soldatreloaded_lobby_ssm_test")
 	if !db_ok do return
 	defer os.remove_all(dir)
 	now := i64(time.to_unix_seconds(time.now()))
-	testing.expect(t, gtest_seed_account(&db, "Fighter", "ssf3token", 1000, now) != 0)
+	testing.expect(t, gtest_seed_account(&db, "Fighter", "ssmtoken", 1000, now) != 0)
 	gather_db_close(&db)
 
 	config: res.Server_Config
 	config = res.DEFAULT_SERVER_CONFIG
-	config.server.port = LOBBY_SSF3_PORT
-	config.server.hostname = "Lobby SSF3 test"
+	config.server.port = LOBBY_SSM_PORT
+	config.server.hostname = "Lobby SSM test"
 	config.server.rcon = false
 	config.lobby.public = false
 	sv := new(Server)
@@ -45,22 +45,22 @@ public_lobby_allows_ssf3 :: proc(t: ^testing.T) {
 	c := new(GTest_Client)
 	clients := make([]^GTest_Client, 1, context.temp_allocator)
 	clients[0] = c
-	testing.expect(t, gtest_open(c, "Fighter", "ssf3token", LOBBY_SSF3_PORT))
+	testing.expect(t, gtest_open(c, "Fighter", "ssmtoken", LOBBY_SSM_PORT))
 	defer free(c)
 	defer if c.link.host != nil do net.net_close(&c.link)
 	for _ in 0 ..< 180 {
 		gtest_pump(sv, clients, 1)
-		if c.welcomed && c.has_ssf3_state && c.has_state do break
+		if c.welcomed && c.has_ssm_state && c.has_state do break
 	}
-	testing.expect(t, c.welcomed && c.has_ssf3_state, "the lobby sends its SSF3 state")
+	testing.expect(t, c.welcomed && c.has_ssm_state, "the lobby sends its SSM state")
 	testing.expect(t, c.has_state, "the lobby still has its gather queue state")
-	testing.expect(t, !c.ssf3_state.active, "SSF3 starts inactive")
+	testing.expect(t, !c.ssm_state.active, "SSM starts inactive")
 
-	gtest_ssf3_action(c, .Join, .Ryu)
+	gtest_ssm_action(c, .Join, .Ryu)
 	for _ in 0 ..< 120 {
 		gtest_pump(sv, clients, 1)
-		if c.has_ssf3_state && c.ssf3_state.active do break
+		if c.has_ssm_state && c.ssm_state.active do break
 	}
-	testing.expect(t, sv.gather.ssf3.active, "the public lobby starts SSF3")
-	testing.expect(t, c.ssf3_state.active, "the client hears SSF3 become active")
+	testing.expect(t, sv.gather.ssm.active, "the public lobby starts SSM")
+	testing.expect(t, c.ssm_state.active, "the client hears SSM become active")
 }

@@ -12,7 +12,7 @@ implements them, the social layer (factions, clans, friends and chat), the parti
 queues.
 
 This tree carries the **glide-roll movement** and the **Super Soldat Mates** combat rewrite
-(SSF3 in the code and wire), and uses wire **VERSION 49** (wire 48 and older clients cannot
+(SSM), and uses wire **VERSION 49** (wire 48 and older clients cannot
 connect). Wire 49 adds the public lobby's gather redirect (`Msg_Gather_Redirect`), so queued
 players move automatically from the public deathmatch to a gather match server; wire 48 adds each
 Super Soldat Mates roster fighter's selected gostek look so remote players render their own skin; wire 47 restored native 1x Soldat movement, gosteks, hitboxes,
@@ -20,21 +20,20 @@ bullets and weapon size in Super Soldat Mates while scaling the fight maps to 2/
 fighter's lives and shield state; wire 36 added the weapon change/reload input bits; wire 35
 added the
 six-fighter roster, aim input, and weapons/kits/drops/bullets in the Super Soldat Mates frame;
-wire 34 added `Msg_SSF3_State.map_name`; wire 33 adds
+wire 34 added `Msg_SSM_State.map_name`; wire 33 adds
 `Msg_Map.downroll` for the server's `sv_downroll` switch (default on for public servers,
 always on for gathers), and wire 32 added the glide-roll state
 (`glide_roll_dir`, `glide_roll_used`) to the owned soldier controls. v0.48.1 fixes the
 Super Soldat Mates pose/effect pass: light/heavy and power bodies are back
 on Soldat's original animations (`bije.poa`/`kolba.poa`/roll) and only the foot **kick**
-uses a new, bounded leg POA animation (`ssf3_kick.poa`); the oversized effects are
+uses a new, bounded leg POA animation (`ssm_kick.poa`); the oversized effects are
 replaced by the **Brackeys VFX** sprites the user supplied (fire_point, wavy_blue,
 electric_ring, big_hit, blood_impact) at the old effect sizes. v0.48.0's custom
 primary/secondary power loadout (online, Gather tab and offline training, with
 melee/throw damage ratios), kick and 15-map pool remain. This builds on v0.47.0's
 concurrent **deathmatch + Super Soldat Mates** and v0.46.0's gostek-pose hitboxes.
 
-**Current Super Soldat Mates rewrite (development tree):** **Super Soldat Mates** (SSF3
-in code, wire and `/ssf3` commands) is the waiting-room **Smash-style stock
+**Current Super Soldat Mates rewrite (development tree):** **Super Soldat Mates** (SSM) is the waiting-room **Smash-style stock
 free-for-all for up to six fighters** on six real Soldat maps — **Peach's Castle**
 (`SMB_PeachsCastle.pms`), **Sector Z** (`SMB_SectorZ.pms`), **Dream Land**
 (`SMB_DreamLand.pms`), **Hyrule Castle** (`SMB_HyruleCastle.pms`), **Planet Zebes**
@@ -54,7 +53,7 @@ hair, headgear, chain and eyewear — with team colours and the client's classic
 disabled in the fight. The menu's **Super Soldat Mates** page explains the rules, holds its own
 standard and alternate key/mouse bindings, and starts **offline PRACTICE** against 1–3
 simple AI bots on a random map (continuous, no queue/rating). Online there are six roster
-slots, weapon drops every 343 ticks (about 5.7 seconds, 1.75× the old rate; including AK-74, Ruger 77, Barrett and Desert Eagles),
+slots, weapon drops every 171 ticks (about 2.9 seconds, 2× the previous rate; including AK-74, Ruger 77, Barrett and Desert Eagles),
 Berserk/Predator kits every 30
 seconds, a 0.5s/2s-cooldown shield, and a separate free-for-all TrueSkill ladder on the website leaderboard
 using the same ladder mechanic as deathmatch. The full
@@ -87,8 +86,7 @@ layered on top. The backdrop is fitted whole (contained, never cropped), the ove
 restyled in arcade neon colours, the movement guide is replaced by just the fighter
 picker and superpower inputs, and the superpowers have dedicated sounds. It keeps
 v0.41's default layout (LMB light, RMB jet, MMB secondary, M4 heavy, M5 block, X prone)
-and the supplied Soldat map image (`assets/data/ssf3/background.png`), v0.40's solo
-practice, the v0.39 batch
+and v0.40's solo practice, the v0.39 batch
 (numbered map picker, 10-second map-start countdown, 45-second player-pause
 auto-unpause, rope in gather weapon selection, Super Soldat Mates keybinds/mouse aim, menu order),
 effective-damage gather/DM stats (no overkill; M79/LAW still one-shot a 150-health
@@ -250,9 +248,10 @@ countdown** once it has loaded. The round is held paused with `GET READY` and
 seconds. After 10 seconds the countdown clears and the map plays; an admin `/unpause`
 can end the hold early.
 
-Each gather draws a 15-map vote pool: the nine fixed maps (Guardian, Rotten, IceBeam,
-Wretch, newLava, Mint, Pod, Spark and Campeche) plus six randomly chosen from the rest
-of the installed CTF maps. The full installed map list lives under `assets/data/maps`.
+Each gather draws a 15-map vote pool: the ten fixed classic maps (Guardian, Rotten,
+IceBeam, Wretch, newLava, Mint, Pod, Spark, Campeche and Blade) plus five randomly chosen
+from the rest of the competitive CTF map pool. The maps' `.pms` files live under
+`assets/data/maps`.
 
 1. **Map 1 — Alpha's turn.** All fifteen maps in this gather's pool are candidates. Only
    Alpha's three players can vote. They have 60 seconds and can change their vote while
@@ -464,11 +463,11 @@ rows are transient and are not part of the competitive stats reset.
 
 ### Super Soldat Mates: waiting-room fighting minigame
 
-**Super Soldat Mates** (SSF3 in the code and wire) is the waiting room's
+**Super Soldat Mates** (SSM) is the waiting room's
 free-for-all fighting mini-game for signed-in players, and the main menu's offline
-practice mode. The name is **Super Soldat Mates**; `SSF3` remains the internal identifier
-in source, wire messages and API/DB names. The website exposes the separate rating at
-its leaderboard is on the website's `/leaderboard` page (the old `/ssf3` and `/super-soldat-mates` URLs redirect there).
+practice mode. The name is **Super Soldat Mates**; SSM is the internal identifier in source, wire
+messages and API/DB names. Its leaderboard is on the website's `/leaderboard` page
+(the `/ssm` and `/super-soldat-mates` URLs redirect there).
 
 **Format and stage.** Up to **six fighters** share one round on one of six real Soldat
 maps, chosen at random: **Peach's Castle**, **Sector Z**, **Dream Land**, **Hyrule
@@ -496,9 +495,9 @@ appear only outside a live round of your own.
 
 **Weapons and kits.** There are no starting guns, grenades, powers or map pickups. Some
 weapons (up to four) are already lying on the floor when the fight starts, and another
-falls every **343 ticks (about 5.7 seconds, 1.75× the previous rate)**: **USSOCOM** (12
+falls every **171 ticks (about 2.9 seconds, 2× the previous rate)**: **USSOCOM** (12
 bullets, no reload), **Desert Eagles** (3 trigger pulls; each fires a pair of 4.9%
-bullets; no reload), **AK-74** (10 bullets, no reload; twice USSOCOM's per-bullet
+bullets; no reload), **AK-74** (10 bullets, no reload; three times USSOCOM's per-bullet
 damage), **Ruger 77** (2 bullets, no
 reload), **Barrett** (uncharged — R loads its one round, the gun disappears after that
 shot), **LAW** (uncharged — R loads it, fire crouched or prone), **M79** (uncharged — R
@@ -521,7 +520,7 @@ body — its profile and the camera's framing still include it).
 **Damage and shield.** Hit locations apply to all gun and melee damage: **1.5× head, 1× torso, 0.5× legs/feet**;
 knife and thrown-knife headshots are **3×**. Punch takes 7% of a life, Knife and Lightsaber
 10%, Chainsaw 2.7% per hit; USSOCOM is a further fifth of normal (1/25 before hit
-locations), AK-74 twice that (2/25), Spas-12 keeps its normal pellet damage at the
+locations), AK-74 three times that (3/25), Spas-12 keeps its normal pellet damage at the
 one-fifth scale; Desert Eagles are 4.9% per bullet, Ruger 77 25%, Barrett 50% (before hit
 locations). M79 blasts hit for a flat **full life (100 HP)** per hit and are capped there,
 including after Berserk; LAW blasts stay at a flat **50% of a life (50 HP)** and capped;
@@ -577,8 +576,8 @@ fighter who loses all stocks starts another three. **BACK TO MENU** or Escape le
 **Rating and website.** `/leaderboard` ranks Super Soldat Mates accounts by
 Super Soldat Mates TrueSkill MMR, then wins, then kills, then fewer deaths, then username —
 the same ordering and columns as the deathmatch ladder; only accounts with at least one
-finished match appear. `GET /api/ssf3` returns the same ladder; player pages and
-`/api/me` carry the `ssf3` career block (rounds, wins, kills, deaths, damage, shots,
+finished match appear. `GET /api/ssm` returns the same ladder; player pages and
+`/api/me` carry the `ssm` career block (rounds, wins, kills, deaths, damage, shots,
 ratios and MMR), shaped like the deathmatch block. The rating is separate from gather
 and deathmatch MMR.
 
@@ -644,12 +643,12 @@ bullets and weapon size in Super Soldat Mates while scaling the fight maps to 2/
 each fighter's lives and shield state; wire 36 added the weapon change/reload input bits;
 wire 35 added the
 six-fighter roster, aim input, and weapons/kits/drops/bullets to the Super Soldat Mates
-state/frame; wire 34 added `map_name` to `Msg_SSF3_State`; wire 33
+state/frame; wire 34 added `map_name` to `Msg_SSM_State`; wire 33
 added `downroll` to `Msg_Map`; wire 32 added `glide_roll_dir` and `glide_roll_used` to
 the owned soldier controls for the core glide roll. Wire 31 changed no message layout; it requires the
 fixed Super Soldat Mates client assets and pose/effect code (wire 30 added
-`primary_power`/`secondary_power` to `SSF3_Player`
-and `Msg_SSF3_Action`; `fighter` remains the legacy gostek archetype derived from the
+`primary_power`/`secondary_power` to `SSM_Player`
+and `Msg_SSM_Action`; `fighter` remains the legacy gostek archetype derived from the
 primary power). Wire 29 required the concurrent-mini-game client routing; wire 28 added
 the 15-map gather pool, the Super Soldat Mates Kick attack/input bit and frame power ids; wire 27
 widened the player name to 32 bytes; wire 26 added the Super Soldat Mates frame `fuel` reading and the
@@ -778,13 +777,13 @@ effective damage too (no overkill). A deathmatch round is saved when its clock r
 out, when a gather starts, or when the server stops; joining Super Soldat Mates never cancels it (the
 round simply pauses if the room drops below two players).
 
-Super Soldat Mates records its own free-for-all rating and career stats in `ssf3_ratings`, one
+Super Soldat Mates records its own free-for-all rating and career stats in `ssm_ratings`, one
 row per account that has played: TrueSkill `mu`/`sigma`, displayed MMR and the summed
 matches (`games`), wins (`wins`), kills, deaths, damage dealt/taken, headshots and shots
 fired/hit. One transaction per finished non-practice match updates all participants'
 stats and TrueSkill ratings from their kills (the deathmatch mechanic); a match with no
 kills records stats without moving ratings, and draws record no win. The old
-`ssf3_matches` table remains for history but new matches are not written there. No Super
+`ssm_matches` table remains for history but new matches are not written there. No Super
 Soldat Mates query or rating touches gather MMR.
 
 The honour screen writes `gather_honours` (the match, voter, target, `honour` or
@@ -819,7 +818,7 @@ public lobby's memory; the handoff assignment is written to the shared SQLite da
 disconnect no longer voids the series. The client remembers the gather server it was last
 on, so a reconnect during a gather goes back to that match server.
 
-Super Soldat Mates uses its own separate free-for-all TrueSkill rating in `ssf3_ratings`
+Super Soldat Mates uses its own separate free-for-all TrueSkill rating in `ssm_ratings`
 (initial `mu = 25`, `sigma = 25/3`, 1000 MMR), updated from all participants' kills with
 the same pairwise TrueSkill averaging as deathmatch. It never changes gather or
 deathmatch MMR and has its own leaderboard; see Super Soldat Mates above.
@@ -861,10 +860,10 @@ with `CREATE TABLE IF NOT EXISTS` so it can also start alone. Keep the two in st
   `cancelled`, `expired`).
 - `deathmatch_ratings` — the separate free-for-all TrueSkill MMR (`mmr`, `mu`, `sigma`,
   update time) for accounts that have played a rated deathmatch round.
-- `ssf3_ratings` — one row per account that has played Super Soldat Mates: free-for-all
+- `ssm_ratings` — one row per account that has played Super Soldat Mates: free-for-all
   TrueSkill `mmr`, `mu`, `sigma`, matches (`games`), wins, losses, kills, deaths, damage
   dealt/taken, headshots, shots fired/hit and update time. Separate from `accounts.mmr`.
-- `ssf3_matches` — the old 1v1 match history table, retained for existing databases;
+- `ssm_matches` — the old 1v1 match history table, retained for existing databases;
   new Super Soldat Mates matches are not written here.
 - `gather_honours` — one row per honour or dishonour given after a gather, with the
   match, voter, target, category and time. At most one honour and one dishonour per
@@ -945,16 +944,16 @@ Super Soldat Mates while scaling the fight maps to 2/3× (1.5× smaller); wire 4
 weapon-drop rotation and hit-blood cues; wire 45 added the Super Soldat Mates killer/victim kill cue and raised the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the Super Soldat Mates frame; wire 37 added each
 fighter's lives and shield state; wire 36 added the weapon change/reload input bits; wire 35
 added the
-six-fighter roster, aim input, and Super Soldat Mates frame weapon/kit/drop/bullet fields; wire 34 added `Msg_SSF3_State.map_name`; wire 33 added
+six-fighter roster, aim input, and Super Soldat Mates frame weapon/kit/drop/bullet fields; wire 34 added `Msg_SSM_State.map_name`; wire 33 added
 `Msg_Map.downroll`; wire 32 added the owned
 soldier controls fields `glide_roll_dir` and `glide_roll_used` for the core glide roll.
 Wire 31 had no new fields; it requires the
 corrected POA/VFX client. Wire 30's custom power loadout fields, the frame powers, 15-map gather pool,
 Kick attack and 32-byte `network.Name` remain. Wire 26's Super Soldat Mates frame `fuel` and Soldat
-animation fields stay, as do wire 25's `SSF3_Fighter_State.Prone`, the
-`extra` byte in `Msg_SSF3_Input` with `SSF3_INPUT_JET` and `SSF3_INPUT_PRONE`, and
-`Msg_SSF3_Frame.jetting` for jet flames stay; the earlier wire fields
-(`PAUSE_MAP_START` in `Pause.by_slot`, the Super Soldat Mates aim bits in `Msg_SSF3_Input.dir`, and the
+animation fields stay, as do wire 25's `SSM_Fighter_State.Prone`, the
+`extra` byte in `Msg_SSM_Input` with `SSM_INPUT_JET` and `SSM_INPUT_PRONE`, and
+`Msg_SSM_Frame.jetting` for jet flames stay; the earlier wire fields
+(`PAUSE_MAP_START` in `Pause.by_slot`, the Super Soldat Mates aim bits in `Msg_SSM_Input.dir`, and the
 v0.40 `Practice` action and `practice` state flag) are unchanged.
 
 ### Resetting gather stats
@@ -967,7 +966,7 @@ rows — so no new reset is needed unless real data has accumulated). It is dry-
 verifies the result. Stop the gather server first so no result is written while it
 runs. It clears the gather history and ratings — `matches`,
 `match_players`, `match_maps`, `player_map_stats`, `gather_honours`,
-`deathmatch_rounds`, `deathmatch_stats`, `deathmatch_ratings`, `ssf3_ratings` and `ssf3_matches` — and resets
+`deathmatch_rounds`, `deathmatch_stats`, `deathmatch_ratings`, `ssm_ratings` and `ssm_matches` — and resets
 every account's gather fields (MMR back to 1000, rated games to 0 and TrueSkill back to
 `mu = 25` / `sigma = 25/3`; wins/draws/losses and career totals derive from the cleared
 history and return to zero). Accounts,
@@ -1054,48 +1053,48 @@ the website's tutorial for the full default key list.
 
 | File | Role |
 |---|---|
-| `core/network/message.odin` | wire messages and `VERSION` 25: `Gather_Pool`, `Gather_State`, `Gather_Action`, `Gather_Party`, `Gather_Summary`, `Pause` (with `PAUSE_MAP_START`), `Voice`, `SSF3_Action` (with `Practice`), `SSF3_State` (with `practice`), `SSF3_Frame` (with `jetting`), `SSF3_Input` (with the aim bits and the `extra` jet/prone bits), `SSF3_Fighter_State.Prone`, and the account token in `Hello` |
-| `core/resources/client_config.odin` | client config, including `Voice_Settings` defaults, the `+voice` key bind and Super Soldat Mates keybinds (`ssf3_binds` / `SSF3_DEFAULT_BINDS`: left/right/jump/crouch, jet, prone, light, heavy, block, secondary) plus the v0.40-and-earlier Super Soldat Mates mouse-layout migration |
+| `core/network/message.odin` | wire messages and `VERSION` 25: `Gather_Pool`, `Gather_State`, `Gather_Action`, `Gather_Party`, `Gather_Summary`, `Pause` (with `PAUSE_MAP_START`), `Voice`, `SSM_Action` (with `Practice`), `SSM_State` (with `practice`), `SSM_Frame` (with `jetting`), `SSM_Input` (with the aim bits and the `extra` jet/prone bits), `SSM_Fighter_State.Prone`, and the account token in `Hello` |
+| `core/resources/client_config.odin` | client config, including `Voice_Settings` defaults, the `+voice` key bind and Super Soldat Mates keybinds (`ssm_binds` / `SSM_DEFAULT_BINDS`: left/right/jump/crouch, jet, prone, light, heavy, block, secondary) |
 | `platform/internal/store/schema.sql` | shared database schema, kept identical to `apps/server/gather_schema.odin` |
 | `platform/internal/store/social.go` | profile, avatar, clan and friend data and queries |
 | `platform/internal/store/chat.go` | social chat messages and validation |
 | `platform/internal/store/clanstats.go` | clan and faction stats aggregates |
-| `platform/internal/store/ssf3.go` | Super Soldat Mates rating reads and the Super Soldat Mates leaderboard query |
+| `platform/internal/store/ssm.go` | Super Soldat Mates rating reads and the Super Soldat Mates leaderboard query |
 | `platform/internal/web/settings.go` | profile settings and avatar serving |
 | `platform/internal/web/social.go` | social page actions (clans and friends) |
 | `platform/internal/web/chat.go` | `/api/social/chat` |
 | `platform/internal/web/clans.go` | `/clans`, `/clans/{tag}` and the merged clans and factions page (`/factions` redirects) |
-| `platform/internal/web/ssf3_test.go` | Super Soldat Mates API, leaderboard section and profile tests |
+| `platform/internal/web/ssm_test.go` | Super Soldat Mates API, leaderboard section and profile tests |
 | `apps/server/gather.odin` | gather queue and party orchestration, team balancing, team map votes and the all-six map-3 vote, 10-second map-start hold, effective-damage stats (no overkill) and rope tuning, Bo3, assists, MVP, honour, stats, MMR, database writes, idle deathmatch (five deathmatch maps) |
 | `apps/server/party.odin` | friend and clan parties, invites, candidates, the public queue and the clan 3v3 |
 | `apps/server/voice.odin` | voice relay and channel rules (`voice_team_only`, `voice_allowed`) |
-| `apps/server/ssf3.odin` | Super Soldat Mates lobby and up-to-six-fighter roster, 3-stock/1:30 rounds, five-second parachute respawns, native 60Hz simulation stepping, weapons and kit drops, shield, ragdoll death data, sound cues, double/triple/multi-kill detection, practice, forfeits and separate MMR writes |
-| `apps/server/ssf3_arena.odin` | the core Soldat arena Super Soldat Mates steps its fighters in: one of six real Soldat maps at 2/3× (1.5× smaller) map scale, native 60Hz core soldier stepping and stock gravity, 0.75% jet fuel, weapon and kit drops, deadly floors and real animation state |
+| `apps/server/ssm.odin` | Super Soldat Mates lobby and up-to-six-fighter roster, 3-stock/1:30 rounds, five-second parachute respawns, native 60Hz simulation stepping, weapons and kit drops, shield, ragdoll death data, sound cues, double/triple/multi-kill detection, practice, forfeits and separate MMR writes |
+| `apps/server/ssm_arena.odin` | the core Soldat arena Super Soldat Mates steps its fighters in: one of six real Soldat maps at 2/3× (1.5× smaller) map scale, native 60Hz core soldier stepping and stock gravity, 0.75% jet fuel, weapon and kit drops, deadly floors and real animation state |
 | `apps/server/pause.odin` | `!p`/`!up`, 45-second player-pause auto-unpause, map-start hold, admin pause ownership and pause broadcasts |
 | `apps/server/social.odin` | social chat poll/delivery, `/f`, `/c`, `/faction` and `/w` |
 | `apps/server/gather_db.odin` | direct SQLite helpers and session authentication |
 | `apps/server/lobby.odin` | public gather queue handoff: worker heartbeat, assignment offer/claim/expiry, the six-player redirect and return to the lobby |
-| `apps/server/gather_schema.odin` | Odin copy of the schema (including `ssf3_ratings` and `ssf3_matches`) |
+| `apps/server/gather_schema.odin` | Odin copy of the schema (including `ssm_ratings` and `ssm_matches`) |
 | `apps/server/gather_test.odin` | real-socket gather integration tests, including the map-start hold |
 | `apps/server/gather_social_test.odin` | assists/MVP, pause and 45-second auto-unpause, and social chat tests |
 | `apps/server/gather_v039_test.odin` | v0.39.1 tests: effective-damage stats and rope, 45-second player pause limit, 10-second map-start hold |
 | `apps/server/gather_party_test.odin` | friend party, public queue, clan 3v3 and party leave-rule tests |
 | `apps/server/voice_test.odin` | real-socket voice relay and channel tests |
-| `apps/client/match/ssf3_offline.odin` | offline Super Soldat Mates practice: local simulation of the same six maps, movement, weapons, kits, shields, ragdolls, sounds and respawn rules against 1–3 simple AI bots, used by the menu's Super Soldat Mates page |
-| `apps/client/menu/ssf3.odin` | main-menu Super Soldat Mates page: current rules, standard and alternate key/mouse bindings, 1–3 bot selector and offline PRACTICE button |
-| `apps/server/ssf3_test.odin` | Super Soldat Mates tests: six maps scaled 1.5× smaller, native 60Hz core movement, jet fuel, stock damage, shield, respawns, weapon/kit drops, lightsaber reach/sound, multi-kill cues, practice, lobby, concurrent deathmatch, MMR and wire |
+| `apps/client/match/ssm_offline.odin` | offline Super Soldat Mates practice: local simulation of the same six maps, movement, weapons, kits, shields, ragdolls, sounds and respawn rules against 1–3 simple AI bots, used by the menu's Super Soldat Mates page |
+| `apps/client/menu/ssm.odin` | main-menu Super Soldat Mates page: current rules, standard and alternate key/mouse bindings, 1–3 bot selector and offline PRACTICE button |
+| `apps/server/ssm_test.odin` | Super Soldat Mates tests: six maps scaled 1.5× smaller, native 60Hz core movement, jet fuel, stock damage, shield, respawns, weapon/kit drops, lightsaber reach/sound, multi-kill cues, practice, lobby, concurrent deathmatch, MMR and wire |
 | `apps/client/menu/menu.odin` | menu pages and rail, with the Gather tab available in game under Esc → Settings → Gather |
 | `apps/client/menu/account.odin` | account, Gather page and in-game Gather tab: JOIN PUBLIC GATHER first/top, JOIN FRIEND/CLAN QUEUE, invite subviews, mini-game toggles and RETURN TO GAME |
 | `apps/client/menu/social.odin` | social API data and the menu Social page state |
 | `apps/client/menu/social_page.odin` | Faction, Clan and Friends tabs, chat and DM |
 | `apps/client/menu/voice.odin` | Settings Voice tab: mode, devices, gain, volume and help |
 | `apps/client/online/party.odin` | client party/queue rules, public queue line and UI state shared by the Gather pages and the in-match bar |
-| `apps/client/online/ssf3.odin` | client Super Soldat Mates state (including `practice`), fighter data (including secondary powers), roles, status, fighter-picker rules and button state |
+| `apps/client/online/ssm.odin` | client Super Soldat Mates state (including `practice`), fighter data (including secondary powers), roles, status, fighter-picker rules and button state |
 | `apps/client/match/gather.odin` | in-match mini-game bar (public queue state, waiting-room and deathmatch controls), dark modal map picker with pointer/numbers/1-9-0/Q-W-E-R-T hotkeys, all-six map-3 vote, honour grid and post-gather stats/MVP overlays |
-| `apps/client/match/ssf3.odin` | Super Soldat Mates overlay (fighter labels, shield ring, Soldat kit sprites, multi-kill banners, lobby controls, gather-queue strip and chat over the fight) |
-| `apps/client/draw/ssf3_art.odin` | Super Soldat Mates VFX sheet loader (`data/ssf3/sparks/*.png`) and Soldat kit sprite loader (`data/ssf3/kits/berserkerkit.png`, `vestkit.png`, `predatorkit.png`) |
-| `scripts/ssf3_poa.py` | Generator for the bounded leg-kick POA (`ssf3_kick.poa`) |
-| `scripts/ssf3_sparks.py` | Converts the user-supplied Brackeys VFX predrawn sheets into small transparent Super Soldat Mates sheets (`assets/data/ssf3/sparks/`) |
+| `apps/client/match/ssm.odin` | Super Soldat Mates overlay (fighter labels, shield ring, Soldat kit sprites, multi-kill banners, lobby controls, gather-queue strip and chat over the fight) |
+| `apps/client/draw/ssm_art.odin` | Super Soldat Mates VFX sheet loader (`data/ssm/sparks/*.png`) and Soldat kit sprite loader (`data/ssm/kits/berserkerkit.png`, `vestkit.png`, `predatorkit.png`) |
+| `scripts/ssm_poa.py` | Generator for the bounded leg-kick POA (`ssm_kick.poa`) |
+| `scripts/ssm_sparks.py` | Converts the user-supplied Brackeys VFX predrawn sheets into small transparent Super Soldat Mates sheets (`assets/data/ssm/sparks/`) |
 | `apps/client/menu/controls.odin` | Keybinds page; Super Soldat Mates key/mouse bindings are on the main menu Super Soldat Mates page |
 | `apps/client/hud/menus.odin` | Escape, team, weapons (including the rope boots row), kick and map menus, including the dynamic Leave deathmatch / Leave Super Soldat Mates row |
 | `apps/client/draw/preview.odin` | gostek preview poses, including Super Soldat Mates' real Soldat animation frames and its fighting poses |
@@ -1103,6 +1102,5 @@ the website's tutorial for the full default key list.
 | `apps/client/sound/voice.odin` | miniaudio capture/playback engine, device list and mixing |
 | `apps/client/online/line.odin` | line state: gather, party, Super Soldat Mates and voice frames |
 | `apps/client/hud/draw_pause.odin` | the shared pause overlay with the 45-second auto-unpause note and the gather `MAP STARTS IN N` countdown |
-| `assets/data/ssf3/background.png` | supplied Soldat map image (1926×686) used as the Super Soldat Mates background, fitted whole with the deck/feet line on the fighter floor |
-| `assets/mods/classic/sfx/ssf3_*.wav` | dedicated arcade sounds for Super Soldat Mates superpowers, hits/blocks and KO |
-| `assets/data/ssf3/README.md` | notes the supplied Super Soldat Mates background image and that the v0.40 Ash-centre render was replaced |
+| `assets/mods/classic/sfx/ssm_*.wav` | dedicated arcade sounds for Super Soldat Mates superpowers, hits/blocks and KO |
+| `assets/data/ssm/README.md` | notes the Super Soldat Mates kit and VFX assets and the six real fight maps |

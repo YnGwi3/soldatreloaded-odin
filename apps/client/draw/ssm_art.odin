@@ -4,12 +4,12 @@ import "core:fmt"
 
 import rl "vendor:raylib"
 
-// The SSF3 special/power VFX: compact transparent sprite sheets made from the CC0
-// Brackeys VFX bundle the user supplied (scripts/ssf3_sparks.py). Each sheet is a grid
+// The SSM special/power VFX: compact transparent sprite sheets made from the CC0
+// Brackeys VFX bundle the user supplied (scripts/ssm_sparks.py). Each sheet is a grid
 // of equal cells; the game draws one cell at a time at a small, old-effect-sized scale.
-// The sheets are loaded directly as textures beside the SSF3 background, not part of
+// The sheets are loaded directly as textures beside the SSM background, not part of
 // the mod's world atlas.
-Ssf3_Fx :: enum {
+Ssm_Fx :: enum {
 	Fire,           // fire_point.png: orange fireball/impact
 	Fire_Blue,      // fire_blue.png: blue-palette fireball (Hadouken)
 	Wavy_Blue,      // wavy_blue.png: blue flame wisp (Hadouken projectile/guard)
@@ -19,7 +19,7 @@ Ssf3_Fx :: enum {
 	Blood_Impact,   // blood_impact.png: red hit splat
 }
 
-Ssf3_Sheet :: struct {
+Ssm_Sheet :: struct {
 	texture: rl.Texture2D,
 	cols:    int,
 	rows:    int,
@@ -27,14 +27,14 @@ Ssf3_Sheet :: struct {
 	cell:    f32, // source cell size in pixels
 }
 
-Ssf3_Art :: struct {
-	sheets:  [Ssf3_Fx]Ssf3_Sheet,
+Ssm_Art :: struct {
+	sheets:  [Ssm_Fx]Ssm_Sheet,
 	kit_tex: [3]rl.Texture2D, // Soldat's Berserk, Vest and Predator kit sprites
 	loaded:  bool,
 }
 
 @(private = "file", rodata)
-SSF3_FX_FILES := [Ssf3_Fx]struct {
+SSM_FX_FILES := [Ssm_Fx]struct {
 	file:   string,
 	cols:   int,
 	rows:   int,
@@ -50,10 +50,10 @@ SSF3_FX_FILES := [Ssf3_Fx]struct {
 	.Blood_Impact   = {"blood_impact.png", 6, 5, 30, 48},
 }
 
-ssf3_art_load :: proc(art: ^Ssf3_Art) {
+ssm_art_load :: proc(art: ^Ssm_Art) {
 	if art.loaded do return
-	for info, fx in SSF3_FX_FILES {
-		tex := rl.LoadTexture(fmt.ctprintf("data/ssf3/sparks/%s", info.file))
+	for info, fx in SSM_FX_FILES {
+		tex := rl.LoadTexture(fmt.ctprintf("data/ssm/sparks/%s", info.file))
 		if tex.id != 0 {
 			rl.SetTextureFilter(tex, .BILINEAR)
 			rl.SetTextureWrap(tex, .CLAMP)
@@ -62,7 +62,7 @@ ssf3_art_load :: proc(art: ^Ssf3_Art) {
 	}
 	kit_paths := [3]string{"berserkerkit.png", "vestkit.png", "predatorkit.png"}
 	for path, i in kit_paths {
-		tex := rl.LoadTexture(fmt.ctprintf("data/ssf3/kits/%s", path))
+		tex := rl.LoadTexture(fmt.ctprintf("data/ssm/kits/%s", path))
 		if tex.id != 0 {
 			rl.SetTextureFilter(tex, .POINT)
 			rl.SetTextureWrap(tex, .CLAMP)
@@ -72,7 +72,7 @@ ssf3_art_load :: proc(art: ^Ssf3_Art) {
 	art.loaded = true
 }
 
-ssf3_art_destroy :: proc(art: ^Ssf3_Art) {
+ssm_art_destroy :: proc(art: ^Ssm_Art) {
 	if !art.loaded {
 		art^ = {}
 		return
@@ -89,7 +89,7 @@ ssf3_art_destroy :: proc(art: ^Ssf3_Art) {
 // Draw frame `frame` of `fx` centred at window-pixel `at`, at `size` pixels square,
 // turned by `angle` radians and tinted `tint`. The current matrix is the overlay's
 // translated view space (match_draw already pushed the view's origin).
-ssf3_draw_fx_px :: proc(art: ^Ssf3_Art, fx: Ssf3_Fx, frame: int, at: [2]f32, size: f32, angle: f32, tint: rl.Color) {
+ssm_draw_fx_px :: proc(art: ^Ssm_Art, fx: Ssm_Fx, frame: int, at: [2]f32, size: f32, angle: f32, tint: rl.Color) {
 	if !art.loaded || size <= 0 do return
 	sheet := &art.sheets[fx]
 	if sheet.texture.id == 0 || sheet.frames <= 0 do return
@@ -103,7 +103,7 @@ ssf3_draw_fx_px :: proc(art: ^Ssf3_Art, fx: Ssf3_Fx, frame: int, at: [2]f32, siz
 
 // Draw one of Soldat's kit sprites (0 Berserk, 1 Vest, 2 Predator) centred on window-pixel
 // `at`, at `size` pixels square, in the overlay's translated window coordinates.
-ssf3_draw_kit_px :: proc(art: ^Ssf3_Art, kit: int, at: [2]f32, size: f32) {
+ssm_draw_kit_px :: proc(art: ^Ssm_Art, kit: int, at: [2]f32, size: f32) {
 	if !art.loaded || kit < 0 || kit >= len(art.kit_tex) || size <= 0 do return
 	tex := art.kit_tex[kit]
 	if tex.id == 0 do return

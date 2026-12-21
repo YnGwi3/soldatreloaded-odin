@@ -40,6 +40,11 @@ gather_db_open :: proc(path: string) -> (db: Gather_DB, ok: bool) {
 		sqlite3_close_v2(conn)
 		return
 	}
+	if !gather_db_migrate_legacy_tables(conn) {
+		log.errorf("gather database %s: the old SSM tables couldn't be renamed", path)
+		sqlite3_close_v2(conn)
+		return
+	}
 	if !gdb_exec(conn, GATHER_SCHEMA) {
 		log.errorf("gather database %s: the schema couldn't be made", path)
 		sqlite3_close_v2(conn)
@@ -58,6 +63,46 @@ gather_db_open :: proc(path: string) -> (db: Gather_DB, ok: bool) {
 	db = {conn = conn, path = strings.clone(path)}
 	ok = true
 	return
+}
+
+@(private = "file")
+gather_db_table_exists :: proc(conn: ^Sqlite, name: string) -> (exists: bool, ok: bool) {
+	stmt, prepared := gdb_prepare(conn, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?`)
+	if !prepared || stmt == nil do return false, false
+	defer gdb_finalize(stmt)
+	if !gdb_bind_text(stmt, 1, name) do return false, false
+	row, step_ok := gdb_step(stmt)
+	if !step_ok do return false, false
+	if !row do return false, true
+	return gdb_col_i64(stmt, 0) > 0, true
+}
+
+// Existing databases created with the old Super Soldat Mates table names are moved onto
+// the current ssm_* tables before GATHER_SCHEMA runs.
+@(private = "file")
+gather_db_migrate_legacy_tables :: proc(conn: ^Sqlite) -> bool {
+	pairs := [2][2]string{
+		{"ssf3_ratings", "ssm_ratings"},
+		{"ssf3_matches", "ssm_matches"},
+	}
+	for pair in pairs {
+		old_name, new_name := pair[0], pair[1]
+		old_exists, old_ok := gather_db_table_exists(conn, old_name)
+		if !old_ok do return false
+		if !old_exists do continue
+		new_exists, new_ok := gather_db_table_exists(conn, new_name)
+		if !new_ok do return false
+		if new_exists {
+			if !gdb_exec(conn, strings.concatenate({"DROP TABLE ", old_name, ";"}, context.temp_allocator)) do return false
+			continue
+		}
+		if !gdb_exec(conn, strings.concatenate({"ALTER TABLE ", old_name, " RENAME TO ", new_name, ";"}, context.temp_allocator)) do return false
+	}
+	indexes := [4]string{"ssf3_matches_ended", "ssf3_matches_winner", "ssf3_matches_loser", "ssf3_ratings_mmr"}
+	for index in indexes {
+		if !gdb_exec(conn, strings.concatenate({"DROP INDEX IF EXISTS ", index, ";"}, context.temp_allocator)) do return false
+	}
+	return true
 }
 
 // Existing databases were created before TrueSkill. Add the two rating columns and
@@ -96,7 +141,7 @@ gather_db_migrate_schema :: proc(conn: ^Sqlite) -> bool {
 	if added_mu {
 		if !gdb_exec(conn, "UPDATE accounts SET mmr_mu = 25.0 + (mmr - 1000) / 8.0;") do return false
 	}
-	ssf3_columns := [?]string{
+	ssm_columns := [?]string{
 		"mu REAL NOT NULL DEFAULT 25.0",
 		"sigma REAL NOT NULL DEFAULT 8.333333333333334",
 		"kills INTEGER NOT NULL DEFAULT 0",
@@ -107,15 +152,15 @@ gather_db_migrate_schema :: proc(conn: ^Sqlite) -> bool {
 		"shots_fired INTEGER NOT NULL DEFAULT 0",
 		"shots_hit INTEGER NOT NULL DEFAULT 0",
 	}
-	added_ssf3_mu := false
-	for col in ssf3_columns {
+	added_ssm_mu := false
+	for col in ssm_columns {
 		name := col[:strings.index_byte(col, ' ')]
-		if gather_db_table_has_column(conn, "PRAGMA table_info(ssf3_ratings)", name) do continue
-		if !gdb_exec(conn, strings.concatenate({"ALTER TABLE ssf3_ratings ADD COLUMN ", col, ";"}, context.temp_allocator)) do return false
-		if name == "mu" do added_ssf3_mu = true
+		if gather_db_table_has_column(conn, "PRAGMA table_info(ssm_ratings)", name) do continue
+		if !gdb_exec(conn, strings.concatenate({"ALTER TABLE ssm_ratings ADD COLUMN ", col, ";"}, context.temp_allocator)) do return false
+		if name == "mu" do added_ssm_mu = true
 	}
-	if added_ssf3_mu {
-		if !gdb_exec(conn, "UPDATE ssf3_ratings SET mu = 25.0 + (mmr - 1000) / 8.0;") do return false
+	if added_ssm_mu {
+		if !gdb_exec(conn, "UPDATE ssm_ratings SET mu = 25.0 + (mmr - 1000) / 8.0;") do return false
 	}
 	return true
 }

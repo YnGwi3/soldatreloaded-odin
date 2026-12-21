@@ -140,7 +140,7 @@ type Profile struct {
 	Deathmatch DeathmatchStats `json:"deathmatch"`
 	ProfileDetails
 	Clan              *Clan         `json:"clan"`
-	SSF3              SSF3Rating    `json:"ssf3"`
+	SSM              SSMRating    `json:"ssm"`
 	Recent            []RecentMatch `json:"recent"`
 	GatherMaps        []MapStat     `json:"gather_maps"`
 	GatherWeapons     []WeaponStat  `json:"gather_weapons"`
@@ -504,7 +504,7 @@ func (s *Store) ProfileByID(ctx context.Context, id int64) (Profile, error) {
 	if err != nil {
 		return Profile{}, err
 	}
-	ssf3, err := s.SSF3For(ctx, id)
+	ssm, err := s.SSMFor(ctx, id)
 	if err != nil {
 		return Profile{}, err
 	}
@@ -529,7 +529,7 @@ func (s *Store) ProfileByID(ctx context.Context, id int64) (Profile, error) {
 		return Profile{}, err
 	}
 	return Profile{
-		Account: a, Stats: st, Deathmatch: dm, ProfileDetails: details, Clan: clan, SSF3: ssf3, Recent: recent,
+		Account: a, Stats: st, Deathmatch: dm, ProfileDetails: details, Clan: clan, SSM: ssm, Recent: recent,
 		GatherMaps: gatherMaps, GatherWeapons: gatherWeapons, DeathmatchMaps: dmMaps, DeathmatchWeapons: dmWeapons,
 	}, nil
 }

@@ -214,8 +214,8 @@ func (s *Server) apiStats(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, stats)
 }
 
-func (s *Server) apiSSF3(w http.ResponseWriter, r *http.Request) {
-	entries, err := s.store.SSF3Leaderboard(r.Context(), 50)
+func (s *Server) apiSSM(w http.ResponseWriter, r *http.Request) {
+	entries, err := s.store.SSMLeaderboard(r.Context(), 50)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not read the Super Soldat Mates leaderboard")
 		return

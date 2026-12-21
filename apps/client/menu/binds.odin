@@ -18,9 +18,9 @@ keys_of :: proc(config: ^res.Client_Config, command: string) -> (keys: [2]string
 	return input.binds_of(config.binds, res.DEFAULT_BINDS[:], command)
 }
 
-// The SSF3 section's two keys for an SSF3 command, from its own bind map.
-ssf3_keys_of :: proc(config: ^res.Client_Config, command: string) -> (keys: [2]string) {
-	return input.binds_of(config.ssf3_binds, res.SSF3_DEFAULT_BINDS[:], command)
+// The SSM section's two keys for an SSM command, from its own bind map.
+ssm_keys_of :: proc(config: ^res.Client_Config, command: string) -> (keys: [2]string) {
+	return input.binds_of(config.ssm_binds, res.SSM_DEFAULT_BINDS[:], command)
 }
 
 // A control's chip set: its key, `was`, let go, and `key` ("" for none) doing `command`
@@ -30,9 +30,9 @@ set_key :: proc(menu: ^Menu, was, key, command: string) {
 	set_key_in(menu, &menu.config.binds, was, key, command)
 }
 
-// The SSF3 section's chip changed, as set_key for the game's own keys.
-ssf3_set_key :: proc(menu: ^Menu, was, key, command: string) {
-	set_key_in(menu, &menu.config.ssf3_binds, was, key, command)
+// The SSM section's chip changed, as set_key for the game's own keys.
+ssm_set_key :: proc(menu: ^Menu, was, key, command: string) {
+	set_key_in(menu, &menu.config.ssm_binds, was, key, command)
 }
 
 // `key` bound to `command`; "" unbinds it.

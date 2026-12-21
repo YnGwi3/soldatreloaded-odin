@@ -318,13 +318,13 @@ map_load :: proc(data_dir, name: string, allocator := context.allocator) -> (m: 
 }
 
 // A flat, enclosed arena: the floor along y = floor_y, solid ground below it, a ceiling
-// `height` above the floor and solid walls at x = 0 and x = width. The SSF3 minigame runs
+// `height` above the floor and solid walls at x = 0 and x = width. The SSM minigame runs
 // the ordinary Soldat movement against this instead of a bespoke physics model.
 map_flat_make :: proc(width, height, floor_y: f32, jet_fuel: i32, allocator := context.allocator) -> Poly_Map {
 	context.allocator = allocator
 	m := Poly_Map{
 		allocator   = allocator,
-		name        = strings.clone("SSF3 Arena", allocator),
+		name        = strings.clone("SSM Arena", allocator),
 		texture     = strings.clone("", allocator),
 		jet_fuel    = jet_fuel,
 		sector_size = 256,

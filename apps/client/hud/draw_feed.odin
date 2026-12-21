@@ -107,7 +107,7 @@ draw_console :: proc(u: ^ui.Ui, feed: ^Feed, dim, typing: bool, scroll: int, top
 	}
 }
 
-// The console's latest lines at a chosen place, over the SSF3 overlay's map: each on a
+// The console's latest lines at a chosen place, over the SSM overlay's map: each on a
 // dark plate so it reads, at most `rows` of them, no wider than `max_width`.
 draw_console_over :: proc(u: ^ui.Ui, feed: ^Feed, x, y, max_width: f32, rows: int, dim: bool) {
 	all := sa.slice(&feed.console)
@@ -124,10 +124,10 @@ draw_console_over :: proc(u: ^ui.Ui, feed: ^Feed, x, y, max_width: f32, rows: in
 	}
 }
 
-// SSF3's chat over the fight: player chat only, at most `rows` lines, fading out over
+// SSM's chat over the fight: player chat only, at most `rows` lines, fading out over
 // its last second and removed by the feed clock (no connection/server lines here).
-draw_ssf3_chat_over :: proc(u: ^ui.Ui, feed: ^Feed, x, y, max_width: f32, rows: int) {
-	all := sa.slice(&feed.ssf3_chat)
+draw_ssm_chat_over :: proc(u: ^ui.Ui, feed: ^Feed, x, y, max_width: f32, rows: int) {
+	all := sa.slice(&feed.ssm_chat)
 	lines := all[len(all) - min(len(all), rows):]
 	row := console_row(u)
 	for &line, i in lines {

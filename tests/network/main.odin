@@ -825,36 +825,36 @@ gather_redirect_wire :: proc(t: ^testing.T) {
 	testing.expect(t, .Gather_Redirect in net.RELIABLE, "a redirect is reliable")
 }
 
-// Wire 43: the .Practice action and Msg_SSF3_State roster/practice/map_name round-trip, including the
-// Training Dummy challenger (slot SSF3_NO_SLOT) and practice=false.
+// Wire 43: the .Practice action and Msg_SSM_State roster/practice/map_name round-trip, including the
+// Training Dummy challenger (slot SSM_NO_SLOT) and practice=false.
 @(test)
-ssf3_practice_wire :: proc(t: ^testing.T) {
+ssm_practice_wire :: proc(t: ^testing.T) {
 	testing.expect_value(t, net.VERSION, 49)
 	buf: [net.MTU]u8
 
-	action := net.Msg_SSF3_Action{action = .Practice, fighter = .Dhalsim, primary_power = .Yoga_Fire, secondary_power = .Yoga_Flame}
-	bytes := net.build(buf[:], .SSF3_Action, net.msg_ssf3_action, &action)
+	action := net.Msg_SSM_Action{action = .Practice, fighter = .Dhalsim, primary_power = .Yoga_Fire, secondary_power = .Yoga_Flame}
+	bytes := net.build(buf[:], .SSM_Action, net.msg_ssm_action, &action)
 	testing.expect(t, bytes != nil)
 	b := net.buffer_reader(bytes)
 	kind: net.Msg_Kind
-	heard_action: net.Msg_SSF3_Action
+	heard_action: net.Msg_SSM_Action
 	net.msg_kind(&b, &kind)
-	net.msg_ssf3_action(&b, &heard_action)
+	net.msg_ssm_action(&b, &heard_action)
 	testing.expect(t, net.buffer_done(&b))
-	testing.expect_value(t, kind, net.Msg_Kind.SSF3_Action)
-	testing.expect_value(t, heard_action.action, net.SSF3_Action_Kind.Practice)
-	testing.expect_value(t, heard_action.fighter, net.SSF3_Fighter.Dhalsim)
-	testing.expect_value(t, heard_action.primary_power, net.SSF3_Primary_Power.Yoga_Fire)
-	testing.expect_value(t, heard_action.secondary_power, net.SSF3_Secondary_Power.Yoga_Flame)
+	testing.expect_value(t, kind, net.Msg_Kind.SSM_Action)
+	testing.expect_value(t, heard_action.action, net.SSM_Action_Kind.Practice)
+	testing.expect_value(t, heard_action.fighter, net.SSM_Fighter.Dhalsim)
+	testing.expect_value(t, heard_action.primary_power, net.SSM_Primary_Power.Yoga_Fire)
+	testing.expect_value(t, heard_action.secondary_power, net.SSM_Secondary_Power.Yoga_Flame)
 
-	state: net.Msg_SSF3_State
+	state: net.Msg_SSM_State
 	state.active = true
 	state.phase = .Fighting
 	state.practice = true
 	utils.short_string_set(&state.map_name, "SMB_DreamLand")
 	state.round = 1
-	state.champion = net.SSF3_Player{slot = 2, fighter = .Ken, name = utils.short_string(net.NAME_LEN, "Champ"), primary_power = .Shoryuken, secondary_power = .Yoga_Flame}
-	state.challenger = net.SSF3_Player{slot = net.SSF3_NO_SLOT, fighter = .Ryu, name = utils.short_string(net.NAME_LEN, "Training Dummy"), primary_power = .Hadouken, secondary_power = .Shoryuken}
+	state.champion = net.SSM_Player{slot = 2, fighter = .Ken, name = utils.short_string(net.NAME_LEN, "Champ"), primary_power = .Shoryuken, secondary_power = .Yoga_Flame}
+	state.challenger = net.SSM_Player{slot = net.SSM_NO_SLOT, fighter = .Ryu, name = utils.short_string(net.NAME_LEN, "Training Dummy"), primary_power = .Hadouken, secondary_power = .Shoryuken}
 	state.roster_count = 2
 	state.roster[0] = state.champion
 	state.roster[1] = state.challenger
@@ -870,42 +870,42 @@ ssf3_practice_wire :: proc(t: ^testing.T) {
 	}
 	for practice in ([2]bool{true, false}) {
 		state.practice = practice
-		bytes = net.build(buf[:], .SSF3_State, net.msg_ssf3_state, &state)
+		bytes = net.build(buf[:], .SSM_State, net.msg_ssm_state, &state)
 		testing.expect(t, bytes != nil)
 		b = net.buffer_reader(bytes)
-		heard: net.Msg_SSF3_State
+		heard: net.Msg_SSM_State
 		net.msg_kind(&b, &kind)
-		net.msg_ssf3_state(&b, &heard)
+		net.msg_ssm_state(&b, &heard)
 		testing.expect(t, net.buffer_done(&b))
-		testing.expect_value(t, kind, net.Msg_Kind.SSF3_State)
+		testing.expect_value(t, kind, net.Msg_Kind.SSM_State)
 		testing.expect(t, heard == state, "the practice state came through the wire")
 		testing.expect_value(t, heard.practice, practice)
 		testing.expect_value(t, utils.short_string_text(&heard.map_name), "SMB_DreamLand")
-		testing.expect_value(t, heard.challenger.slot, u8(net.SSF3_NO_SLOT))
+		testing.expect_value(t, heard.challenger.slot, u8(net.SSM_NO_SLOT))
 		testing.expect_value(t, utils.short_string_text(&heard.challenger.name), "Training Dummy")
-		testing.expect_value(t, heard.champion.primary_power, net.SSF3_Primary_Power.Shoryuken)
-		testing.expect_value(t, heard.champion.secondary_power, net.SSF3_Secondary_Power.Yoga_Flame)
+		testing.expect_value(t, heard.champion.primary_power, net.SSM_Primary_Power.Shoryuken)
+		testing.expect_value(t, heard.champion.secondary_power, net.SSM_Secondary_Power.Yoga_Flame)
 		testing.expect_value(t, heard.roster_count, u8(2))
 		testing.expect_value(t, heard.roster[0].slot, u8(2))
 		testing.expect_value(t, utils.short_string_text(&heard.roster[1].name), "Training Dummy")
 	}
 }
 
-// A worst-case SSF3 state (full queue and roster, long names, six gostek looks) fits one packet.
+// A worst-case SSM state (full queue and roster, long names, six gostek looks) fits one packet.
 @(test)
-ssf3_state_fits_mtu :: proc(t: ^testing.T) {
-	state: net.Msg_SSF3_State
+ssm_state_fits_mtu :: proc(t: ^testing.T) {
+	state: net.Msg_SSM_State
 	state.active = true
 	state.phase = .Fighting
 	utils.short_string_set(&state.map_name, "SMB_DreamLand")
 	state.round = 1
-	state.queue_count = net.SSF3_QUEUE_MAX
-	state.roster_count = net.SSF3_MAX_FIGHTERS
+	state.queue_count = net.SSM_QUEUE_MAX
+	state.roster_count = net.SSM_MAX_FIGHTERS
 	long_name := "01234567890123456789012345678901"
-	for i in 0 ..< net.SSF3_QUEUE_MAX {
+	for i in 0 ..< net.SSM_QUEUE_MAX {
 		state.queue[i] = {slot = u8(i), fighter = .Ken, name = utils.short_string(net.NAME_LEN, long_name), primary_power = .Shoryuken, secondary_power = .Yoga_Flame}
 	}
-	for i in 0 ..< net.SSF3_MAX_FIGHTERS {
+	for i in 0 ..< net.SSM_MAX_FIGHTERS {
 		state.roster[i] = {slot = u8(i), fighter = .Ryu, name = utils.short_string(net.NAME_LEN, long_name), primary_power = .Hadouken, secondary_power = .Shoryuken}
 		state.roster_looks[i] = {
 			gostek = .Furry, shirt = {255, 255, 255, 255}, pants = {255, 255, 255, 255}, skin = {255, 255, 255, 255},
@@ -919,44 +919,44 @@ ssf3_state_fits_mtu :: proc(t: ^testing.T) {
 	utils.short_string_set(&state.winner_name, long_name)
 	utils.short_string_set(&state.loser_name, long_name)
 	buf: [net.MTU]u8
-	bytes := net.build(buf[:], .SSF3_State, net.msg_ssf3_state, &state)
-	testing.expectf(t, bytes != nil, "the maximum SSF3 state is built")
+	bytes := net.build(buf[:], .SSM_State, net.msg_ssm_state, &state)
+	testing.expectf(t, bytes != nil, "the maximum SSM state is built")
 	if bytes != nil {
-		testing.expectf(t, len(bytes) <= net.MTU, "the maximum SSF3 state fits the MTU (%d bytes)", len(bytes))
+		testing.expectf(t, len(bytes) <= net.MTU, "the maximum SSM state fits the MTU (%d bytes)", len(bytes))
 	}
 }
 
-// Wire 43: Msg_SSF3_Input aim vector, extra bits, and the six-fighter combat frame round-trip.
+// Wire 43: Msg_SSM_Input aim vector, extra bits, and the six-fighter combat frame round-trip.
 // per-fighter frame.jetting flag round-trip.
 @(test)
-ssf3_jet_wire :: proc(t: ^testing.T) {
+ssm_jet_wire :: proc(t: ^testing.T) {
 	testing.expect_value(t, net.VERSION, 49)
-	testing.expect_value(t, net.SSF3_INPUT_JET, u8(1 << 0))
-	testing.expect_value(t, net.SSF3_INPUT_PRONE, u8(1 << 1))
+	testing.expect_value(t, net.SSM_INPUT_JET, u8(1 << 0))
+	testing.expect_value(t, net.SSM_INPUT_PRONE, u8(1 << 1))
 	buf: [net.MTU]u8
 
-	input := net.Msg_SSF3_Input{
-		dir     = net.SSF3_INPUT_RIGHT | net.SSF3_INPUT_AIM_LEFT,
-		buttons = net.SSF3_INPUT_LIGHT,
-		extra   = net.SSF3_INPUT_JET | net.SSF3_INPUT_PRONE,
+	input := net.Msg_SSM_Input{
+		dir     = net.SSM_INPUT_RIGHT | net.SSM_INPUT_AIM_LEFT,
+		buttons = net.SSM_INPUT_LIGHT,
+		extra   = net.SSM_INPUT_JET | net.SSM_INPUT_PRONE,
 		aim_x   = 0.75,
 		aim_y   = -0.25,
 	}
-	bytes := net.build(buf[:], .SSF3_Input, net.msg_ssf3_input, &input)
+	bytes := net.build(buf[:], .SSM_Input, net.msg_ssm_input, &input)
 	testing.expect(t, bytes != nil)
 	b := net.buffer_reader(bytes)
 	kind: net.Msg_Kind
-	heard_input: net.Msg_SSF3_Input
+	heard_input: net.Msg_SSM_Input
 	net.msg_kind(&b, &kind)
-	net.msg_ssf3_input(&b, &heard_input)
+	net.msg_ssm_input(&b, &heard_input)
 	testing.expect(t, net.buffer_done(&b))
-	testing.expect_value(t, kind, net.Msg_Kind.SSF3_Input)
+	testing.expect_value(t, kind, net.Msg_Kind.SSM_Input)
 	testing.expect(t, heard_input == input, "the input and aim came through the wire")
-	testing.expect_value(t, heard_input.extra, net.SSF3_INPUT_JET | net.SSF3_INPUT_PRONE)
+	testing.expect_value(t, heard_input.extra, net.SSM_INPUT_JET | net.SSM_INPUT_PRONE)
 	testing.expect_value(t, heard_input.aim_x, f32(0.75))
 	testing.expect_value(t, heard_input.aim_y, f32(-0.25))
 
-	frame: net.Msg_SSF3_Frame
+	frame: net.Msg_SSM_Frame
 	frame.phase = .Fighting
 	frame.round = 1
 	frame.timer_ticks = u16(3600)
@@ -998,7 +998,7 @@ ssf3_jet_wire :: proc(t: ^testing.T) {
 	frame.fighters[0].death_vx = 3.5
 	frame.fighters[0].death_vy = -7.25
 	frame.fighters[1].weapon = .Chainsaw
-	frame.fighters[0].kits = net.SSF3_KIT_BERSERK | net.SSF3_KIT_PREDATOR
+	frame.fighters[0].kits = net.SSM_KIT_BERSERK | net.SSM_KIT_PREDATOR
 	frame.fighters[0].aim_x = 0.5
 	frame.fighters[0].aim_y = -0.5
 	frame.drops[0] = {active = true, weapon = .Knife, x = 101.5, y = 77.25, flip = true, angle = 0.75}
@@ -1012,18 +1012,18 @@ ssf3_jet_wire :: proc(t: ^testing.T) {
 	frame.sfx[2] = {kind = .Deflect, weapon = .Shuriken, owner = 1, x = 2.5, y = -3.5}
 	frame.sfx[3] = {kind = .Kill, weapon = .Lightsaber, owner = 2, victim = 4, x = -4.5, y = 1.25}
 	frame.sfx[4] = {kind = .Blood, weapon = .Barrett, owner = 1, victim = 3, x = 4.5, y = -2.25}
-	bytes = net.build(buf[:], .SSF3_Frame, net.msg_ssf3_frame, &frame)
+	bytes = net.build(buf[:], .SSM_Frame, net.msg_ssm_frame, &frame)
 	testing.expect(t, bytes != nil)
 	b = net.buffer_reader(bytes)
-	heard_frame: net.Msg_SSF3_Frame
+	heard_frame: net.Msg_SSM_Frame
 	net.msg_kind(&b, &kind)
-	net.msg_ssf3_frame(&b, &heard_frame)
+	net.msg_ssm_frame(&b, &heard_frame)
 	testing.expect(t, net.buffer_done(&b))
-	testing.expect_value(t, kind, net.Msg_Kind.SSF3_Frame)
+	testing.expect_value(t, kind, net.Msg_Kind.SSM_Frame)
 	testing.expect(t, heard_frame == frame, "the Prone/jetting frame came through the wire")
-	testing.expect_value(t, heard_frame.fighters[0].state, net.SSF3_Fighter_State.Cannon)
+	testing.expect_value(t, heard_frame.fighters[0].state, net.SSM_Fighter_State.Cannon)
 	testing.expect_value(t, heard_frame.fighters[0].jetting, true)
-	testing.expect_value(t, heard_frame.fighters[1].state, net.SSF3_Fighter_State.Prone)
+	testing.expect_value(t, heard_frame.fighters[1].state, net.SSM_Fighter_State.Prone)
 	testing.expect_value(t, heard_frame.fighters[1].jetting, true)
 	testing.expect_value(t, heard_frame.fighters[0].fuel, u8(77))
 	testing.expect_value(t, heard_frame.fighters[0].legs, u8(5))
@@ -1036,7 +1036,7 @@ ssf3_jet_wire :: proc(t: ^testing.T) {
 	testing.expect_value(t, heard_frame.fighters[0].death_vx, f32(3.5))
 	testing.expect_value(t, heard_frame.fighters[0].death_vy, f32(-7.25))
 	testing.expect_value(t, heard_frame.fighters[1].weapon, res.Weapon.Chainsaw)
-	testing.expect_value(t, heard_frame.fighters[0].kits, net.SSF3_KIT_BERSERK | net.SSF3_KIT_PREDATOR)
+	testing.expect_value(t, heard_frame.fighters[0].kits, net.SSM_KIT_BERSERK | net.SSM_KIT_PREDATOR)
 	testing.expect_value(t, heard_frame.fighters[0].aim_x, f32(0.5))
 	testing.expect_value(t, heard_frame.fighters[0].lives, u8(2))
 	testing.expect_value(t, heard_frame.fighters[0].shield, true)
@@ -1047,19 +1047,19 @@ ssf3_jet_wire :: proc(t: ^testing.T) {
 	testing.expect_value(t, heard_frame.bullets[0].stuck, true)
 	testing.expect_value(t, heard_frame.sfx_serial, u32(42))
 	testing.expect_value(t, heard_frame.sfx_count, u8(5))
-	testing.expect_value(t, heard_frame.sfx[0].kind, net.SSF3_Sfx_Kind.Fire)
+	testing.expect_value(t, heard_frame.sfx[0].kind, net.SSM_Sfx_Kind.Fire)
 	testing.expect_value(t, heard_frame.sfx[0].weapon, res.Weapon.USSOCOM)
 	testing.expect_value(t, heard_frame.sfx[0].owner, u8(3))
 	testing.expect_value(t, heard_frame.sfx[0].y, f32(-9.25))
-	testing.expect_value(t, heard_frame.sfx[1].kind, net.SSF3_Sfx_Kind.Triple_Kill)
+	testing.expect_value(t, heard_frame.sfx[1].kind, net.SSM_Sfx_Kind.Triple_Kill)
 	testing.expect_value(t, heard_frame.sfx[1].weapon, res.Weapon.Lightsaber)
 	testing.expect_value(t, heard_frame.sfx[1].owner, u8(2))
-	testing.expect_value(t, heard_frame.sfx[2].kind, net.SSF3_Sfx_Kind.Deflect)
+	testing.expect_value(t, heard_frame.sfx[2].kind, net.SSM_Sfx_Kind.Deflect)
 	testing.expect_value(t, heard_frame.sfx[2].weapon, res.Weapon.Shuriken)
-	testing.expect_value(t, heard_frame.sfx[3].kind, net.SSF3_Sfx_Kind.Kill)
+	testing.expect_value(t, heard_frame.sfx[3].kind, net.SSM_Sfx_Kind.Kill)
 	testing.expect_value(t, heard_frame.sfx[3].owner, u8(2))
 	testing.expect_value(t, heard_frame.sfx[3].victim, u8(4))
 	testing.expect_value(t, heard_frame.sfx[3].x, f32(-4.5))
 	// Prone is appended right after Cannon in the state enum.
-	testing.expect_value(t, u8(net.SSF3_Fighter_State.Prone), u8(net.SSF3_Fighter_State.Cannon) + 1)
+	testing.expect_value(t, u8(net.SSM_Fighter_State.Prone), u8(net.SSM_Fighter_State.Cannon) + 1)
 }

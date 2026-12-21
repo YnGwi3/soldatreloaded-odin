@@ -83,8 +83,8 @@ bound_pressed :: proc(config: ^res.Client_Config, command: string) -> bool {
 
 // The two keys bound to `command` in a bind map with its own defaults, "" where there are
 // fewer: the game's own key while it is still bound to it comes first, so a key added
-// beside it doesn't take its place; the rest by name. The SSF3 keys have a map of their
-// own (ssf3_binds), read the same way as the game's binds.
+// beside it doesn't take its place; the rest by name. The SSM keys have a map of their
+// own (ssm_binds), read the same way as the game's binds.
 binds_of :: proc(binds: map[string]string, defaults: [][2]string, command: string) -> (keys: [2]string) {
 	first := ""
 	for bind in defaults {
@@ -105,7 +105,7 @@ binds_of :: proc(binds: map[string]string, defaults: [][2]string, command: strin
 }
 
 // Whether any key bound to `command` in `binds` is held now (a wheel notch counts as a
-// press for the frame it turns): the held SSF3 movement, attack and block keys.
+// press for the frame it turns): the held SSM movement, attack and block keys.
 bound_down :: proc(binds: map[string]string, command: string) -> bool {
 	for name, bound in binds {
 		if bound != command do continue
