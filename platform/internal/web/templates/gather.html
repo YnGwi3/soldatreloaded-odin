@@ -1,0 +1,108 @@
+{{template "header" .}}
+{{$g := .Gather}}
+<section class="page-head">
+  <div class="wrap">
+    <p class="eyebrow">Gather #{{$g.ID}} · {{date $g.StartedAt}}</p>
+    <h1>{{if eq $g.Winner "draw"}}Draw {{$g.AlphaWins}}–{{$g.BravoWins}}{{else}}{{team $g.Winner}} wins {{$g.AlphaWins}}–{{$g.BravoWins}}{{end}}</h1>
+    <p class="lede">Completed {{datetime $g.EndedAt}} · {{$g.MapsPlayed}} map{{if ne $g.MapsPlayed 1}}s{{end}}{{if $g.DrawnMaps}} · {{$g.DrawnMaps}} drawn{{end}}</p>
+    <div class="hero-actions"><a class="button button-ghost button-small" href="/">Back to home</a></div>
+  </div>
+</section>
+
+<section class="section section-tight">
+  <div class="wrap">
+    <section class="panel">
+      <h2>Players</h2>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Team</th><th>Player</th><th class="num">MMR before</th><th class="num">MMR after</th><th>Result</th></tr></thead>
+          <tbody>
+            {{range $g.Players}}
+            <tr>
+              <td><span class="team-dot team-{{.Team}}"></span>{{team .Team}}</td>
+              <td><a href="/player/{{.Username}}">{{.Username}}</a>{{if .Captain}} <span class="tag">captain</span>{{end}}</td>
+              <td class="num">{{.MMRBefore}}</td>
+              <td class="num">{{if .MMRAfter}}{{.MMRAfter}}{{else}}—{{end}}</td>
+              <td>
+                {{if eq $g.Winner "draw"}}Draw{{else if eq $g.Winner .Team}}Win{{else}}Loss{{end}}
+              </td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    {{range .Maps}}
+    {{$map := .}}
+    <section class="panel gather-map-panel heat-panel" data-heat-panel>
+      <div class="section-head section-head-split">
+        <div>
+          <p class="eyebrow">Map {{.Number}}</p>
+          <h2>{{.Label}}</h2>
+        </div>
+        <div class="match-head-right">
+          <span class="tag tag-{{.WinnerTeam}}">{{team .WinnerTeam}} won</span>
+          <span class="map-caps">Alpha {{.AlphaCaps}} – {{.BravoCaps}} Bravo</span>
+        </div>
+      </div>
+      <p class="table-note">
+        {{if eq .PickKind "decider"}}Random decider{{else if eq .PickTeam "alpha"}}Picked by Alpha{{else if eq .PickTeam "bravo"}}Picked by Bravo{{else}}Picked{{end}}
+        · {{.Duration}}
+      </p>
+
+      {{if .HasMap}}
+      <div class="heat-map-wrap" style="aspect-ratio: {{printf "%.4f" .Aspect}};">
+        <img class="heat-map-bg" src="/static/maps/{{.File}}.svg" alt="{{.Label}} map">
+        <svg class="heat-map-overlay" viewBox="{{printf "%.2f %.2f %.2f %.2f" .Bounds.MinX .Bounds.MinY .Bounds.Width .Bounds.Height}}" preserveAspectRatio="none" aria-hidden="true">
+          {{range .Events}}<circle class="heat-dot" data-player="{{.AccountID}}" data-kind="{{.Kind}}" cx="{{printf "%.1f" .X}}" cy="{{printf "%.1f" .Y}}" r="{{printf "%.2f" $map.Radius}}"></circle>{{end}}
+        </svg>
+      </div>
+      <div class="heat-controls">
+        <div class="heat-group">
+          <button type="button" class="heat-btn is-active" data-player="all">All players</button>
+          {{range .HeatPlayers}}<button type="button" class="heat-btn" data-player="{{.AccountID}}">{{.Username}}</button>{{end}}
+        </div>
+        <div class="heat-group">
+          <button type="button" class="heat-kind is-active" data-kind="all">All events</button>
+          <button type="button" class="heat-kind" data-kind="kill">Kills</button>
+          <button type="button" class="heat-kind" data-kind="death">Deaths</button>
+          <button type="button" class="heat-kind" data-kind="capture">Captures</button>
+          <button type="button" class="heat-kind" data-kind="grab">Grabs</button>
+          <button type="button" class="heat-kind" data-kind="return">Returns</button>
+        </div>
+      </div>
+      <p class="heat-legend"><span class="heat-key kind-kill">Kill</span><span class="heat-key kind-death">Death</span><span class="heat-key kind-capture">Capture</span><span class="heat-key kind-grab">Grab</span><span class="heat-key kind-return">Return</span></p>
+      {{if not .Events}}<p class="table-note">No position events were recorded for this map.</p>{{end}}
+      {{else}}
+      <p class="table-note">Map preview is not available for this map.</p>
+      {{end}}
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Team</th><th>Player</th><th class="num">K</th><th class="num">D</th><th class="num">A</th><th class="num">K/D</th><th class="num">Damage</th><th class="num">Taken</th><th class="num">Caps</th><th class="num">Grab/Ret</th><th class="num">HS%</th><th class="num">Acc</th></tr></thead>
+          <tbody>
+            {{range .Players}}
+            <tr>
+              <td><span class="team-dot team-{{.Team}}"></span>{{team .Team}}</td>
+              <td><a href="/player/{{.Username}}">{{.Username}}</a></td>
+              <td class="num strong">{{.Kills}}</td>
+              <td class="num">{{.Deaths}}</td>
+              <td class="num">{{.Assists}}</td>
+              <td class="num">{{.KDRatio}}</td>
+              <td class="num">{{.DamageDealt}}</td>
+              <td class="num">{{.DamageTaken}}</td>
+              <td class="num">{{.Captures}}</td>
+              <td class="num">{{.FlagGrabs}}/{{.FlagReturns}}</td>
+              <td class="num">{{.Headshot}}</td>
+              <td class="num">{{.Accuracy}}</td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+    </section>
+    {{end}}
+  </div>
+</section>
+{{template "footer" .}}

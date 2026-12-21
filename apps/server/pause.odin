@@ -30,6 +30,8 @@ import "../../core/utils"
 
 PAUSE_PLAYER_LIMIT_SECONDS :: 45
 PAUSE_PLAYER_LIMIT_TICKS :: 45 * game.TICK_RATE
+PAUSE_RESUME_SECONDS :: 4
+PAUSE_RESUME_TICKS :: 4 * game.TICK_RATE
 
 // Whether a player may start a pause now: joined, not a bot, and on a team (or in the
 // waiting-room deathmatch) rather than spectating.
@@ -81,6 +83,8 @@ pause_player_pause :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	sv.pause_dm = false
 	sv.pause_used[slot] = true
 	sv.pause_deadline = sv.ticks + u32(PAUSE_PLAYER_LIMIT_TICKS)
+	sv.pause_resume_deadline = 0
+	sv.pause_resume_sent = 0
 	pause_broadcast(sv, true, u8(slot), player.name)
 	server_say_kind(sv, .Game, {}, fmt.tprintf("Game paused by %s. Only %s can unpause with !up (auto-unpauses after %d seconds; one pause per player per round).", name, name, PAUSE_PLAYER_LIMIT_SECONDS))
 }
@@ -108,16 +112,16 @@ pause_player_unpause :: proc(sv: ^Server, slot: game.Soldier_Id) {
 		}
 		return
 	}
-	if !game.round_pause(&sv.game.round, false) {
-		tell(sv, slot, "The game isn't paused.")
+	player := &sv.players[slot]
+	if sv.pause_resume_deadline != 0 {
+		tell(sv, slot, "The game is already resuming.")
 		return
 	}
-	player := &sv.players[slot]
-	sv.pause_owner = nil
-	sv.pause_dm = false
-	sv.pause_deadline = 0
-	pause_broadcast(sv, false, u8(slot), player.name)
-	server_say_kind(sv, .Game, {}, fmt.tprintf("Game unpaused by %s.", utils.short_string_text(&player.name)))
+	sv.pause_deadline = 0 // the resume countdown owns the pause now
+	sv.pause_resume_deadline = sv.ticks + u32(PAUSE_RESUME_TICKS)
+	sv.pause_resume_sent = PAUSE_RESUME_SECONDS
+	pause_broadcast(sv, true, u8(slot), player.name, PAUSE_RESUME_SECONDS)
+	server_say_kind(sv, .Game, {}, fmt.tprintf("Game unpausing in %d seconds.", PAUSE_RESUME_SECONDS))
 }
 
 // A player's chat line starting with "!" (without the "!"): !p / !pause and !up / !unpause
@@ -150,6 +154,10 @@ pause_current_message :: proc(sv: ^Server) -> net.Msg_Pause {
 		m.by_slot = u8(owner)
 		m.by_name = sv.players[owner].name
 	}
+	if m.paused && sv.pause_resume_deadline != 0 && i64(sv.ticks) < i64(sv.pause_resume_deadline) {
+		remaining := (sv.pause_resume_deadline - sv.ticks + game.TICK_RATE - 1) / game.TICK_RATE
+		m.resume_seconds = u8(clamp(remaining, 1, 255))
+	}
 	return m
 }
 
@@ -162,8 +170,14 @@ pause_tell :: proc(sv: ^Server, peer: net.Peer) {
 
 // Tell every joined player that the game was paused or unpaused, and by whom: a player's
 // slot and name, or PAUSE_NO_PLAYER and no name for an admin's or the server's.
-pause_broadcast :: proc(sv: ^Server, paused: bool, by_slot: u8, by_name: net.Name) {
-	m := net.Msg_Pause{paused = paused, by_slot = by_slot, by_name = by_name}
+pause_broadcast :: proc(sv: ^Server, paused: bool, by_slot: u8, by_name: net.Name, resume_seconds: u8 = 0) {
+	m := net.Msg_Pause{paused = paused, by_slot = by_slot, by_name = by_name, resume_seconds = resume_seconds}
+	broadcast(sv, .Pause, net.msg_pause, &m)
+}
+
+@(private = "file")
+pause_broadcast_current :: proc(sv: ^Server) {
+	m := pause_current_message(sv)
 	broadcast(sv, .Pause, net.msg_pause, &m)
 }
 
@@ -173,6 +187,8 @@ pause_round_reset :: proc(sv: ^Server) {
 	sv.pause_dm = false
 	sv.pause_used = {}
 	sv.pause_deadline = 0
+	sv.pause_resume_deadline = 0
+	sv.pause_resume_sent = 0
 	sv.gather.map_start_hold = false
 	sv.gather.map_start_deadline = 0
 }
@@ -186,6 +202,8 @@ pause_dm_set :: proc(sv: ^Server, paused: bool) -> bool {
 		if server_paused(sv) do return false
 		if !game.round_pause(round, true) do return false
 		sv.pause_dm = true
+		sv.pause_resume_deadline = 0
+		sv.pause_resume_sent = 0
 		return true
 	}
 	if !sv.pause_dm do return false
@@ -202,6 +220,8 @@ pause_player_left :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	if !has || int(owner) != int(slot) do return
 	sv.pause_owner = nil
 	sv.pause_deadline = 0
+	sv.pause_resume_deadline = 0
+	sv.pause_resume_sent = 0
 	if !server_paused(sv) do return
 	if game.round_pause(&sv.game.round, false) {
 		sv.pause_dm = false
@@ -215,6 +235,36 @@ pause_player_left :: proc(sv: ^Server, slot: game.Soldier_Id) {
 // at sv.ticks T + 45*TICK_RATE. Admin pauses, the waiting-room DM pause and the gather
 // map-start hold have no pause_deadline and are never touched here.
 pause_tick :: proc(sv: ^Server) {
+	if sv.pause_resume_deadline != 0 {
+		if !server_paused(sv) {
+			sv.pause_resume_deadline = 0
+			sv.pause_resume_sent = 0
+		} else if i64(sv.ticks) >= i64(sv.pause_resume_deadline) {
+			if !game.round_pause(&sv.game.round, false) do return
+			by_slot: u8 = net.PAUSE_NO_PLAYER
+			by_name: net.Name
+			if owner, has := sv.pause_owner.?; has && int(owner) < MAX_PLAYERS {
+				by_slot = u8(owner)
+				by_name = sv.players[owner].name
+			}
+			sv.pause_owner = nil
+			sv.pause_dm = false
+			sv.pause_deadline = 0
+			sv.pause_resume_deadline = 0
+			sv.pause_resume_sent = 0
+			pause_broadcast(sv, false, by_slot, by_name)
+			server_say_kind(sv, .Game, {}, "Game resumed.")
+			return
+		} else {
+			remaining := (sv.pause_resume_deadline - sv.ticks + game.TICK_RATE - 1) / game.TICK_RATE
+			seconds := u8(clamp(remaining, 1, 255))
+			if seconds != sv.pause_resume_sent {
+				sv.pause_resume_sent = seconds
+				pause_broadcast_current(sv)
+			}
+			return
+		}
+	}
 	if sv.pause_deadline == 0 || sv.pause_owner == nil do return
 	if sv.gather.enabled && sv.gather.map_start_hold do return
 	if !server_paused(sv) do return
@@ -223,6 +273,8 @@ pause_tick :: proc(sv: ^Server) {
 	sv.pause_owner = nil
 	sv.pause_dm = false
 	sv.pause_deadline = 0
+	sv.pause_resume_deadline = 0
+	sv.pause_resume_sent = 0
 	pause_broadcast(sv, false, net.PAUSE_NO_PLAYER, {})
 	server_say_kind(sv, .Game, {}, fmt.tprintf("Game auto-unpaused: the %d second pause limit was reached.", PAUSE_PLAYER_LIMIT_SECONDS))
 }

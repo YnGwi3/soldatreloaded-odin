@@ -500,11 +500,8 @@ voice_gather_lobby_and_teams :: proc(t: ^testing.T) {
 	vtest_voice_deliver(sv, live, alpha[0], 14, 14, u8(spec.slot), vote_alpha[:])
 	vtest_check_voice(t, live, vote_alpha[:], 14, alpha[0], 14, "gather vote")
 
-	// Alpha's three all vote for pool map 0; the deadline makes the vote resolve.
+	// Alpha's three all vote for pool map 0, so the unanimous vote starts the map at once.
 	for c in alpha do vtest_action(c, .Vote, 0)
-	vtest_pump(sv, live, 10)
-	for s in alpha_slots do testing.expect_value(t, sv.gather.votes[s], u8(1))
-	sv.gather.vote_deadline = sv.ticks
 	for _ in 0 ..< 90 {
 		vtest_pump(sv, live, 1)
 		if sv.gather.phase == .Playing do break

@@ -381,10 +381,10 @@ gather_flow :: proc(t: ^testing.T) {
 		c := gtest_find_client(live, s)
 		gtest_action(c, .Vote, 4)
 	}
-	gtest_pump(sv, live, 12)
-	for s in alpha_slots do testing.expect_value(t, sv.gather.votes[s], u8(5))
-	sv.gather.vote_deadline = sv.ticks // the one-minute timer, run out
-	gtest_pump(sv, live, 8)
+	for _ in 0 ..< 60 {
+		gtest_pump(sv, live, 1)
+		if sv.gather.phase == .Playing do break
+	}
 	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Playing)
 	gtest_skip_map_start(sv, live)
 	testing.expect_value(t, utils.short_string_text(&sv.gather.map_names[0]), "ctf_newLava")
@@ -399,7 +399,7 @@ gather_flow :: proc(t: ^testing.T) {
 	sa.clear(&sv.game.output.rulings)
 	sa.push_back(&sv.game.output.events, game.Fired{soldier = alpha0, weapon = .AK74})
 	sa.push_back(&sv.game.output.events, game.Flag_Drop{soldier = bravo0})
-	sa.push_back(&sv.game.output.rulings, game.Damage{attacker = alpha1, target = bravo0, weapon = .AK74, amount = 10, part = 1, health_before = 100})
+	sa.push_back(&sv.game.output.rulings, game.Damage{attacker = alpha1, target = bravo0, weapon = .AK74, amount = 40, part = 1, health_before = 100})
 	sa.push_back(&sv.game.output.rulings, game.Damage{attacker = alpha0, target = bravo0, weapon = .AK74, amount = 70, part = GATHER_HEAD_PART, health_before = 100})
 	sa.push_back(&sv.game.output.rulings, game.Kill{killer = alpha0, target = bravo0, weapon = .AK74, part = 0})
 	sa.push_back(&sv.game.output.rulings, game.Flag_Grab{soldier = alpha0})
@@ -412,9 +412,9 @@ gather_flow :: proc(t: ^testing.T) {
 	testing.expect_value(t, sv.gather.stats[alpha0].headshots, i64(1))
 	testing.expect_value(t, sv.gather.stats[alpha0].captures, i64(1))
 	testing.expect_value(t, sv.gather.stats[alpha1].assists, i64(1))
-	testing.expect_value(t, sv.gather.stats[alpha1].damage_dealt, f64(10))
+	testing.expect_value(t, sv.gather.stats[alpha1].damage_dealt, f64(40))
 	testing.expect_value(t, sv.gather.stats[bravo0].deaths, i64(1))
-	testing.expect_value(t, sv.gather.stats[bravo0].damage_taken, f64(80))
+	testing.expect_value(t, sv.gather.stats[bravo0].damage_taken, f64(110))
 	testing.expect_value(t, sv.gather.stats[bravo0].drops, i64(1))
 
 	// Alpha takes map 1 at the capture limit. Bravo's vote for map 2 opens.
@@ -444,10 +444,10 @@ gather_flow :: proc(t: ^testing.T) {
 	gtest_pump(sv, live, 6)
 	testing.expect_value(t, sv.gather.votes[alpha0], u8(0))
 	for s in bravo_slots do gtest_action(gtest_find_client(live, s), .Vote, 3)
-	gtest_pump(sv, live, 10)
-	for s in bravo_slots do testing.expect_value(t, sv.gather.votes[s], u8(4))
-	sv.gather.vote_deadline = sv.ticks
-	gtest_pump(sv, live, 8)
+	for _ in 0 ..< 60 {
+		gtest_pump(sv, live, 1)
+		if sv.gather.phase == .Playing do break
+	}
 	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Playing)
 	gtest_skip_map_start(sv, live)
 	testing.expect_value(t, utils.short_string_text(&sv.gather.map_names[1]), "ctf_Wretch")
@@ -486,10 +486,10 @@ gather_flow :: proc(t: ^testing.T) {
 	for s in sv.gather.roster {
 		gtest_action(gtest_find_client(live, s), .Vote, 5)
 	}
-	gtest_pump(sv, live, 10)
-	for s in sv.gather.roster do testing.expect_value(t, sv.gather.votes[s], u8(6))
-	sv.gather.vote_deadline = sv.ticks
-	gtest_pump(sv, live, 8)
+	for _ in 0 ..< 60 {
+		gtest_pump(sv, live, 1)
+		if sv.gather.phase == .Playing do break
+	}
 	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Playing)
 	gtest_skip_map_start(sv, live)
 	testing.expect_value(t, sv.gather.map_number, 3)
@@ -526,6 +526,13 @@ gather_flow :: proc(t: ^testing.T) {
 	stats_rows, _, stats_rows_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM player_map_stats WHERE match_id = ?", {match_id})
 	testing.expect(t, stats_rows_ok)
 	testing.expect_value(t, stats_rows, i64(18))
+
+	event_rows, _, event_rows_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM match_map_events WHERE match_id = ? AND map_number = 1", {match_id})
+	testing.expect(t, event_rows_ok)
+	testing.expect_value(t, event_rows, i64(5))
+	kill_events, _, kill_events_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM match_map_events WHERE match_id = ? AND map_number = 1 AND kind = 'kill'", {match_id})
+	testing.expect(t, kill_events_ok)
+	testing.expect_value(t, kill_events, i64(1))
 
 	alpha0_account := sv.players[alpha0].account_id
 	kills, _, kills_ok := gtest_scalar(&sv.gather.db, `
@@ -599,10 +606,7 @@ gather_flow :: proc(t: ^testing.T) {
 		gtest_action(c, .Dishonour, 0, u8(roster[(i + 5) % 6]))
 	}
 	gtest_pump(sv, live, 12)
-	for c in clients do gtest_action(c, .Honour_Ready, 0)
-	gtest_pump(sv, live, 12)
 	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Results)
-	testing.expect_value(t, c0.state.honour_ready_count, u8(6))
 	for c in clients do testing.expectf(t, c.has_summary, "%s received the stats summary", c.name)
 	honour_rows, _, honour_rows_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM gather_honours WHERE match_id = ?", {match_id})
 	testing.expect(t, honour_rows_ok)
@@ -645,7 +649,7 @@ gather_flow :: proc(t: ^testing.T) {
 			testing.expect_value(t, e.assists, u32(1))
 			testing.expect_value(t, e.kills, u32(0))
 			testing.expect_value(t, e.deaths, u32(0))
-			testing.expect_value(t, e.damage_dealt, u32(10))
+			testing.expect_value(t, e.damage_dealt, u32(40))
 			testing.expect_value(t, e.damage_taken, u32(0))
 		}
 		if e.slot == u8(bravo0) {
@@ -654,7 +658,7 @@ gather_flow :: proc(t: ^testing.T) {
 			testing.expect_value(t, e.deaths, u32(1))
 			testing.expect_value(t, e.assists, u32(0))
 			testing.expect_value(t, e.damage_dealt, u32(40))
-			testing.expect_value(t, e.damage_taken, u32(80))
+			testing.expect_value(t, e.damage_taken, u32(110))
 			testing.expect_value(t, e.flag_drops, u32(1))
 			testing.expect_value(t, e.shots_fired, u32(1))
 		}

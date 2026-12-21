@@ -34,10 +34,12 @@ GATHER_TEAM_SIZE :: GATHER_QUEUE_SIZE / 2
 GATHER_CANCEL_VOTES :: GATHER_TEAM_SIZE / 2 + 1 // a majority of each three-player team
 GATHER_PICK_SECONDS :: 60
 GATHER_MAP_START_SECONDS :: 10 // ready-up hold before a gather map starts playing
-GATHER_HONOUR_SECONDS :: 45
-GATHER_STATS_SECONDS :: 30
+GATHER_HONOUR_SECONDS :: 15
+GATHER_STATS_SECONDS :: 15
 GATHER_DM_POOL_MAX :: 5
 GATHER_ASSIST_TICKS :: 5 * game.TICK_RATE // a teammate's damage counts for an assist this long
+GATHER_ASSIST_DAMAGE_FRACTION :: f32(0.25) // at least 25% of a full life dealt for an assist
+GATHER_EVENT_MAX :: 1024
 GATHER_HEAD_PART :: 12 // Hit.part for the head (skeleton labels are stored 1-based)
 
 // Every competitive CTF map, by the .pms stem under data/maps. Each gather draws a
@@ -99,6 +101,20 @@ Weapon_Use_Stats :: struct {
 	damage_dealt: f64,
 	kills:        i64,
 	headshots:    i64,
+}
+
+Map_Event_Kind :: enum u8 {
+	Kill,
+	Death,
+	Capture,
+	Grab,
+	Return,
+}
+
+Map_Event :: struct {
+	account_id: i64,
+	kind:       Map_Event_Kind,
+	pos:        utils.Vec2,
 }
 
 // One account's deathmatch waiting-room stats for the map being played. Kept by account
@@ -190,6 +206,9 @@ Gather :: struct {
 	// tick count as more recent; 0 for none. Cleared on the victim's death.
 	recent_damage:  [MAX_PLAYERS][MAX_PLAYERS]u64,
 	damage_seq:     u32, // last sequence given to recorded damage; reset each map
+	recent_damage_amount: [MAX_PLAYERS][MAX_PLAYERS]f32, // this life's effective damage to an enemy, by attacker
+	map_events:     [GATHER_EVENT_MAX]Map_Event,
+	map_event_count: int,
 	roster:         [net.GATHER_ROSTER_MAX]game.Soldier_Id,
 	roster_count:   int,
 	mmr_before:     [MAX_PLAYERS]i32,
@@ -810,7 +829,10 @@ gather_launch_match :: proc(sv: ^Server, roster: [net.GATHER_ROSTER_MAX]game.Sol
 	gather_queue_reset_mode(g)
 	gather_parties_reset(g)
 	g.recent_damage = {}
+	g.recent_damage_amount = {}
 	g.damage_seq = 0
+	g.map_events = {}
+	g.map_event_count = 0
 	if !gather_choose_map_pool(g) do log.error("gather: the 15-map vote pool couldn't be refreshed")
 	for &player in sv.players {
 		if player.joined do gather_tell_pool(sv, player.peer)
@@ -946,6 +968,27 @@ gather_start_vote :: proc(sv: ^Server, map_number: int, team: net.Gather_Side, a
 }
 
 @(private = "file")
+gather_vote_unanimous :: proc(sv: ^Server) -> bool {
+	g := &sv.gather
+	first: u8
+	voters := 0
+	for i in 0 ..< g.roster_count {
+		slot := g.roster[i]
+		if !sv.players[slot].joined || !sv.players[slot].gather_in_match do continue
+		if !g.vote_all && gather_side_of_team(sv.players[slot].team) != g.vote_team do continue
+		vote := g.votes[slot]
+		if vote == 0 || g.vote_candidates & (u16(1) << uint(vote - 1)) == 0 do return false
+		if first == 0 {
+			first = vote
+		} else if vote != first {
+			return false
+		}
+		voters += 1
+	}
+	return voters > 0
+}
+
+@(private = "file")
 gather_resolve_vote :: proc(sv: ^Server) {
 	g := &sv.gather
 	counts: [net.GATHER_POOL_MAX]u8
@@ -1033,7 +1076,10 @@ gather_begin_map :: proc(sv: ^Server, pool_index, map_number: int, pick_team: ne
 	g.stats = {}
 	g.weapon_stats = {}
 	g.recent_damage = {}
+	g.recent_damage_amount = {}
 	g.damage_seq = 0
+	g.map_events = {}
+	g.map_event_count = 0
 	g.map_started = sv.ticks
 	g.dirty = true
 	if !gather_db_set_map(g, map_number, utils.short_string_text(&g.map_names[map_number - 1]), pick_team, decider) {
@@ -1222,6 +1268,9 @@ gather_dm_interrupt :: proc(sv: ^Server, reason: string) {
 	// The waiting room is over: its own hold and any player's pause on it end with it.
 	sv.pause_owner = nil
 	sv.pause_dm = false
+	sv.pause_deadline = 0
+	sv.pause_resume_deadline = 0
+	sv.pause_resume_sent = 0
 	for &player, i in sv.players {
 		if !player.joined || !player.dm_joined do continue
 		player.dm_joined = false
@@ -1315,7 +1364,10 @@ gather_reset_idle :: proc(sv: ^Server) {
 	g.stats = {}
 	g.weapon_stats = {}
 	g.recent_damage = {}
+	g.recent_damage_amount = {}
 	g.damage_seq = 0
+	g.map_events = {}
+	g.map_event_count = 0
 	g.series_accounts = {}
 	g.series_names = {}
 	g.series_teams = {}
@@ -1483,6 +1535,20 @@ gather_honour_all_ready :: proc(sv: ^Server) -> bool {
 	return present > 0
 }
 
+// Whether every player still in the gather has given both an honour and a dishonour.
+@(private = "file")
+gather_honour_all_given :: proc(sv: ^Server) -> bool {
+	g := &sv.gather
+	present := 0
+	for i in 0 ..< g.roster_count {
+		slot := g.roster[i]
+		if !sv.players[slot].joined || !sv.players[slot].gather_in_match do continue
+		present += 1
+		if g.honour_pick[slot] == net.GATHER_HONOUR_NONE || g.dishonour_pick[slot] == net.GATHER_HONOUR_NONE do return false
+	}
+	return present > 0
+}
+
 // A pick from the Honour screen: one honour or dishonour target, or GATHER_HONOUR_NONE
 // to clear it. Choosing the player already picked for the other category clears that
 // other pick, so a voter never honours and dishonours the same soldier.
@@ -1618,7 +1684,7 @@ gather_observe_tick :: proc(sv: ^Server) {
 				g.stats[r.attacker].headshots += 1
 				g.weapon_stats[r.attacker][r.weapon].headshots += 1
 			}
-			gather_assist_damage(sv, r.attacker, r.target)
+			gather_assist_damage(sv, r.attacker, r.target, counted)
 		case game.Kill:
 			if !gather_slot_in_match(sv, r.target) do continue
 			g.stats[r.target].deaths += 1
@@ -1628,16 +1694,28 @@ gather_observe_tick :: proc(sv: ^Server) {
 				g.weapon_stats[r.killer][r.weapon].kills += 1
 				killer_valid = true
 			}
-			if killer_valid do gather_assist_kill(sv, r.killer, r.target)
+			if killer_valid {
+				gather_event_add(g, sv.players[r.killer].account_id, .Kill, r.pos)
+				gather_assist_kill(sv, r.killer, r.target)
+			}
+			gather_event_add(g, sv.players[r.target].account_id, .Death, r.pos)
 			// The victim's recent damage is done with: a later death can't reuse it.
 			g.recent_damage[r.target] = {}
+			g.recent_damage_amount[r.target] = {}
 		case game.Flag_Grab:
-			if gather_slot_in_match(sv, r.soldier) do g.stats[r.soldier].grabs += 1
+			if gather_slot_in_match(sv, r.soldier) {
+				g.stats[r.soldier].grabs += 1
+				gather_event_add(g, sv.players[r.soldier].account_id, .Grab, r.pos)
+			}
 		case game.Flag_Capture:
-			if gather_slot_in_match(sv, r.soldier) do g.stats[r.soldier].captures += 1
+			if gather_slot_in_match(sv, r.soldier) {
+				g.stats[r.soldier].captures += 1
+				gather_event_add(g, sv.players[r.soldier].account_id, .Capture, r.pos)
+			}
 		case game.Flag_Return:
 			if returner, has := r.returner.?; has && gather_slot_in_match(sv, returner) {
 				g.stats[returner].returns += 1
+				gather_event_add(g, sv.players[returner].account_id, .Return, r.pos)
 			}
 		case game.Flag_Throw:
 			if gather_slot_in_match(sv, r.soldier) do g.stats[r.soldier].throws += 1
@@ -1649,7 +1727,7 @@ gather_observe_tick :: proc(sv: ^Server) {
 // match on Alpha or Bravo and on different teams. Bots (not in the match), self-damage and
 // friendly fire leave no record.
 @(private = "file")
-gather_assist_damage :: proc(sv: ^Server, attacker, target: game.Soldier_Id) {
+gather_assist_damage :: proc(sv: ^Server, attacker, target: game.Soldier_Id, amount: f32) {
 	g := &sv.gather
 	if int(attacker) >= MAX_PLAYERS || int(target) >= MAX_PLAYERS do return
 	a, t := &sv.players[attacker], &sv.players[target]
@@ -1658,6 +1736,14 @@ gather_assist_damage :: proc(sv: ^Server, attacker, target: game.Soldier_Id) {
 	if a.team == t.team do return
 	g.damage_seq += 1
 	g.recent_damage[target][attacker] = (u64(sv.ticks) << 32) | u64(g.damage_seq)
+	g.recent_damage_amount[target][attacker] += amount
+}
+
+@(private = "file")
+gather_event_add :: proc(g: ^Gather, account_id: i64, kind: Map_Event_Kind, pos: utils.Vec2) {
+	if account_id == 0 || g.map_event_count >= GATHER_EVENT_MAX do return
+	g.map_events[g.map_event_count] = {account_id = account_id, kind = kind, pos = pos}
+	g.map_event_count += 1
 }
 
 // Credit a kill's assist: the most recent teammate of the killer (not the killer) who
@@ -1682,6 +1768,7 @@ gather_assist_kill :: proc(sv: ^Server, killer, target: game.Soldier_Id) {
 		if stamp == 0 do continue
 		hit_tick := u32(stamp >> 32)
 		if i64(sv.ticks) - i64(hit_tick) > i64(GATHER_ASSIST_TICKS) do continue
+		if g.recent_damage_amount[target][slot] < game.DEFAULT_HEALTH * GATHER_ASSIST_DAMAGE_FRACTION do continue
 		if best_stamp == 0 || stamp > best_stamp {
 			best_stamp = stamp
 			best = slot
@@ -1803,7 +1890,7 @@ gather_tick :: proc(sv: ^Server) {
 		switch g.phase {
 		case .Idle:
 		case .Vote:
-			if i64(sv.ticks) >= i64(g.vote_deadline) do gather_resolve_vote(sv)
+			if i64(sv.ticks) >= i64(g.vote_deadline) || gather_vote_unanimous(sv) do gather_resolve_vote(sv)
 		case .Playing:
 			if g.map_start_hold {
 				if i64(sv.ticks) >= i64(g.map_start_deadline) {
@@ -1814,6 +1901,8 @@ gather_tick :: proc(sv: ^Server) {
 					sv.pause_owner = nil
 					sv.pause_dm = false
 					sv.pause_deadline = 0
+					sv.pause_resume_deadline = 0
+					sv.pause_resume_sent = 0
 					g.dirty = true
 				}
 			}
@@ -1823,7 +1912,7 @@ gather_tick :: proc(sv: ^Server) {
 		case .Between:
 			// Legacy phase kept in the wire enum; map 3 is selected by the all-six vote.
 		case .Honour:
-			if gather_honour_all_ready(sv) || i64(sv.ticks) >= i64(g.deadline) do gather_finish_honour(sv)
+			if gather_honour_all_ready(sv) || gather_honour_all_given(sv) || i64(sv.ticks) >= i64(g.deadline) do gather_finish_honour(sv)
 		case .Results:
 			if i64(sv.ticks) >= i64(g.deadline) do gather_reset_idle(sv)
 		}
@@ -2226,6 +2315,25 @@ gather_db_map_finished :: proc(g: ^Gather, sv: ^Server, map_number: int, winner:
 			if !good { ok = false; break }
 		}
 	}
+	// The map's heatmap events.
+	if ok {
+		for i in 0 ..< g.map_event_count {
+			e := &g.map_events[i]
+			stmt, prepared := gdb_prepare(g.db.conn, `
+				INSERT INTO match_map_events (match_id, map_number, account_id, kind, x, y)
+				VALUES (?, ?, ?, ?, ?, ?)`)
+			if !prepared { ok = false; break }
+			good := gdb_bind_i64(stmt, 1, g.match_id) &&
+				gdb_bind_i64(stmt, 2, i64(map_number)) &&
+				gdb_bind_i64(stmt, 3, e.account_id) &&
+				gdb_bind_text(stmt, 4, gather_event_kind_name(e.kind)) &&
+				gdb_bind_f64(stmt, 5, f64(e.pos.x)) &&
+				gdb_bind_f64(stmt, 6, f64(e.pos.y))
+			if good do _, good = gdb_step(stmt)
+			gdb_finalize(stmt)
+			if !good { ok = false; break }
+		}
+	}
 	// Each player's per-weapon stats for this map.
 	if ok {
 		for i in 0 ..< g.roster_count {
@@ -2275,6 +2383,18 @@ gather_db_map_finished :: proc(g: ^Gather, sv: ^Server, map_number: int, winner:
 	if ok do ok = gather_db_commit(&g.db)
 	if !ok do gather_db_rollback(&g.db)
 	return ok
+}
+
+@(private = "file")
+gather_event_kind_name :: proc(kind: Map_Event_Kind) -> string {
+	switch kind {
+	case .Kill:    return "kill"
+	case .Death:   return "death"
+	case .Capture: return "capture"
+	case .Grab:    return "grab"
+	case .Return:  return "return"
+	}
+	return ""
 }
 
 @(private = "file")

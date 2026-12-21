@@ -236,9 +236,10 @@ gather_assists_rules :: proc(t: ^testing.T) {
 	}
 
 	// 0 and 1 (both Alpha, the killer's team) hit Bravo 3, 1 most recently; 2 (Alpha) kills 3.
-	// The most recent teammate of the killer gets the one assist.
-	step_damage(sv, 100, 0, 3, 20)
-	step_damage(sv, 101, 1, 3, 30)
+	// The most recent teammate of the killer gets the one assist when they dealt at least
+	// 25% of a full life (37.5 damage).
+	step_damage(sv, 100, 0, 3, 40)
+	step_damage(sv, 101, 1, 3, 50)
 	step_kill(sv, 102, 2, 3)
 	testing.expect_value(t, sv.gather.stats[1].assists, i64(1))
 	testing.expect_value(t, sv.gather.stats[0].assists, i64(0))
@@ -253,47 +254,55 @@ gather_assists_rules :: proc(t: ^testing.T) {
 
 	// Two teammates hit the same victim in the same tick: the later ruling is the most
 	// recent, not the lower slot. 0 hits 3, then 2 hits 3, then 1 kills 3: 2 gets the assist.
-	step_damage(sv, 120, 0, 3, 10)
-	step_damage(sv, 120, 2, 3, 10)
+	step_damage(sv, 120, 0, 3, 40)
+	step_damage(sv, 120, 2, 3, 40)
 	step_kill(sv, 120, 1, 3)
 	testing.expect_value(t, sv.gather.stats[2].assists, i64(1))
 	testing.expect_value(t, sv.gather.stats[0].assists, i64(0))
 	testing.expect_value(t, sv.gather.stats[1].assists, i64(1))
 
 	// Five seconds: exactly five counts, one tick past doesn't.
-	step_damage(sv, 200, 1, 4, 15)
+	step_damage(sv, 200, 1, 4, 40)
 	step_kill(sv, 200 + u32(GATHER_ASSIST_TICKS), 0, 4)
 	testing.expect_value(t, sv.gather.stats[1].assists, i64(2))
-	step_damage(sv, 300, 1, 5, 15)
+	step_damage(sv, 300, 1, 5, 40)
 	step_kill(sv, 300 + u32(GATHER_ASSIST_TICKS) + 1, 0, 5)
 	testing.expect_value(t, sv.gather.stats[1].assists, i64(2))
 
 	// A suicide never credits an assist and clears the victim's record: 1 hits 3, 3 kills
 	// himself, then 0 kills 3; 1's fresh hit doesn't carry over to the second death.
-	step_damage(sv, 400, 1, 3, 15)
+	step_damage(sv, 400, 1, 3, 40)
 	step_kill(sv, 401, 3, 3)
 	testing.expect_value(t, sv.gather.stats[1].assists, i64(2))
 	step_kill(sv, 402, 0, 3)
 	testing.expect_value(t, sv.gather.stats[1].assists, i64(2))
 
+	// Below 25% of a full life doesn't count: 37 damage is under 37.5, 38 is enough.
+	step_damage(sv, 450, 1, 4, 37)
+	step_kill(sv, 451, 0, 4)
+	testing.expect_value(t, sv.gather.stats[1].assists, i64(2))
+	step_damage(sv, 460, 1, 5, 38)
+	step_kill(sv, 461, 0, 5)
+	testing.expect_value(t, sv.gather.stats[1].assists, i64(3))
+
 	// Friendly fire (the victim's own teammate 4) is not an assist for the enemy killer.
-	step_damage(sv, 500, 4, 5, 20)
+	step_damage(sv, 500, 4, 5, 40)
 	step_kill(sv, 501, 0, 5)
 	testing.expect_value(t, sv.gather.stats[4].assists, i64(0))
-	testing.expect_value(t, sv.gather.stats[1].assists, i64(2))
+	testing.expect_value(t, sv.gather.stats[1].assists, i64(3))
 
 	// Self-damage creates no record; a bot's (7) hit creates none and a bot's kill credits
 	// nobody, even with a teammate's fresh hit on the victim.
-	step_damage(sv, 600, 7, 4, 20)
+	step_damage(sv, 600, 7, 4, 40)
 	step_kill(sv, 601, 0, 4)
-	testing.expect_value(t, sv.gather.stats[1].assists, i64(2))
-	step_damage(sv, 610, 1, 5, 20)
+	testing.expect_value(t, sv.gather.stats[1].assists, i64(3))
+	step_damage(sv, 610, 1, 5, 40)
 	step_kill(sv, 611, 7, 5)
-	testing.expect_value(t, sv.gather.stats[1].assists, i64(2))
-	step_damage(sv, 700, 3, 3, 30)
+	testing.expect_value(t, sv.gather.stats[1].assists, i64(3))
+	step_damage(sv, 700, 3, 3, 40)
 	step_kill(sv, 701, 0, 3)
 	testing.expect_value(t, sv.gather.stats[3].assists, i64(0))
-	testing.expect_value(t, sv.gather.stats[1].assists, i64(2))
+	testing.expect_value(t, sv.gather.stats[1].assists, i64(3))
 }
 
 // The MVP formula and its tie-break order, over the series stat lines.
@@ -1085,12 +1094,17 @@ gather_pause_dm :: proc(t: ^testing.T) {
 	testing.expect(t, gtest_chat_text_has(p1, "Only P0 can unpause"), "the other player is told who can unpause")
 	testing.expect_value(t, p1.pauses, pauses_before)
 
-	// The pauser's !up resumes it; the resume is broadcast and the clock runs again.
+	// The pauser's !up starts a 4-second countdown, then resumes the round.
 	gtest_say(p0, "!up")
 	gtest_pump(sv, live[:], 8)
-	testing.expect(t, !server_paused(sv), "the pauser's !up resumes the deathmatch")
+	testing.expect(t, server_paused(sv), "the pauser's !up starts the 4-second countdown")
+	testing.expect(t, p1.pause.paused && p1.pause.resume_seconds > 0, "the countdown is broadcast")
+	testing.expect(t, gtest_chat_text_has(p0, "unpausing in 4 seconds"), "everyone hears the countdown")
+	sv.ticks = sv.pause_resume_deadline - 1
+	gtest_pump(sv, live[:], 4)
+	testing.expect(t, !server_paused(sv), "the countdown resumes the deathmatch")
 	testing.expect(t, !p1.pause.paused && p1.pause.by_slot == u8(p0.slot), "the resume message names the pauser")
-	testing.expect(t, sv.pause_owner == nil, "the pause owner is cleared")
+	testing.expect(t, sv.pause_owner == nil && sv.pause_deadline == 0, "the pause owner is cleared")
 	after := sv.game.round.time_left
 	gtest_pump(sv, live[:], 12)
 	testing.expect(t, sv.game.round.time_left < after, "the deathmatch clock runs again")
@@ -1266,10 +1280,14 @@ gather_pause_map :: proc(t: ^testing.T) {
 	testing.expect(t, gtest_chat_text_has(spec, "Spectators can't pause"), "the spectator is told why they can't pause")
 	testing.expect_value(t, m1.pauses, pauses_before)
 
-	// The pauser's !up resumes it; the clock runs again.
+	// The pauser's !up starts the 4-second countdown; then the clock runs again.
 	gtest_say(m0, "!up")
 	gtest_pump(sv, live[:], 10)
-	testing.expect(t, !server_paused(sv), "the pauser's !up resumes the gather map")
+	testing.expect(t, server_paused(sv), "the pauser's !up starts the countdown on the gather map")
+	testing.expect(t, m1.pause.paused && m1.pause.resume_seconds > 0, "the countdown is broadcast")
+	sv.ticks = sv.pause_resume_deadline - 1
+	gtest_pump(sv, live[:], 4)
+	testing.expect(t, !server_paused(sv), "the countdown resumes the gather map")
 	testing.expect(t, !m1.pause.paused && m1.pause.by_slot == u8(m0.slot), "the resume is broadcast and names the pauser")
 	after := sv.game.round.time_left
 	gtest_pump(sv, live[:], 12)
@@ -1306,5 +1324,8 @@ gather_pause_map :: proc(t: ^testing.T) {
 	testing.expect(t, has_owner && owner == m0.slot, "M0 owns the new map's pause")
 	gtest_say(m0, "!up")
 	gtest_pump(sv, live[:], 8)
-	testing.expect(t, !server_paused(sv), "and unpauses it again")
+	testing.expect(t, server_paused(sv), "and starts its unpause countdown")
+	sv.ticks = sv.pause_resume_deadline - 1
+	gtest_pump(sv, live[:], 4)
+	testing.expect(t, !server_paused(sv), "and unpauses it again after the countdown")
 }

@@ -98,6 +98,8 @@ Match :: struct {
 	ssm_offline: Ssm_Offline, // local offline training against the Training Dummy
 	ssm_view: SSM_View, // Super Soldat Mates real-map view, render-only
 	gather_honour_mode: Gather_Honour_Mode, // which pick the Honour screen is making
+	overlay_phase: net.Gather_Phase, // the gather phase the full-screen overlay fade follows
+	overlay_tick: u32, // world tick when the current full-screen gather overlay appeared
 	auto_queue: bool, // JOIN PUBLIC GATHER's public-queue join, carried over from the menu while the line comes up
 	team_asked: Maybe(res.Team), // offline, chosen in the team menu, for the next tick to place me on
 	suicide:    Maybe(bool), // offline, /kill or /brutalkill (true) said: my death, asked of the world at the next tick

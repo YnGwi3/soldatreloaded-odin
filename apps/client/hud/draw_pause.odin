@@ -15,7 +15,7 @@ import "../ui"
 // not this banner either: it gets a countdown over the map instead.
 
 @(private = "file") PAUSE_DIM :: rl.Color{0, 0, 0, 128}
-@(private = "file") PAUSE_FILL :: rl.Color{10, 13, 21, 248}
+@(private = "file") PAUSE_FILL :: rl.Color{10, 13, 21, 230}
 @(private = "file") PAUSE_BANNER_H :: f32(146)
 @(private = "file") MAP_START_DIM :: rl.Color{0, 0, 0, 110}
 
@@ -38,6 +38,11 @@ draw_pause :: proc(u: ^ui.Ui, data: ^Hud_Data) {
 
 	pause_text_mid(u, ui.TITLE, "GAME PAUSED", u.width / 2, by + 16, ui.WARN)
 	ui.rule(u, bx + 24, bx + bw - 24, by + 48, ui.LINE)
+	if data.pause_resume_seconds > 0 {
+		pause_text_mid(u, ui.BOLD, fmt.tprintf("RESUMING IN %d", data.pause_resume_seconds), u.width / 2, by + 64, ui.ACCENT)
+		pause_text_mid(u, ui.BODY, "Get ready — the round resumes when the countdown ends.", u.width / 2, by + 94, ui.TEXT)
+		return
+	}
 
 	admin := data.pause_by_slot == network.PAUSE_NO_PLAYER
 	me := data.pause_by_slot == u8(data.me)

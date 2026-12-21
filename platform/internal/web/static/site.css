@@ -548,3 +548,100 @@ details p { margin: 10px 0 0; color: var(--muted); font-size: 0.93rem; }
   html { scroll-behavior: auto; }
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* Gather detail page and map heatmaps */
+.gather-map-panel { margin-top: 24px; }
+.heat-map-wrap {
+  position: relative;
+  width: 100%;
+  max-width: 900px;
+  margin: 14px auto 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: #07101f;
+}
+.heat-map-bg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+}
+.heat-map-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.heat-dot {
+  opacity: 0.62;
+  mix-blend-mode: screen;
+  stroke: rgba(255, 255, 255, 0.35);
+  stroke-width: 1;
+}
+.heat-dot[data-kind="kill"] { fill: #ff5d5d; }
+.heat-dot[data-kind="death"] { fill: #9fb3d1; }
+.heat-dot[data-kind="capture"] { fill: #3ddc97; }
+.heat-dot[data-kind="grab"] { fill: #4cc9f0; }
+.heat-dot[data-kind="return"] { fill: #f6bd41; }
+.heat-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 8px 0 6px;
+}
+.heat-group { display: flex; flex-wrap: wrap; gap: 6px; }
+.heat-btn, .heat-kind {
+  appearance: none;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 5px 11px;
+  font: inherit;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+.heat-btn:hover, .heat-kind:hover { color: var(--text); border-color: var(--accent); }
+.heat-btn.is-active, .heat-kind.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+.heat-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 6px 0 14px;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.heat-key::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 5px;
+  vertical-align: -1px;
+  background: currentColor;
+}
+.heat-key.kind-kill { color: #ff5d5d; }
+.heat-key.kind-death { color: #9fb3d1; }
+.heat-key.kind-capture { color: #3ddc97; }
+.heat-key.kind-grab { color: #4cc9f0; }
+.heat-key.kind-return { color: #f6bd41; }
+.team-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: 0;
+}
+.team-alpha { background: var(--alpha); }
+.team-bravo { background: var(--bravo); }

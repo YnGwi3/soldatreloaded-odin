@@ -22,6 +22,7 @@ Hud_Data :: struct {
 	server_paused: bool, // the server's Pause says paused (the idle DM round's pause is not this)
 	pause_by_slot: u8,   // who paused; network.PAUSE_NO_PLAYER for an admin
 	pause_by_name: string, // their name; empty for an admin
+	pause_resume_seconds: u8, // !up countdown before the round resumes; 0 when not resuming
 	map_start_seconds: i32, // the gather map-start hold: seconds left, 0 when it is not held
 	ended:        bool, // over, its scores standing until the next
 	hostname:     string, // the server's, over the scoreboard

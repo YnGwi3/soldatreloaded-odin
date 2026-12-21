@@ -84,6 +84,7 @@ Line :: struct {
 	paused:      bool, // the server's Pause message: a player or an admin paused the game
 	pause_by_slot: u8, // who paused, or network.PAUSE_NO_PLAYER for an admin
 	pause_by_name: network.Name, // their name; empty for an admin
+	pause_resume_seconds: u8, // !up countdown before the round resumes; 0 when not resuming
 	map_dir:     string, // where the round's map was found: the data's, or the downloads'
 	mapped:      bool, // a Map not yet taken (line_take_map)
 	fetch:       Fetch, // the round's map, while it comes from the server
@@ -143,6 +144,7 @@ line_clear_pause :: proc(n: ^Line) {
 	n.paused = false
 	n.pause_by_slot = network.PAUSE_NO_PLAYER
 	n.pause_by_name = {}
+	n.pause_resume_seconds = 0
 }
 
 // The line to `address` (host:port, the port the game's own if none), saying `hello`
@@ -611,6 +613,7 @@ heard :: proc(n: ^Line, game: ^sim.Game, data: []u8) {
 			n.paused = true
 			n.pause_by_slot = m.by_slot
 			n.pause_by_name = m.by_name
+			n.pause_resume_seconds = m.resume_seconds
 		} else {
 			line_clear_pause(n)
 		}

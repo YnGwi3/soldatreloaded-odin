@@ -119,6 +119,20 @@ CREATE TABLE IF NOT EXISTS gather_weapon_stats (
 CREATE INDEX IF NOT EXISTS gather_weapon_stats_account ON gather_weapon_stats(account_id);
 CREATE INDEX IF NOT EXISTS gather_weapon_stats_weapon ON gather_weapon_stats(weapon);
 
+-- Heatmap points for each gather map: where each player's kills, deaths, captures, flag
+-- grabs and flag returns happened. Written with the map and shown on the gather page.
+CREATE TABLE IF NOT EXISTS match_map_events (
+	match_id   INTEGER NOT NULL,
+	map_number INTEGER NOT NULL,
+	account_id INTEGER NOT NULL REFERENCES accounts(id),
+	kind       TEXT NOT NULL CHECK (kind IN ('kill', 'death', 'capture', 'grab', 'return')),
+	x          REAL NOT NULL DEFAULT 0,
+	y          REAL NOT NULL DEFAULT 0,
+	FOREIGN KEY (match_id, map_number) REFERENCES match_maps(match_id, map_number) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS match_map_events_map ON match_map_events(match_id, map_number);
+
 
 CREATE TABLE IF NOT EXISTS deathmatch_rounds (
 	id               INTEGER PRIMARY KEY AUTOINCREMENT,

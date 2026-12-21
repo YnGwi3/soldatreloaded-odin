@@ -100,6 +100,7 @@ hud_data :: proc(match: ^Match, config: ^res.Client_Config) -> (data: hud.Hud_Da
 			data.server_paused = true
 			data.pause_by_slot = match.line.pause_by_slot
 			data.pause_by_name = utils.short_string_text(&match.line.pause_by_name)
+			data.pause_resume_seconds = match.line.pause_resume_seconds
 		}
 	}
 	data.hostname = "Soldat Reloaded"
@@ -346,7 +347,9 @@ weapons_menu_key :: proc(match: ^Match) {
 	menus := &match.hud.menus
 	me := &match.game.world.soldiers[match.me]
 	if .Escape in menus.open || !me.active || me.team == .Spectator do return
-	if me.vitals.dead {
+	pre_start := match.mode == .Online && match.line != nil && match.line.paused &&
+		match.line.pause_by_slot == network.PAUSE_MAP_START
+	if me.vitals.dead || pre_start {
 		if .Weapons in menus.open do hud.menus_show(menus, .Weapons, false)
 		else do weapons_show(match)
 		match.limbo.locked = .Weapons not_in menus.open

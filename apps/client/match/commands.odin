@@ -177,8 +177,9 @@ toggle :: proc(match: ^Match, name: string) {
 	setting: ^bool
 	switch name {
 	case "ui_minimap": setting = &config.interface.minimap
+	case "lobbybar":   setting = &config.interface.lobby_bar
 	case:
-		usage(match, "toggle ui_minimap")
+		usage(match, "toggle ui_minimap | lobbybar")
 		return
 	}
 	setting^ = !setting^

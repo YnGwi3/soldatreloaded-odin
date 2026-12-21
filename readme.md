@@ -46,8 +46,14 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   selection. After a gather
   the six players give honour and dishonour on a gostek grid, then see a team and player
   stats screen with assists and an MVP; a separate Honour score appears on the
-  leaderboard. Players can pause once per map with `!p` and only the pauser can `!up`; a
+  leaderboard. The honour and stats screens each last 15 seconds and finish early when
+  everyone gives both picks (or is ready); an assist needs at least 25% of a full life's
+  damage; a unanimous map vote starts the map at once; and full-screen gather screens fade
+  in capped at 90% opacity. Players can pause once per map with `!p` and only the pauser
+  can `!up`; `!up` shows a 4-second resume countdown before the round resumes, and a
   player pause auto-unpauses after 45 seconds (admin and waiting-room pauses unchanged).
+  Every completed gather has a `/gather/ID` page with its maps, stats and selectable-player
+  heatmaps. The lobby bar can be hidden with `F7` (or Settings -> Interface).
   The waiting room puts **JOIN PUBLIC GATHER** first/top (solo, or a Friends party kept
   on one team in the MMR split), followed by **JOIN FRIEND QUEUE** (a party of up to
   three, with friend invites) and **JOIN CLAN QUEUE** (a clan party of three, fighting
@@ -84,7 +90,7 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   the gather starts and the mini-game ends. In game an always-visible mini-game bar shows
   `PUBLIC GATHER QUEUE X/6 · N left` (or `you're in`), the queue player names separated by
   ` - `, and solid JOIN/LEAVE DEATHMATCH (Alt+1), JOIN/LEAVE QUEUE (Alt+2), JOIN MATES
-  (Alt+3) and GATHER MENU (Alt+4) buttons; a
+  (Alt+3) and GATHER MENU (Alt+4) buttons (F7 hides/shows the whole bar); a
   pending invite shows below it. The Escape menu offers Leave deathmatch / Leave Super Soldat Mates
   (forfeit during a rated fight). **Super Soldat Mates** is a Smash-style free-for-all for
   **up to six fighters** on six real Soldat maps —
@@ -198,7 +204,8 @@ The game has capture the flag and a teamless deathmatch waiting room; the C game
 other modes, the bonus kits, the flamer and the bows are left out. The **shuriken**
 secondary and the **rope** boots are in the game and enabled in gathers: the weapons
 menu's boots row switches **Boots: Jet** / **Boots: Rope**, and the shuriken secondary
-is allowed. The waiting room also has **Super Soldat Mates** (SSM): a Smash-style free-for-all for **up to six fighters** on six real Soldat
+is allowed and selectable with USSOCOM, Combat Knife, Chainsaw and LAW in the Gostek
+page's Secondary loadout list. The waiting room also has **Super Soldat Mates** (SSM): a Smash-style free-for-all for **up to six fighters** on six real Soldat
 maps — **Peach's Castle, Sector Z, Dream Land, Hyrule Castle, Planet Zebes and Saffron City** —
 chosen at random each match. Each map's real polygons, texture and scenery are drawn
 full-screen by the ordinary world renderer, with normal Soldat movement and stock gravity,
@@ -227,7 +234,7 @@ player); a gather starting cancels Super Soldat Mates and ends the deathmatch.
 **JOIN PUBLIC GATHER** connects and queues you in the public gather automatically without entering the lobby deathmatch (use JOIN DEATHMATCH for that), at six
 the gather starts and the mini-game ends, the deathmatch takes 2 or more players with an
 always-visible mini-game bar (public queue strip, JOIN/LEAVE DEATHMATCH, JOIN PUBLIC
-GATHER/LEAVE QUEUE, JOIN MATES, GATHER MENU), Super Soldat Mates keeps its own queue
+GATHER/LEAVE QUEUE, JOIN MATES, GATHER MENU; F7 hides/shows it), Super Soldat Mates keeps its own queue
 strip and chat over the overlay, the in-game **Gather** tab (Esc → Settings → Gather)
 holds the queue, friend/clan invites and mini-game toggles, and the Escape menu can
 leave either mini-game. **Voice chat** is native in the game on public and gather servers:
@@ -238,7 +245,7 @@ teammates do. Normal game sound still uses the system default output, and voice 
 only. Gathers use the **WM-v4** weapon mod (`docs/wm-v4.weapons.ini`; the active numbers
 are `res.GATHER_WEAPONS` and `assets/weapons.ini`).
 
-The current tree uses wire **VERSION 51**: wire 51 adds the queue player names to `Msg_Gather_State` for the lobby bar, and wire 50 adds the `queue_only` flag to `Msg_Hello` so JOIN PUBLIC GATHER connects and queues without entering the lobby deathmatch, while a direct public-server join enters and respawns in it; wire 49 adds the public lobby's gather redirect (`Msg_Gather_Redirect`), so queued players move automatically from the public deathmatch to a gather match server; wire 48 adds each Super Soldat Mates roster fighter's selected gostek look so remote players render their own skin; wire 47 restored native 1x Soldat movement, gosteks, hitboxes, bullets and weapon size in Super Soldat Mates while scaling the fight maps to 2/3× (1.5× smaller); wire 46 added Super Soldat Mates round points, weapon-drop rotation and hit-blood cues; wire 45 added the Super Soldat Mates killer/victim kill cue and raised the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the
+The current tree uses wire **VERSION 52**: wire 52 adds `resume_seconds` to `Msg_Pause` for the 4-second `!up` resume countdown; wire 51 adds the queue player names to `Msg_Gather_State` for the lobby bar, and wire 50 adds the `queue_only` flag to `Msg_Hello` so JOIN PUBLIC GATHER connects and queues without entering the lobby deathmatch, while a direct public-server join enters and respawns in it; wire 49 adds the public lobby's gather redirect (`Msg_Gather_Redirect`), so queued players move automatically from the public deathmatch to a gather match server; wire 48 adds each Super Soldat Mates roster fighter's selected gostek look so remote players render their own skin; wire 47 restored native 1x Soldat movement, gosteks, hitboxes, bullets and weapon size in Super Soldat Mates while scaling the fight maps to 2/3× (1.5× smaller); wire 46 added Super Soldat Mates round points, weapon-drop rotation and hit-blood cues; wire 45 added the Super Soldat Mates killer/victim kill cue and raised the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the
 Super Soldat Mates frame; wire 37 added each fighter's lives and shield state; wire 36 added the
 weapon change/reload input bits; wire 35 added the six-fighter roster, aim input, weapons/kits/bullets/drops in
 the Super Soldat Mates frame, wire 34 added
@@ -458,7 +465,7 @@ Profile settings are at `https://soldat.c0ns.gripe/settings/profile`; clans, fri
 your faction are managed at `https://soldat.c0ns.gripe/social`, with clan and faction
 stats at `https://soldat.c0ns.gripe/clans`, the three ladders on `/leaderboard` and the
 overall weapon and map breakdowns on `/stats`. In game, `!p`/`!up` pause and resume (once per
-player per map; a player pause auto-unpauses after 45 seconds), and voice chat is in the Settings **Voice** tab (hold `n` by default to
+player per map; `!up` shows a 4-second resume countdown; a player pause auto-unpauses after 45 seconds), and voice chat is in the Settings **Voice** tab (hold `n` by default to
 push-to-talk); `/f <message>` broadcasts to online friends,
 `/w <user> <message>` DMs one friend, `/c <message>` talks to your clan and
 `/faction <message>` to your faction. The client's Social page above Customize shows

@@ -19,6 +19,7 @@ WHAT IS RESET
     matches               all rows (gathers, live or completed)
     match_players         all rows
     match_maps            all rows
+    match_map_events      all rows
     player_map_stats      all rows
     gather_weapon_stats   all rows
     gather_honours        all rows (so honour/dishonour totals read 0 again)
@@ -111,6 +112,7 @@ DEFAULT_MMR = 1000
 # hold with foreign_keys ON and ON DELETE CASCADE in the schema.
 RESET_TABLES = (
     "gather_weapon_stats",
+    "match_map_events",
     "player_map_stats",
     "match_maps",
     "match_players",
@@ -647,7 +649,7 @@ def main(argv: list[str] | None = None) -> int:
         print("  backup: " + backup_path)
         print(
             "  cleared: gather history (matches, match_players, match_maps, "
-            "player_map_stats, gather_honours), deathmatch (rounds, stats, ratings) and "
+            "match_map_events, player_map_stats, gather_honours), deathmatch (rounds, stats, ratings) and "
             "SSM (ratings, matches)"
         )
         print(

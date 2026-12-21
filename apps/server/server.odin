@@ -134,6 +134,8 @@ Server :: struct {
 	pause_dm:    bool,                     // the waiting-room deathmatch paused itself for lack of a second player
 	pause_used:  [MAX_PLAYERS]bool,        // this round's !p already spent, per slot
 	pause_deadline: u32,                   // sv.ticks when a player's !p auto-unpauses; 0 for none
+	pause_resume_deadline: u32,            // sv.ticks when a player's !up countdown unpauses; 0 for none
+	pause_resume_sent: u8,                 // last resume countdown second broadcast
 	gather:      Gather,                   // the gather, when started with -gather (gather.odin)
 	ssm_arena:  SSM_Arena,               // the core Soldat arena SSM's fighters move in
 }
@@ -327,6 +329,8 @@ server_pause :: proc(sv: ^Server, paused: bool) -> bool {
 				sv.pause_owner = nil
 				sv.pause_dm = false
 				sv.pause_deadline = 0
+				sv.pause_resume_deadline = 0
+				sv.pause_resume_sent = 0
 				pause_broadcast(sv, true, net.PAUSE_NO_PLAYER, {})
 				return true
 			}
@@ -336,6 +340,8 @@ server_pause :: proc(sv: ^Server, paused: bool) -> bool {
 		sv.pause_owner = nil
 		sv.pause_dm = false
 		sv.pause_deadline = 0
+		sv.pause_resume_deadline = 0
+		sv.pause_resume_sent = 0
 		pause_broadcast(sv, true, net.PAUSE_NO_PLAYER, {})
 		return true
 	}
@@ -344,6 +350,8 @@ server_pause :: proc(sv: ^Server, paused: bool) -> bool {
 	sv.pause_owner = nil
 	sv.pause_dm = false
 	sv.pause_deadline = 0
+	sv.pause_resume_deadline = 0
+	sv.pause_resume_sent = 0
 	if sv.gather.map_start_hold {
 		// An admin unpause ends the gather's map-start hold early; its own timer is done.
 		gather_map_start_clear(sv)

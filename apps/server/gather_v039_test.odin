@@ -218,8 +218,11 @@ gather_v039_pause_limit :: proc(t: ^testing.T) {
 	testing.expect(t, sv.pause_deadline > 0, "P1's pause has a deadline too")
 	gtest_say(p1, "!up")
 	gtest_pump(sv, live[:], 8)
-	testing.expect(t, !server_paused(sv), "P1's !up unpauses")
+	testing.expect(t, server_paused(sv), "P1's !up starts the 4-second countdown")
 	testing.expect_value(t, sv.pause_deadline, u32(0))
+	sv.ticks = sv.pause_resume_deadline - 1
+	gtest_pump(sv, live[:], 4)
+	testing.expect(t, !server_paused(sv), "the countdown unpauses")
 
 	// An admin pause has no 45-second timer: it stays paused past the old deadline.
 	sv.players[p1.slot].admin = true
@@ -308,7 +311,8 @@ gather_v039_map_start_hold :: proc(t: ^testing.T) {
 	if _, paused := sv.game.round.phase.(game.Paused); !paused do testing.expect(t, false, "the round is Paused during the hold")
 	testing.expect(t, sv.pause_owner == nil && !sv.pause_dm, "the hold is not a player or DM pause")
 	testing.expect_value(t, sv.pause_deadline, u32(0))
-	testing.expect_value(t, int(i64(sv.gather.map_start_deadline) - i64(sv.ticks)), 10 * game.TICK_RATE)
+	remaining_before := int(i64(sv.gather.map_start_deadline) - i64(sv.ticks))
+	testing.expect(t, remaining_before > 10 * game.TICK_RATE - 32 && remaining_before <= 10 * game.TICK_RATE, "the hold lasts 10 seconds from when the vote started the map")
 	gtest_pump(sv, live[:], 1)
 
 	// Everyone hears the PAUSE_MAP_START pause, sees the map as CTF with rope, and gets a

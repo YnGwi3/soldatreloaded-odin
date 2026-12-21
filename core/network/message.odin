@@ -10,7 +10,7 @@ import "../utils"
 // sent over and over, unreliably, a lost one replaced by the next; news goes once, in
 // order. The two streams' messages are stream.odin's.
 
-VERSION :: 51 // of the wire: a client of another can't join
+VERSION :: 52 // of the wire: a client of another can't join
 DEFAULT_PORT :: 23073
 
 NAME_LEN :: 32
@@ -621,15 +621,17 @@ msg_gather_redirect :: proc(b: ^Buffer, m: ^Msg_Gather_Redirect) {
 // pause, or PAUSE_MAP_START for the gather's map-start countdown; by_name is the player's
 // name (empty for an admin or the map-start countdown).
 Msg_Pause :: struct {
-	paused:  bool,
-	by_slot: u8,
-	by_name: Name,
+	paused:         bool,
+	by_slot:        u8,
+	by_name:        Name,
+	resume_seconds: u8, // !up countdown before the round resumes; 0 when not resuming
 }
 
 msg_pause :: proc(b: ^Buffer, m: ^Msg_Pause) {
 	net_bool(b, &m.paused)
 	net_u8(b, &m.by_slot)
 	net_string(b, &m.by_name)
+	net_u8(b, &m.resume_seconds)
 }
 
 // ---------------------------------------------------------------------------------

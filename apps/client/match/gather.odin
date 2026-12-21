@@ -36,6 +36,8 @@ GATHER_BUTTON_EDGE :: rl.Color{108, 143, 204, 255}
 GATHER_DM_BAR_Y :: f32(8)
 GATHER_DM_BAR_H :: f32(82)
 GATHER_DM_BAR_W_MAX :: f32(660)
+GATHER_OVERLAY_FADE_TICKS :: u32(45) // 0.75 s fade-in for full-screen gather overlays
+GATHER_OVERLAY_MAX_ALPHA :: u8(230) // never more than 90% opacity for a big screen
 GATHER_DM_BAR_GAP :: f32(6)
 GATHER_DM_BAR_BTN_W :: [4]f32{134, 150, 86, 102}
 GATHER_DM_HIDE_W :: f32(96)
@@ -108,7 +110,7 @@ gather_text_right :: proc(u: ^ui.Ui, style: ui.Style, text: string, right, y: f3
 
 @(private = "file")
 gather_panel_box :: proc(u: ^ui.Ui, x, y, w, h: f32) {
-	ui.box(u, x, y, w, h, {10, 13, 21, 238}, ui.BORDER_HOT)
+	ui.box(u, x, y, w, h, {10, 13, 21, GATHER_OVERLAY_MAX_ALPHA}, ui.BORDER_HOT)
 }
 
 // The map picker and the map-3 vote screen are full-screen modal moments: dim the map behind them
@@ -121,7 +123,22 @@ gather_modal_backdrop :: proc(u: ^ui.Ui) {
 
 @(private = "file")
 gather_modal_box :: proc(u: ^ui.Ui, x, y, w, h: f32) {
-	ui.box(u, x, y, w, h, {8, 10, 17, 250}, ui.BORDER_HOT)
+	ui.box(u, x, y, w, h, {8, 10, 17, GATHER_OVERLAY_MAX_ALPHA}, ui.BORDER_HOT)
+}
+
+@(private = "file")
+gather_overlay_fade :: proc(match: ^Match) -> f32 {
+	elapsed := match.game.world.tick - match.overlay_tick
+	if elapsed >= GATHER_OVERLAY_FADE_TICKS do return 1
+	t := f32(elapsed) / f32(GATHER_OVERLAY_FADE_TICKS)
+	return t * t * (3 - 2 * t)
+}
+
+@(private = "file")
+gather_overlay_veil :: proc(u: ^ui.Ui, fade: f32) {
+	if fade >= 1 do return
+	alpha := u8(f32(GATHER_OVERLAY_MAX_ALPHA) * (1 - fade))
+	ui.rect(u, 0, 0, u.width, ui.VIEW_HEIGHT, {8, 10, 17, alpha})
 }
 
 @(private = "file")
@@ -348,8 +365,18 @@ gather_open_menu :: proc(match: ^Match) {
 // or deathmatch) and the SSM overlay has not taken the screen.
 gather_bar_shown :: proc(match: ^Match) -> bool {
 	if match.mode != .Online || match.line == nil || !match.line.gather_known do return false
+	if !match.config.interface.lobby_bar do return false
 	if match.line.gather.phase != .Idle || ssm_overlay_active(match) do return false
 	return true
+}
+
+// Where the invitation bar sits: under the lobby bar when it is shown, otherwise at
+// the top of the screen where the bar would have been.
+@(private = "file")
+gather_invite_top :: proc(match: ^Match) -> f32 {
+	top := GATHER_DM_BAR_Y
+	if match.config.interface.lobby_bar do top += GATHER_DM_BAR_H + 4
+	return top
 }
 
 // Where the HUD's chat console starts while the mini-game bar is up: below the bar and
@@ -360,7 +387,7 @@ gather_bar_chat_top :: proc(match: ^Match) -> f32 {
 	top := GATHER_DM_BAR_Y + GATHER_DM_BAR_H + 6
 	if match.line.gather_party_known && match.line.gather_party.invite_count > 0 {
 		pui := online.gather_party_ui(&match.line.gather, &match.line.gather_party, true, u8(match.me), match.line.hello.token.length > 0)
-		il := gather_dm_invite_layout(match.camera.view.x, pui, GATHER_DM_BAR_Y + GATHER_DM_BAR_H + 4)
+		il := gather_dm_invite_layout(match.camera.view.x, pui, gather_invite_top(match))
 		if il.w > 0 do return il.y + il.h + 6
 	}
 	return top
@@ -664,7 +691,7 @@ gather_panel_input :: proc(match: ^Match) {
 			}
 		}
 		if pui.has_invite {
-			il := gather_dm_invite_layout(view_w, pui, GATHER_DM_BAR_Y + GATHER_DM_BAR_H + 4)
+			il := gather_dm_invite_layout(view_w, pui, gather_invite_top(match))
 			if il.accept_enabled && gather_inside(point, il.accept_rect.x, il.accept_rect.y, il.accept_rect.w, il.accept_rect.h) {
 				gather_take_click(match)
 				online.line_gather_action(match.line, .Party_Accept, target = pui.invite.leader_slot)
@@ -745,15 +772,21 @@ gather_panel_draw :: proc(match: ^Match, u: ^ui.Ui) {
 	if !match.line.gather_known do return
 	if .Escape in match.hud.menus.open do return
 	state := match.line.gather
+	if state.phase != match.overlay_phase {
+		match.overlay_phase = state.phase
+		match.overlay_tick = match.game.world.tick
+	}
 	view_w := u.width
 	switch state.phase {
 	case .Idle:
 		// The compact mini-game bar always shows the public queue and the mini-game
 		// buttons; the full queue, friends, clan and mini-game management is in the
 		// in-game menu's Gather tab (Esc → Settings → Gather).
-		pui := online.gather_party_ui(&state, &match.line.gather_party, match.line.gather_party_known, u8(match.me), match.line.hello.token.length > 0)
-		bar := gather_bar_layout(match, &state, pui, view_w)
-		gather_draw_bar(u, bar)
+		if match.config.interface.lobby_bar {
+			pui := online.gather_party_ui(&state, &match.line.gather_party, match.line.gather_party_known, u8(match.me), match.line.hello.token.length > 0)
+			bar := gather_bar_layout(match, &state, pui, view_w)
+			gather_draw_bar(u, bar)
+		}
 		gather_draw_dm_invite(match, u, view_w, &state)
 	case .Vote:
 		gather_draw_vote(match, u, view_w)
@@ -766,6 +799,9 @@ gather_panel_draw :: proc(match: ^Match, u: ^ui.Ui) {
 		gather_draw_honour(match, u, &state)
 	case .Results:
 		gather_draw_stats(match, u, &state)
+	}
+	if state.phase == .Vote || state.phase == .Honour || state.phase == .Results {
+		gather_overlay_veil(u, gather_overlay_fade(match))
 	}
 }
 
@@ -791,7 +827,7 @@ gather_draw_bar :: proc(u: ^ui.Ui, bar: Gather_Bar) {
 gather_draw_dm_invite :: proc(match: ^Match, u: ^ui.Ui, view_w: f32, state: ^net.Msg_Gather_State) {
 	pui := online.gather_party_ui(state, &match.line.gather_party, match.line.gather_party_known, u8(match.me), match.line.hello.token.length > 0)
 	if !pui.has_invite do return
-	il := gather_dm_invite_layout(view_w, pui, GATHER_DM_BAR_Y + GATHER_DM_BAR_H + 4)
+	il := gather_dm_invite_layout(view_w, pui, gather_invite_top(match))
 	gather_panel_box(u, il.x, il.y, il.w, il.h)
 	title_w := il.accept_rect.x - 10 - (il.x + 12)
 	ui.write(u, ui.BODY, gather_fit(u, ui.BODY, il.title, title_w), {il.x + 12, il.title_y}, ui.ACCENT)
@@ -1024,7 +1060,7 @@ gather_draw_honour :: proc(match: ^Match, u: ^ui.Ui, state: ^net.Msg_Gather_Stat
 	view_w := u.width
 	m := gather_margin(view_w)
 	rlgl.DisableBackfaceCulling() // the overlay's shapes are wound either way, as the menu's
-	ui.rect(u, 0, 0, view_w, ui.VIEW_HEIGHT, {8, 10, 17, 255}) // the full screen, over the HUD
+	ui.rect(u, 0, 0, view_w, ui.VIEW_HEIGHT, {8, 10, 17, GATHER_OVERLAY_MAX_ALPHA}) // the full screen, over the HUD
 	ui.write(u, ui.SECTION, fmt.tprintf("GATHER #%d  ·  HONOUR", state.match_id), {m, 12}, ui.ACCENT)
 	timer := fmt.tprintf("CLOSES IN  %d:%02d", state.vote_seconds / 60, state.vote_seconds % 60)
 	gather_text_right(u, ui.BOLD, timer, view_w - m, 12, ui.WARN if state.vote_seconds <= 10 else ui.TEXT)
@@ -1220,7 +1256,7 @@ gather_draw_stats_panel :: proc(
 	x, y, w, h: f32,
 	my_slot: u8,
 ) {
-	ui.box(u, x, y, w, h, {12, 15, 24, 255}, ui.BORDER_HOT)
+	ui.box(u, x, y, w, h, {12, 15, 24, GATHER_OVERLAY_MAX_ALPHA}, ui.BORDER_HOT)
 	wins := state.alpha_wins if team == .Alpha else state.bravo_wins
 	ui.write(u, ui.BOLD, fmt.tprintf("%s  ·  %d", gather_team_name(team), wins), {x + 12, y + 8}, gather_side_color(team))
 
@@ -1289,7 +1325,7 @@ gather_draw_stats :: proc(match: ^Match, u: ^ui.Ui, state: ^net.Msg_Gather_State
 	view_w := u.width
 	m := gather_margin(view_w)
 	rlgl.DisableBackfaceCulling() // the overlay's shapes are wound either way, as the menu's
-	ui.rect(u, 0, 0, view_w, ui.VIEW_HEIGHT, {8, 10, 17, 255}) // the full screen, over the HUD
+	ui.rect(u, 0, 0, view_w, ui.VIEW_HEIGHT, {8, 10, 17, GATHER_OVERLAY_MAX_ALPHA}) // the full screen, over the HUD
 	ui.write(u, ui.SECTION, fmt.tprintf("GATHER #%d  ·  STATS", state.match_id), {m, 12}, ui.ACCENT)
 	timer := fmt.tprintf("QUEUE REOPENS IN  %d:%02d", state.vote_seconds / 60, state.vote_seconds % 60)
 	gather_text_right(u, ui.BOLD, timer, view_w - m, 12, ui.WARN if state.vote_seconds <= 10 else ui.TEXT)

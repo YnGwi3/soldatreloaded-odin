@@ -12,7 +12,7 @@ implements them, the social layer (factions, clans, friends and chat), the parti
 queues.
 
 This tree carries the **glide-roll movement** and the **Super Soldat Mates** combat rewrite
-(SSM), and uses wire **VERSION 51** (wire 50 and older clients cannot
+(SSM), and uses wire **VERSION 52** (wire 51 and older clients cannot
 connect). Wire 51 adds the queue player names to `Msg_Gather_State`; wire 50 adds the `queue_only` flag to `Msg_Hello`, so JOIN PUBLIC GATHER connects
 and queues without entering the lobby deathmatch while a direct public-server join enters
 and respawns in it; wire 49 adds the public lobby's gather redirect (`Msg_Gather_Redirect`), so queued
@@ -259,9 +259,13 @@ from the rest of the competitive CTF map pool. The maps' `.pms` files live under
 
 1. **Map 1 — Alpha's turn.** All fifteen maps in this gather's pool are candidates. Only
    Alpha's three players can vote. They have 60 seconds and can change their vote while
-   the timer runs.
+   the timer runs; a unanimous team vote starts the map immediately.
 2. **Map 2 — Bravo's turn.** Bravo votes on the fourteen maps that are not map 1, again
-   for 60 seconds.
+   for 60 seconds; a unanimous team vote starts the map immediately.
+Unanimous votes start at once: if every eligible voter (the three on the voting team, or
+all six on map 3) picks the same candidate, the vote resolves immediately instead of
+waiting for the minute.
+
 3. **Map 3 — all six vote.** If one team has won both opening maps, the gather ends.
    Otherwise — at 1–1, 1–0, 0–1 or 0–0 — **all six players** vote on the thirteen maps
    that are neither map 1 nor map 2, for 60 seconds. The map with the most votes loads
@@ -329,13 +333,13 @@ counts. A player must be one of the six in the active gather to use them.
 
 ### Honour and the stats screen
 
-When the series is decided, the server opens a 45-second **honour** screen instead of
+When the series is decided, the server opens a 15-second **honour** screen instead of
 returning to the queue. Each player sees the other five players as gosteks with the
 weapons they finished with, and can give one **honour** and one **dishonour** to any of
 them, teammate or opponent. Both picks are optional; a player cannot give both to the
 same person. Clicking another player in the Honour or Dishonour mode selects them, and
 clicking them again clears the pick. **Continue** locks the picks. The screen moves on
-as soon as every player still in the gather has continued, or when the 45 seconds run
+as soon as every player still in the gather has continued, as soon as every remaining player has given both an honour and a dishonour, or when the 15 seconds run
 out.
 
 The picks are written to `gather_honours`, one row per honour or dishonour given. The
@@ -345,7 +349,7 @@ dishonours received. Player profiles show the received counts and the score, and
 `dishonour` and `honour_score` on the account. Honour does not affect MMR or the
 leaderboard order.
 
-The **stats screen** follows for 30 seconds. It shows the series result and maps, each
+The **stats screen** follows for 15 seconds. It shows the series result and maps, each
 team's totals, and every player's series totals for kills, deaths, assists, K/D, damage
 dealt/taken, captures, flag grabs and returns, headshot percentage (head hits divided by
 all hits), accuracy (shots hit divided by shots fired, capped at 100%) and the honour
@@ -355,8 +359,9 @@ stats screen ends the queue reopens, and the waiting room returns to a paused
 deathmatch map.
 
 **Assists and MVP.** An assist is credited to the most recent teammate (other than the
-killer) who damaged a victim in the five seconds before that victim was killed; one
-assist per kill, and self-damage, bots and suicides never count. The series MVP is the
+killer) who dealt at least 25% of a full life (37.5 damage) to a victim in the five
+seconds before that victim was killed; one assist per kill, and self-damage, bots and
+suicides never count. The series MVP is the
 player with the highest score over all six players:
 
 `100 × kills + 60 × assists + 300 × captures + 40 × flag grabs + 60 × flag returns + 0.25 × damage dealt + 25 × min(damage dealt ÷ max(damage taken, 1), 3) − 30 × deaths`
@@ -636,7 +641,7 @@ keeps nothing.
 - A player only ever receives frames from other joined players; the sender never hears
   their own voice back.
 
-The wire is **VERSION 51** (this tree): wire 50 and older clients are incompatible and
+The wire is **VERSION 52** (this tree): wire 51 and older clients are incompatible and
 must update. Wire 51 adds the queue player names to `Msg_Gather_State`; wire 50 adds the `queue_only` flag to `Msg_Hello`, so JOIN PUBLIC GATHER
 connects and queues without entering the lobby deathmatch while a direct public-server
 join enters and respawns in it; wire 49 adds the public lobby's gather redirect (`Msg_Gather_Redirect`), so
@@ -747,7 +752,7 @@ to `player_map_stats`:
 | Column | What it is |
 |---|---|
 | `kills`, `deaths` | kills (suicides don't count as kills) and deaths |
-| `assists` | kills credited to the most recent teammate who damaged the victim within five seconds |
+| `assists` | kills credited to the most recent teammate who dealt at least 25% of a full life (37.5 damage) to the victim within five seconds |
 | `damage_dealt`, `damage_taken` | effective damage exchanged with another player: each hit counts at most the victim's health before it (no overkill), rounded; self-damage is ignored |
 | `captures` | flags captured |
 | `flag_grabs`, `flag_returns`, `flag_drops`, `flag_throws` | flag plays |
@@ -850,6 +855,9 @@ with `CREATE TABLE IF NOT EXISTS` so it can also start alone. Keep the two in st
   the other per-map counters.
 - `gather_weapon_stats` — one row per player, gather map and weapon: shots fired/hit,
   effective damage, kills and headshot hits.
+- `match_map_events` — heatmap points for each gather map and player: kills, deaths,
+  captures, flag grabs and flag returns with their world x/y position, shown on the
+  website's `/gather/ID` pages.
 - `deathmatch_rounds` — one row per waiting-room or public deathmatch map, with its map,
   start/end, duration and why it ended.
 - `deathmatch_stats` — one row per player per deathmatch round, with kills, deaths,
@@ -937,7 +945,7 @@ gather match workers and Caddy, with SQLite in the shared `sr-data` volume.
 
 ### Compatibility
 
-This tree uses wire **VERSION 51** (`core/network/message.odin`); wire 50 and older clients
+This tree uses wire **VERSION 52** (`core/network/message.odin`); wire 51 and older clients
 cannot join and must update; the launcher fetches the matching release. Wire 51 adds the
 queue player names to `Msg_Gather_State`; wire 50 adds the
 `queue_only` flag to `Msg_Hello`, so JOIN PUBLIC GATHER connects and queues without
@@ -971,7 +979,7 @@ rows — so no new reset is needed unless real data has accumulated). It is dry-
 `--apply` makes a timestamped backup beside the database, resets in one transaction and
 verifies the result. Stop the gather server first so no result is written while it
 runs. It clears the gather history and ratings — `matches`,
-`match_players`, `match_maps`, `player_map_stats`, `gather_honours`,
+`match_players`, `match_maps`, `match_map_events`, `player_map_stats`, `gather_honours`,
 `deathmatch_rounds`, `deathmatch_stats`, `deathmatch_ratings`, `ssm_ratings` and `ssm_matches` — and resets
 every account's gather fields (MMR back to 1000, rated games to 0 and TrueSkill back to
 `mu = 25` / `sigma = 25/3`; wins/draws/losses and career totals derive from the cleared
@@ -995,9 +1003,12 @@ On any game server:
 
 - The pause commands are chat lines **`!p`** and **`!up`**. `!p` pauses the game and
   `!up` resumes it. Each player may pause **once per map**; only the player who paused
-  may unpause with `!up`, and other players are told who can resume. A player pause
+  may unpause with `!up`, which shows a 4-second countdown before resuming, and other
+  players are told who can resume. A player pause
   **auto-unpauses after 45 seconds** (the pause overlay says so, and the server
-  announces why it resumed). Spectators and bots cannot pause. Admin `/pause` and
+  announces why it resumed). A pauser's `!up` starts a **4-second resume countdown**
+  (the overlay shows `RESUMING IN N` and the server announces it); admin unpause is
+  immediate. Spectators and bots cannot pause. Admin `/pause` and
   `/unpause` still work and override a player pause; admin pauses and the
   waiting-room deathmatch's automatic pause have no 45-second limit. While paused, the
   server freezes the round and shows a pause overlay to everyone, including a player
@@ -1059,31 +1070,34 @@ the website's tutorial for the full default key list.
 
 | File | Role |
 |---|---|
-| `core/network/message.odin` | wire messages and `VERSION` 25: `Gather_Pool`, `Gather_State`, `Gather_Action`, `Gather_Party`, `Gather_Summary`, `Pause` (with `PAUSE_MAP_START`), `Voice`, `SSM_Action` (with `Practice`), `SSM_State` (with `practice`), `SSM_Frame` (with `jetting`), `SSM_Input` (with the aim bits and the `extra` jet/prone bits), `SSM_Fighter_State.Prone`, and the account token in `Hello` |
+| `core/network/message.odin` | wire messages and `VERSION` 52 (including `Pause.resume_seconds`): `Gather_Pool`, `Gather_State`, `Gather_Action`, `Gather_Party`, `Gather_Summary`, `Pause` (with `PAUSE_MAP_START`), `Voice`, `SSM_Action` (with `Practice`), `SSM_State` (with `practice`), `SSM_Frame` (with `jetting`), `SSM_Input` (with the aim bits and the `extra` jet/prone bits), `SSM_Fighter_State.Prone`, and the account token in `Hello` |
 | `core/resources/client_config.odin` | client config, including `Voice_Settings` defaults, the `+voice` key bind and Super Soldat Mates keybinds (`ssm_binds` / `SSM_DEFAULT_BINDS`: left/right/jump/crouch, jet, prone, light, heavy, block, secondary) |
 | `platform/internal/store/schema.sql` | shared database schema, kept identical to `apps/server/gather_schema.odin` |
 | `platform/internal/store/social.go` | profile, avatar, clan and friend data and queries |
 | `platform/internal/store/chat.go` | social chat messages and validation |
 | `platform/internal/store/clanstats.go` | clan and faction stats aggregates |
+| `platform/internal/store/gather.go` | gather detail reads: players, maps, per-map stats, heatmap events |
 | `platform/internal/store/ssm.go` | Super Soldat Mates rating reads and the Super Soldat Mates leaderboard query |
 | `platform/internal/web/settings.go` | profile settings and avatar serving |
 | `platform/internal/web/social.go` | social page actions (clans and friends) |
 | `platform/internal/web/chat.go` | `/api/social/chat` |
 | `platform/internal/web/clans.go` | `/clans`, `/clans/{tag}` and the merged clans and factions page (`/factions` redirects) |
+| `platform/internal/web/gather.go` | `/gather/{id}` gather detail page with per-map stats and selectable-player heatmaps |
+| `platform/internal/web/map_assets.go` | embeds the map SVG bounds metadata for heatmap overlays |
 | `platform/internal/web/ssm_test.go` | Super Soldat Mates API, leaderboard section and profile tests |
-| `apps/server/gather.odin` | gather queue and party orchestration, team balancing, team map votes and the all-six map-3 vote, 10-second map-start hold, effective-damage stats (no overkill) and rope tuning, Bo3, assists, MVP, honour, stats, MMR, database writes, idle deathmatch (five deathmatch maps) |
+| `apps/server/gather.odin` | gather queue and party orchestration, team balancing, team map votes (with immediate unanimous starts) and the all-six map-3 vote, 10-second map-start hold, effective-damage stats (no overkill) and rope tuning, Bo3, 25%-damage assists, MVP, 15-second honour/stats screens, map heatmap events, MMR, database writes, idle deathmatch (five deathmatch maps) |
 | `apps/server/party.odin` | friend and clan parties, invites, candidates, the public queue and the clan 3v3 |
 | `apps/server/voice.odin` | voice relay and channel rules (`voice_team_only`, `voice_allowed`) |
 | `apps/server/ssm.odin` | Super Soldat Mates lobby and up-to-six-fighter roster, 3-stock/1:30 rounds, five-second parachute respawns, native 60Hz simulation stepping, weapons and kit drops, shield, ragdoll death data, sound cues, double/triple/multi-kill detection, practice, forfeits and separate MMR writes |
 | `apps/server/ssm_arena.odin` | the core Soldat arena Super Soldat Mates steps its fighters in: one of six real Soldat maps at 2/3× (1.5× smaller) map scale, native 60Hz core soldier stepping and stock gravity, 0.75% jet fuel, weapon and kit drops, deadly floors and real animation state |
-| `apps/server/pause.odin` | `!p`/`!up`, 45-second player-pause auto-unpause, map-start hold, admin pause ownership and pause broadcasts |
+| `apps/server/pause.odin` | `!p`/`!up`, 4-second resume countdown, 45-second player-pause auto-unpause, map-start hold, admin pause ownership and pause broadcasts |
 | `apps/server/social.odin` | social chat poll/delivery, `/f`, `/c`, `/faction` and `/w` |
 | `apps/server/gather_db.odin` | direct SQLite helpers and session authentication |
 | `apps/server/lobby.odin` | public gather queue handoff: worker heartbeat, assignment offer/claim/expiry, the six-player redirect and return to the lobby |
 | `apps/server/gather_schema.odin` | Odin copy of the schema (including `ssm_ratings` and `ssm_matches`) |
 | `apps/server/gather_test.odin` | real-socket gather integration tests, including the map-start hold |
-| `apps/server/gather_social_test.odin` | assists/MVP, pause and 45-second auto-unpause, and social chat tests |
-| `apps/server/gather_v039_test.odin` | v0.39.1 tests: effective-damage stats and rope, 45-second player pause limit, 10-second map-start hold |
+| `apps/server/gather_social_test.odin` | assists (25% damage threshold)/MVP, pause, 4-second resume countdown, 45-second auto-unpause, and social chat tests |
+| `apps/server/gather_v039_test.odin` | v0.39.1 tests: effective-damage stats and rope, 45-second player pause limit, 10-second map-start hold, 4-second resume countdown |
 | `apps/server/gather_party_test.odin` | friend party, public queue, clan 3v3 and party leave-rule tests |
 | `apps/server/voice_test.odin` | real-socket voice relay and channel tests |
 | `apps/client/match/ssm_offline.odin` | offline Super Soldat Mates practice: local simulation of the same six maps, movement, weapons, kits, shields, ragdolls, sounds and respawn rules against 1–3 simple AI bots, used by the menu's Super Soldat Mates page |
@@ -1096,9 +1110,10 @@ the website's tutorial for the full default key list.
 | `apps/client/menu/voice.odin` | Settings Voice tab: mode, devices, gain, volume and help |
 | `apps/client/online/party.odin` | client party/queue rules, public queue line and UI state shared by the Gather pages and the in-match bar |
 | `apps/client/online/ssm.odin` | client Super Soldat Mates state (including `practice`), fighter data (including secondary powers), roles, status, fighter-picker rules and button state |
-| `apps/client/match/gather.odin` | in-match mini-game bar (public queue state, waiting-room and deathmatch controls), dark modal map picker with pointer/numbers/1-9-0/Q-W-E-R-T hotkeys, all-six map-3 vote, honour grid and post-gather stats/MVP overlays |
+| `apps/client/match/gather.odin` | in-match mini-game bar (public queue state, waiting-room and deathmatch controls, F7 hide/show), dark modal map picker with pointer/numbers/1-9-0/Q-W-E-R-T hotkeys, all-six map-3 vote, honour grid and post-gather stats/MVP overlays (full-screen overlays fade in capped at 90% opacity) |
 | `apps/client/match/ssm.odin` | Super Soldat Mates overlay (fighter labels, shield ring, Soldat kit sprites, multi-kill banners, lobby controls, gather-queue strip and chat over the fight) |
 | `apps/client/draw/ssm_art.odin` | Super Soldat Mates VFX sheet loader (`data/ssm/sparks/*.png`) and Soldat kit sprite loader (`data/ssm/kits/berserkerkit.png`, `vestkit.png`, `predatorkit.png`) |
+| `scripts/map_svg.py` | Generates the website's static map SVGs and heatmap bounds from the .pms files (`platform/internal/web/static/maps/`) |
 | `scripts/ssm_poa.py` | Generator for the bounded leg-kick POA (`ssm_kick.poa`) |
 | `scripts/ssm_sparks.py` | Converts the user-supplied Brackeys VFX predrawn sheets into small transparent Super Soldat Mates sheets (`assets/data/ssm/sparks/`) |
 | `apps/client/menu/controls.odin` | Keybinds page; Super Soldat Mates key/mouse bindings are on the main menu Super Soldat Mates page |
@@ -1107,6 +1122,6 @@ the website's tutorial for the full default key list.
 | `apps/client/match/voice.odin` | per-tick voice capture send and received-frame playback |
 | `apps/client/sound/voice.odin` | miniaudio capture/playback engine, device list and mixing |
 | `apps/client/online/line.odin` | line state: gather, party, Super Soldat Mates and voice frames |
-| `apps/client/hud/draw_pause.odin` | the shared pause overlay with the 45-second auto-unpause note and the gather `MAP STARTS IN N` countdown |
+| `apps/client/hud/draw_pause.odin` | the shared pause overlay with the 4-second `RESUMING IN N` countdown, 45-second auto-unpause note and the gather `MAP STARTS IN N` countdown |
 | `assets/mods/classic/sfx/ssm_*.wav` | dedicated arcade sounds for Super Soldat Mates superpowers, hits/blocks and KO |
 | `assets/data/ssm/README.md` | notes the Super Soldat Mates kit and VFX assets and the six real fight maps |

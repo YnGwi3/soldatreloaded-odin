@@ -57,7 +57,7 @@ Player_Settings :: struct {
 	head_style:       Head_Style `jsoncomment:"none; the male's helmet or hat; the waifu's own; or backwards_cap. The rat and the furry wear none."`,
 	eyewear:          Eyewear `jsoncomment:"none or sunglasses"`,
 	chain_style:      Chain_Style `jsoncomment:"none, dog_tags or gold_chain"`,
-	secondary_weapon: Weapon `jsoncomment:"the secondary each round begins with: ussocom, knife, chainsaw or law. The primary is picked anew each round, in the weapons menu."`,
+	secondary_weapon: Weapon `jsoncomment:"the secondary each round begins with: ussocom, knife, chainsaw, law or shuriken. The primary is picked anew each round, in the weapons menu."`,
 	gear:            Gear `jsoncomment:"the boots: jets, or a rope where the server allows it"`,
 }
 
@@ -212,6 +212,7 @@ Interface_Settings :: struct {
 	kill_log_position:  Kill_Log_Position `jsoncomment:"where the kill log is: top_right (the original's), lower_right, or top_left, under the chat"`,
 	kill_log_hide_mine: bool `jsoncomment:"your own kills and deaths kept out of the kill log while you play; the big words about them still show"`,
 	console_lines:      i32 `jsoncomment:"how many console lines the HUD shows"`,
+	lobby_bar:          bool `jsoncomment:"the public lobby's gather/deathmatch bar at the top of the screen"`,
 	scale_interface:    bool `jsoncomment:"the HUD as big at any window size, as Soldat's Scale_Interface (on, the default); off, each part at the size it has in a 640 by 480 window, kept where it would be"`,
 	discord:            bool `jsoncomment:"Playing Soldat Reloaded on your Discord profile, with the map and the server, while the Discord app runs here"`,
 }
@@ -488,6 +489,7 @@ DEFAULT_CLIENT_CONFIG := Client_Config {
 		typing_size     = 100,
 		kill_log_length = 15,
 		console_lines   = 6,
+		lobby_bar       = true,
 		scale_interface = true,
 		discord         = true,
 	},
@@ -527,7 +529,8 @@ DEFAULT_BINDS := [?][2]string {
 	{"f3", "toggle ui_minimap"},
 	{"f4", "screenshot"},
 	{"f9", "togglewindow"},
-	{"f7", "minimize"},
+	{"f7", "toggle lobbybar"},
+	{"ctrl+f7", "minimize"},
 	{"f10", "togglerecord"},
 	{"f5", "clip"},
 	{"f6", "demo_pause"},

@@ -478,7 +478,7 @@ func TestOdinSchemaCopyMatchesSQL(t *testing.T) {
 		"deathmatch_rounds", "deathmatch_stats", "gather_weapon_stats", "deathmatch_weapon_stats", "gather_honours",
 		"gather_workers", "gather_assignments",
 		"account_profiles", "account_avatars", "clans", "clan_members", "friends", "friend_requests",
-		"social_messages", "ssm_ratings", "ssm_matches",
+		"social_messages", "ssm_ratings", "ssm_matches", "match_map_events",
 	} {
 		if !strings.Contains(got, "CREATE TABLE IF NOT EXISTS "+table+" (") {
 			t.Fatalf("Odin schema copy is missing table %s", table)
@@ -507,6 +507,8 @@ func TestOdinSchemaCopyMatchesSQL(t *testing.T) {
 		"CREATE INDEX IF NOT EXISTS social_messages_clan ON social_messages(clan_id, id);",
 		"CREATE INDEX IF NOT EXISTS social_messages_target ON social_messages(target_account_id, id);",
 		"CREATE INDEX IF NOT EXISTS social_messages_sender ON social_messages(sender_account_id, id);",
+		"CREATE TABLE IF NOT EXISTS match_map_events (",
+		"CREATE INDEX IF NOT EXISTS match_map_events_map ON match_map_events(match_id, map_number);",
 		"CREATE TABLE IF NOT EXISTS ssm_ratings (",
 		"CREATE TABLE IF NOT EXISTS ssm_matches (",
 		"CREATE INDEX IF NOT EXISTS ssm_matches_ended ON ssm_matches(ended_at DESC);",

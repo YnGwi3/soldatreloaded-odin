@@ -1,0 +1,156 @@
+package web
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"soldatreloaded/platform/internal/store"
+)
+
+type gatherPageData struct {
+	Base
+	Gather store.GatherDetail
+	Maps   []gatherPageMap
+}
+
+type gatherPageMap struct {
+	Number          int
+	Name            string
+	Label           string
+	File            string
+	PickTeam        string
+	PickKind        string
+	WinnerTeam      string
+	AlphaCaps       int
+	BravoCaps       int
+	Duration        string
+	HasMap          bool
+	Bounds          MapBounds
+	Aspect          float64
+	Radius          float64
+	Players         []gatherPagePlayer
+	HeatPlayers     []gatherHeatPlayer
+	Events          []gatherMapEventView
+}
+
+type gatherPagePlayer struct {
+	AccountID   int64
+	Username    string
+	Team        string
+	Kills       int
+	Deaths      int
+	Assists     int
+	DamageDealt int
+	DamageTaken int
+	Captures    int
+	FlagGrabs   int
+	FlagReturns int
+	Headshots   int
+	KDRatio     string
+	Accuracy    string
+	Headshot    string
+}
+
+type gatherHeatPlayer struct {
+	AccountID int64
+	Username  string
+	Team      string
+}
+
+type gatherMapEventView struct {
+	AccountID int64
+	Kind      string
+	X         float64
+	Y         float64
+}
+
+func gatherDuration(seconds int) string {
+	if seconds <= 0 {
+		return "—"
+	}
+	return fmt.Sprintf("%d:%02d", seconds/60, seconds%60)
+}
+
+func gatherRatio(a, b int) string {
+	if b <= 0 {
+		if a > 0 {
+			return "INF"
+		}
+		return "0.00"
+	}
+	return fmt.Sprintf("%.2f", float64(a)/float64(b))
+}
+
+func gatherPercent(a, b int) string {
+	if b <= 0 {
+		return "—"
+	}
+	p := float64(a) * 100 / float64(b)
+	if p > 100 {
+		p = 100
+	}
+	return fmt.Sprintf("%.0f%%", p)
+}
+
+func (s *Server) pageGather(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(strings.TrimSpace(r.PathValue("id")), 10, 64)
+	if err != nil || id <= 0 {
+		s.notFound(w, r, "No gather has that number.")
+		return
+	}
+	g, err := s.store.GatherDetailFor(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		s.notFound(w, r, "No completed gather has that number.")
+		return
+	}
+	if err != nil {
+		s.log.Error("gather detail", "err", err)
+		http.Error(w, "could not read the gather", http.StatusInternalServerError)
+		return
+	}
+	data := gatherPageData{
+		Base: s.baseFor(w, r, fmt.Sprintf("Gather #%d — Soldat Reloaded", g.ID),
+			fmt.Sprintf("Gather #%d results, maps and player stats: %d-%d %s.", g.ID, g.AlphaWins, g.BravoWins, g.Winner)),
+		Gather: g,
+	}
+	bounds := mapBounds()
+	for _, m := range g.Maps {
+		vm := gatherPageMap{
+			Number: m.Number, Name: m.Name, Label: mapDisplayName(m.Name), File: m.Name,
+			PickTeam: m.PickTeam, PickKind: m.PickKind, WinnerTeam: m.WinnerTeam,
+			AlphaCaps: m.AlphaCaps, BravoCaps: m.BravoCaps, Duration: gatherDuration(m.DurationSeconds),
+		}
+		if b, ok := bounds[m.Name]; ok && b.Width > 0 && b.Height > 0 {
+			vm.HasMap = true
+			vm.Bounds = b
+			vm.Aspect = b.Width / b.Height
+			vm.Radius = math.Max(b.Width, b.Height) * 0.018
+		}
+		seen := map[int64]bool{}
+		for _, p := range m.Players {
+			vm.Players = append(vm.Players, gatherPagePlayer{
+				AccountID: p.AccountID, Username: p.Username, Team: p.Team,
+				Kills: p.Kills, Deaths: p.Deaths, Assists: p.Assists,
+				DamageDealt: p.DamageDealt, DamageTaken: p.DamageTaken,
+				Captures: p.Captures, FlagGrabs: p.FlagGrabs, FlagReturns: p.FlagReturns,
+				Headshots: p.Headshots,
+				KDRatio: gatherRatio(p.Kills, p.Deaths),
+				Accuracy: gatherPercent(p.ShotsHit, p.ShotsFired),
+				Headshot: gatherPercent(p.Headshots, p.ShotsHit),
+			})
+			if !seen[p.AccountID] {
+				seen[p.AccountID] = true
+				vm.HeatPlayers = append(vm.HeatPlayers, gatherHeatPlayer{AccountID: p.AccountID, Username: p.Username, Team: p.Team})
+			}
+		}
+		for _, e := range m.Events {
+			vm.Events = append(vm.Events, gatherMapEventView{AccountID: e.AccountID, Kind: e.Kind, X: e.X, Y: e.Y})
+		}
+		data.Maps = append(data.Maps, vm)
+	}
+	s.render(w, r, "gather", http.StatusOK, data)
+}

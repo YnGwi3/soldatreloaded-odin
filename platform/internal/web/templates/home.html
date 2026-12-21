@@ -147,7 +147,7 @@
         {{range .Recent}}
         <article class="result-card">
           <div class="result-head">
-            <span class="result-id">Gather #{{.ID}}</span>
+            <a class="result-id" href="/gather/{{.ID}}">Gather #{{.ID}}</a>
             <span class="tag tag-{{.Winner}}">{{team .Winner}}</span>
           </div>
           <div class="result-score">

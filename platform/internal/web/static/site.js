@@ -107,4 +107,31 @@ document.addEventListener("DOMContentLoaded", () => {
     load();
     if (refresh) refresh.addEventListener("click", load);
   }
+
+  document.querySelectorAll("[data-heat-panel]").forEach((panel) => {
+    const dots = panel.querySelectorAll(".heat-dot");
+    const state = { player: "all", kind: "all" };
+    const apply = () => {
+      dots.forEach((dot) => {
+        const okPlayer = state.player === "all" || dot.dataset.player === state.player;
+        const okKind = state.kind === "all" || dot.dataset.kind === state.kind;
+        dot.style.display = okPlayer && okKind ? "" : "none";
+      });
+    };
+    panel.querySelectorAll(".heat-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        panel.querySelectorAll(".heat-btn").forEach((b) => b.classList.toggle("is-active", b === btn));
+        state.player = btn.dataset.player;
+        apply();
+      });
+    });
+    panel.querySelectorAll(".heat-kind").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        panel.querySelectorAll(".heat-kind").forEach((b) => b.classList.toggle("is-active", b === btn));
+        state.kind = btn.dataset.kind;
+        apply();
+      });
+    });
+    apply();
+  });
 });
