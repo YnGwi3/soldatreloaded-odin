@@ -10,7 +10,7 @@ import "../utils"
 // sent over and over, unreliably, a lost one replaced by the next; news goes once, in
 // order. The two streams' messages are stream.odin's.
 
-VERSION :: 52 // of the wire: a client of another can't join
+VERSION :: 53 // of the wire: a client of another can't join
 DEFAULT_PORT :: 23073
 
 NAME_LEN :: 32
@@ -386,6 +386,7 @@ Gather_Queue_Kind :: enum u8 {
 
 Gather_Phase :: enum u8 {
 	Idle,    // no match; the queue is open
+	Accept,  // six are queued: 20 seconds for all six to accept, teams hidden
 	Vote,    // one team is choosing the next map
 	Playing, // a map is being played
 	Between, // legacy: the old random decider transition; no longer sent
@@ -417,6 +418,8 @@ Gather_Action :: enum u8 {
 	Party_Accept,
 	Party_Decline,
 	Party_Leave,
+	Accept_Gather,
+	Decline_Gather,
 }
 
 // The fifteen maps this gather can be played on, sent on joining and when each gather
@@ -465,6 +468,8 @@ Msg_Gather_State :: struct {
 	my_vote:     u8, // 0 none, else the pool index plus one
 	candidates:  u16, // bit i: map pool index i is still in this vote
 	votes:       [GATHER_POOL_MAX]u8, // the voting team's votes, by pool index
+	votes_alpha: [GATHER_POOL_MAX]u8, // all-six vote: Alpha's votes, by pool index
+	votes_bravo: [GATHER_POOL_MAX]u8, // all-six vote: Bravo's votes, by pool index
 	roster_count: u8,
 	roster:      [GATHER_ROSTER_MAX]Gather_Roster_Entry,
 	dm_joined:   bool,   // this player is in the waiting-room deathmatch
@@ -481,6 +486,8 @@ Msg_Gather_State :: struct {
 	can_clan_queue: bool, // this player is in a clan
 	can_friend_queue: bool, // this player has at least one friend
 	queue_names: [GATHER_ROSTER_MAX]Name, // the players in the queue, in order
+	accept_ready: bool, // this player has accepted the gather
+	accept_count: u8, // how many of the six have accepted
 }
 
 msg_gather_state :: proc(b: ^Buffer, m: ^Msg_Gather_State) {
@@ -502,6 +509,8 @@ msg_gather_state :: proc(b: ^Buffer, m: ^Msg_Gather_State) {
 	net_u8(b, &m.my_vote)
 	net_u16(b, &m.candidates)
 	for &vote in m.votes do net_u8(b, &vote)
+	for &vote in m.votes_alpha do net_u8(b, &vote)
+	for &vote in m.votes_bravo do net_u8(b, &vote)
 	net_u8(b, &m.roster_count)
 	if m.roster_count > GATHER_ROSTER_MAX {
 		b.bad = true
@@ -529,6 +538,8 @@ msg_gather_state :: proc(b: ^Buffer, m: ^Msg_Gather_State) {
 	net_bool(b, &m.can_clan_queue)
 	net_bool(b, &m.can_friend_queue)
 	for &name in m.queue_names do net_string(b, &name)
+	net_bool(b, &m.accept_ready)
+	net_u8(b, &m.accept_count)
 }
 
 Msg_Gather_Action :: struct {

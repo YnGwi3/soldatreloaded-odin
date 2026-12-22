@@ -67,6 +67,10 @@ Client :: struct {
 	discord:       online.Discord, // the pipe to the Discord app here
 	showing:       Maybe(Showing), // what Discord was last shown (discord_update), none before the first
 	showing_since: i64, // and since when, Unix seconds
+	tray_queue_known: bool,
+	tray_queue_count: u8,
+	tray_queue_phase: network.Gather_Phase,
+	tray_queue_names: [network.GATHER_ROSTER_MAX]network.Name,
 }
 
 // What Discord shows I'm doing.
@@ -102,6 +106,7 @@ main :: proc() {
 	client.start_page = menu.page_from_args(os.args[1:])
 	if !online.line_init(&client.line) do log.error("ENet wouldn't start: there is no playing online")
 	window_open(&client.window, &client.config.graphics)
+	tray_init()
 	ui.ui_init(&client.ui, client.mod) // first: the loading screen is written in its faces
 	for step, i in START_STEPS {
 		loading_show(&client, step.doing, f32(i) / len(START_STEPS))
@@ -123,12 +128,21 @@ main :: proc() {
 		window_follow(&client.window, &client.config.graphics)
 		ui.ui_begin(&client.ui)
 		sound.sound_configure(&client.sound, client.config)
+		tray_tick()
 		update(&client, rl.GetFrameTime())
 		sound.sound_update(&client.sound)
 		discord_update(&client)
+		tray_queue_notify(&client)
 		// raylib took one of its own on F12 as the last frame ended, which isn't wanted
 		if rl.IsKeyPressed(.F12) do screenshot_discard()
-		if input.bound_pressed(client.config, "minimize") do rl.MinimizeWindow() // to the taskbar; the taskbar or Alt+Tab brings it back
+		if input.bound_pressed(client.config, "minimize") {
+			if client.config.interface.minimize_to_tray {
+				tray_minimize()
+				tray_queue_notify(&client, force = true)
+			} else {
+				rl.MinimizeWindow() // to the taskbar; the taskbar or Alt+Tab brings it back
+			}
+		}
 		shot := input.bound_pressed(client.config, "screenshot")
 		rl.BeginDrawing()
 		draw(&client)
@@ -138,6 +152,7 @@ main :: proc() {
 	}
 
 	screen_switch(&client, nil)
+	tray_shutdown()
 	online.discord_close(&client.discord)
 	online.browser_close(&client.browser)
 	online.catalog_close(&client.catalog)
@@ -434,6 +449,48 @@ ticks_owed :: proc(client: ^Client, dt: f32) -> int {
 // last tick toward it.
 tick_fraction :: proc(client: ^Client) -> f32 {
 	return f32(client.accumulator / TICK_SECONDS)
+}
+
+// ---------------------------------------------------------------------------------
+// Tray queue notifications
+
+// Show a notification while hidden whenever the public queue (or its accept window)
+// changes. The snapshot is kept even while the window is visible, so minimizing shows
+// the status as it stands and later changes notify promptly.
+tray_queue_notify :: proc(client: ^Client, force := false) {
+	if !client.config.interface.minimize_to_tray do return
+	if !client.line.gather_known do return
+	state := &client.line.gather
+	changed := !client.tray_queue_known || state.queue_count != client.tray_queue_count || state.phase != client.tray_queue_phase
+	if !changed {
+		for i in 0 ..< network.GATHER_ROSTER_MAX {
+			if utils.short_string_text(&state.queue_names[i]) != utils.short_string_text(&client.tray_queue_names[i]) {
+				changed = true
+				break
+			}
+		}
+	}
+	if !changed && !force do return
+	client.tray_queue_known = true
+	client.tray_queue_count = state.queue_count
+	client.tray_queue_phase = state.phase
+	for i in 0 ..< network.GATHER_ROSTER_MAX do client.tray_queue_names[i] = state.queue_names[i]
+	if !tray_is_minimized() do return
+	names := strings.builder_make(context.temp_allocator)
+	for i in 0 ..< min(int(state.queue_count), network.GATHER_ROSTER_MAX) {
+		name := utils.short_string_text(&state.queue_names[i])
+		if name == "" do continue
+		if strings.builder_len(names) > 0 do strings.write_string(&names, ", ")
+		strings.write_string(&names, name)
+	}
+	title := fmt.tprintf("SR Queue  %d/6", int(state.queue_count))
+	body := "Queue is empty."
+	if strings.builder_len(names) > 0 do body = strings.to_string(names)
+	if state.phase == .Accept {
+		title = "Gather ready - accept in game!"
+		body = fmt.tprintf("%d/6 accepted. %s", int(state.accept_count), body)
+	}
+	tray_notify(title, body)
 }
 
 // ---------------------------------------------------------------------------------

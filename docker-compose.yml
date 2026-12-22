@@ -101,6 +101,7 @@ services:
     environment:
       PUBLIC_PORT: ${PUBLIC_PORT:-23073}
       PUBLIC_IP: ${PUBLIC_IP:-}
+      DISCORD_QUEUE_WEBHOOK: ${DISCORD_QUEUE_WEBHOOK:-}
     command:
       - >-
         exec /app/soldatreloaded-server -port:23073 -lobby-port:$${PUBLIC_PORT:-23073}

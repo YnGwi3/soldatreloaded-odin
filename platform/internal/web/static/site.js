@@ -110,18 +110,34 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.querySelectorAll("[data-heat-panel]").forEach((panel) => {
     const dots = panel.querySelectorAll(".heat-dot");
-    const state = { player: "all", kind: "all" };
+    const teams = panel.querySelectorAll(".heat-team");
+    const players = panel.querySelectorAll(".heat-player");
+    const state = { team: "alpha", player: "all", kind: "all" };
     const apply = () => {
       dots.forEach((dot) => {
+        const okTeam = dot.dataset.team === state.team;
         const okPlayer = state.player === "all" || dot.dataset.player === state.player;
         const okKind = state.kind === "all" || dot.dataset.kind === state.kind;
-        dot.style.display = okPlayer && okKind ? "" : "none";
+        dot.style.display = okTeam && okPlayer && okKind ? "" : "none";
       });
     };
-    panel.querySelectorAll(".heat-btn").forEach((btn) => {
+    const selectTeam = (team) => {
+      state.team = team;
+      state.player = "all";
+      teams.forEach((b) => b.classList.toggle("is-active", b.dataset.team === team));
+      players.forEach((b) => b.classList.remove("is-active"));
+    };
+    teams.forEach((btn) => {
       btn.addEventListener("click", () => {
-        panel.querySelectorAll(".heat-btn").forEach((b) => b.classList.toggle("is-active", b === btn));
+        selectTeam(btn.dataset.team);
+        apply();
+      });
+    });
+    players.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        selectTeam(btn.dataset.team);
         state.player = btn.dataset.player;
+        players.forEach((b) => b.classList.toggle("is-active", b === btn));
         apply();
       });
     });

@@ -399,6 +399,10 @@ lobby_expire_assignments :: proc(g: ^Gather, now: i64) {
 gather_lobby_tick :: proc(sv: ^Server) {
 	g := &sv.gather
 	now := lobby_now()
+	if g.phase == .Accept {
+		if i64(sv.ticks) >= i64(g.accept_deadline) do gather_accept_timeout(sv)
+		return
+	}
 	if now < g.lobby_retry_at do return
 	g.lobby_retry_at = now + 1
 	lobby_expire_assignments(g, now)

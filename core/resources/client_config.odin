@@ -213,6 +213,7 @@ Interface_Settings :: struct {
 	kill_log_hide_mine: bool `jsoncomment:"your own kills and deaths kept out of the kill log while you play; the big words about them still show"`,
 	console_lines:      i32 `jsoncomment:"how many console lines the HUD shows"`,
 	lobby_bar:          bool `jsoncomment:"the public lobby's gather/deathmatch bar at the top of the screen"`,
+	minimize_to_tray:   bool `jsoncomment:"Ctrl+F7 minimizes to the system tray (Windows) or taskbar, with queue notifications while hidden"`,
 	scale_interface:    bool `jsoncomment:"the HUD as big at any window size, as Soldat's Scale_Interface (on, the default); off, each part at the size it has in a 640 by 480 window, kept where it would be"`,
 	discord:            bool `jsoncomment:"Playing Soldat Reloaded on your Discord profile, with the map and the server, while the Discord app runs here"`,
 }
@@ -490,6 +491,7 @@ DEFAULT_CLIENT_CONFIG := Client_Config {
 		kill_log_length = 15,
 		console_lines   = 6,
 		lobby_bar       = true,
+		minimize_to_tray = true,
 		scale_interface = true,
 		discord         = true,
 	},

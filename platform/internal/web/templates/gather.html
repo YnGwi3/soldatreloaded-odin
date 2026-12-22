@@ -55,24 +55,57 @@
       <div class="heat-map-wrap" style="aspect-ratio: {{printf "%.4f" .Aspect}};">
         <img class="heat-map-bg" src="/static/maps/{{.File}}.svg?v=2" alt="{{.Label}} map">
         <svg class="heat-map-overlay" viewBox="{{printf "%.2f %.2f %.2f %.2f" .Bounds.MinX .Bounds.MinY .Bounds.Width .Bounds.Height}}" preserveAspectRatio="none" aria-hidden="true">
-          {{range .Events}}<circle class="heat-dot" data-player="{{.AccountID}}" data-kind="{{.Kind}}" cx="{{printf "%.1f" .X}}" cy="{{printf "%.1f" .Y}}" r="{{printf "%.2f" $map.Radius}}" fill="{{.Fill}}" fill-opacity="0.78" stroke="#ffffff" stroke-width="2" stroke-opacity="0.9" vector-effect="non-scaling-stroke"></circle>{{end}}
+          <defs>
+            <radialGradient id="heat-dot-{{$map.Number}}-kill" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#ff8a1f" stop-opacity="0.68"/>
+              <stop offset="45%" stop-color="#ff5a1f" stop-opacity="0.44"/>
+              <stop offset="78%" stop-color="#ff2b2b" stop-opacity="0.24"/>
+              <stop offset="100%" stop-color="#ff2b2b" stop-opacity="0"/>
+            </radialGradient>
+            <radialGradient id="heat-dot-{{$map.Number}}-death" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#edf4ff" stop-opacity="0.62"/>
+              <stop offset="45%" stop-color="#b8ccff" stop-opacity="0.38"/>
+              <stop offset="78%" stop-color="#6f8fff" stop-opacity="0.20"/>
+              <stop offset="100%" stop-color="#3e5dff" stop-opacity="0"/>
+            </radialGradient>
+            <radialGradient id="heat-dot-{{$map.Number}}-capture" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#23f09a" stop-opacity="0.68"/>
+              <stop offset="45%" stop-color="#2fd18c" stop-opacity="0.42"/>
+              <stop offset="78%" stop-color="#3ca57c" stop-opacity="0.22"/>
+              <stop offset="100%" stop-color="#1f7d60" stop-opacity="0"/>
+            </radialGradient>
+            <radialGradient id="heat-dot-{{$map.Number}}-grab" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#39d0ff" stop-opacity="0.66"/>
+              <stop offset="45%" stop-color="#2ea8ff" stop-opacity="0.42"/>
+              <stop offset="78%" stop-color="#2a7de0" stop-opacity="0.22"/>
+              <stop offset="100%" stop-color="#1c5ab8" stop-opacity="0"/>
+            </radialGradient>
+            <radialGradient id="heat-dot-{{$map.Number}}-return" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#ffd84d" stop-opacity="0.68"/>
+              <stop offset="45%" stop-color="#ffad35" stop-opacity="0.42"/>
+              <stop offset="78%" stop-color="#ff7d2a" stop-opacity="0.22"/>
+              <stop offset="100%" stop-color="#d6531a" stop-opacity="0"/>
+            </radialGradient>
+          </defs>
+          {{range .Events}}<circle class="heat-dot" data-player="{{.AccountID}}" data-team="{{.Team}}" data-kind="{{.Kind}}" cx="{{printf "%.1f" .X}}" cy="{{printf "%.1f" .Y}}" r="{{printf "%.2f" $map.Radius}}" fill="url(#heat-dot-{{$map.Number}}-{{.Kind}})"></circle>{{end}}
         </svg>
       </div>
       <div class="heat-controls">
         <div class="heat-group">
-          <button type="button" class="heat-btn is-active" data-player="all">All players</button>
-          {{range .HeatPlayers}}<button type="button" class="heat-btn" data-player="{{.AccountID}}">{{.Username}}</button>{{end}}
+          <button type="button" class="heat-btn heat-team is-active" data-team="alpha">Alpha</button>
+          <button type="button" class="heat-btn heat-team" data-team="bravo">Bravo</button>
+          {{range .HeatPlayers}}<button type="button" class="heat-btn heat-player" data-player="{{.AccountID}}" data-team="{{.Team}}">{{.Username}}</button>{{end}}
         </div>
         <div class="heat-group">
           <button type="button" class="heat-kind is-active" data-kind="all">All events</button>
-          <button type="button" class="heat-kind" data-kind="kill">Kills</button>
+          <button type="button" class="heat-kind" data-kind="kill">Kills + assists</button>
           <button type="button" class="heat-kind" data-kind="death">Deaths</button>
           <button type="button" class="heat-kind" data-kind="capture">Captures</button>
           <button type="button" class="heat-kind" data-kind="grab">Grabs</button>
           <button type="button" class="heat-kind" data-kind="return">Returns</button>
         </div>
       </div>
-      <p class="heat-legend"><span class="heat-key kind-kill">Kill</span><span class="heat-key kind-death">Death</span><span class="heat-key kind-capture">Capture</span><span class="heat-key kind-grab">Grab</span><span class="heat-key kind-return">Return</span></p>
+      <p class="heat-legend"><span class="heat-key kind-kill">Kill / assist</span><span class="heat-key kind-death">Death</span><span class="heat-key kind-capture">Capture</span><span class="heat-key kind-grab">Grab</span><span class="heat-key kind-return">Return</span></p>
       {{if not .Events}}<p class="table-note">No position events were recorded for this map.</p>{{end}}
       {{else}}
       <p class="table-note">Map preview is not available for this map.</p>

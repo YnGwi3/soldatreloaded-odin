@@ -63,6 +63,7 @@ type gatherHeatPlayer struct {
 
 type gatherMapEventView struct {
 	AccountID int64
+	Team      string
 	Kind      string
 	X         float64
 	Y         float64
@@ -145,9 +146,10 @@ func (s *Server) pageGather(w http.ResponseWriter, r *http.Request) {
 			vm.HasMap = true
 			vm.Bounds = b
 			vm.Aspect = b.Width / b.Height
-			vm.Radius = math.Max(b.Width, b.Height) * 0.024
+			vm.Radius = math.Max(b.Width, b.Height) * 0.008
 		}
 		seen := map[int64]bool{}
+		accountTeam := map[int64]string{}
 		for _, p := range m.Players {
 			vm.Players = append(vm.Players, gatherPagePlayer{
 				AccountID: p.AccountID, Username: p.Username, Team: p.Team,
@@ -159,13 +161,14 @@ func (s *Server) pageGather(w http.ResponseWriter, r *http.Request) {
 				Accuracy: gatherPercent(p.ShotsHit, p.ShotsFired),
 				Headshot: gatherPercent(p.Headshots, p.ShotsHit),
 			})
+			accountTeam[p.AccountID] = p.Team
 			if !seen[p.AccountID] {
 				seen[p.AccountID] = true
 				vm.HeatPlayers = append(vm.HeatPlayers, gatherHeatPlayer{AccountID: p.AccountID, Username: p.Username, Team: p.Team})
 			}
 		}
 		for _, e := range m.Events {
-			vm.Events = append(vm.Events, gatherMapEventView{AccountID: e.AccountID, Kind: e.Kind, X: e.X, Y: e.Y, Fill: gatherEventColor(e.Kind)})
+			vm.Events = append(vm.Events, gatherMapEventView{AccountID: e.AccountID, Team: accountTeam[e.AccountID], Kind: e.Kind, X: e.X, Y: e.Y, Fill: gatherEventColor(e.Kind)})
 		}
 		data.Maps = append(data.Maps, vm)
 	}

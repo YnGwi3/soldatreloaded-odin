@@ -84,6 +84,11 @@ gather_queue_remove :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	}
 	if int(slot) < MAX_PLAYERS do sv.players[slot].gather_queued = false
 	if g.queue_count == 0 do gather_queue_reset_mode(g)
+	if g.phase == .Accept && g.queue_count < GATHER_QUEUE_SIZE {
+		g.phase = .Idle
+		g.accept_deadline = 0
+		g.accept_done = {}
+	}
 	g.dirty = true
 }
 
@@ -509,7 +514,6 @@ gather_clan_wait_cancel :: proc(sv: ^Server) {
 }
 
 // Unqueue a party from the public queue or the clan queue, keeping the party formed.
-@(private = "file")
 gather_party_unqueue :: proc(sv: ^Server, party: ^Gather_Party_State) {
 	if !party.active do return
 	for i in 0 ..< party.member_count {
@@ -820,6 +824,6 @@ gather_queue_join :: proc(sv: ^Server, slot: game.Soldier_Id, action := net.Gath
 	case .Join_Friend_Queue, .Start_Friend_Party:
 		gather_party_start_friends(sv, slot)
 	case .Leave_Queue, .Vote, .Join_Deathmatch, .Leave_Deathmatch, .Honour, .Dishonour, .Honour_Ready,
-	     .Party_Invite, .Party_Accept, .Party_Decline, .Party_Leave:
+	     .Party_Invite, .Party_Accept, .Party_Decline, .Party_Leave, .Accept_Gather, .Decline_Gather:
 	}
 }

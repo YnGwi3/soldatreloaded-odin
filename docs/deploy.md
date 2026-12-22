@@ -58,6 +58,7 @@ clean shutdown.
 | `PUBLIC_PORT` | `23073` | host UDP port of the public lobby/deathmatch server; the site's public address and the client default use 23075, set externally in `.env` or your proxy/port mapping |
 | `PUBLIC_IP` | empty | optional public IPv4 the guest public server advertises to the lobby; needed when its heartbeat reaches the website from a private Docker address |
 | `WEB_PORT` | `8080` | host loopback-only port for the web service (local debugging) |
+| `DISCORD_QUEUE_WEBHOOK` | empty | incoming Discord webhook for the public gather queue status updates |
 
 The client's **Gather** address defaults to the public lobby
 (`soldat.c0ns.gripe:23075`); the old official `23074`/`23076` defaults are migrated on

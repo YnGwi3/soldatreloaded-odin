@@ -33,6 +33,7 @@ GATHER_QUEUE_SIZE :: 6
 GATHER_TEAM_SIZE :: GATHER_QUEUE_SIZE / 2
 GATHER_CANCEL_VOTES :: GATHER_TEAM_SIZE / 2 + 1 // a majority of each three-player team
 GATHER_PICK_SECONDS :: 60
+GATHER_ACCEPT_SECONDS :: 20 // the six queued players accept before a gather starts
 GATHER_MAP_START_SECONDS :: 10 // ready-up hold before a gather map starts playing
 GATHER_HONOUR_SECONDS :: 15
 GATHER_STATS_SECONDS :: 15
@@ -228,6 +229,12 @@ Gather :: struct {
 	lobby_retry_at: i64,
 	lobby_wait_told: bool,
 	lobby_redirecting: [MAX_PLAYERS]bool,
+	// Public queue snapshots for the Discord queue-status webhook (apps/server/discord.odin).
+	discord_queue_ids: [GATHER_QUEUE_SIZE]i64,
+	discord_queue_count: int,
+	// The public queue's 20-second accept window, before the six are sent to a worker.
+	accept_deadline: u32,
+	accept_done: [MAX_PLAYERS]bool,
 }
 
 // The gather's game rules: 10 minutes, 10 captures, respawns 3 to 5 seconds, one
@@ -508,6 +515,10 @@ gather_action :: proc(sv: ^Server, slot: game.Soldier_Id, e: ^net.Event) {
 		gather_honour_set(sv, slot, m.target, false)
 	case .Honour_Ready:
 		gather_honour_ready_action(sv, slot)
+	case .Accept_Gather:
+		gather_accept_ready(sv, slot)
+	case .Decline_Gather:
+		gather_accept_decline(sv, slot)
 	}
 }
 
@@ -713,6 +724,105 @@ gather_start_match :: proc(sv: ^Server) {
 	g := &sv.gather
 	if g.queue_count != GATHER_QUEUE_SIZE || g.active do return
 	if g.queue_kind != .Open do return
+	if g.lobby {
+		if !gather_lobby_assign_available(sv) do return
+		gather_accept_start(sv)
+		return
+	}
+	gather_start_public_ready(sv)
+}
+
+// The public queue is full and at least one worker is free: open the 20-second accept
+// window. Teams are computed only after all six accept, so no team is shown in the popup.
+gather_accept_start :: proc(sv: ^Server) {
+	g := &sv.gather
+	if g.phase != .Idle || g.active || g.queue_count != GATHER_QUEUE_SIZE || g.queue_kind != .Open do return
+	for i in 0 ..< GATHER_QUEUE_SIZE {
+		slot := g.queue[i]
+		if player_present(&sv.players[slot]) do continue
+		if party, in_party := gather_party_of(g, slot); in_party {
+			if party.leader == slot do gather_party_dissolve(sv, slot, "")
+			else do gather_party_remove_member(sv, slot, "")
+		} else {
+			gather_queue_remove(sv, slot)
+		}
+		g.dirty = true
+		return
+	}
+	g.phase = .Accept
+	g.accept_deadline = sv.ticks + u32(GATHER_ACCEPT_SECONDS * game.TICK_RATE)
+	g.accept_done = {}
+	g.dirty = true
+	gather_say(sv, "Gather ready! All six players have %d seconds to accept.", GATHER_ACCEPT_SECONDS)
+}
+
+gather_accept_ready :: proc(sv: ^Server, slot: game.Soldier_Id) {
+	g := &sv.gather
+	if g.phase != .Accept || !g.lobby do return
+	if int(slot) >= MAX_PLAYERS || !sv.players[slot].gather_queued do return
+	g.accept_done[slot] = true
+	g.dirty = true
+	for i in 0 ..< g.queue_count {
+		if !g.accept_done[g.queue[i]] do return
+	}
+	g.phase = .Idle
+	g.accept_deadline = 0
+	g.accept_done = {}
+	if !gather_start_public_ready(sv) {
+		gather_say(sv, "No gather server is free right now; the queue stays open.")
+		g.dirty = true
+	}
+}
+
+gather_accept_decline :: proc(sv: ^Server, slot: game.Soldier_Id) {
+	g := &sv.gather
+	if g.phase != .Accept || !g.lobby do return
+	if int(slot) >= MAX_PLAYERS || !sv.players[slot].gather_queued do return
+	name := utils.short_string_text(&sv.players[slot].name)
+	if party, in_party := gather_party_of(g, slot); in_party && party.queued {
+		gather_party_unqueue(sv, party)
+	} else {
+		gather_queue_remove(sv, slot)
+	}
+	g.phase = .Idle
+	g.accept_deadline = 0
+	g.accept_done = {}
+	gather_say(sv, "%s declined the gather; the queue reopened.", name)
+	g.dirty = true
+}
+
+gather_accept_timeout :: proc(sv: ^Server) {
+	g := &sv.gather
+	if g.phase != .Accept do return
+	remove: [GATHER_QUEUE_SIZE]game.Soldier_Id
+	remove_count := 0
+	for i in 0 ..< g.queue_count {
+		slot := g.queue[i]
+		if !g.accept_done[slot] {
+			remove[remove_count] = slot
+			remove_count += 1
+		}
+	}
+	for i in 0 ..< remove_count {
+		slot := remove[i]
+		if party, in_party := gather_party_of(g, slot); in_party && party.queued {
+			gather_party_unqueue(sv, party)
+		} else {
+			gather_queue_remove(sv, slot)
+		}
+	}
+	g.phase = .Idle
+	g.accept_deadline = 0
+	g.accept_done = {}
+	gather_say(sv, "Gather acceptance timed out; players who didn't accept left the queue.")
+	g.dirty = true
+}
+
+// The six are ready (or this is a direct gather): balance the public queue and launch.
+gather_start_public_ready :: proc(sv: ^Server) -> bool {
+	g := &sv.gather
+	if g.queue_count != GATHER_QUEUE_SIZE || g.active do return false
+	if g.queue_kind != .Open do return false
 	// A queued player gone (normally leaving removed them already): drop the stale entry
 	// (and its party, which can no longer be whole) and reopen the queue.
 	for i in 0 ..< GATHER_QUEUE_SIZE {
@@ -728,7 +838,7 @@ gather_start_match :: proc(sv: ^Server) {
 			gather_queue_remove(sv, slot)
 		}
 		g.dirty = true
-		return
+		return false
 	}
 	slots := g.queue
 	alpha_mask := gather_balance(slots, &sv.players, &g.party_of)
@@ -749,7 +859,7 @@ gather_start_match :: proc(sv: ^Server) {
 	if alpha_count != 3 || bravo_count != 3 {
 		log.error("gather: the queued parties can't be split into two teams of three")
 		gather_say(sv, "The queued parties can't be split into two teams of three; the queue stays open.")
-		return
+		return false
 	}
 	// Captains: the highest MMR on each team, the lower queue order breaking a tie.
 	alpha_captain, bravo_captain := -1, -1
@@ -759,7 +869,7 @@ gather_start_match :: proc(sv: ^Server) {
 		captain := &alpha_captain if team == .Alpha else &bravo_captain
 		if captain^ < 0 || sv.players[slot].mmr > sv.players[roster[captain^]].mmr do captain^ = i
 	}
-	gather_launch_match(sv, roster, alpha_count, alpha_captain, bravo_captain)
+	return gather_launch_match(sv, roster, alpha_count, alpha_captain, bravo_captain)
 }
 
 // Start a gather from the six roster slots, Alpha's three first and Bravo's three after.
@@ -1696,7 +1806,10 @@ gather_observe_tick :: proc(sv: ^Server) {
 			}
 			if killer_valid {
 				gather_event_add(g, sv.players[r.killer].account_id, .Kill, r.pos)
-				gather_assist_kill(sv, r.killer, r.target)
+				// Assists count together with kills on the heatmap.
+				if assist, credited := gather_assist_kill(sv, r.killer, r.target); credited {
+					gather_event_add(g, sv.players[assist].account_id, .Kill, r.pos)
+				}
 			}
 			gather_event_add(g, sv.players[r.target].account_id, .Death, r.pos)
 			// The victim's recent damage is done with: a later death can't reuse it.
@@ -1750,7 +1863,7 @@ gather_event_add :: proc(g: ^Gather, account_id: i64, kind: Map_Event_Kind, pos:
 // damaged the victim within GATHER_ASSIST_TICKS. The killer has to be a real enemy in the
 // match: a suicide, a team kill or a bot's kill credits nobody. One assist per kill.
 @(private = "file")
-gather_assist_kill :: proc(sv: ^Server, killer, target: game.Soldier_Id) {
+gather_assist_kill :: proc(sv: ^Server, killer, target: game.Soldier_Id) -> (assist: game.Soldier_Id, credited: bool) {
 	g := &sv.gather
 	if int(killer) >= MAX_PLAYERS || int(target) >= MAX_PLAYERS do return
 	k, t := &sv.players[killer], &sv.players[target]
@@ -1774,7 +1887,11 @@ gather_assist_kill :: proc(sv: ^Server, killer, target: game.Soldier_Id) {
 			best = slot
 		}
 	}
-	if best_stamp != 0 do g.stats[best].assists += 1
+	if best_stamp != 0 {
+		g.stats[best].assists += 1
+		return best, true
+	}
+	return
 }
 
 // A public deathmatch server records every joined registered player, not an opt-in
@@ -1873,10 +1990,15 @@ gather_tick :: proc(sv: ^Server) {
 	if !g.enabled do return
 	if g.lobby {
 		gather_lobby_tick(sv)
+		gather_discord_queue_check(sv)
 		ssm_tick(sv)
+		lobby_seconds := gather_seconds_left(g, sv.ticks)
+		if g.phase == .Accept && (lobby_seconds != g.last_second || g.phase != g.last_phase) do g.dirty = true
 		if g.dirty {
 			gather_broadcast(sv)
 			g.dirty = false
+			g.last_second = lobby_seconds
+			g.last_phase = g.phase
 		}
 		return
 	}
@@ -1889,6 +2011,7 @@ gather_tick :: proc(sv: ^Server) {
 	if g.active {
 		switch g.phase {
 		case .Idle:
+		case .Accept:
 		case .Vote:
 			if i64(sv.ticks) >= i64(g.vote_deadline) || gather_vote_unanimous(sv) do gather_resolve_vote(sv)
 		case .Playing:
@@ -1932,6 +2055,7 @@ gather_tick :: proc(sv: ^Server) {
 gather_seconds_left :: proc(g: ^Gather, now: u32) -> int {
 	deadline: u32
 	#partial switch g.phase {
+	case .Accept:  deadline = g.accept_deadline
 	case .Vote:    deadline = g.vote_deadline
 	case .Playing:
 		if !g.map_start_hold do return 0
@@ -2110,6 +2234,13 @@ gather_state_of :: proc(sv: ^Server, slot: game.Soldier_Id) -> net.Msg_Gather_St
 		m.vote_team = gather_side_of_team(player.team)
 	}
 	m.vote_seconds = u16(clamp(gather_seconds_left(g, sv.ticks), 0, 65535))
+	m.accept_ready = g.phase == .Accept && player.gather_queued && g.accept_done[slot]
+	m.accept_count = 0
+	if g.phase == .Accept {
+		for i in 0 ..< g.queue_count {
+			if g.accept_done[g.queue[i]] do m.accept_count += 1
+		}
+	}
 	if g.phase == .Vote {
 		m.candidates = g.vote_candidates
 		for i in 0 ..< g.roster_count {
@@ -2118,6 +2249,11 @@ gather_state_of :: proc(sv: ^Server, slot: game.Soldier_Id) -> net.Msg_Gather_St
 			vote := g.votes[roster_slot]
 			if vote > 0 && vote <= net.GATHER_POOL_MAX {
 				m.votes[vote - 1] += 1
+				switch gather_side_of_team(sv.players[roster_slot].team) {
+				case .Alpha: m.votes_alpha[vote - 1] += 1
+				case .Bravo: m.votes_bravo[vote - 1] += 1
+				case .None, .Draw:
+				}
 			}
 		}
 		if player.gather_in_match && (g.vote_all || gather_side_of_team(player.team) == g.vote_team) {

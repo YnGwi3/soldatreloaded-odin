@@ -27,6 +27,20 @@ lobby_test_pump :: proc(lobby_sv, worker_sv: ^Server, lobby_clients, worker_clie
 	}
 }
 
+
+// Six players queued: wait for the accept window, then all six accept. The worker gets
+// the lobby's redirect only after every player has accepted.
+@(private = "file")
+lobby_test_accept_six :: proc(lobby_sv, worker_sv: ^Server, lobby_clients, worker_clients: []^GTest_Client, max_ticks := 600) {
+	for _ in 0 ..< max_ticks {
+		lobby_test_pump(lobby_sv, worker_sv, lobby_clients, worker_clients, 1)
+		if lobby_sv.gather.phase == .Accept do break
+	}
+	if lobby_sv.gather.phase != .Accept do return
+	for c in lobby_clients do gtest_action(c, .Accept_Gather, 0)
+	for _ in 0 ..< 30 do lobby_test_pump(lobby_sv, worker_sv, lobby_clients, worker_clients, 1)
+}
+
 @(test)
 lobby_redirects_six_to_a_worker :: proc(t: ^testing.T) {
 	gather_test_enter_assets()
@@ -100,6 +114,8 @@ lobby_redirects_six_to_a_worker :: proc(t: ^testing.T) {
 		testing.expectf(t, c.welcomed && c.has_state, "%s got the lobby's gather state", c.name)
 		gtest_action(c, .Join_Queue, 0)
 	}
+	lobby_test_accept_six(lobby_sv, worker_sv, lobby_live, no_worker_clients)
+	testing.expect_value(t, lobby_sv.gather.phase, net.Gather_Phase.Idle)
 	for _ in 0 ..< 600 {
 		lobby_test_pump(lobby_sv, worker_sv, lobby_live, no_worker_clients, 1)
 		redirected := true
@@ -371,6 +387,7 @@ lobby_queue_waits_for_a_worker :: proc(t: ^testing.T) {
 	defer server_destroy(worker_sv)
 
 	no_worker_clients := make([]^GTest_Client, 0, context.temp_allocator)
+	lobby_test_accept_six(lobby_sv, worker_sv, live, no_worker_clients)
 	for _ in 0 ..< 600 {
 		lobby_test_pump(lobby_sv, worker_sv, live, no_worker_clients, 1)
 		redirected := true

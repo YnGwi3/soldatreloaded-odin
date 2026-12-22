@@ -829,7 +829,7 @@ gather_redirect_wire :: proc(t: ^testing.T) {
 // Training Dummy challenger (slot SSM_NO_SLOT) and practice=false.
 @(test)
 ssm_practice_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 52)
+	testing.expect_value(t, net.VERSION, 53)
 	buf: [net.MTU]u8
 
 	action := net.Msg_SSM_Action{action = .Practice, fighter = .Dhalsim, primary_power = .Yoga_Fire, secondary_power = .Yoga_Flame}
@@ -895,12 +895,16 @@ ssm_practice_wire :: proc(t: ^testing.T) {
 // one packet.
 @(test)
 gather_state_queue_names_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 52)
+	testing.expect_value(t, net.VERSION, 53)
 	state: net.Msg_Gather_State
-	state.phase = .Idle
+	state.phase = .Accept
 	state.queue_count = 2
 	state.queue_kind = .Open
 	state.dm_joined = true
+	state.accept_ready = true
+	state.accept_count = 3
+	state.votes_alpha[4] = 2
+	state.votes_bravo[7] = 1
 	utils.short_string_set(&state.queue_names[0], "Alice")
 	utils.short_string_set(&state.queue_names[1], "Bob")
 	buf: [net.MTU]u8
@@ -917,6 +921,11 @@ gather_state_queue_names_wire :: proc(t: ^testing.T) {
 	testing.expect_value(t, utils.short_string_text(&heard.queue_names[0]), "Alice")
 	testing.expect_value(t, utils.short_string_text(&heard.queue_names[1]), "Bob")
 	testing.expect_value(t, heard.dm_joined, true)
+	testing.expect_value(t, heard.phase, net.Gather_Phase.Accept)
+	testing.expect_value(t, heard.accept_ready, true)
+	testing.expect_value(t, heard.accept_count, u8(3))
+	testing.expect_value(t, heard.votes_alpha[4], u8(2))
+	testing.expect_value(t, heard.votes_bravo[7], u8(1))
 
 	long := "01234567890123456789012345678901"
 	state.queue_count = net.GATHER_ROSTER_MAX
@@ -972,7 +981,7 @@ ssm_state_fits_mtu :: proc(t: ^testing.T) {
 // per-fighter frame.jetting flag round-trip.
 @(test)
 ssm_jet_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 52)
+	testing.expect_value(t, net.VERSION, 53)
 	testing.expect_value(t, net.SSM_INPUT_JET, u8(1 << 0))
 	testing.expect_value(t, net.SSM_INPUT_PRONE, u8(1 << 1))
 	buf: [net.MTU]u8

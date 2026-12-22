@@ -529,10 +529,10 @@ gather_flow :: proc(t: ^testing.T) {
 
 	event_rows, _, event_rows_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM match_map_events WHERE match_id = ? AND map_number = 1", {match_id})
 	testing.expect(t, event_rows_ok)
-	testing.expect_value(t, event_rows, i64(5))
+	testing.expect_value(t, event_rows, i64(6))
 	kill_events, _, kill_events_ok := gtest_scalar(&sv.gather.db, "SELECT COUNT(*) FROM match_map_events WHERE match_id = ? AND map_number = 1 AND kind = 'kill'", {match_id})
 	testing.expect(t, kill_events_ok)
-	testing.expect_value(t, kill_events, i64(1))
+	testing.expect_value(t, kill_events, i64(2)) // the kill and the assisting teammate
 
 	alpha0_account := sv.players[alpha0].account_id
 	kills, _, kills_ok := gtest_scalar(&sv.gather.db, `

@@ -579,13 +579,7 @@ details p { margin: 10px 0 0; color: var(--muted); font-size: 0.93rem; }
 .heat-dot {
   pointer-events: none;
   transition: opacity 0.15s ease;
-  filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.75));
 }
-.heat-dot[data-kind="kill"] { fill: #ff4d4d; }
-.heat-dot[data-kind="death"] { fill: #dbe6f5; }
-.heat-dot[data-kind="capture"] { fill: #2ee6a0; }
-.heat-dot[data-kind="grab"] { fill: #35c8ff; }
-.heat-dot[data-kind="return"] { fill: #ffd34d; }
 .heat-controls {
   display: flex;
   flex-wrap: wrap;
@@ -624,18 +618,19 @@ details p { margin: 10px 0 0; color: var(--muted); font-size: 0.93rem; }
 .heat-key::before {
   content: "";
   display: inline-block;
-  width: 9px;
-  height: 9px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
   margin-right: 5px;
   vertical-align: -1px;
   background: currentColor;
+  box-shadow: 0 0 7px currentColor;
 }
-.heat-key.kind-kill { color: #ff5d5d; }
-.heat-key.kind-death { color: #9fb3d1; }
-.heat-key.kind-capture { color: #3ddc97; }
-.heat-key.kind-grab { color: #4cc9f0; }
-.heat-key.kind-return { color: #f6bd41; }
+.heat-key.kind-kill { color: #ff4d4d; }
+.heat-key.kind-death { color: #b8ccff; }
+.heat-key.kind-capture { color: #2ee6a0; }
+.heat-key.kind-grab { color: #35c8ff; }
+.heat-key.kind-return { color: #ffd34d; }
 .team-dot {
   display: inline-block;
   width: 8px;
