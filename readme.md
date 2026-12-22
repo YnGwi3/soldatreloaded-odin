@@ -55,7 +55,7 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   Every completed gather has a `/gather/ID` page with its maps, stats and selectable-player
   heatmaps, and `/gathers` lists every completed gather so you can pick one to view.
   The random pool now includes Chispas and redshep, and Mint's updated map and textures
-  carry the tribute "In memory of Nico, best Mint player of all time." The lobby bar can be hidden with `F7` (or Settings -> Interface).
+  carry the tribute "In memory of Nico, best Mint player of all time." The lobby bar can be hidden with `F7` (or Settings -> Interface); the bar shows its hide key.
   The waiting room puts **JOIN PUBLIC GATHER** first/top (solo, or a Friends party kept
   on one team in the MMR split), followed by **JOIN FRIEND QUEUE** (a party of up to
   three, with friend invites) and **JOIN CLAN QUEUE** (a clan party of three, fighting
@@ -204,8 +204,9 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
 
 The game has capture the flag and a teamless deathmatch waiting room; the C game's
 other modes, the bonus kits, the flamer and the bows are left out. The **shuriken**
-secondary and the **rope** boots are in the game and enabled in gathers: the weapons
-menu's boots row switches **Boots: Jet** / **Boots: Rope**, and the shuriken secondary
+secondary and the **rope** are in the game and enabled in gathers and on the public
+server: the weapons menu's Movement section selects **Jets** or **Rope** with their own
+icons (jetpack and hook) and hover explanations, and the shuriken secondary
 is allowed and selectable with USSOCOM, Combat Knife, Chainsaw and LAW in the Gostek
 page's Secondary loadout list. The waiting room also has **Super Soldat Mates** (SSM): a Smash-style free-for-all for **up to six fighters** on six real Soldat
 maps — **Peach's Castle, Sector Z, Dream Land, Hyrule Castle, Planet Zebes and Saffron City** —

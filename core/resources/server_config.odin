@@ -149,6 +149,7 @@ DEFAULT_SERVER_CONFIG := Server_Config {
 		max_grenades       = 2,
 		medikit_cooldown   = 2,
 		shuriken           = true,
+		rope               = true,
 		sv_downroll        = true,
 		vote_percent       = 60,
 		rcon               = true,

@@ -50,7 +50,7 @@ Menus :: struct {
 	me:           sim.Soldier_Id,
 	map_count:    int,
 	guns_off:     res.Weapon_Set, // the guns the server gives nobody: greyed out, and never picked
-	rope:         bool,           // whether the rope is allowed here (sv_rope): the boots row is offered, or not
+	rope:         bool,           // whether the rope is allowed here (sv_rope): the Rope Movement option is offered, or not
 	kick_index:   sim.Soldier_Id, // the player the kick window shows
 	map_index:    int,            // the map the map window shows
 }
@@ -81,8 +81,10 @@ Pick_Secondary :: struct {
 	weapon: res.Weapon,
 }
 
-// The boots: the match toggles the gear, jets to a rope and back.
-Pick_Gear :: struct {}
+// The movement gear chosen for the next spawn: the jets or the rope.
+Pick_Gear :: struct {
+	gear: res.Gear,
+}
 
 // Leave the mini-game the player is in: the waiting-room deathmatch, or SSM (a forfeit
 // while a round is being fought).
@@ -132,7 +134,17 @@ ESCAPE_SIZE :: [2]f32{300, 236} // six rows (the last only when in a mini-game) 
 WINDOW_BOX :: rl.Rectangle{125, 355, 370, 90}
 PRIMARIES :: 10 // the weapons menu's first buttons; the secondaries follow
 SECONDARIES :: 5 // USSOCOM, knife, chainsaw, LAW and the shuriken
-BOOTS :: PRIMARIES + SECONDARIES // the weapons menu's boots row, when the game has the rope
+MOVEMENT_JETS :: PRIMARIES + SECONDARIES // the Movement section's two rows
+MOVEMENT_ROPE :: MOVEMENT_JETS + 1
+WEAPONS_MENU_X :: 45
+WEAPONS_MENU_W :: 252
+WEAPONS_MAIN_H :: f32(210)
+WEAPONS_EXTRA_H :: f32(150)
+WEAPONS_MENU_H :: WEAPONS_MAIN_H + WEAPONS_EXTRA_H
+WEAPONS_ROW_TOP :: f32(14)
+WEAPONS_ROW_STEP :: f32(18)
+WEAPONS_ROW_H :: f32(18)
+WEAPONS_MOVEMENT_ROW :: PRIMARIES + SECONDARIES + 2 // one blank row after the secondaries
 
 // A button where it is, and whether it is offered.
 Button :: struct {
@@ -140,7 +152,7 @@ Button :: struct {
 	shown: bool,
 }
 
-Buttons :: sa.Small_Array(16, Button)
+Buttons :: sa.Small_Array(18, Button)
 
 menus_any_open :: proc(menus: ^Menus) -> bool {
 	return menus.open != {}
@@ -198,12 +210,16 @@ menu_buttons :: proc(menus: ^Menus, menu: Menu) -> (buttons: Buttons) {
 			sa.append(&buttons, Button{{40, 140 + 40 * f32(team), 215, 35}, team_offered(menus, team)})
 		}
 	case .Weapons:
+		top := menu_box(menus, .Weapons).y
 		for i in 0 ..< PRIMARIES + SECONDARIES {
 			row := f32(i + 1 if i >= PRIMARIES else i) // a row's gap before the secondaries
-			sa.append(&buttons, Button{{35, 154 + 18 * row, 235, 18}, true}) // as tall as the rows are apart: no dead strip between them
+			sa.append(&buttons, Button{{35, top + WEAPONS_ROW_TOP + WEAPONS_ROW_STEP * row, 235, WEAPONS_ROW_H}, true}) // as tall as the rows are apart: no dead strip between them
 		}
-		// the boots row at the foot, when the game has the rope
-		if menus.rope do sa.append(&buttons, Button{{35, 154 + 18 * f32(BOOTS + 1), 235, 18}, true})
+		// the Movement section's two rows: jets, then rope (rope is greyed out when the server forbids it)
+		for i in 0 ..< 2 {
+			row := f32(WEAPONS_MOVEMENT_ROW + i)
+			sa.append(&buttons, Button{{35, top + WEAPONS_ROW_TOP + WEAPONS_ROW_STEP * row, 235, WEAPONS_ROW_H}, true})
+		}
 	case .Kick, .Map:
 		b := WINDOW_BOX
 		choose: rl.Rectangle = {b.x + 105, b.y + 55, 90, 25} if menu == .Kick else {b.x + 120, b.y + 55, 90, 25}
@@ -220,7 +236,7 @@ menu_box :: proc(menus: ^Menus, menu: Menu) -> rl.Rectangle {
 	switch menu {
 	case .Escape:    return {math.round((menus.width - ESCAPE_SIZE.x) / 2), math.round((ui.VIEW_HEIGHT - ESCAPE_SIZE.y) / 2), ESCAPE_SIZE.x, ESCAPE_SIZE.y}
 	case .Team:      return {45, 140, 262, 250}
-	case .Weapons:   return {45, 140, 252, 210}
+	case .Weapons:   return {WEAPONS_MENU_X, math.round((ui.VIEW_HEIGHT - WEAPONS_MENU_H) / 2), WEAPONS_MENU_W, WEAPONS_MAIN_H}
 	case .Kick, .Map: return WINDOW_BOX
 	}
 	return {}
@@ -311,7 +327,12 @@ choose :: proc(menus: ^Menus, menu: Menu, button: int) -> Menu_Action {
 		menus_show(menus, .Team, false)
 		return Pick_Team{res.Team(button + 1)}
 	case .Weapons:
-		if button == BOOTS do return Pick_Gear{} // the boots: the match toggles the gear
+		if button == MOVEMENT_JETS do return Pick_Gear{.Jets}
+		if button == MOVEMENT_ROPE {
+			if !menus.rope do return nil
+			return Pick_Gear{.Rope}
+		}
+		if button >= MOVEMENT_JETS do return nil
 		weapon := res.Weapon(button + 1)
 		if weapon in menus.guns_off do return nil
 		if button >= PRIMARIES do return Pick_Secondary{weapon}

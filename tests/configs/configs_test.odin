@@ -83,6 +83,8 @@ server_config_round_trip :: proc(t: ^testing.T) {
 	config.server.port = 23100
 	config.maps = {"ctf_Ash", "ctf_Run"}
 	config.bans = {{address = "1.2.3.4", expires = 99, name = "Major", reason = "Spam"}}
+	testing.expect_value(t, config.server.rope, true)
+	testing.expect_value(t, config.server.shuriken, true)
 	testing.expect(t, res.server_config_save(config, path), "saved")
 	again := res.server_config_load(path)
 	defer res.server_config_destroy(again)
@@ -308,12 +310,44 @@ old_setting_toggles :: proc(t: ^testing.T) {
 	config := res.client_config_load(path)
 	defer res.client_config_destroy(config)
 	_, f5 := res.client_config_bind(config, "f5")
-	_, f7 := res.client_config_bind(config, "f7")
+	f7, _ := res.client_config_bind(config, "f7")
 	_, own := res.client_config_bind(config, "k")
 	minimap, _ := res.client_config_bind(config, "f3")
-	testing.expect(t, !f5 && !f7 && !own, "every key of theirs let go")
+	testing.expect(t, !f5 && !own, "the frame-rate and player-name toggles let go")
+	testing.expect_value(t, f7, "toggle lobbybar") // F7's new default, no longer the player-names toggle
 	testing.expect_value(t, minimap, "toggle ui_minimap")
 	testing.expect(t, !strings.contains(read(path), "ui_info") && !strings.contains(read(path), "ui_playernames"), "and written so")
+}
+
+// The lobby bar's default key is F7 and F6 stays demo_pause. An old config whose F7 was
+// minimize moves minimize to Ctrl+F7 and gives F7 to the lobby bar; a config without F7
+// gets the new default. A config that already has F7 as a custom key keeps it.
+@(test)
+lobby_bar_f7_bind :: proc(t: ^testing.T) {
+	dir := scratch(t, "lobbybar")
+	defer os.remove_all(dir)
+	path := utils.temp_path(dir, "client.config.mjson")
+	write(path, "binds: {f6: \"demo_pause\", f7: \"minimize\"}\n")
+	config := res.client_config_load(path)
+	defer res.client_config_destroy(config)
+	f6, _ := res.client_config_bind(config, "f6")
+	f7, _ := res.client_config_bind(config, "f7")
+	ctrl_f7, _ := res.client_config_bind(config, "ctrl+f7")
+	testing.expect_value(t, f6, "demo_pause")
+	testing.expect_value(t, f7, "toggle lobbybar")
+	testing.expect_value(t, ctrl_f7, "minimize")
+
+	write(path, "binds: {g: \"say gg\"}\n")
+	again := res.client_config_load(path)
+	defer res.client_config_destroy(again)
+	f7_again, _ := res.client_config_bind(again, "f7")
+	testing.expect_value(t, f7_again, "toggle lobbybar")
+
+	write(path, "binds: {f7: \"say Hi!\"}\n")
+	custom := res.client_config_load(path)
+	defer res.client_config_destroy(custom)
+	f7_custom, _ := res.client_config_bind(custom, "f7")
+	testing.expect_value(t, f7_custom, "say Hi!")
 }
 
 // A config that still names the lobby of before is moved to the lobby now, the client's

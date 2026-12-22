@@ -623,7 +623,8 @@ client_config_load :: proc(path: string, old_path := "") -> ^Client_Config {
 		backup_carried := gather_backup_carried(from, config)
 		lobby_moved := gather_lobby_moved(config)
 		if lobby_moved do log.infof("%s: the gather lobby is %s now", path, GATHER_URL)
-		if from != path || carried || unbound || dropped_keys || backup_carried || lobby_moved do client_config_save(config, path)
+		bar_bound := lobby_bar_bind_carried(config)
+		if from != path || carried || unbound || dropped_keys || backup_carried || lobby_moved || bar_bound do client_config_save(config, path)
 		if dropped > 0 {
 			config.problem = fmt.aprintf("%d settings weren't understood and are at their defaults; the file as it was is %s.bak", dropped, from, allocator = arena)
 		}
@@ -735,6 +736,32 @@ settings_unbound :: proc(config: ^Client_Config) -> bool {
 	}
 	for key in gone do delete_key(&config.binds, key)
 	return len(gone) > 0
+}
+
+// F7 is the lobby bar's default key. An old config that still has F7 as minimize moves
+// minimize to Ctrl+F7 and gives F7 to the lobby bar; a config missing F7 gets the new
+// default. (A temporary local build put the lobby bar on F6 and demo_pause on Ctrl+F6;
+// that is undone here too.)
+@(private = "file")
+lobby_bar_bind_carried :: proc(config: ^Client_Config) -> bool {
+	changed := false
+	if command, has := config.binds["f6"]; has && strings.equal_fold(strings.trim_space(command), "toggle lobbybar") {
+		if ctrl, has_ctrl := config.binds["ctrl+f6"]; has_ctrl && strings.equal_fold(strings.trim_space(ctrl), "demo_pause") {
+			config.binds["f6"] = "demo_pause"
+			delete_key(&config.binds, "ctrl+f6")
+			changed = true
+		}
+	}
+	if command, has := config.binds["f7"]; has && strings.equal_fold(strings.trim_space(command), "minimize") {
+		if _, has_ctrl := config.binds["ctrl+f7"]; !has_ctrl do config.binds["ctrl+f7"] = "minimize"
+		config.binds["f7"] = "toggle lobbybar"
+		changed = true
+	}
+	if _, has := config.binds["f7"]; !has {
+		config.binds["f7"] = "toggle lobbybar"
+		changed = true
+	}
+	return changed
 }
 
 // The command a key is bound to; none for a key the player has let go.

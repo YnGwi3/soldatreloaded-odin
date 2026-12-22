@@ -311,9 +311,9 @@ menu_choice :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.So
 		me.loadout.secondary = a.weapon
 		if now do me.arsenal.secondary = sim.weapon_state(&match.game.resources, a.weapon)
 	case hud.Pick_Gear:
-		match.loadout.gear = .Rope if match.loadout.gear == .Jets else .Jets
-		me.loadout.gear = match.loadout.gear
-		if match.mode == .Offline do me.gear = match.loadout.gear // offline: the boots change now; online, the server applies them at the next spawn
+		match.loadout.gear = a.gear
+		me.loadout.gear = a.gear
+		if match.mode == .Offline do me.gear = a.gear // offline: the gear changes now; online, the server applies it at the next spawn
 	case hud.Pick_Team: // offline I am placed on it; online the server places me, or among the watchers
 		if match.mode == .Online do say(match, false, false, fmt.tprintf("/team %d", int(a.team)))
 		else if a.team != me.team do match.team_asked = a.team

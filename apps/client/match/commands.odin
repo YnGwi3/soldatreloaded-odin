@@ -183,6 +183,7 @@ toggle :: proc(match: ^Match, name: string) {
 		return
 	}
 	setting^ = !setting^
+	if name == "lobbybar" do client_say(match, "Lobby bar %s (press the bound key to toggle)", "shown" if setting^ else "hidden")
 }
 
 // A setting in percent as `arg` has it: a number, or `now` stepped by a signed one

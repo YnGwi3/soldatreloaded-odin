@@ -109,7 +109,7 @@ website's **How to play** page (`platform/internal/web/templates/tutorial.html`)
 | Capture limit | 10 |
 | Health | 150 per soldier |
 | Respawns | 3 to 5 seconds after a death |
-| Weapons | all guns, WM-v4 numbers, one grenade at spawn; rope boots available (Boots: Jet / Rope) |
+| Weapons | all guns, WM-v4 numbers, one grenade at spawn; rope gear available (Movement: Jets / Rope) |
 | Damage stats | effective damage: each hit counts at most the victim's health before it (no overkill) |
 | Series | best of three; 2–0 ends it after two maps |
 | Draws | a map ends drawn when both teams have the same captures; a 1–1–1 or 0–0–0 series is a match draw |
@@ -128,9 +128,10 @@ Weapon damage and gameplay health are unchanged: the M79 and LAW still one-shot 
 150-health soldier, and normal public servers are unchanged. (v0.39.0 briefly changed
 weapon damage; v0.39.1 restores normal gameplay and keeps only the stats fix.)
 
-The gather weapon selection also allows the **rope** boots: the weapons menu's boots
-row toggles **Boots: Jet** / **Boots: Rope** (the rope replaces the jet boots for a
-soldier that chooses it), and the shuriken secondary is allowed in gathers too.
+The gather and public-server weapon selection also allows the **rope**: the weapons
+menu's Movement section selects **Jets** / **Rope** (the rope replaces the jet boots for
+a soldier that chooses it), and the shuriken secondary is allowed too. The server's
+default config has both `shuriken` and `rope` on.
 
 ### Queue, parties and teams
 
@@ -1119,7 +1120,7 @@ the website's tutorial for the full default key list.
 | `scripts/ssm_poa.py` | Generator for the bounded leg-kick POA (`ssm_kick.poa`) |
 | `scripts/ssm_sparks.py` | Converts the user-supplied Brackeys VFX predrawn sheets into small transparent Super Soldat Mates sheets (`assets/data/ssm/sparks/`) |
 | `apps/client/menu/controls.odin` | Keybinds page; Super Soldat Mates key/mouse bindings are on the main menu Super Soldat Mates page |
-| `apps/client/hud/menus.odin` | Escape, team, weapons (including the rope boots row), kick and map menus, including the dynamic Leave deathmatch / Leave Super Soldat Mates row |
+| `apps/client/hud/menus.odin` | Escape, team, weapons (including the Movement Jets/Rope rows), kick and map menus, including the dynamic Leave deathmatch / Leave Super Soldat Mates row |
 | `apps/client/draw/preview.odin` | gostek preview poses, including Super Soldat Mates' real Soldat animation frames and its fighting poses |
 | `apps/client/match/voice.odin` | per-tick voice capture send and received-frame playback |
 | `apps/client/sound/voice.odin` | miniaudio capture/playback engine, device list and mixing |

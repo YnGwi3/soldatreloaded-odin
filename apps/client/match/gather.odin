@@ -232,6 +232,7 @@ Gather_Bar :: struct {
 	queue_text:   string,
 	queue_color:  rl.Color,
 	queue_names:  string,
+	hide_hint:    string, // the key bound to toggle the lobby bar, e.g. "F6"
 	button_count: int,
 	button:       [4]Gather_Queue_Box,
 	caption:      [4]string,
@@ -252,6 +253,8 @@ gather_bar_layout :: proc(match: ^Match, state: ^net.Msg_Gather_State, pui_in: o
 	bar.queue_text = qtext
 	bar.queue_color = ui.ACCENT if qkind == .In else ui.TEXT if qkind == .Waiting else ui.MUTED
 	bar.queue_names = online.gather_queue_names_text(state)
+	hide_keys := input.binds_of(match.config.binds, res.DEFAULT_BINDS[:], "toggle lobbybar")
+	if hide_keys[0] != "" do bar.hide_hint = strings.to_upper(hide_keys[0], context.temp_allocator)
 
 	signed_in := match.line.hello.token.length > 0
 	can_ssm, _ := online.ssm_can_join(&match.line.ssm, match.line.ssm_known, u8(match.me), signed_in)
@@ -818,6 +821,15 @@ gather_draw_bar :: proc(u: ^ui.Ui, bar: Gather_Bar) {
 	for i in 0 ..< bar.button_count {
 		b := bar.button[i]
 		gather_button_style(u, b.x, b.y, b.w, b.h, bar.caption[i], bar.primary[i], false, bar.enabled[i], bar.hint[i])
+	}
+	if bar.hide_hint != "" && bar.button_count > 0 {
+		last := bar.button[bar.button_count - 1]
+		avail := bar.x + bar.w - 12 - (last.x + last.w) - 6
+		if avail > 20 {
+			text := gather_fit(u, ui.TINY, fmt.tprintf("%s  HIDE", bar.hide_hint), avail)
+			tw := ui.width_of(u, ui.TINY, text)
+			ui.write(u, ui.TINY, text, {bar.x + bar.w - 12 - tw, bar.y + 53}, ui.MUTED)
+		}
 	}
 }
 
