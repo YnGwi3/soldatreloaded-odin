@@ -37,7 +37,8 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   seeing their side) before sending the six to a free gather match server
   (`-gather-worker:<address>` on the two gather servers). The queue posts its current
   six slots to the Discord webhook in `DISCORD_QUEUE_WEBHOOK` whenever a player joins or
-  leaves. The workers start the 3v3 with the lobby's teams and return the six to the
+  leaves; each player name links to its website profile and the embed links to How to
+  play and Download. The workers start the 3v3 with the lobby's teams and return the six to the
   public lobby when the match ends. Map votes show the voted map numbers grouped by
   team in Alpha red and Bravo blue, with per-team counts on the all-six decider. While the queue is open, signed-in players can also opt into the
   waiting-room deathmatch: random five-minute maps (Rok, Jungle, Arena, Arena2, Arena3),

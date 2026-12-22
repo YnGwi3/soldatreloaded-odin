@@ -44,6 +44,7 @@ Player :: struct {
 	muted:          bool,     // its chat reaches nobody (the config's mutes)
 	hwid:           net.Hwid, // its machine's hardware ID, as its Hello said it; empty for none
 	account_id:     i64,      // its platform account; 0 for a guest on a public server
+	account_name:   net.Name, // the account's username (without clan tag), for profile links
 	mmr:            i32,      // the account's MMR, as the gather balances and updates it
 	mmr_mu:         f64,      // the account's TrueSkill mean (gather rating)
 	mmr_sigma:      f64,      // the account's TrueSkill uncertainty
@@ -333,6 +334,7 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 	name := m.name if m.name.length != 0 else utils.short_string(net.NAME_LEN, "Player")
 	if account_ok {
 		player.account_id = account.id
+		utils.short_string_set(&player.account_name, account.username)
 		if sv.gather.enabled && !reconnecting {
 			player.mmr = account.mmr
 			player.mmr_mu = account.mmr_mu

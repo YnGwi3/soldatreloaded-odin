@@ -7,6 +7,7 @@ package server
 
 import "base:runtime"
 import "core:fmt"
+import "core:net"
 import "core:os"
 import "core:strings"
 import "core:thread"
@@ -46,20 +47,32 @@ discord_json_string :: proc(b: ^strings.Builder, value: string) {
 	strings.write_byte(b, '"')
 }
 
-// The exact webhook payload: the queue embed with the names in the six slots.
-discord_queue_body :: proc(names: []string) -> string {
+// The exact webhook payload: the queue embed with the names in the six slots, each name
+// linked to the player's profile on the website when the account is known.
+discord_queue_body :: proc(names, usernames: []string) -> string {
 	desc := strings.builder_make()
 	strings.write_string(&desc, "🇺🇸 SR Queue [ ")
 	for i in 0 ..< GATHER_QUEUE_SIZE {
 		if i > 0 do strings.write_string(&desc, " · ")
 		name := names[i] if i < len(names) else ""
+		username := usernames[i] if i < len(usernames) else ""
 		if name == "" {
 			strings.write_string(&desc, DISCORD_SNOWFLAKE)
+		} else if username != "" {
+			strings.write_byte(&desc, '[')
+			for c in name {
+				if c == '\\' || c == '[' || c == ']' do strings.write_byte(&desc, '\\')
+				strings.write_rune(&desc, c)
+			}
+			strings.write_string(&desc, "](https://soldat.c0ns.gripe/player/")
+			escaped := net.percent_encode(username, context.temp_allocator)
+			strings.write_string(&desc, escaped)
+			strings.write_byte(&desc, ')')
 		} else {
 			strings.write_string(&desc, name)
 		}
 	}
-	strings.write_string(&desc, " ]")
+	strings.write_string(&desc, " ]\n\n[How to play](https://soldat.c0ns.gripe/tutorial) · [Download for Windows & Linux](https://soldat.c0ns.gripe/downloads)")
 	b := strings.builder_make()
 	strings.write_string(&b, `{"content":null,"embeds":[{"description":`)
 	discord_json_string(&b, strings.to_string(desc))
@@ -109,13 +122,17 @@ gather_discord_queue_check :: proc(sv: ^Server) {
 	if g.queue_kind != .Open do return
 	ids: [GATHER_QUEUE_SIZE]i64
 	names: [GATHER_QUEUE_SIZE]string
+	usernames: [GATHER_QUEUE_SIZE]string
 	count := min(g.queue_count, GATHER_QUEUE_SIZE)
 	for i in 0 ..< count {
 		slot := g.queue[i]
 		if int(slot) >= MAX_PLAYERS do continue
 		player := &sv.players[slot]
 		ids[i] = player.account_id
-		if player.joined do names[i] = utils.short_string_text(&player.name)
+		if player.joined {
+			names[i] = utils.short_string_text(&player.name)
+			usernames[i] = utils.short_string_text(&player.account_name)
+		}
 	}
 	changed := count != g.discord_queue_count
 	if !changed {
@@ -126,5 +143,5 @@ gather_discord_queue_check :: proc(sv: ^Server) {
 	if !changed do return
 	g.discord_queue_ids = ids
 	g.discord_queue_count = count
-	discord_queue_post(discord_queue_body(names[:count] if count > 0 else nil))
+	discord_queue_post(discord_queue_body(names[:count] if count > 0 else nil, usernames[:count] if count > 0 else nil))
 }
