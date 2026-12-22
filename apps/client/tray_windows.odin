@@ -26,13 +26,17 @@ tray_icon_data: win.NOTIFYICONDATAW
 tray_hidden: bool
 @(private = "file")
 tray_class: win.LPCWSTR
+@(private = "file")
+tray_class_buf: []u16
 
 @(private = "file")
 tray_wide :: proc(buf: []win.WCHAR, text: string) {
 	for i in 0 ..< len(buf) do buf[i] = 0
 	if len(buf) < 1 do return
-	u := win.utf8_to_utf16_alloc(text)
-	defer delete(u)
+	// Allocated and freed with the same allocator. (A temp allocation freed with the
+	// heap was crashing the game as it started on Windows.)
+	u := win.utf8_to_utf16_alloc(text, runtime.heap_allocator())
+	defer delete(u, runtime.heap_allocator())
 	n := min(len(u), len(buf) - 1)
 	copy(buf[:n], u[:n])
 }
@@ -81,7 +85,8 @@ tray_wnd_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wParam: win.WPARA
 
 tray_init :: proc() {
 	hinstance := win.GetModuleHandleW(nil)
-	tray_class = win.utf8_to_wstring_alloc(TRAY_CLASS_NAME)
+	tray_class_buf = win.utf8_to_utf16_alloc(TRAY_CLASS_NAME, runtime.heap_allocator())
+	tray_class = win.wstring(raw_data(tray_class_buf))
 	wc: win.WNDCLASSW = {
 		lpfnWndProc = tray_wnd_proc,
 		hInstance   = win.HANDLE(hinstance),
@@ -112,6 +117,10 @@ tray_shutdown :: proc() {
 	if tray_class != nil {
 		win.UnregisterClassW(tray_class, win.HANDLE(win.GetModuleHandleW(nil)))
 		tray_class = nil
+	}
+	if len(tray_class_buf) > 0 {
+		delete(tray_class_buf, runtime.heap_allocator())
+		tray_class_buf = nil
 	}
 }
 

@@ -130,7 +130,11 @@ gather_discord_queue_check :: proc(sv: ^Server) {
 		player := &sv.players[slot]
 		ids[i] = player.account_id
 		if player.joined {
-			names[i] = utils.short_string_text(&player.name)
+			// The queue shows bare account names, without the in-game clan tag, and the
+			// same account username feeds the profile link.
+			name := utils.short_string_text(&player.account_name)
+			if name == "" do name = utils.short_string_text(&player.name)
+			names[i] = name
 			usernames[i] = utils.short_string_text(&player.account_name)
 		}
 	}
