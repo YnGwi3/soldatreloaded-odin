@@ -1,0 +1,593 @@
+package store
+
+import (
+	"context"
+	"math"
+	"sort"
+	"strings"
+)
+
+// The per-round player rating, ported from tin0ob/soldat-stats-web (assets/ctf_score.py
+// and its docs/score.md). Every counted gather map is one round; a player's score for a
+// span is the mean of their rounds' scores, never the rating of merged totals. The two
+// lanes, the calibration across every counted round and the 1-10 presentation are kept
+// exactly as that pipeline computes them.
+//
+// Objective columns, in the reference's order and weights:
+//
+//	captures 0.22, clean_caps 0.08, walk_flag 0.16, grabs 0.08, throws 0.05,
+//	covering_kills 0.16, carrier_kills 0.13, return_value 0.12.
+const (
+	ratingObjScale   = 25.0
+	ratingDmgScale   = 25.0
+	ratingShrinkK    = 0.25
+	ratingLambdaWeak = 0.5
+	ratingKillsMix   = 0.5
+	ratingScaleLo    = 1.0
+	ratingScaleHi    = 10.0
+	ratingScaleMid   = 5.5
+	ratingScaleSD    = 1.5
+	ratingSoftStart  = 0.8
+)
+
+var ratingObjWeights = [8]float64{0.22, 0.08, 0.16, 0.08, 0.05, 0.16, 0.13, 0.12}
+
+// Rating is a player's soldat-stats-web score averaged over their counted rounds.
+type Rating struct {
+	Score         float64 `json:"score"`
+	DamageLane    float64 `json:"damage_lane"`
+	ObjectiveLane float64 `json:"objective_lane"`
+	Rounds        int     `json:"rounds"`
+	MVPs          int     `json:"mvps"`
+	Style         string  `json:"style"`
+	Provisional   bool    `json:"provisional"`
+}
+
+// PerRound is a player's gather career as averages per counted round (completed map),
+// matching the soldat-stats-web leaderboard: totals over different numbers of rounds do
+// not compare.
+type PerRound struct {
+	Rounds           int     `json:"rounds"`
+	Kills            float64 `json:"kills"`
+	Deaths           float64 `json:"deaths"`
+	Assists          float64 `json:"assists"`
+	DamageDealt      float64 `json:"damage_dealt"`
+	DamageTaken      float64 `json:"damage_taken"`
+	Captures         float64 `json:"captures"`
+	FlagGrabs        float64 `json:"flag_grabs"`
+	FlagReturns      float64 `json:"flag_returns"`
+	FlagDrops        float64 `json:"flag_drops"`
+	FlagThrows       float64 `json:"flag_throws"`
+	Headshots        float64 `json:"headshots"`
+	ShotsFired       float64 `json:"shots_fired"`
+	ShotsHit         float64 `json:"shots_hit"`
+	CleanCaps        float64 `json:"clean_caps"`
+	FlagCarrySeconds float64 `json:"flag_carry_seconds"`
+	CarrierKills     float64 `json:"carrier_kills"`
+	CoveringKills    float64 `json:"covering_kills"`
+	ReturnValue      float64 `json:"return_value"`
+}
+
+// RoundScore is one player's score for one counted map, shown on gather pages.
+type RoundScore struct {
+	Score         float64
+	DamageLane    float64
+	ObjectiveLane float64
+}
+
+type ratingInput struct {
+	accountID int64
+	damage    float64
+	taken     float64
+	kills     float64
+	obj       [8]float64
+}
+
+type ratingRound struct {
+	matchID   int64
+	mapNumber int
+	rows      []ratingInput
+	damage    float64
+	kills     float64
+	obj       [8]float64
+}
+
+type ratingRowResult struct {
+	accountID  int64
+	matchID    int64
+	mapNumber  int
+	d          float64
+	o          float64
+	ol         float64
+	raw        float64
+	score      float64
+	damageLane float64
+	objective  float64
+}
+
+type roundAccountKey struct {
+	matchID   int64
+	mapNumber int
+	accountID int64
+}
+
+type ratingTable struct {
+	calibration struct {
+		mu    [8]float64
+		refs  [8]float64
+		m     float64
+		zsd   float64
+		ssd   float64
+		scale float64
+		om    float64
+	}
+	accounts map[int64]Rating
+	rounds   map[roundAccountKey]RoundScore
+}
+
+// ratingObjective extracts the eight objective figures from a player's map stats row.
+func ratingObjective(captures, cleanCaps, carrySeconds, grabs, throws, coveringKills, carrierKills int64, returnValue float64) [8]float64 {
+	return [8]float64{
+		float64(captures),
+		float64(cleanCaps),
+		float64(carrySeconds),
+		float64(grabs),
+		float64(throws),
+		float64(coveringKills),
+		float64(carrierKills),
+		returnValue,
+	}
+}
+
+func ratingMean(values []float64) float64 {
+	if len(values) == 0 {
+		return 0
+	}
+	sum := 0.0
+	for _, v := range values {
+		sum += v
+	}
+	return sum / float64(len(values))
+}
+
+func ratingPopulationSD(values []float64, mean float64) float64 {
+	if len(values) == 0 {
+		return 0
+	}
+	sum := 0.0
+	for _, v := range values {
+		d := v - mean
+		sum += d * d
+	}
+	return math.Sqrt(sum / float64(len(values)))
+}
+
+func ratingSampleSD(values []float64, mean float64) float64 {
+	if len(values) <= 1 {
+		return ratingPopulationSD(values, mean)
+	}
+	sum := 0.0
+	for _, v := range values {
+		d := v - mean
+		sum += d * d
+	}
+	return math.Sqrt(sum / float64(len(values)-1))
+}
+
+func ratingMedian(values []float64) float64 {
+	if len(values) == 0 {
+		return 0
+	}
+	sorted := append([]float64(nil), values...)
+	sort.Float64s(sorted)
+	mid := len(sorted) / 2
+	if len(sorted)%2 == 1 {
+		return sorted[mid]
+	}
+	return (sorted[mid-1] + sorted[mid]) / 2
+}
+
+// ratingTo10 maps a lane value onto the reference's 1-10 presentation scale: the field's
+// mean sits at 5.5, one sample standard deviation is 1.5 points, and the ends are softly
+// squeezed with a tanh knee so 1 and 10 stay reachable.
+func ratingTo10(value, mean, sd float64) float64 {
+	if sd <= 0 || math.IsNaN(sd) {
+		return ratingScaleMid
+	}
+	mid := (ratingScaleHi + ratingScaleLo) / 2
+	half := (ratingScaleHi - ratingScaleLo) / 2
+	knee := ratingSoftStart * half
+	x := ratingScaleMid + ratingScaleSD*(value-mean)/sd
+	d := x - mid
+	ad := math.Abs(d)
+	if ad <= knee {
+		return mid + d
+	}
+	return mid + math.Copysign(knee+(half-knee)*math.Tanh((ad-knee)/(half-knee)), d)
+}
+
+func ratingRound1(v float64) float64 {
+	return math.Round(v*10) / 10
+}
+
+func ratingStyle(zd, zo float64) string {
+	switch {
+	case zd > 0.35 && zo < 0:
+		return "damage"
+	case zo > 0.35 && zd < 0:
+		return "objective"
+	case zd > 0.2 && zo > 0.2:
+		return "all-round"
+	default:
+		return "balanced"
+	}
+}
+
+// loadRatingTable reads every counted player-round and computes the reference's global
+// calibration and every player's and round's rating.
+func (s *Store) loadRatingTable(ctx context.Context) (*ratingTable, error) {
+	table := &ratingTable{
+		accounts: make(map[int64]Rating),
+		rounds:   make(map[roundAccountKey]RoundScore),
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT pms.account_id, pms.damage_dealt, pms.damage_taken, pms.kills,
+		       pms.captures, pms.clean_caps, pms.flag_carry_seconds, pms.flag_grabs,
+		       pms.flag_throws, pms.covering_kills, pms.carrier_kills, pms.return_value,
+		       pms.match_id, pms.map_number
+		FROM player_map_stats pms
+		JOIN matches m ON m.id = pms.match_id AND m.status = 'completed'
+		JOIN match_maps mm ON mm.match_id = pms.match_id AND mm.map_number = pms.map_number
+		ORDER BY pms.match_id, pms.map_number, pms.account_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var rounds []ratingRound
+	var current *ratingRound
+	var lastMatch, lastMap int64
+	for rows.Next() {
+		var accountID, matchID, mapNumber int64
+		var damage, taken, kills, captures, cleanCaps, carrySeconds, grabs, throws, covering, carrier int64
+		var returnValue float64
+		if err := rows.Scan(&accountID, &damage, &taken, &kills,
+			&captures, &cleanCaps, &carrySeconds, &grabs, &throws, &covering, &carrier, &returnValue,
+			&matchID, &mapNumber); err != nil {
+			return nil, err
+		}
+		if current == nil || matchID != lastMatch || mapNumber != lastMap {
+			rounds = append(rounds, ratingRound{matchID: matchID, mapNumber: int(mapNumber)})
+			current = &rounds[len(rounds)-1]
+			lastMatch, lastMap = matchID, mapNumber
+		}
+		row := ratingInput{
+			accountID: accountID,
+			damage:    float64(damage),
+			taken:     float64(taken),
+			kills:     float64(kills),
+			obj:       ratingObjective(captures, cleanCaps, carrySeconds, grabs, throws, covering, carrier, returnValue),
+		}
+		current.rows = append(current.rows, row)
+		current.damage += row.damage
+		current.kills += row.kills
+		for c := range row.obj {
+			current.obj[c] += row.obj[c]
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	totalRows := 0
+	for i := range rounds {
+		totalRows += len(rounds[i].rows)
+	}
+	if totalRows == 0 {
+		return table, nil
+	}
+	var mu [8]float64
+	for i := range rounds {
+		for _, row := range rounds[i].rows {
+			for c := range row.obj {
+				mu[c] += row.obj[c]
+			}
+		}
+	}
+	for c := range mu {
+		mu[c] /= float64(totalRows)
+	}
+	var refs [8]float64
+	for c := range refs {
+		totals := make([]float64, len(rounds))
+		for i := range rounds {
+			totals[i] = rounds[i].obj[c]
+		}
+		refs[c] = math.Max(ratingMedian(totals), 1e-6)
+	}
+	table.calibration.mu = mu
+	table.calibration.refs = refs
+
+	ds := make([]float64, 0, totalRows)
+	os := make([]float64, 0, totalRows)
+	results := make([]ratingRowResult, 0, totalRows)
+	for ri := range rounds {
+		round := &rounds[ri]
+		for _, row := range round.rows {
+			dtd := row.damage
+			if row.taken > 0 {
+				dtd = row.damage / row.taken
+			}
+			damageShare := 0.0
+			if round.damage > 0 {
+				damageShare = row.damage / round.damage
+			}
+			killsShare := 0.0
+			if round.kills > 0 {
+				killsShare = row.kills / round.kills
+			}
+			share := (1-ratingKillsMix)*damageShare + ratingKillsMix*killsShare
+			d := share * ratingDmgScale * math.Sqrt(math.Max(dtd, 0))
+			num, den := 0.0, 0.0
+			for c := range row.obj {
+				availability := 0.0
+				if refs[c] > 0 {
+					availability = math.Min(1, round.obj[c]/refs[c])
+				}
+				denominator := round.obj[c] + 6*ratingShrinkK*mu[c]
+				objShare := 0.0
+				if denominator > 0 {
+					objShare = (row.obj[c] + ratingShrinkK*mu[c]) / denominator
+				}
+				num += ratingObjWeights[c] * availability * objShare
+				den += ratingObjWeights[c] * availability
+			}
+			o := ratingObjScale * (1.0 / 6.0)
+			if den > 0 {
+				o = ratingObjScale * num / den
+			}
+			ds = append(ds, d)
+			os = append(os, o)
+			results = append(results, ratingRowResult{
+				accountID: row.accountID,
+				matchID:   round.matchID,
+				mapNumber: round.mapNumber,
+				d:         d,
+				o:         o,
+			})
+		}
+	}
+
+	m := ratingMean(ds)
+	sd := ratingPopulationSD(ds, m)
+	zsd := sd
+	if len(ds) > 1 {
+		zsd = ratingSampleSD(ds, m)
+	}
+	if zsd <= 0 {
+		zsd = sd
+	}
+	om := ratingMean(os)
+	osd := ratingPopulationSD(os, om)
+	scale := 1.0
+	if osd > 0 {
+		scale = sd / osd
+	}
+	weak := func(x float64) float64 {
+		if x > 0 {
+			return x
+		}
+		return ratingLambdaWeak * x
+	}
+	raws := make([]float64, len(results))
+	for i := range results {
+		r := &results[i]
+		r.ol = m + (r.o-om)*scale
+		r.raw = m + 0.5*(weak(r.d-m)+weak(r.ol-m))
+		raws[i] = r.raw
+	}
+	rmean := ratingMean(raws)
+	ssd := ratingSampleSD(raws, rmean)
+	if ssd <= 0 {
+		ssd = 1
+	}
+	displaySD := zsd
+	if displaySD <= 0 {
+		displaySD = 1
+	}
+
+	// MVP per round: the highest raw score, ties sharing the crown.
+	mvps := make(map[int64]int)
+	for i := 0; i < len(results); {
+		j := i
+		for j < len(results) && results[j].matchID == results[i].matchID && results[j].mapNumber == results[i].mapNumber {
+			j++
+		}
+		best := math.Inf(-1)
+		for k := i; k < j; k++ {
+			if results[k].raw > best {
+				best = results[k].raw
+			}
+		}
+		for k := i; k < j; k++ {
+			if results[k].raw == best {
+				mvps[results[k].accountID]++
+			}
+		}
+		i = j
+	}
+
+	type aggregate struct {
+		n                int
+		scoreSum         float64
+		damageLaneSum    float64
+		objectiveLaneSum float64
+		zdSum, zoSum     float64
+	}
+	aggregates := make(map[int64]*aggregate)
+	for i := range results {
+		r := &results[i]
+		r.raw = r.raw - rmean + m
+		r.score = ratingRound1(ratingTo10(r.raw, m, ssd))
+		r.damageLane = ratingTo10(r.d, m, displaySD)
+		r.objective = ratingTo10(r.ol, m, displaySD)
+		table.rounds[roundAccountKey{matchID: r.matchID, mapNumber: r.mapNumber, accountID: r.accountID}] = RoundScore{
+			Score:         r.score,
+			DamageLane:    r.damageLane,
+			ObjectiveLane: r.objective,
+		}
+		agg := aggregates[r.accountID]
+		if agg == nil {
+			agg = &aggregate{}
+			aggregates[r.accountID] = agg
+		}
+		agg.n++
+		agg.scoreSum += r.score
+		agg.damageLaneSum += r.damageLane
+		agg.objectiveLaneSum += r.objective
+		agg.zdSum += (r.d - m) / displaySD
+		agg.zoSum += (r.ol - m) / displaySD
+	}
+	for accountID, agg := range aggregates {
+		n := float64(agg.n)
+		zd := agg.zdSum / n
+		zo := agg.zoSum / n
+		table.accounts[accountID] = Rating{
+			Score:         agg.scoreSum / n,
+			DamageLane:    agg.damageLaneSum / n,
+			ObjectiveLane: agg.objectiveLaneSum / n,
+			Rounds:        agg.n,
+			MVPs:          mvps[accountID],
+			Style:         ratingStyle(zd, zo),
+			Provisional:   agg.n < 5,
+		}
+	}
+	table.calibration.m = m
+	table.calibration.zsd = zsd
+	table.calibration.ssd = ssd
+	table.calibration.scale = scale
+	table.calibration.om = om
+	return table, nil
+}
+
+func (t *ratingTable) accountRating(accountID int64) Rating {
+	if t == nil {
+		return Rating{}
+	}
+	return t.accounts[accountID]
+}
+
+func (t *ratingTable) roundScore(matchID int64, mapNumber int, accountID int64) (RoundScore, bool) {
+	if t == nil {
+		return RoundScore{}, false
+	}
+	score, ok := t.rounds[roundAccountKey{matchID: matchID, mapNumber: mapNumber, accountID: accountID}]
+	return score, ok
+}
+
+// ratingForAccount loads the rating table and returns one account's rating. The table
+// is small (one row per player per map); callers that need many accounts use
+// loadRatingTable once and accountRating.
+func (s *Store) ratingForAccount(ctx context.Context, accountID int64) (Rating, error) {
+	table, err := s.loadRatingTable(ctx)
+	if err != nil {
+		return Rating{}, err
+	}
+	return table.accountRating(accountID), nil
+}
+
+func perRoundFromStats(st Stats) PerRound {
+	if st.MapsPlayed <= 0 {
+		return PerRound{}
+	}
+	n := float64(st.MapsPlayed)
+	return PerRound{
+		Rounds:           st.MapsPlayed,
+		Kills:            float64(st.Kills) / n,
+		Deaths:           float64(st.Deaths) / n,
+		Assists:          float64(st.Assists) / n,
+		DamageDealt:      float64(st.DamageDealt) / n,
+		DamageTaken:      float64(st.DamageTaken) / n,
+		Captures:         float64(st.Captures) / n,
+		FlagGrabs:        float64(st.FlagGrabs) / n,
+		FlagReturns:      float64(st.FlagReturns) / n,
+		FlagDrops:        float64(st.FlagDrops) / n,
+		FlagThrows:       float64(st.FlagThrows) / n,
+		Headshots:        float64(st.Headshots) / n,
+		ShotsFired:       float64(st.ShotsFired) / n,
+		ShotsHit:         float64(st.ShotsHit) / n,
+		CleanCaps:        float64(st.CleanCaps) / n,
+		FlagCarrySeconds: float64(st.FlagCarrySeconds) / n,
+		CarrierKills:     float64(st.CarrierKills) / n,
+		CoveringKills:    float64(st.CoveringKills) / n,
+		ReturnValue:      st.ReturnValue / n,
+	}
+}
+
+// RatedAccount is one row of the gather leaderboard: the account and its stats with the
+// per-round averages and rating filled in.
+type RatedAccount struct {
+	Account Account `json:"account"`
+	Stats   Stats   `json:"stats"`
+}
+
+// GatherLeaderboard ranks accounts by the soldat-stats-web score (the mean of their
+// counted rounds), then rounds played, MMR and username. Accounts with no counted round
+// have score 0 and follow those that played. The leaderboard stays limited to `limit`.
+func (s *Store) GatherLeaderboard(ctx context.Context, limit int) ([]RatedAccount, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	table, err := s.loadRatingTable(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+accountColumns+`
+		FROM accounts a
+		`+accountHonourJoin+`
+		ORDER BY a.username COLLATE NOCASE`)
+	if err != nil {
+		return nil, err
+	}
+	var accounts []Account
+	for rows.Next() {
+		a, err := scanAccount(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		accounts = append(accounts, a)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+	out := make([]RatedAccount, 0, len(accounts))
+	for _, a := range accounts {
+		st, err := s.statsTotalsFor(ctx, a.ID)
+		if err != nil {
+			return nil, err
+		}
+		st.PerRound = perRoundFromStats(st)
+		st.Rating = table.accountRating(a.ID)
+		out = append(out, RatedAccount{Account: a, Stats: st})
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.Stats.Rating.Score != b.Stats.Rating.Score {
+			return a.Stats.Rating.Score > b.Stats.Rating.Score
+		}
+		if a.Stats.MapsPlayed != b.Stats.MapsPlayed {
+			return a.Stats.MapsPlayed > b.Stats.MapsPlayed
+		}
+		if a.Account.MMR != b.Account.MMR {
+			return a.Account.MMR > b.Account.MMR
+		}
+		return strings.ToLower(a.Account.Username) < strings.ToLower(b.Account.Username)
+	})
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}

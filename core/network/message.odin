@@ -10,7 +10,7 @@ import "../utils"
 // sent over and over, unreliably, a lost one replaced by the next; news goes once, in
 // order. The two streams' messages are stream.odin's.
 
-VERSION :: 53 // of the wire: a client of another can't join
+VERSION :: 54 // of the wire: a client of another can't join
 DEFAULT_PORT :: 23073
 
 NAME_LEN :: 32
@@ -444,6 +444,7 @@ Gather_Roster_Entry :: struct {
 	name:    Name,
 	mmr:     u16,
 	captain: bool,
+	voice:   bool, // sending voice frames right now
 }
 
 // Everything the client needs to draw the gather panel: the phase and timer, the series
@@ -523,6 +524,7 @@ msg_gather_state :: proc(b: ^Buffer, m: ^Msg_Gather_State) {
 		net_string(b, &entry.name)
 		net_u16(b, &entry.mmr)
 		net_bool(b, &entry.captain)
+		net_bool(b, &entry.voice)
 	}
 	net_bool(b, &m.dm_joined)
 	net_u8(b, &m.dm_count)
@@ -576,6 +578,8 @@ Gather_Summary_Entry :: struct {
 	shots_hit:     u32,
 	honour:        u8,
 	dishonour:     u8,
+	rating:        u16, // soldat-stats-web score × 10, 0 when not rated
+	rounds:        u8,  // counted maps in the series (averages divide by this)
 }
 
 Msg_Gather_Summary :: struct {
@@ -611,6 +615,8 @@ msg_gather_summary :: proc(b: ^Buffer, m: ^Msg_Gather_Summary) {
 		net_u32(b, &e.shots_hit)
 		net_u8(b, &e.honour)
 		net_u8(b, &e.dishonour)
+		net_u16(b, &e.rating)
+		net_u8(b, &e.rounds)
 	}
 	net_u8(b, &m.mvp_slot)
 }

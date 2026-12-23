@@ -97,6 +97,11 @@ CREATE TABLE IF NOT EXISTS player_map_stats (
 	headshots     INTEGER NOT NULL DEFAULT 0,
 	shots_fired   INTEGER NOT NULL DEFAULT 0,
 	shots_hit     INTEGER NOT NULL DEFAULT 0,
+	clean_caps    INTEGER NOT NULL DEFAULT 0,
+	flag_carry_seconds INTEGER NOT NULL DEFAULT 0,
+	carrier_kills INTEGER NOT NULL DEFAULT 0,
+	covering_kills INTEGER NOT NULL DEFAULT 0,
+	return_value  REAL NOT NULL DEFAULT 0,
 	PRIMARY KEY (match_id, map_number, account_id),
 	FOREIGN KEY (match_id, map_number) REFERENCES match_maps(match_id, map_number) ON DELETE CASCADE
 );

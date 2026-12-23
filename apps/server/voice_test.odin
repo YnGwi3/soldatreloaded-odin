@@ -237,6 +237,14 @@ vtest_voice_count :: proc(c: ^VTest_Client, seq: u16) -> int {
 	return n
 }
 
+// Whether the latest gather state shows `slot` sending voice (the roster's mic).
+vtest_voice_shown :: proc(state: ^net.Msg_Gather_State, slot: game.Soldier_Id) -> bool {
+	for i in 0 ..< int(state.roster_count) {
+		if state.roster[i].slot == u8(slot) do return state.roster[i].voice
+	}
+	return false
+}
+
 vtest_contains :: proc(clients: []^VTest_Client, c: ^VTest_Client) -> bool {
 	for other in clients do if other == c do return true
 	return false
@@ -499,6 +507,12 @@ voice_gather_lobby_and_teams :: proc(t: ^testing.T) {
 	vtest_clear_voices(live)
 	vtest_voice_deliver(sv, live, alpha[0], 14, 14, u8(spec.slot), vote_alpha[:])
 	vtest_check_voice(t, live, vote_alpha[:], 14, alpha[0], 14, "gather vote")
+	sender_slot := clients[0].slot
+	testing.expect(t, vtest_voice_shown(&alpha[1].state, sender_slot),
+		"the voting roster marks a sender as active on voice")
+	vtest_pump(sv, live, 40)
+	testing.expect(t, !vtest_voice_shown(&alpha[1].state, sender_slot),
+		"voice activity fades from the roster after the frames stop")
 
 	// Alpha's three all vote for pool map 0, so the unanimous vote starts the map at once.
 	for c in alpha do vtest_action(c, .Vote, 0)

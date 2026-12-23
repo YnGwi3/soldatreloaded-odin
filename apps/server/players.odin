@@ -53,6 +53,8 @@ Player :: struct {
 	gather_captain: bool,     // its team's captain for this gather
 	reserved:       bool,     // its gather seat is held while disconnected; it can reconnect to the match
 	dm_joined:      bool,     // in the gather server's idle deathmatch waiting room
+	voice_last:     u32,      // tick its last voice frame arrived
+	voice_on:       bool,     // it has sent voice recently (shown as a mic in the gather roster)
 	kick_why:       Kick_Why, // set before the kick; the leaving is announced by it
 }
 

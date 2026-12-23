@@ -179,19 +179,14 @@ func (s *Server) apiPlayer(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) apiLeaderboard(w http.ResponseWriter, r *http.Request) {
-	accounts, err := s.store.Leaderboard(r.Context(), 50)
+	rated, err := s.store.GatherLeaderboard(r.Context(), 50)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not read the leaderboard")
 		return
 	}
-	players := make([]leaderEntry, 0, len(accounts))
-	for _, a := range accounts {
-		st, err := s.store.StatsFor(r.Context(), a.ID)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "could not read the leaderboard")
-			return
-		}
-		players = append(players, leaderEntry{Account: a, Stats: st})
+	players := make([]leaderEntry, 0, len(rated))
+	for _, e := range rated {
+		players = append(players, leaderEntry{Account: e.Account, Stats: e.Stats})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"players": players})
 }

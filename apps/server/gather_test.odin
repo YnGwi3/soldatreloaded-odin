@@ -631,6 +631,8 @@ gather_flow :: proc(t: ^testing.T) {
 		e := summary.players[i]
 		testing.expect_value(t, e.honour, u8(1))
 		testing.expect_value(t, e.dishonour, u8(1))
+		testing.expectf(t, e.rounds > 0, "summary entry %d has counted rounds", i)
+		testing.expectf(t, e.rating > 0, "summary entry %d has a soldat-stats-web rating", i)
 		if e.slot == u8(alpha0) {
 			found_alpha0 = true
 			testing.expect_value(t, e.kills, u32(1))

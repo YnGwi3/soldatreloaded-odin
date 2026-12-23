@@ -589,17 +589,22 @@ gather_draw_accept :: proc(match: ^Match, u: ^ui.Ui, view_w: f32) {
 }
 
 gather_vote_rect :: proc(view_w: f32) -> (x, y, w, h: f32) {
-	w = clamp(view_w - 110, 390, 520)
+	w = clamp(view_w - 110, 440, 600)
 	x = (view_w - w) / 2
-	y, h = 54, 270
+	y, h = 26, 424
 	return
+}
+
+gather_vote_roster_top :: proc(view_w: f32) -> f32 {
+	_, y, _, _ := gather_vote_rect(view_w)
+	return y + 74
 }
 
 gather_vote_button_rect :: proc(view_w: f32, index: int) -> (x, y, w, h: f32) {
 	px, py, pw, _ := gather_vote_rect(view_w)
 	colw := (pw - 48) / 3
 	x = px + 12 + f32(index %% 3) * (colw + 12)
-	y = py + 86 + f32(index / 3) * 34
+	y = py + 170 + f32(index / 3) * 34
 	w, h = colw, 26
 	return
 }
@@ -922,6 +927,45 @@ gather_draw_dm_invite :: proc(match: ^Match, u: ^ui.Ui, view_w: f32, state: ^net
 	gather_button_style(u, d.x, d.y, d.w, d.h, "DECLINE", false, false, true)
 }
 
+// A small microphone beside a player using voice: capsule, cradle, stem and base. Tinted
+// green while frames are arriving, so the voting screen shows who is talking.
+@(private = "file")
+gather_draw_mic :: proc(u: ^ui.Ui, x, y: f32, color: rl.Color) {
+	ui.rrect(u, x + 4, y, 4, 7, 2, color) // capsule
+	ui.rect(u, x + 2, y + 4, x + 3, y + 9, color)
+	ui.rect(u, x + 9, y + 4, x + 10, y + 9, color)
+	ui.rrect(u, x + 2, y + 7, 8, 3, 1.5, color) // cradle
+	ui.rect(u, x + 5, y + 9, x + 7, y + 12, color) // stem
+	ui.rect(u, x + 3, y + 12, x + 9, y + 13, color) // base
+}
+
+// The two teams above the map vote: each captain marked, and a mic beside anyone sending
+// voice right now.
+@(private = "file")
+gather_draw_vote_roster :: proc(u: ^ui.Ui, state: ^net.Msg_Gather_State, x, y, w: f32) {
+	col_w := (w - 36) / 2
+	for side_index in 0 ..< 2 {
+		side := net.Gather_Side.Alpha if side_index == 0 else net.Gather_Side.Bravo
+		cx := x + 14 + f32(side_index) * (col_w + 8)
+		ui.write(u, ui.TINY, gather_team_name(side), {cx, y}, gather_side_color(side))
+		row := 0
+		for i in 0 ..< int(state.roster_count) {
+			entry := &state.roster[i]
+			if entry.team != side do continue
+			if row >= 3 do break
+			ry := y + 15 + f32(row) * 17
+			name := utils.short_string_text(&entry.name)
+			if entry.captain do name = fmt.tprintf("%s (C)", name)
+			name_w := col_w - 16
+			ui.write(u, ui.BOLD, gather_fit(u, ui.BOLD, name, name_w), {cx, ry}, ui.ACCENT if entry.captain else ui.TEXT)
+			if entry.voice {
+				gather_draw_mic(u, cx + col_w - 11, ry - 1, ui.GOOD)
+			}
+			row += 1
+		}
+	}
+}
+
 @(private = "file")
 gather_draw_vote :: proc(match: ^Match, u: ^ui.Ui, view_w: f32) {
 	state := match.line.gather
@@ -973,6 +1017,7 @@ gather_draw_vote :: proc(match: ^Match, u: ^ui.Ui, view_w: f32) {
 		sx += ui.width_of(u, ui.TINY, text) + 18
 		if sx > x + w - 40 do break
 	}
+	gather_draw_vote_roster(u, &state, x, gather_vote_roster_top(view_w), w)
 	for n in 0 ..< count {
 		i := pool[n]
 		bx, by, bw, bh := gather_vote_button_rect(view_w, n)
@@ -1244,6 +1289,9 @@ gather_draw_honour :: proc(match: ^Match, u: ^ui.Ui, state: ^net.Msg_Gather_Stat
 @(private = "file")
 Gather_Stats :: struct {
 	kills, deaths, assists, dealt, taken, cap, grab, ret, hs, hit, fired, hon, dis: u32,
+	rounds: u32,
+	rating: u16,
+	rating_sum, players: u32,
 }
 
 @(private = "file")
@@ -1262,6 +1310,10 @@ gather_stats_of :: proc(e: ^net.Gather_Summary_Entry) -> Gather_Stats {
 		fired   = e.shots_fired,
 		hon     = u32(e.honour),
 		dis     = u32(e.dishonour),
+		rounds  = u32(max(int(e.rounds), 1)),
+		rating  = e.rating,
+		rating_sum = u32(e.rating),
+		players = 1,
 	}
 }
 
@@ -1280,6 +1332,10 @@ gather_stats_add :: proc(total: ^Gather_Stats, s: Gather_Stats) {
 	total.fired += s.fired
 	total.hon += s.hon
 	total.dis += s.dis
+	if s.rounds > total.rounds do total.rounds = s.rounds
+	total.rating_sum += s.rating_sum
+	total.players += s.players
+	if total.players > 0 do total.rating = u16(total.rating_sum / total.players)
 }
 
 @(private = "file")
@@ -1295,12 +1351,22 @@ gather_acc_text :: proc(hits, fired: u32) -> string {
 	return fmt.tprintf("%d%%", pct)
 }
 
+@(private = "file")
+gather_avg1_text :: proc(value, rounds: u32) -> string {
+	return fmt.tprintf("%.1f", f32(value) / f32(max(rounds, 1)))
+}
+
+@(private = "file")
+gather_avg_int_text :: proc(value, rounds: u32) -> string {
+	return fmt.tprintf("%d", int(f32(value) / f32(max(rounds, 1)) + 0.5))
+}
+
 // The stats table's columns, anchored from the panel's right edge so a narrow view keeps
 // every number and a wide one gives the names room.
 @(private = "file")
 Stats_Cols :: struct {
 	name_x, name_w: f32,
-	k, d, a, kd:    f32,
+	score, k, d, a, kd: f32,
 	dealt, taken:   f32,
 	cap, grab:      f32,
 	hs, acc, hon:   f32,
@@ -1316,21 +1382,23 @@ gather_stats_cols :: proc(x, w: f32) -> (c: Stats_Cols) {
 	c.hs = right
 	right -= 26
 	c.grab = right
-	right -= 54
+	right -= 60
 	c.cap = right
-	right -= 30
+	right -= 34
 	c.taken = right
-	right -= 46
+	right -= 44
 	c.dealt = right
-	right -= 46
+	right -= 44
 	c.kd = right
-	right -= 36
+	right -= 38
 	c.a = right
-	right -= 24
-	c.d = right
 	right -= 26
+	c.d = right
+	right -= 28
 	c.k = right
-	right -= 24
+	right -= 28
+	c.score = right
+	right -= 42
 	c.name_x = x + 12
 	c.name_w = max(right - c.name_x, 40)
 	return
@@ -1338,14 +1406,17 @@ gather_stats_cols :: proc(x, w: f32) -> (c: Stats_Cols) {
 
 @(private = "file")
 gather_draw_stats_values :: proc(u: ^ui.Ui, cols: Stats_Cols, y: f32, style: ui.Style, color: rl.Color, s: Gather_Stats) {
-	gather_text_right(u, style, fmt.tprintf("%d", s.kills), cols.k, y, color)
-	gather_text_right(u, style, fmt.tprintf("%d", s.deaths), cols.d, y, color)
-	gather_text_right(u, style, fmt.tprintf("%d", s.assists), cols.a, y, color)
+	score := "—"
+	if s.rating > 0 do score = fmt.tprintf("%.1f", f32(s.rating) / 10)
+	gather_text_right(u, style, score, cols.score, y, color)
+	gather_text_right(u, style, gather_avg1_text(s.kills, s.rounds), cols.k, y, color)
+	gather_text_right(u, style, gather_avg1_text(s.deaths, s.rounds), cols.d, y, color)
+	gather_text_right(u, style, gather_avg1_text(s.assists, s.rounds), cols.a, y, color)
 	gather_text_right(u, style, gather_kd_text(s.kills, s.deaths), cols.kd, y, color)
-	gather_text_right(u, style, fmt.tprintf("%d", s.dealt), cols.dealt, y, color)
-	gather_text_right(u, style, fmt.tprintf("%d", s.taken), cols.taken, y, color)
-	gather_text_right(u, style, fmt.tprintf("%d", s.cap), cols.cap, y, color)
-	gather_text_right(u, style, fmt.tprintf("%d/%d", s.grab, s.ret), cols.grab, y, color)
+	gather_text_right(u, style, gather_avg_int_text(s.dealt, s.rounds), cols.dealt, y, color)
+	gather_text_right(u, style, gather_avg_int_text(s.taken, s.rounds), cols.taken, y, color)
+	gather_text_right(u, style, gather_avg1_text(s.cap, s.rounds), cols.cap, y, color)
+	gather_text_right(u, style, fmt.tprintf("%.1f/%.1f", f32(s.grab) / f32(max(s.rounds, 1)), f32(s.ret) / f32(max(s.rounds, 1))), cols.grab, y, color)
 	gather_text_right(u, style, gather_acc_text(s.hs, s.hit), cols.hs, y, color)
 	gather_text_right(u, style, gather_acc_text(s.hit, s.fired), cols.acc, y, color)
 	gather_text_right(u, style, fmt.tprintf("%d/%d", s.hon, s.dis), cols.hon, y, color)
@@ -1381,12 +1452,13 @@ gather_draw_stats_panel :: proc(
 	cols := gather_stats_cols(x, w)
 	hy := y + 29
 	ui.write(u, ui.TINY, "PLAYER", {cols.name_x, hy}, ui.FAINT)
+	gather_text_right(u, ui.TINY, "SCORE", cols.score, hy, ui.FAINT)
 	gather_text_right(u, ui.TINY, "K", cols.k, hy, ui.FAINT)
 	gather_text_right(u, ui.TINY, "D", cols.d, hy, ui.FAINT)
 	gather_text_right(u, ui.TINY, "A", cols.a, hy, ui.FAINT)
 	gather_text_right(u, ui.TINY, "K/D", cols.kd, hy, ui.FAINT)
-	gather_text_right(u, ui.TINY, "DEALT", cols.dealt, hy, ui.FAINT)
-	gather_text_right(u, ui.TINY, "TAKEN", cols.taken, hy, ui.FAINT)
+	gather_text_right(u, ui.TINY, "DMG", cols.dealt, hy, ui.FAINT)
+	gather_text_right(u, ui.TINY, "TKN", cols.taken, hy, ui.FAINT)
 	gather_text_right(u, ui.TINY, "CAP", cols.cap, hy, ui.FAINT)
 	gather_text_right(u, ui.TINY, "GRAB/RET", cols.grab, hy, ui.FAINT)
 	gather_text_right(u, ui.TINY, "HS%", cols.hs, hy, ui.FAINT)
@@ -1489,7 +1561,7 @@ gather_draw_stats :: proc(match: ^Match, u: ^ui.Ui, state: ^net.Msg_Gather_State
 		gather_draw_stats_panel(u, state, summary, .Bravo, m, 226, view_w - 2 * m, panel_h, u8(match.me))
 	}
 	gather_text_mid(u, ui.BODY, fmt.tprintf("Queue reopens in %d seconds.", state.vote_seconds), view_w / 2, 400, ui.MUTED)
-	legend := "A assists  ·  DEALT/TAKEN damage  ·  GRAB/RET flag grabs/returns  ·  HS% headshot hits/hits  ·  ACC shots hit/fired  ·  HON/DIS honour/dishonour"
+	legend := "Every stat is an average per map, except HON/DIS totals. SCORE is the 1-10 soldat-stats-web rating (damage + objective lanes). DMG/TKN effective damage  ·  GRAB/RET per map  ·  HS% headshot hits/hits  ·  ACC shots hit/fired"
 	gather_text_mid_fit(u, ui.TINY, legend, view_w / 2, 428, view_w - 2 * m, ui.FAINT)
 	rlgl.EnableBackfaceCulling()
 }

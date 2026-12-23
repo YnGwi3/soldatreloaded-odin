@@ -36,6 +36,7 @@ import "../hud"
 COMMANDS := [?]string {
 	"escmenu", "teammenu", "weaponsmenu", "fragsmenu", "statsmenu", "toggle", "togglewindow", "volume", "sensitivity",
 	"chat", "teamchat", "cmd", "say", "say_team", "votemap", "votekick", "+radio", "-radio", "radio", "emote", "+emotes", "-emotes",
+	"voice_muteself", "voice_mute1", "voice_mute2", "voice_muteall",
 	"mute", "unmute", "muteall", "muteteam", "muteenemies", "mutespecs", "mutes", "freecam",
 	"record", "stop", "togglerecord", "clip", "playdemo", "demo_pause", "demo_fast", "demo_tick", "demo_tick_r",
 	"connect", "disconnect", "quit", "netstats", "screenshot",
@@ -114,6 +115,14 @@ command_run :: proc(match: ^Match, line: string) {
 	case "mute", "unmute":
 		if rest == "" do usage(match, "%s <name or slot | all>", word)
 		else do mute_command(match, word == "mute", rest)
+	case "voice_muteself":
+		voice_toggle_self(match)
+	case "voice_mute1":
+		voice_toggle_companion(match, 0)
+	case "voice_mute2":
+		voice_toggle_companion(match, 1)
+	case "voice_muteall":
+		voice_toggle_all_companions(match)
 	case "muteall", "muteteam", "muteenemies", "mutespecs":
 		mute_kind(match, word)
 	case "mutes":

@@ -92,6 +92,12 @@ Gather_Map_Stats :: struct {
 	headshots:    i64,
 	shots_fired:  i64,
 	shots_hit:    i64,
+	clean_caps:   i64,
+	carrier_kills: i64,
+	covering_kills: i64,
+	return_value: f64,
+	// Flag-carry time in ticks (stored as whole seconds in player_map_stats).
+	flag_carry_ticks: i64,
 }
 
 // Per-weapon stats for one player in the current map/round. The weapon name stored in
@@ -173,6 +179,8 @@ Gather :: struct {
 	series_teams:    [MAX_PLAYERS]net.Gather_Side,
 	series_mmr:      [MAX_PLAYERS]i32,
 	series_stats:    [MAX_PLAYERS]Gather_Map_Stats,
+	series_rating:   [MAX_PLAYERS]f64,
+	rating_ready:    bool,
 	honour_pick:     [MAX_PLAYERS]u8,
 	dishonour_pick:  [MAX_PLAYERS]u8,
 	honour_ready:    [MAX_PLAYERS]bool,
@@ -208,6 +216,13 @@ Gather :: struct {
 	recent_damage:  [MAX_PLAYERS][MAX_PLAYERS]u64,
 	damage_seq:     u32, // last sequence given to recorded damage; reset each map
 	recent_damage_amount: [MAX_PLAYERS][MAX_PLAYERS]f32, // this life's effective damage to an enemy, by attacker
+	// The scoring state for the soldat-stats-web rating: which flag is still a clean-carry
+	// candidate and whose hands have touched it, which soldiers dropped a flag this tick,
+	// and covering kills waiting for their flag run to end in a capture.
+	flag_clean_valid: [game.MAX_THINGS]bool,
+	flag_clean_owner: [game.MAX_THINGS]Maybe(game.Soldier_Id),
+	flag_drop_tick:   [MAX_PLAYERS]bool,
+	cover_pending:    [MAX_PLAYERS]i64,
 	map_events:     [GATHER_EVENT_MAX]Map_Event,
 	map_event_count: int,
 	roster:         [net.GATHER_ROSTER_MAX]game.Soldier_Id,
@@ -905,6 +920,8 @@ gather_launch_match :: proc(sv: ^Server, roster: [net.GATHER_ROSTER_MAX]game.Sol
 	g.series_teams = {}
 	g.series_mmr = {}
 	g.series_stats = {}
+	g.series_rating = {}
+	g.rating_ready = false
 	for &pick in g.honour_pick do pick = net.GATHER_HONOUR_NONE
 	for &pick in g.dishonour_pick do pick = net.GATHER_HONOUR_NONE
 	g.honour_ready = {}
@@ -943,6 +960,7 @@ gather_launch_match :: proc(sv: ^Server, roster: [net.GATHER_ROSTER_MAX]game.Sol
 	g.damage_seq = 0
 	g.map_events = {}
 	g.map_event_count = 0
+	gather_scoring_reset(g)
 	if !gather_choose_map_pool(g) do log.error("gather: the 15-map vote pool couldn't be refreshed")
 	for &player in sv.players {
 		if player.joined do gather_tell_pool(sv, player.peer)
@@ -1190,6 +1208,7 @@ gather_begin_map :: proc(sv: ^Server, pool_index, map_number: int, pick_team: ne
 	g.damage_seq = 0
 	g.map_events = {}
 	g.map_event_count = 0
+	gather_scoring_reset(g)
 	g.map_started = sv.ticks
 	g.dirty = true
 	if !gather_db_set_map(g, map_number, utils.short_string_text(&g.map_names[map_number - 1]), pick_team, decider) {
@@ -1478,11 +1497,14 @@ gather_reset_idle :: proc(sv: ^Server) {
 	g.damage_seq = 0
 	g.map_events = {}
 	g.map_event_count = 0
+	gather_scoring_reset(g)
 	g.series_accounts = {}
 	g.series_names = {}
 	g.series_teams = {}
 	g.series_mmr = {}
 	g.series_stats = {}
+	g.series_rating = {}
+	g.rating_ready = false
 	for &pick in g.honour_pick do pick = net.GATHER_HONOUR_NONE
 	for &pick in g.dishonour_pick do pick = net.GATHER_HONOUR_NONE
 	g.honour_ready = {}
@@ -1566,6 +1588,11 @@ gather_series_add_map :: proc(g: ^Gather) {
 		dst.headshots += src.headshots
 		dst.shots_fired += src.shots_fired
 		dst.shots_hit += src.shots_hit
+		dst.clean_caps += src.clean_caps
+		dst.carrier_kills += src.carrier_kills
+		dst.covering_kills += src.covering_kills
+		dst.return_value += src.return_value
+		dst.flag_carry_ticks += src.flag_carry_ticks
 	}
 }
 
@@ -1716,6 +1743,7 @@ gather_finish_honour :: proc(sv: ^Server) {
 	if g.phase != .Honour do return
 	gather_honour_award(g)
 	if !gather_db_save_honours(g) do log.error("gather: the honour picks couldn't be saved")
+	if !gather_compute_series_ratings(sv) do log.error("gather: the player ratings couldn't be computed")
 	g.phase = .Results
 	g.deadline = sv.ticks + u32(GATHER_STATS_SECONDS * game.TICK_RATE)
 	g.dirty = true
@@ -1751,6 +1779,84 @@ gather_stat_damage :: proc(amount, health_before: f32) -> f32 {
 	return min(amount, health_before)
 }
 
+// The map's flag scoring state starts clean: no flag has been touched, no kill is pending,
+// and nothing was dropped this tick.
+@(private = "file")
+gather_scoring_reset :: proc(g: ^Gather) {
+	for i in 0 ..< game.MAX_THINGS {
+		g.flag_clean_valid[i] = true
+		g.flag_clean_owner[i] = nil
+	}
+	g.flag_drop_tick = {}
+	g.cover_pending = {}
+}
+
+@(private = "file")
+gather_flag_kind :: proc(sv: ^Server, flag: game.Thing_Id) -> (kind: game.Thing_Kind, ok: bool) {
+	if int(flag) >= game.MAX_THINGS do return .None, false
+	kind = sv.game.world.things[flag].kind
+	ok = kind == .Alpha_Flag || kind == .Bravo_Flag
+	return
+}
+
+@(private = "file")
+gather_team_enemy_flag :: proc(team: res.Team) -> game.Thing_Kind {
+	return .Alpha_Flag if team == .Bravo else .Bravo_Flag
+}
+
+// The teammate carrying the enemy flag right now, if any. Covering kills are credited
+// only to a killer other than the carrier.
+@(private = "file")
+gather_team_flag_carrier :: proc(sv: ^Server, team: res.Team) -> (carrier: game.Soldier_Id, ok: bool) {
+	if team != .Alpha && team != .Bravo do return
+	want := gather_team_enemy_flag(team)
+	for &thing in sv.game.world.things {
+		if thing.kind != want do continue
+		holder, held := thing.holder.?
+		if !held || !gather_slot_in_match(sv, holder) do continue
+		if sv.players[holder].team != team do continue
+		return holder, true
+	}
+	return
+}
+
+// A return's worth in cap-equivalents: how much of the way from the enemy base to home
+// the returned flag had come, clamped to 0..1.
+@(private = "file")
+gather_return_value :: proc(sv: ^Server, kind: game.Thing_Kind, pos: utils.Vec2) -> f64 {
+	if sv.game.world.polymap == nil do return 0
+	if kind != .Alpha_Flag && kind != .Bravo_Flag do return 0
+	home := game.flag_base(sv.game.world.polymap, kind)
+	other := game.flag_base(sv.game.world.polymap, .Bravo_Flag if kind == .Alpha_Flag else .Alpha_Flag)
+	base_distance := f64(utils.length(other - home))
+	if base_distance <= 0 do return 0
+	return clamp(f64(utils.length(pos - home)) / base_distance, 0.0, 1.0)
+}
+
+// Credit pending covering kills for one team, clearing them. A flag run that ends in a
+// capture credits its killers; one that is dropped, thrown or returned clears them.
+@(private = "file")
+gather_cover_credit :: proc(g: ^Gather, sv: ^Server, team: res.Team) {
+	if team != .Alpha && team != .Bravo do return
+	for i in 0 ..< g.roster_count {
+		slot := g.roster[i]
+		if sv.players[slot].team != team do continue
+		if g.cover_pending[slot] != 0 {
+			g.stats[slot].covering_kills += g.cover_pending[slot]
+			g.cover_pending[slot] = 0
+		}
+	}
+}
+
+@(private = "file")
+gather_cover_clear :: proc(g: ^Gather, sv: ^Server, team: res.Team) {
+	if team != .Alpha && team != .Bravo do return
+	for i in 0 ..< g.roster_count {
+		slot := g.roster[i]
+		if sv.players[slot].team == team do g.cover_pending[slot] = 0
+	}
+}
+
 gather_observe_tick :: proc(sv: ^Server) {
 	g := &sv.gather
 	if g.lobby {
@@ -1767,6 +1873,19 @@ gather_observe_tick :: proc(sv: ^Server) {
 	}
 	if g.phase != .Playing do return
 	out := &sv.game.output
+	// Time spent carrying the enemy flag, while the round actually runs (not paused).
+	if _, playing := sv.game.round.phase.(game.Playing); playing {
+		for &thing in sv.game.world.things {
+			if thing.kind != .Alpha_Flag && thing.kind != .Bravo_Flag do continue
+			holder, held := thing.holder.?
+			if !held || !gather_slot_in_match(sv, holder) do continue
+			team := sv.players[holder].team
+			if team == .Alpha && thing.kind == .Bravo_Flag || team == .Bravo && thing.kind == .Alpha_Flag {
+				g.stats[holder].flag_carry_ticks += 1
+			}
+		}
+	}
+	g.flag_drop_tick = {}
 	for event in sa.slice(&out.events) {
 		#partial switch e in event {
 		case game.Fired:
@@ -1777,6 +1896,12 @@ gather_observe_tick :: proc(sv: ^Server) {
 			}
 		case game.Flag_Drop:
 			if gather_slot_in_match(sv, e.soldier) do g.stats[e.soldier].drops += 1
+			g.flag_drop_tick[e.soldier] = true
+			if kind, is_flag := gather_flag_kind(sv, e.flag); is_flag {
+				g.flag_clean_valid[e.flag] = false
+				g.flag_clean_owner[e.flag] = nil
+				gather_cover_clear(g, sv, .Bravo if kind == .Alpha_Flag else .Alpha)
+			}
 		}
 	}
 	for ruling in sa.slice(&out.rulings) {
@@ -1810,6 +1935,12 @@ gather_observe_tick :: proc(sv: ^Server) {
 				if assist, credited := gather_assist_kill(sv, r.killer, r.target); credited {
 					gather_event_add(g, sv.players[assist].account_id, .Kill, r.pos)
 				}
+				// Kills of an enemy flag carrier and kills covering a teammate's run.
+				if g.flag_drop_tick[r.target] do g.stats[r.killer].carrier_kills += 1
+				killer_team := sv.players[r.killer].team
+				if carrier, carried := gather_team_flag_carrier(sv, killer_team); carried && carrier != r.killer {
+					g.cover_pending[r.killer] += 1
+				}
 			}
 			gather_event_add(g, sv.players[r.target].account_id, .Death, r.pos)
 			// The victim's recent damage is done with: a later death can't reuse it.
@@ -1820,18 +1951,60 @@ gather_observe_tick :: proc(sv: ^Server) {
 				g.stats[r.soldier].grabs += 1
 				gather_event_add(g, sv.players[r.soldier].account_id, .Grab, r.pos)
 			}
+			if kind, is_flag := gather_flag_kind(sv, r.flag); is_flag {
+				if g.flag_clean_valid[r.flag] {
+					if owner, touched := g.flag_clean_owner[r.flag].?; !touched {
+						g.flag_clean_owner[r.flag] = r.soldier
+					} else if owner != r.soldier {
+						g.flag_clean_valid[r.flag] = false
+						g.flag_clean_owner[r.flag] = nil
+					}
+				}
+				gather_cover_clear(g, sv, .Bravo if kind == .Alpha_Flag else .Alpha)
+			}
 		case game.Flag_Capture:
 			if gather_slot_in_match(sv, r.soldier) {
 				g.stats[r.soldier].captures += 1
 				gather_event_add(g, sv.players[r.soldier].account_id, .Capture, r.pos)
 			}
+			if _, is_flag := gather_flag_kind(sv, r.flag); is_flag {
+				if g.flag_clean_valid[r.flag] {
+					if owner, touched := g.flag_clean_owner[r.flag].?; touched && owner == r.soldier {
+						g.stats[r.soldier].clean_caps += 1
+					}
+				}
+				g.flag_clean_valid[r.flag] = true
+				g.flag_clean_owner[r.flag] = nil
+				capturer_team := sv.players[r.soldier].team
+				gather_cover_credit(g, sv, capturer_team)
+				gather_cover_clear(g, sv, .Bravo if capturer_team == .Alpha else .Alpha)
+			}
 		case game.Flag_Return:
 			if returner, has := r.returner.?; has && gather_slot_in_match(sv, returner) {
 				g.stats[returner].returns += 1
+				if kind, is_flag := gather_flag_kind(sv, r.flag); is_flag {
+					g.stats[returner].return_value += gather_return_value(sv, kind, r.pos)
+				}
 				gather_event_add(g, sv.players[returner].account_id, .Return, r.pos)
+			}
+			if kind, is_flag := gather_flag_kind(sv, r.flag); is_flag {
+				g.flag_clean_valid[r.flag] = true
+				g.flag_clean_owner[r.flag] = nil
+				gather_cover_clear(g, sv, .Bravo if kind == .Alpha_Flag else .Alpha)
 			}
 		case game.Flag_Throw:
 			if gather_slot_in_match(sv, r.soldier) do g.stats[r.soldier].throws += 1
+			if kind, is_flag := gather_flag_kind(sv, r.flag); is_flag {
+				g.flag_clean_valid[r.flag] = false
+				g.flag_clean_owner[r.flag] = nil
+				gather_cover_clear(g, sv, .Bravo if kind == .Alpha_Flag else .Alpha)
+			}
+		case game.Thing_Respawn:
+			if kind, is_flag := gather_flag_kind(sv, r.thing); is_flag {
+				g.flag_clean_valid[r.thing] = true
+				g.flag_clean_owner[r.thing] = nil
+				gather_cover_clear(g, sv, .Bravo if kind == .Alpha_Flag else .Alpha)
+			}
 		}
 	}
 }
@@ -1988,6 +2161,14 @@ gather_slot_in_match :: proc(sv: ^Server, slot: game.Soldier_Id) -> bool {
 gather_tick :: proc(sv: ^Server) {
 	g := &sv.gather
 	if !g.enabled do return
+	// Voice activity fades from the gather roster shortly after the last frame.
+	for &player in sv.players {
+		if !player.voice_on do continue
+		if i64(sv.ticks) - i64(player.voice_last) > i64(VOICE_ACTIVE_TICKS) {
+			player.voice_on = false
+			g.dirty = true
+		}
+	}
 	if g.lobby {
 		gather_lobby_tick(sv)
 		gather_discord_queue_check(sv)
@@ -2120,6 +2301,10 @@ gather_summary_of :: proc(sv: ^Server) -> net.Msg_Gather_Summary {
 		e.shots_hit = u32(max(st.shots_hit, i64(0)))
 		e.honour = g.honour_received[slot]
 		e.dishonour = g.dishonour_received[slot]
+		e.rounds = u8(clamp(g.maps_played, 0, 255))
+		if g.rating_ready {
+			e.rating = u16(clamp(g.series_rating[slot]*10 + 0.5, 0.0, 65535.0))
+		}
 		m.count += 1
 	}
 	m.mvp_slot = gather_mvp_slot(g)
@@ -2155,10 +2340,17 @@ gather_mvp_slot :: proc(g: ^Gather) -> u8 {
 		   damage_dealt != 0 || damage_taken != 0 {
 			any_activity = true
 		}
-		ratio := damage_dealt / max(damage_taken, 1.0)
-		if ratio > 3.0 do ratio = 3.0
-		score := 100*kills + 60*assists + 300*captures + 40*grabs + 60*returns +
-			0.25*damage_dealt + 25*ratio - 30*deaths
+		score: f64
+		if g.rating_ready {
+			// The soldat-stats-web rating: the mean of the gather's map scores.
+			score = g.series_rating[slot]
+		} else {
+			// Fallback for a database that couldn't be read: the old series formula.
+			ratio := damage_dealt / max(damage_taken, 1.0)
+			if ratio > 3.0 do ratio = 3.0
+			score = 100*kills + 60*assists + 300*captures + 40*grabs + 60*returns +
+				0.25*damage_dealt + 25*ratio - 30*deaths
+		}
 		better := false
 		if best_slot < 0 {
 			better = true
@@ -2269,6 +2461,7 @@ gather_state_of :: proc(sv: ^Server, slot: game.Soldier_Id) -> net.Msg_Gather_St
 		entry.name = sv.players[roster_slot].name
 		entry.mmr = u16(clamp(sv.players[roster_slot].mmr, 0, 65535))
 		entry.captain = sv.players[roster_slot].gather_captain
+		entry.voice = sv.players[roster_slot].voice_on
 		m.roster_count += 1
 	}
 	m.dm_joined = player.dm_joined
@@ -2426,8 +2619,9 @@ gather_db_map_finished :: proc(g: ^Gather, sv: ^Server, map_number: int, winner:
 			stmt, prepared := gdb_prepare(g.db.conn, `
 				INSERT INTO player_map_stats (match_id, map_number, account_id, team,
 					kills, deaths, assists, damage_dealt, damage_taken, captures, flag_grabs, flag_returns,
-					flag_drops, flag_throws, headshots, shots_fired, shots_hit)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+					flag_drops, flag_throws, headshots, shots_fired, shots_hit,
+					clean_caps, flag_carry_seconds, carrier_kills, covering_kills, return_value)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 			if !prepared { ok = false; break }
 			good := gdb_bind_i64(stmt, 1, g.match_id) &&
 				gdb_bind_i64(stmt, 2, i64(map_number)) &&
@@ -2445,7 +2639,12 @@ gather_db_map_finished :: proc(g: ^Gather, sv: ^Server, map_number: int, winner:
 				gdb_bind_i64(stmt, 14, st.throws) &&
 				gdb_bind_i64(stmt, 15, st.headshots) &&
 				gdb_bind_i64(stmt, 16, st.shots_fired) &&
-				gdb_bind_i64(stmt, 17, st.shots_hit)
+				gdb_bind_i64(stmt, 17, st.shots_hit) &&
+				gdb_bind_i64(stmt, 18, st.clean_caps) &&
+				gdb_bind_i64(stmt, 19, st.flag_carry_ticks / game.TICK_RATE) &&
+				gdb_bind_i64(stmt, 20, st.carrier_kills) &&
+				gdb_bind_i64(stmt, 21, st.covering_kills) &&
+				gdb_bind_f64(stmt, 22, st.return_value)
 			if good do _, good = gdb_step(stmt)
 			gdb_finalize(stmt)
 			if !good { ok = false; break }

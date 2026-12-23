@@ -87,6 +87,8 @@ Match :: struct {
 	input:      input.Input,
 	sequence:   u32, // my last command's
 	voice_seq:  u16, // my last voice frame's, sent (voice.odin)
+	voice_self_muted: bool, // Shift+F1: my microphone is not sent
+	voice_muted: [sim.MAX_PLAYERS]bool, // Shift+F2/F3/F4: companions whose voice is not played
 	hud:        hud.Hud,
 	limbo:      Limbo,
 	weapons_up: bool, // the weapons menu was up as the last frame's keys were read
@@ -541,7 +543,10 @@ tick :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.Sound) {
 shown :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.Sound) {
 	game := match.game
 	for &soldier, id in game.world.soldiers do draw.air_transition_step(&match.art.air_transitions[id], &soldier, match.art.air_tuning, 1.0/60, &match.before.soldiers[id], game.resources.animations)
-	for &soldier, id in game.world.soldiers do if !soldier.active do match.scoreboard_muted[id] = false // a slot's scoreboard mute goes when its player leaves, not onto the next in it
+	for &soldier, id in game.world.soldiers do if !soldier.active {
+		match.scoreboard_muted[id] = false // a slot's scoreboard mute goes when its player leaves, not onto the next in it
+		match.voice_muted[id] = false
+	}
 	match.art.air_styles = res.air_styles_of(&config.graphics)
 	// after the airborne poses' blend, whose head the hair hangs from; online, where the
 	// head is drawn, the corrections eased (frame_build's offsets)

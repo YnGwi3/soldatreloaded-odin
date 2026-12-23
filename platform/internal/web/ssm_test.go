@@ -30,7 +30,7 @@ type ssmProfileView struct {
 	Deathmatch store.DeathmatchStats `json:"deathmatch"`
 	Faction    string                `json:"faction"`
 	Clan       *store.Clan           `json:"clan"`
-	SSM       store.SSMRating      `json:"ssm"`
+	SSM        store.SSMRating       `json:"ssm"`
 	Recent     []store.RecentMatch   `json:"recent"`
 }
 

@@ -24,7 +24,7 @@ type resetProfileView struct {
 	Deathmatch store.DeathmatchStats `json:"deathmatch"`
 	store.ProfileDetails
 	Clan   *store.Clan         `json:"clan"`
-	SSM   store.SSMRating    `json:"ssm"`
+	SSM    store.SSMRating     `json:"ssm"`
 	Recent []store.RecentMatch `json:"recent"`
 }
 

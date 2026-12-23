@@ -20,24 +20,24 @@
   <div class="wrap">
     <div class="metric-grid">
       <article class="metric">
-        <span>Win rate</span>
-        <b>{{pct $p.Stats.WinRate}}</b>
-        <small>{{$p.Stats.MatchWins}}W · {{$p.Stats.MatchDraws}}D · {{$p.Stats.MatchLosses}}L in {{$p.Stats.Matches}} gather{{if ne $p.Stats.Matches 1}}s{{end}}</small>
+        <span>Score</span>
+        <b>{{if $p.Stats.Rating.Rounds}}{{one $p.Stats.Rating.Score}}{{else}}—{{end}}</b>
+        <small>{{if $p.Stats.Rating.Rounds}}{{$p.Stats.Rating.Rounds}} counted round{{if ne $p.Stats.Rating.Rounds 1}}s{{end}} · {{$p.Stats.Rating.Style}}{{if $p.Stats.Rating.Provisional}} · provisional{{end}} · {{$p.Stats.Rating.MVPs}} MVP{{if ne $p.Stats.Rating.MVPs 1}}s{{end}}{{else}}No counted rounds yet{{end}}</small>
       </article>
       <article class="metric">
         <span>K/D ratio</span>
         <b>{{ratio $p.Stats.KDRatio}}</b>
-        <small>{{$p.Stats.Kills}} kills · {{$p.Stats.Deaths}} deaths</small>
+        <small>{{one $p.Stats.PerRound.Kills}} kills · {{one $p.Stats.PerRound.Deaths}} deaths per round</small>
       </article>
       <article class="metric">
-        <span>Damage ratio</span>
-        <b>{{ratio $p.Stats.DamageRatio}}</b>
-        <small>{{$p.Stats.DamageDealt}} dealt · {{$p.Stats.DamageTaken}} taken</small>
+        <span>Damage per round</span>
+        <b>{{whole $p.Stats.PerRound.DamageDealt}}</b>
+        <small>{{whole $p.Stats.PerRound.DamageTaken}} taken · ratio {{ratio $p.Stats.DamageRatio}}</small>
       </article>
       <article class="metric">
-        <span>Caps per map</span>
-        <b>{{ratio $p.Stats.CapsPerMap}}</b>
-        <small>{{$p.Stats.Captures}} captures in {{$p.Stats.MapsPlayed}} maps</small>
+        <span>Win rate</span>
+        <b>{{pct $p.Stats.WinRate}}</b>
+        <small>{{$p.Stats.MatchWins}}W · {{$p.Stats.MatchDraws}}D · {{$p.Stats.MatchLosses}}L in {{$p.Stats.Matches}} gather{{if ne $p.Stats.Matches 1}}s{{end}}</small>
       </article>
     </div>
 
@@ -57,14 +57,18 @@
         <p class="table-note">Honour score is honours received minus dishonours received from post-gather votes.</p>
       </section>
       <section class="panel">
-        <h2>Totals</h2>
+        <h2>Per round</h2>
         <dl class="stat-list">
-          <div><dt>Kills / deaths / assists</dt><dd>{{$p.Stats.Kills}} / {{$p.Stats.Deaths}} / {{$p.Stats.Assists}}</dd></div>
-          <div><dt>Headshot hits / rate</dt><dd>{{$p.Stats.Headshots}} / {{pct $p.Stats.HeadshotRatio}}</dd></div>
-          <div><dt>Damage dealt / taken</dt><dd>{{$p.Stats.DamageDealt}} / {{$p.Stats.DamageTaken}}</dd></div>
-          <div><dt>Flag grabs / returns / drops / throws</dt><dd>{{$p.Stats.FlagGrabs}} / {{$p.Stats.FlagReturns}} / {{$p.Stats.FlagDrops}} / {{$p.Stats.FlagThrows}}</dd></div>
+          <div><dt>Rating lanes (damage / objective)</dt><dd>{{if $p.Stats.Rating.Rounds}}{{one $p.Stats.Rating.DamageLane}} / {{one $p.Stats.Rating.ObjectiveLane}}{{else}}— / —{{end}}</dd></div>
+          <div><dt>Kills / deaths / assists</dt><dd>{{one $p.Stats.PerRound.Kills}} / {{one $p.Stats.PerRound.Deaths}} / {{one $p.Stats.PerRound.Assists}}</dd></div>
+          <div><dt>Headshot hits / rate</dt><dd>{{one $p.Stats.PerRound.Headshots}} / {{pct $p.Stats.HeadshotRatio}}</dd></div>
+          <div><dt>Damage dealt / taken</dt><dd>{{whole $p.Stats.PerRound.DamageDealt}} / {{whole $p.Stats.PerRound.DamageTaken}}</dd></div>
+          <div><dt>Flag grabs / returns / drops / throws</dt><dd>{{one $p.Stats.PerRound.FlagGrabs}} / {{one $p.Stats.PerRound.FlagReturns}} / {{one $p.Stats.PerRound.FlagDrops}} / {{one $p.Stats.PerRound.FlagThrows}}</dd></div>
+          <div><dt>Clean caps / carrier kills / covering kills</dt><dd>{{one $p.Stats.PerRound.CleanCaps}} / {{one $p.Stats.PerRound.CarrierKills}} / {{one $p.Stats.PerRound.CoveringKills}}</dd></div>
+          <div><dt>Flag carry time / return value</dt><dd>{{one $p.Stats.PerRound.FlagCarrySeconds}} s / {{ratio $p.Stats.PerRound.ReturnValue}}</dd></div>
           <div><dt>Shot accuracy</dt><dd>{{if $p.Stats.ShotsFired}}{{pct $p.Stats.Accuracy}}{{else}}—{{end}}</dd></div>
         </dl>
+        <p class="table-note">Every figure is an average per counted map (round), never a career total. The score is the soldat-stats-web two-lane rating averaged over the player's rounds.</p>
       </section>
     </div>
 
@@ -73,10 +77,10 @@
       <h2>Gather weapons</h2>
       <div class="table-wrap">
         <table class="data-table">
-          <thead><tr><th>Weapon</th><th class="num">Kills</th><th class="num">Damage</th><th class="num">Shots</th><th class="num">Hits</th><th class="num">Acc</th><th class="num">HS</th></tr></thead>
+          <thead><tr><th>Weapon</th><th class="num">Kills/R</th><th class="num">Damage/R</th><th class="num">Shots/R</th><th class="num">Hits/R</th><th class="num">Acc</th><th class="num">HS/R</th></tr></thead>
           <tbody>
             {{range $w := $p.GatherWeapons}}
-            <tr><td>{{$w.Weapon}}</td><td class="num strong">{{$w.Kills}}</td><td class="num">{{$w.DamageDealt}}</td><td class="num">{{$w.ShotsFired}}</td><td class="num">{{$w.ShotsHit}}</td><td class="num">{{if $w.ShotsFired}}{{pct $w.Accuracy}}{{else}}—{{end}}</td><td class="num">{{$w.Headshots}}</td></tr>
+            <tr><td>{{$w.Weapon}}</td><td class="num strong">{{one (per $w.Kills $p.Stats.MapsPlayed)}}</td><td class="num">{{whole (per $w.DamageDealt $p.Stats.MapsPlayed)}}</td><td class="num">{{one (per $w.ShotsFired $p.Stats.MapsPlayed)}}</td><td class="num">{{one (per $w.ShotsHit $p.Stats.MapsPlayed)}}</td><td class="num">{{if $w.ShotsFired}}{{pct $w.Accuracy}}{{else}}—{{end}}</td><td class="num">{{one (per $w.Headshots $p.Stats.MapsPlayed)}}</td></tr>
             {{end}}
           </tbody>
         </table>
@@ -88,10 +92,10 @@
       <h2>Gather maps</h2>
       <div class="table-wrap">
         <table class="data-table">
-          <thead><tr><th>Map</th><th class="num">Maps</th><th class="num">Wins</th><th class="num">K</th><th class="num">D</th><th class="num">A</th><th class="num">Damage</th><th class="num">Taken</th><th class="num">Caps</th></tr></thead>
+          <thead><tr><th>Map</th><th class="num">Maps</th><th class="num">Wins</th><th class="num">K/R</th><th class="num">D/R</th><th class="num">A/R</th><th class="num">DMG/R</th><th class="num">TKN/R</th><th class="num">CAP/R</th></tr></thead>
           <tbody>
             {{range $m := $p.GatherMaps}}
-            <tr><td>{{mapLabel $m.Map}}</td><td class="num">{{$m.Plays}}</td><td class="num">{{$m.Wins}}</td><td class="num strong">{{$m.Kills}}</td><td class="num">{{$m.Deaths}}</td><td class="num">{{$m.Assists}}</td><td class="num">{{$m.DamageDealt}}</td><td class="num">{{$m.DamageTaken}}</td><td class="num">{{$m.Captures}}</td></tr>
+            <tr><td>{{mapLabel $m.Map}}</td><td class="num">{{$m.Plays}}</td><td class="num">{{$m.Wins}}</td><td class="num strong">{{one (per $m.Kills $m.Plays)}}</td><td class="num">{{one (per $m.Deaths $m.Plays)}}</td><td class="num">{{one (per $m.Assists $m.Plays)}}</td><td class="num">{{whole (per $m.DamageDealt $m.Plays)}}</td><td class="num">{{whole (per $m.DamageTaken $m.Plays)}}</td><td class="num">{{one (per $m.Captures $m.Plays)}}</td></tr>
             {{end}}
           </tbody>
         </table>
@@ -155,10 +159,10 @@
       <h3>Deathmatch weapons</h3>
       <div class="table-wrap">
         <table class="data-table">
-          <thead><tr><th>Weapon</th><th class="num">Kills</th><th class="num">Damage</th><th class="num">Shots</th><th class="num">Hits</th><th class="num">Acc</th><th class="num">HS</th></tr></thead>
+          <thead><tr><th>Weapon</th><th class="num">Kills/R</th><th class="num">Damage/R</th><th class="num">Shots/R</th><th class="num">Hits/R</th><th class="num">Acc</th><th class="num">HS/R</th></tr></thead>
           <tbody>
             {{range $w := $p.DeathmatchWeapons}}
-            <tr><td>{{$w.Weapon}}</td><td class="num strong">{{$w.Kills}}</td><td class="num">{{$w.DamageDealt}}</td><td class="num">{{$w.ShotsFired}}</td><td class="num">{{$w.ShotsHit}}</td><td class="num">{{if $w.ShotsFired}}{{pct $w.Accuracy}}{{else}}—{{end}}</td><td class="num">{{$w.Headshots}}</td></tr>
+            <tr><td>{{$w.Weapon}}</td><td class="num strong">{{one (per $w.Kills $p.Deathmatch.Rounds)}}</td><td class="num">{{whole (per $w.DamageDealt $p.Deathmatch.Rounds)}}</td><td class="num">{{one (per $w.ShotsFired $p.Deathmatch.Rounds)}}</td><td class="num">{{one (per $w.ShotsHit $p.Deathmatch.Rounds)}}</td><td class="num">{{if $w.ShotsFired}}{{pct $w.Accuracy}}{{else}}—{{end}}</td><td class="num">{{one (per $w.Headshots $p.Deathmatch.Rounds)}}</td></tr>
             {{end}}
           </tbody>
         </table>
@@ -168,10 +172,10 @@
       <h3>Deathmatch maps</h3>
       <div class="table-wrap">
         <table class="data-table">
-          <thead><tr><th>Map</th><th class="num">Rounds</th><th class="num">Wins</th><th class="num">K</th><th class="num">D</th><th class="num">Damage</th><th class="num">Taken</th></tr></thead>
+          <thead><tr><th>Map</th><th class="num">Rounds</th><th class="num">Wins</th><th class="num">K/R</th><th class="num">D/R</th><th class="num">DMG/R</th><th class="num">TKN/R</th></tr></thead>
           <tbody>
             {{range $m := $p.DeathmatchMaps}}
-            <tr><td>{{mapLabel $m.Map}}</td><td class="num">{{$m.Plays}}</td><td class="num">{{$m.Wins}}</td><td class="num strong">{{$m.Kills}}</td><td class="num">{{$m.Deaths}}</td><td class="num">{{$m.DamageDealt}}</td><td class="num">{{$m.DamageTaken}}</td></tr>
+            <tr><td>{{mapLabel $m.Map}}</td><td class="num">{{$m.Plays}}</td><td class="num">{{$m.Wins}}</td><td class="num strong">{{one (per $m.Kills $m.Plays)}}</td><td class="num">{{one (per $m.Deaths $m.Plays)}}</td><td class="num">{{whole (per $m.DamageDealt $m.Plays)}}</td><td class="num">{{whole (per $m.DamageTaken $m.Plays)}}</td></tr>
             {{end}}
           </tbody>
         </table>

@@ -42,6 +42,53 @@ For a consistent hot backup, use SQLite's backup command or stop the gather serv
 first; WAL files (`-wal`, `-shm`) sit beside the database and are checkpointed on a
 clean shutdown.
 
+## Database size and growth
+
+All competitive history and social chat share one SQLite file; the website, lobby and
+both gather workers write it. The heaviest rows are the match heatmap points
+(`match_map_events`) on the gather side and weapon rows (`deathmatch_weapon_stats`,
+whose indexes roughly double their stored bytes) on the public lobby's continuous
+deathmatch side. A synthetic snapshot of 200 two-map gathers, 2,000 ten-player
+deathmatch rounds and 10,000 chat messages came to 10.5 MiB: about **17 KiB per
+gather** (120 heatmap points per map; the server caps a map at 1,024, so a very busy
+map can add roughly 50 KiB) and about **2.9 KiB per deathmatch round**. The gather
+history alone was 3.4 MiB. At five-minute public deathmatch rounds that is under
+1 MiB/day while the lobby stays busy.
+
+Inspect the live file from the host (read-only by default; no container tools needed):
+
+```bash
+scripts/db-report.py \
+  --db /var/lib/docker/volumes/soldat-reloaded_sr-data/_data/gather.db
+```
+
+It prints the main/WAL sizes, free pages, the largest tables with their indexes, row
+counts, and measured bytes per completed gather map, deathmatch round and chat
+message. If free space runs short, checkpoint and vacuum after a backup:
+
+```bash
+docker compose stop gather-server gather-server-2 web public-server
+scripts/db-report.py --vacuum \
+  --db /var/lib/docker/volumes/soldat-reloaded_sr-data/_data/gather.db
+docker compose start web gather-server gather-server-2 public-server
+```
+
+`--vacuum` needs free disk space about the size of the database and locks it; stopping
+the writers is recommended. To reclaim the largest gather table without losing any
+stats, heatmap points for matches older than 30 days can be pruned (dry-run without
+`--apply`) and then vacuumed:
+
+```bash
+scripts/db-report.py --prune-events-days 30 \
+  --db /var/lib/docker/volumes/soldat-reloaded_sr-data/_data/gather.db
+scripts/db-report.py --prune-events-days 30 --apply --vacuum \
+  --db /var/lib/docker/volumes/soldat-reloaded_sr-data/_data/gather.db
+```
+
+Pruning only deletes `match_map_events` rows of non-live matches; MMR, profiles,
+leaderboards, per-map stats and Deathmatch/SSM history stay intact. Old gather pages
+lose their heatmap points, so keep a backup if they matter.
+
 ## Ports and addresses
 
 | Name | Default | Notes |

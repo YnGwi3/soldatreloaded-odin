@@ -757,7 +757,7 @@ func TestTutorialSSMContent(t *testing.T) {
 		t.Fatal("tutorial page has unfinished template output")
 	}
 	for _, want := range []string{
-		"This development tree uses wire version 53",
+		"This development tree uses wire version 54",
 		"older clients cannot join and must update",
 		"Super Soldat Mates in the waiting room",
 		"JOIN MATES",
@@ -883,7 +883,7 @@ func TestRemovedTabsRedirectAndLeaderboardsInline(t *testing.T) {
 		"/roadmap":            "/",
 		"/servers":            "/tutorial",
 		"/factions":           "/clans",
-		"/ssm":               "/leaderboard",
+		"/ssm":                "/leaderboard",
 		"/super-soldat-mates": "/leaderboard",
 	} {
 		resp := get(t, client, ts.URL+path)

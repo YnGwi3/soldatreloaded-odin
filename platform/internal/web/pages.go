@@ -14,7 +14,7 @@ import (
 type homeData struct {
 	Base
 	Overview store.Overview
-	Leaders  []store.Profile
+	Leaders  []store.RatedAccount
 	Recent   []store.GatherSummary
 	Classic  []MapInfo
 	PoolSize int
@@ -28,19 +28,11 @@ func (s *Server) pageHome(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not read the database", http.StatusInternalServerError)
 		return
 	}
-	accounts, err := s.store.Leaderboard(r.Context(), 5)
+	leaders, err := s.store.GatherLeaderboard(r.Context(), 5)
 	if err != nil {
 		s.log.Error("leaderboard", "err", err)
 		http.Error(w, "could not read the database", http.StatusInternalServerError)
 		return
-	}
-	leaders := make([]store.Profile, 0, len(accounts))
-	for _, a := range accounts {
-		p, err := s.store.ProfileByID(r.Context(), a.ID)
-		if err != nil {
-			continue
-		}
-		leaders = append(leaders, p)
 	}
 	recent, _ := s.store.RecentGathers(r.Context(), 5)
 	data := homeData{
@@ -63,7 +55,7 @@ type tutorialData struct {
 
 func (s *Server) pageTutorial(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "tutorial", http.StatusOK, tutorialData{
-		Base: s.baseFor(w, r, "How to play — Soldat Reloaded", "How Soldat Reloaded gathers work: accounts, the 3v3 best-of-three format, map voting, CTF roles, movement, aiming, communication and the map pool."),
+		Base:     s.baseFor(w, r, "How to play — Soldat Reloaded", "How Soldat Reloaded gathers work: accounts, the 3v3 best-of-three format, map voting, CTF roles, movement, aiming, communication and the map pool."),
 		Classic:  classicPool(),
 		Rotating: rotatingPool(),
 	})
@@ -83,23 +75,19 @@ type leaderboardData struct {
 	Base
 	Entries    []leaderEntry
 	Deathmatch []store.DeathmatchEntry
-	SSM       []store.SSMEntry
+	SSM        []store.SSMEntry
 }
 
 func (s *Server) pageLeaderboard(w http.ResponseWriter, r *http.Request) {
-	accounts, err := s.store.Leaderboard(r.Context(), 50)
+	rated, err := s.store.GatherLeaderboard(r.Context(), 50)
 	if err != nil {
 		s.log.Error("leaderboard", "err", err)
 		http.Error(w, "could not read the leaderboard", http.StatusInternalServerError)
 		return
 	}
-	entries := make([]leaderEntry, 0, len(accounts))
-	for _, a := range accounts {
-		st, err := s.store.StatsFor(r.Context(), a.ID)
-		if err != nil {
-			continue
-		}
-		entries = append(entries, leaderEntry{Account: a, Stats: st})
+	entries := make([]leaderEntry, 0, len(rated))
+	for _, e := range rated {
+		entries = append(entries, leaderEntry{Account: e.Account, Stats: e.Stats})
 	}
 	deathmatch, err := s.store.DeathmatchLeaderboard(r.Context(), 50)
 	if err != nil {
@@ -114,10 +102,10 @@ func (s *Server) pageLeaderboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.render(w, r, "leaderboard", http.StatusOK, leaderboardData{
-		Base:       s.baseFor(w, r, "Leaderboard — Soldat Reloaded", "The Soldat Reloaded gather ladder, ordered by MMR, and the waiting-room deathmatch and Super Soldat Mates rankings by rounds won, kills, deaths and K/D."),
+		Base:       s.baseFor(w, r, "Leaderboard — Soldat Reloaded", "The Soldat Reloaded gather leaderboard scored 1–10 from per-round damage and objective play, with averages per counted round, plus the deathmatch and Super Soldat Mates rankings."),
 		Entries:    entries,
 		Deathmatch: deathmatch,
-		SSM:       ssm,
+		SSM:        ssm,
 	})
 }
 

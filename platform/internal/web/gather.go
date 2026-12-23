@@ -18,41 +18,44 @@ type gatherPageData struct {
 }
 
 type gatherPageMap struct {
-	Number          int
-	Name            string
-	Label           string
-	File            string
-	PickTeam        string
-	PickKind        string
-	WinnerTeam      string
-	AlphaCaps       int
-	BravoCaps       int
-	Duration        string
-	HasMap          bool
-	Bounds          MapBounds
-	Aspect          float64
-	Radius          float64
-	Players         []gatherPagePlayer
-	HeatPlayers     []gatherHeatPlayer
-	Events          []gatherMapEventView
+	Number      int
+	Name        string
+	Label       string
+	File        string
+	PickTeam    string
+	PickKind    string
+	WinnerTeam  string
+	AlphaCaps   int
+	BravoCaps   int
+	Duration    string
+	HasMap      bool
+	Bounds      MapBounds
+	Aspect      float64
+	Radius      float64
+	Players     []gatherPagePlayer
+	HeatPlayers []gatherHeatPlayer
+	Events      []gatherMapEventView
 }
 
 type gatherPagePlayer struct {
-	AccountID   int64
-	Username    string
-	Team        string
-	Kills       int
-	Deaths      int
-	Assists     int
-	DamageDealt int
-	DamageTaken int
-	Captures    int
-	FlagGrabs   int
-	FlagReturns int
-	Headshots   int
-	KDRatio     string
-	Accuracy    string
-	Headshot    string
+	AccountID        int64
+	Username         string
+	Team             string
+	Kills            int
+	Deaths           int
+	Assists          int
+	DamageDealt      int
+	DamageTaken      int
+	Captures         int
+	FlagGrabs        int
+	FlagReturns      int
+	Headshots        int
+	CleanCaps        int
+	FlagCarrySeconds int
+	KDRatio          string
+	Accuracy         string
+	Headshot         string
+	Score            string
 }
 
 type gatherHeatPlayer struct {
@@ -114,6 +117,13 @@ func gatherPercent(a, b int) string {
 	return fmt.Sprintf("%.0f%%", p)
 }
 
+func gatherScoreText(score float64) string {
+	if score <= 0 {
+		return "—"
+	}
+	return fmt.Sprintf("%.1f", score)
+}
+
 func (s *Server) pageGather(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(strings.TrimSpace(r.PathValue("id")), 10, 64)
 	if err != nil || id <= 0 {
@@ -156,10 +166,11 @@ func (s *Server) pageGather(w http.ResponseWriter, r *http.Request) {
 				Kills: p.Kills, Deaths: p.Deaths, Assists: p.Assists,
 				DamageDealt: p.DamageDealt, DamageTaken: p.DamageTaken,
 				Captures: p.Captures, FlagGrabs: p.FlagGrabs, FlagReturns: p.FlagReturns,
-				Headshots: p.Headshots,
-				KDRatio: gatherRatio(p.Kills, p.Deaths),
+				Headshots: p.Headshots, CleanCaps: p.CleanCaps, FlagCarrySeconds: p.FlagCarrySeconds,
+				KDRatio:  gatherRatio(p.Kills, p.Deaths),
 				Accuracy: gatherPercent(p.ShotsHit, p.ShotsFired),
 				Headshot: gatherPercent(p.Headshots, p.ShotsHit),
+				Score:    gatherScoreText(p.Score),
 			})
 			accountTeam[p.AccountID] = p.Team
 			if !seen[p.AccountID] {

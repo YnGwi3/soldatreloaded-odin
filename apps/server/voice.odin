@@ -20,6 +20,10 @@ import net "../../core/network"
 // voice_team_only and voice_allowed are the whole rule; the relay and the tests use them,
 // so party/SSM work needn't touch the relay.
 
+// How long a voice frame keeps a player shown as active on the gather roster. Frames come
+// every 20 ms while someone talks; this covers brief gaps between frames and words.
+VOICE_ACTIVE_TICKS :: u32(30) // half a second
+
 // Whether voice is team-only right now.
 voice_team_only :: proc(sv: ^Server) -> bool {
 	if sv.gather.active do return true
@@ -61,6 +65,12 @@ voice_receive :: proc(sv: ^Server, slot: game.Soldier_Id, e: ^net.Event) {
 		sv.players[slot].messages += 1
 		return
 	}
+	// Remember who is using voice now, so the gather roster can show a mic beside them.
+	if !sv.players[slot].voice_on {
+		sv.players[slot].voice_on = true
+		sv.gather.dirty = true
+	}
+	sv.players[slot].voice_last = sv.ticks
 	m.slot = u8(slot) // whatever it claimed, it is who it is
 	buf: [net.MTU]u8
 	bytes := net.build(buf[:], .Voice, net.msg_voice, &m)

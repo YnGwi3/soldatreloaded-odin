@@ -188,22 +188,27 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   Super Soldat Mates and deathmatch can run concurrently; joining one leaves the other for
   that player. Native **voice chat** is configured in the Settings **Voice**
   tab (off, push-to-talk or open mic, microphone and voice output devices, mic gain and
-  voice volume; push-to-talk is `n` by default): in the lobby, waiting room and
+  voice volume; push-to-talk is `n` by default; `Shift+F1`–`Shift+F4` mute yourself, the
+  first/second companion and all companions): in the lobby, waiting room and
   deathmatch everyone joined hears you, while in team games and active gathers only your
-  teammates do, and the game's own sound stays on the system default output. The shared
+  teammates do, and the game's own sound stays on the system default output. The gather
+  vote screen shows teams, captains and a mic beside active voice speakers. The shared
   pause overlay notes the 45-second auto-unpause. A **Social** page above Customize shows friends
   (with direct messages), your clan and roster, and faction chat. Games are recorded as
   demos and played back.
 - **The platform** (`platform/`) is the website and account API: registration and login
   with salted password hashes and bearer sessions, MMR profiles and ratios, the
-  tutorial, the leaderboards (gather MMR with an Honour column, the deathmatch ladder,
+  tutorial, the leaderboards (gather players scored 1–10 with the soldat-stats-web
+  two-lane rating and shown as averages per counted round, MMR and Honour alongside, the deathmatch ladder,
   and the Super Soldat Mates free-for-all ladder on one page), overall `/stats` for
-  gather and deathmatch maps and weapons, downloads and the server-list lobby. It also
+  gather and deathmatch maps and weapons as averages per round, downloads and the
+  server-list lobby. It also
   has profile settings (faction, gender, hobbies and a picture), a `/social` page for
   clans and friends, combined clan and faction stats at `/clans`, and the unified
   social chat API. Profiles carry the deathmatch, Super Soldat Mates, weapon and map
   breakdowns; `/api/ssm` and `/api/stats` expose those tables. It shares one SQLite
-  database with the gather server.
+  database with the gather server; `scripts/db-report.py` reports its growth and can
+  checkpoint, vacuum or prune old heatmap points.
 - **Releases** are built and published by tagging (docs/git.md), each package with a
   manifest of its files. **The launcher** keeps a player's install at the newest
   release by them, then opens the game on the Gather page (or Online play, Offline play
@@ -255,7 +260,7 @@ teammates do. Normal game sound still uses the system default output, and voice 
 only. Gathers use the **WM-v4** weapon mod (`docs/wm-v4.weapons.ini`; the active numbers
 are `res.GATHER_WEAPONS` and `assets/weapons.ini`).
 
-The current tree uses wire **VERSION 53**: wire 53 adds the gather accept phase and accept actions plus per-team map-vote counts and the acceptance status to `Msg_Gather_State`; wire 52 adds `resume_seconds` to `Msg_Pause` for the 4-second `!up` resume countdown; wire 51 adds the queue player names to `Msg_Gather_State` for the lobby bar, and wire 50 adds the `queue_only` flag to `Msg_Hello` so JOIN PUBLIC GATHER connects and queues without entering the lobby deathmatch, while a direct public-server join enters and respawns in it; wire 49 adds the public lobby's gather redirect (`Msg_Gather_Redirect`), so queued players move automatically from the public deathmatch to a gather match server; wire 48 adds each Super Soldat Mates roster fighter's selected gostek look so remote players render their own skin; wire 47 restored native 1x Soldat movement, gosteks, hitboxes, bullets and weapon size in Super Soldat Mates while scaling the fight maps to 2/3× (1.5× smaller); wire 46 added Super Soldat Mates round points, weapon-drop rotation and hit-blood cues; wire 45 added the Super Soldat Mates killer/victim kill cue and raised the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the
+The current tree uses wire **VERSION 54**: wire 54 adds each gather roster entry's live voice activity to `Msg_Gather_State` and the soldat-stats-web rating and counted rounds to `Msg_Gather_Summary`; wire 53 adds the gather accept phase and accept actions plus per-team map-vote counts and the acceptance status to `Msg_Gather_State`; wire 52 adds `resume_seconds` to `Msg_Pause` for the 4-second `!up` resume countdown; wire 51 adds the queue player names to `Msg_Gather_State` for the lobby bar, and wire 50 adds the `queue_only` flag to `Msg_Hello` so JOIN PUBLIC GATHER connects and queues without entering the lobby deathmatch, while a direct public-server join enters and respawns in it; wire 49 adds the public lobby's gather redirect (`Msg_Gather_Redirect`), so queued players move automatically from the public deathmatch to a gather match server; wire 48 adds each Super Soldat Mates roster fighter's selected gostek look so remote players render their own skin; wire 47 restored native 1x Soldat movement, gosteks, hitboxes, bullets and weapon size in Super Soldat Mates while scaling the fight maps to 2/3× (1.5× smaller); wire 46 added Super Soldat Mates round points, weapon-drop rotation and hit-blood cues; wire 45 added the Super Soldat Mates killer/victim kill cue and raised the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the
 Super Soldat Mates frame; wire 37 added each fighter's lives and shield state; wire 36 added the
 weapon change/reload input bits; wire 35 added the six-fighter roster, aim input, weapons/kits/bullets/drops in
 the Super Soldat Mates frame, wire 34 added

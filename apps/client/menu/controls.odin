@@ -21,6 +21,8 @@ CONTROLS := [?]Control {
 	{"Reload", "+reload"}, {"Change weapon", "+change"}, {"Throw weapon", "+drop"}, {"Throw flag", "+flagthrow"},
 	{"Chat", "chat"}, {"Team chat", "teamchat"}, {"Command", "cmd"},
 	{"Radio", "+radio"}, {"Push to talk", "+voice"}, {"Emote wheel", "+emotes"},
+	{"Voice: mute self", "voice_muteself"}, {"Voice: mute 1st mate", "voice_mute1"},
+	{"Voice: mute 2nd mate", "voice_mute2"}, {"Voice: mute all mates", "voice_muteall"},
 	{"Weapons menu", "weaponsmenu"}, {"Team menu", "teammenu"}, {"Scoreboard", "fragsmenu"},
 	{"Weapon stats", "statsmenu"}, {"Minimap", "toggle ui_minimap"},
 	{"Fullscreen", "togglewindow"}, {"Minimize", "minimize"}, {"Screenshot", "screenshot"}, {"Record demo", "togglerecord"}, {"Save clip", "clip"},
@@ -44,12 +46,12 @@ Control_Group :: struct {
 CONTROL_GROUPS := [?]Control_Group {
 	{"MOVEMENT", 0, 6, 0},
 	{"COMBAT", 6, 6, 0},
-	{"TALK", 12, 6, 1},
-	{"MENUS", 18, 5, 1},
-	{"DISPLAY", 23, 5, 1},
-	{"VOTES", 28, 2, 1},
-	{"VOLUME & MOUSE", 30, 4, 0}, // 5% a press; last in one column, under COMBAT in two
-	{"LOBBY", 34, 5, 0},
+	{"TALK", 12, 10, 1},
+	{"MENUS", 22, 5, 1},
+	{"DISPLAY", 27, 5, 1},
+	{"VOTES", 32, 2, 1},
+	{"VOLUME & MOUSE", 34, 4, 0}, // 5% a press; last in one column, under COMBAT in two
+	{"LOBBY", 38, 5, 0},
 }
 
 page_controls :: proc(menu: ^Menu) {

@@ -9,33 +9,40 @@ import (
 // Stats is a player's career across completed matches. Ratios are derived in Go from
 // the raw counters so the database keeps only facts.
 type Stats struct {
-	Matches       int     `json:"matches"`
-	MatchWins     int     `json:"match_wins"`
-	MatchLosses   int     `json:"match_losses"`
-	MatchDraws    int     `json:"match_draws"`
-	MapsPlayed    int     `json:"maps_played"`
-	MapWins       int     `json:"map_wins"`
-	MapLosses     int     `json:"map_losses"`
-	MapDraws      int     `json:"map_draws"`
-	Kills         int     `json:"kills"`
-	Deaths        int     `json:"deaths"`
-	Assists       int     `json:"assists"`
-	DamageDealt   int     `json:"damage_dealt"`
-	DamageTaken   int     `json:"damage_taken"`
-	Captures      int     `json:"captures"`
-	FlagGrabs     int     `json:"flag_grabs"`
-	FlagReturns   int     `json:"flag_returns"`
-	FlagDrops     int     `json:"flag_drops"`
-	FlagThrows    int     `json:"flag_throws"`
-	Headshots     int     `json:"headshots"`
-	ShotsFired    int     `json:"shots_fired"`
-	ShotsHit      int     `json:"shots_hit"`
-	KDRatio       float64 `json:"kd_ratio"`
-	WinRate       float64 `json:"win_rate"`
-	DamageRatio   float64 `json:"damage_ratio"`
-	HeadshotRatio float64 `json:"headshot_ratio"`
-	CapsPerMap    float64 `json:"caps_per_map"`
-	Accuracy      float64 `json:"accuracy"`
+	Matches          int      `json:"matches"`
+	MatchWins        int      `json:"match_wins"`
+	MatchLosses      int      `json:"match_losses"`
+	MatchDraws       int      `json:"match_draws"`
+	MapsPlayed       int      `json:"maps_played"`
+	MapWins          int      `json:"map_wins"`
+	MapLosses        int      `json:"map_losses"`
+	MapDraws         int      `json:"map_draws"`
+	Kills            int      `json:"kills"`
+	Deaths           int      `json:"deaths"`
+	Assists          int      `json:"assists"`
+	DamageDealt      int      `json:"damage_dealt"`
+	DamageTaken      int      `json:"damage_taken"`
+	Captures         int      `json:"captures"`
+	FlagGrabs        int      `json:"flag_grabs"`
+	FlagReturns      int      `json:"flag_returns"`
+	FlagDrops        int      `json:"flag_drops"`
+	FlagThrows       int      `json:"flag_throws"`
+	Headshots        int      `json:"headshots"`
+	ShotsFired       int      `json:"shots_fired"`
+	ShotsHit         int      `json:"shots_hit"`
+	CleanCaps        int      `json:"clean_caps"`
+	FlagCarrySeconds int      `json:"flag_carry_seconds"`
+	CarrierKills     int      `json:"carrier_kills"`
+	CoveringKills    int      `json:"covering_kills"`
+	ReturnValue      float64  `json:"return_value"`
+	KDRatio          float64  `json:"kd_ratio"`
+	WinRate          float64  `json:"win_rate"`
+	DamageRatio      float64  `json:"damage_ratio"`
+	HeadshotRatio    float64  `json:"headshot_ratio"`
+	CapsPerMap       float64  `json:"caps_per_map"`
+	Accuracy         float64  `json:"accuracy"`
+	PerRound         PerRound `json:"per_round"`
+	Rating           Rating   `json:"rating"`
 }
 
 // DeathmatchStats is a player's career across waiting-room deathmatch rounds. Rounds are
@@ -98,6 +105,7 @@ type MapStat struct {
 type ModeStats struct {
 	Maps    []MapStat    `json:"maps"`
 	Weapons []WeaponStat `json:"weapons"`
+	Rounds  int          `json:"rounds"`
 }
 
 // OverallStats holds the site-wide equipment and map totals, gather and deathmatch kept
@@ -140,7 +148,7 @@ type Profile struct {
 	Deathmatch DeathmatchStats `json:"deathmatch"`
 	ProfileDetails
 	Clan              *Clan         `json:"clan"`
-	SSM              SSMRating    `json:"ssm"`
+	SSM               SSMRating     `json:"ssm"`
 	Recent            []RecentMatch `json:"recent"`
 	GatherMaps        []MapStat     `json:"gather_maps"`
 	GatherWeapons     []WeaponStat  `json:"gather_weapons"`
@@ -188,7 +196,7 @@ func accuracy(hits, fired int) float64 {
 	return value
 }
 
-func (s *Store) StatsFor(ctx context.Context, accountID int64) (Stats, error) {
+func (s *Store) statsTotalsFor(ctx context.Context, accountID int64) (Stats, error) {
 	var st Stats
 	if err := s.db.QueryRowContext(ctx, `
 		SELECT COUNT(*),
@@ -200,6 +208,9 @@ func (s *Store) StatsFor(ctx context.Context, accountID int64) (Stats, error) {
 		       COALESCE(SUM(pms.flag_drops), 0), COALESCE(SUM(pms.flag_throws), 0),
 		       COALESCE(SUM(pms.headshots), 0),
 		       COALESCE(SUM(pms.shots_fired), 0), COALESCE(SUM(pms.shots_hit), 0),
+		       COALESCE(SUM(pms.clean_caps), 0), COALESCE(SUM(pms.flag_carry_seconds), 0),
+		       COALESCE(SUM(pms.carrier_kills), 0), COALESCE(SUM(pms.covering_kills), 0),
+		       COALESCE(SUM(pms.return_value), 0),
 		       COALESCE(SUM(CASE WHEN mm.winner_team = pms.team THEN 1 ELSE 0 END), 0),
 		       COALESCE(SUM(CASE WHEN mm.winner_team IN ('alpha', 'bravo') AND mm.winner_team <> pms.team THEN 1 ELSE 0 END), 0),
 		       COALESCE(SUM(CASE WHEN mm.winner_team = 'draw' THEN 1 ELSE 0 END), 0)
@@ -210,6 +221,8 @@ func (s *Store) StatsFor(ctx context.Context, accountID int64) (Stats, error) {
 		&st.MapsPlayed, &st.Kills, &st.Deaths, &st.Assists, &st.DamageDealt, &st.DamageTaken,
 		&st.Captures, &st.FlagGrabs, &st.FlagReturns, &st.FlagDrops, &st.FlagThrows,
 		&st.Headshots, &st.ShotsFired, &st.ShotsHit,
+		&st.CleanCaps, &st.FlagCarrySeconds, &st.CarrierKills, &st.CoveringKills,
+		&st.ReturnValue,
 		&st.MapWins, &st.MapLosses, &st.MapDraws,
 	); err != nil {
 		return Stats{}, err
@@ -230,6 +243,22 @@ func (s *Store) StatsFor(ctx context.Context, accountID int64) (Stats, error) {
 	st.HeadshotRatio = ratio(st.Headshots, st.ShotsHit)
 	st.CapsPerMap = ratio(st.Captures, st.MapsPlayed)
 	st.Accuracy = accuracy(st.ShotsHit, st.ShotsFired)
+	return st, nil
+}
+
+// StatsFor returns an account's career totals plus the same counters as averages per
+// counted round and its soldat-stats-web rating.
+func (s *Store) StatsFor(ctx context.Context, accountID int64) (Stats, error) {
+	st, err := s.statsTotalsFor(ctx, accountID)
+	if err != nil {
+		return Stats{}, err
+	}
+	st.PerRound = perRoundFromStats(st)
+	rating, err := s.ratingForAccount(ctx, accountID)
+	if err != nil {
+		return Stats{}, err
+	}
+	st.Rating = rating
 	return st, nil
 }
 
@@ -370,6 +399,12 @@ func (s *Store) DeathmatchWeaponStatsFor(ctx context.Context, accountID int64) (
 // separately, across every completed gather and every saved deathmatch round.
 func (s *Store) OverallStats(ctx context.Context) (OverallStats, error) {
 	var out OverallStats
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM match_maps mm JOIN matches m ON m.id = mm.match_id AND m.status = 'completed'`).Scan(&out.Gather.Rounds); err != nil {
+		return OverallStats{}, err
+	}
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM deathmatch_rounds`).Scan(&out.Deathmatch.Rounds); err != nil {
+		return OverallStats{}, err
+	}
 	gatherMaps, err := s.db.QueryContext(ctx, `
 		SELECT mm.map_name, COUNT(DISTINCT mm.match_id || ':' || mm.map_number), 0,
 		       COALESCE(SUM(pms.kills), 0), COALESCE(SUM(pms.deaths), 0), COALESCE(SUM(pms.assists), 0),

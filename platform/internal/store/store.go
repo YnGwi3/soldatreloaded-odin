@@ -173,6 +173,31 @@ func migrateSchema(db *sql.DB) error {
 			return err
 		}
 	}
+	// Per-round score inputs added for the soldat-stats-web rating: clean captures, time
+	// carrying the enemy flag, kills of the enemy carrier, kills covering a teammate's
+	// flag run (credited only on a capture), and the returns' cap-equivalent value.
+	scoringColumns := []struct {
+		name string
+		sql  string
+	}{
+		{"clean_caps", `ALTER TABLE player_map_stats ADD COLUMN clean_caps INTEGER NOT NULL DEFAULT 0`},
+		{"flag_carry_seconds", `ALTER TABLE player_map_stats ADD COLUMN flag_carry_seconds INTEGER NOT NULL DEFAULT 0`},
+		{"carrier_kills", `ALTER TABLE player_map_stats ADD COLUMN carrier_kills INTEGER NOT NULL DEFAULT 0`},
+		{"covering_kills", `ALTER TABLE player_map_stats ADD COLUMN covering_kills INTEGER NOT NULL DEFAULT 0`},
+		{"return_value", `ALTER TABLE player_map_stats ADD COLUMN return_value REAL NOT NULL DEFAULT 0`},
+	}
+	for _, col := range scoringColumns {
+		has, err := columnExists(db, "player_map_stats", col.name)
+		if err != nil {
+			return err
+		}
+		if has {
+			continue
+		}
+		if _, err := db.Exec(col.sql); err != nil {
+			return err
+		}
+	}
 	ssmColumns := []struct {
 		name string
 		sql  string

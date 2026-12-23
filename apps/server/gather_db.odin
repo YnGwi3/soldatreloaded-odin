@@ -138,6 +138,18 @@ gather_db_migrate_schema :: proc(conn: ^Sqlite) -> bool {
 		if !gdb_exec(conn, "ALTER TABLE deathmatch_stats ADD COLUMN won INTEGER NOT NULL DEFAULT 0;") do return false
 		if !gdb_exec(conn, "UPDATE deathmatch_stats SET won = 1 WHERE kills > 0 AND kills = (SELECT MAX(other.kills) FROM deathmatch_stats other WHERE other.round_id = deathmatch_stats.round_id);") do return false
 	}
+	scoring_columns := [?]string{
+		"clean_caps INTEGER NOT NULL DEFAULT 0",
+		"flag_carry_seconds INTEGER NOT NULL DEFAULT 0",
+		"carrier_kills INTEGER NOT NULL DEFAULT 0",
+		"covering_kills INTEGER NOT NULL DEFAULT 0",
+		"return_value REAL NOT NULL DEFAULT 0",
+	}
+	for col in scoring_columns {
+		name := col[:strings.index_byte(col, ' ')]
+		if gather_db_table_has_column(conn, "PRAGMA table_info(player_map_stats)", name) do continue
+		if !gdb_exec(conn, strings.concatenate({"ALTER TABLE player_map_stats ADD COLUMN ", col, ";"}, context.temp_allocator)) do return false
+	}
 	if added_mu {
 		if !gdb_exec(conn, "UPDATE accounts SET mmr_mu = 25.0 + (mmr - 1000) / 8.0;") do return false
 	}

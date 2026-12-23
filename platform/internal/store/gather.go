@@ -28,6 +28,7 @@ type GatherDetailPlayer struct {
 	Captain   bool
 	MMRBefore int
 	MMRAfter  *int
+	Score     float64
 }
 
 type GatherDetailMap struct {
@@ -45,22 +46,28 @@ type GatherDetailMap struct {
 }
 
 type GatherMapPlayerStat struct {
-	AccountID    int64
-	Username     string
-	Team         string
-	Kills        int
-	Deaths       int
-	Assists      int
-	DamageDealt  int
-	DamageTaken  int
-	Captures     int
-	FlagGrabs    int
-	FlagReturns  int
-	FlagDrops    int
-	FlagThrows   int
-	Headshots    int
-	ShotsFired   int
-	ShotsHit     int
+	AccountID        int64
+	Username         string
+	Team             string
+	Kills            int
+	Deaths           int
+	Assists          int
+	DamageDealt      int
+	DamageTaken      int
+	Captures         int
+	FlagGrabs        int
+	FlagReturns      int
+	FlagDrops        int
+	FlagThrows       int
+	Headshots        int
+	ShotsFired       int
+	ShotsHit         int
+	CleanCaps        int
+	FlagCarrySeconds int
+	CarrierKills     int
+	CoveringKills    int
+	ReturnValue      float64
+	Score            float64
 }
 
 type GatherMapEvent struct {
@@ -84,6 +91,10 @@ func (s *Store) GatherDetailFor(ctx context.Context, id int64) (GatherDetail, er
 	if err != nil {
 		return GatherDetail{}, err
 	}
+	ratings, err := s.loadRatingTable(ctx)
+	if err != nil {
+		return GatherDetail{}, err
+	}
 
 	prows, err := s.db.QueryContext(ctx, `
 		SELECT mp.account_id, COALESCE(a.username, mp.username), mp.team, mp.captain, mp.mmr_before, mp.mmr_after
@@ -104,6 +115,7 @@ func (s *Store) GatherDetailFor(ctx context.Context, id int64) (GatherDetail, er
 			v := int(after.Int64)
 			p.MMRAfter = &v
 		}
+		p.Score = ratings.accountRating(p.AccountID).Score
 		g.Players = append(g.Players, p)
 	}
 	if err := prows.Err(); err != nil {
@@ -140,7 +152,9 @@ func (s *Store) GatherDetailFor(ctx context.Context, id int64) (GatherDetail, er
 			SELECT pms.account_id, COALESCE(a.username, mp.username, ''), pms.team,
 			       pms.kills, pms.deaths, pms.assists, pms.damage_dealt, pms.damage_taken,
 			       pms.captures, pms.flag_grabs, pms.flag_returns, pms.flag_drops, pms.flag_throws,
-			       pms.headshots, pms.shots_fired, pms.shots_hit
+			       pms.headshots, pms.shots_fired, pms.shots_hit,
+			       pms.clean_caps, pms.flag_carry_seconds, pms.carrier_kills,
+			       pms.covering_kills, pms.return_value
 			FROM player_map_stats pms
 			LEFT JOIN match_players mp ON mp.match_id = pms.match_id AND mp.account_id = pms.account_id
 			LEFT JOIN accounts a ON a.id = pms.account_id
@@ -153,9 +167,13 @@ func (s *Store) GatherDetailFor(ctx context.Context, id int64) (GatherDetail, er
 			var p GatherMapPlayerStat
 			if err := srows.Scan(&p.AccountID, &p.Username, &p.Team, &p.Kills, &p.Deaths, &p.Assists,
 				&p.DamageDealt, &p.DamageTaken, &p.Captures, &p.FlagGrabs, &p.FlagReturns, &p.FlagDrops,
-				&p.FlagThrows, &p.Headshots, &p.ShotsFired, &p.ShotsHit); err != nil {
+				&p.FlagThrows, &p.Headshots, &p.ShotsFired, &p.ShotsHit,
+				&p.CleanCaps, &p.FlagCarrySeconds, &p.CarrierKills, &p.CoveringKills, &p.ReturnValue); err != nil {
 				srows.Close()
 				return GatherDetail{}, err
+			}
+			if score, ok := ratings.roundScore(id, m.Number, p.AccountID); ok {
+				p.Score = score.Score
 			}
 			m.Players = append(m.Players, p)
 		}

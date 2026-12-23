@@ -12,8 +12,11 @@ implements them, the social layer (factions, clans, friends and chat), the parti
 queues.
 
 This tree carries the **glide-roll movement** and the **Super Soldat Mates** combat rewrite
-(SSM), and uses wire **VERSION 52** (wire 51 and older clients cannot
-connect). Wire 51 adds the queue player names to `Msg_Gather_State`; wire 50 adds the `queue_only` flag to `Msg_Hello`, so JOIN PUBLIC GATHER connects
+(SSM), and uses wire **VERSION 54** (wire 53 and older clients cannot
+connect). Wire 54 adds each gather roster entry's live voice activity to
+`Msg_Gather_State` and the soldat-stats-web rating and counted rounds to
+`Msg_Gather_Summary`; wire 53 adds the gather accept phase, accept actions and per-team
+map vote counts; wire 52 adds the `!up` resume countdown seconds to `Msg_Pause`; wire 51 adds the queue player names to `Msg_Gather_State`; wire 50 adds the `queue_only` flag to `Msg_Hello`, so JOIN PUBLIC GATHER connects
 and queues without entering the lobby deathmatch while a direct public-server join enters
 and respawns in it; wire 49 adds the public lobby's gather redirect (`Msg_Gather_Redirect`), so queued
 players move automatically from the public deathmatch to a gather match server; wire 48 adds each
@@ -350,29 +353,26 @@ website's gather leaderboard shows a separate **Honour** score: honours received
 dishonours received. Player profiles show the received counts and the score, and
 `/api/me`, `/api/players/{username}` and the leaderboard API include `honour`,
 `dishonour` and `honour_score` on the account. Honour does not affect MMR or the
-leaderboard order.
+player-score order.
 
 The **stats screen** follows for 15 seconds. It shows the series result and maps, each
-team's totals, and every player's series totals for kills, deaths, assists, K/D, damage
-dealt/taken, captures, flag grabs and returns, headshot percentage (head hits divided by
-all hits), accuracy (shots hit divided by shots fired, capped at 100%) and the honour
-and dishonour they received. The numbers are every map's stats added up, sent to the
-clients in a `Gather_Summary` message, together with the selected **MVP**. When the
+team's per-player and team averages per map, the 1–10 soldat-stats-web player rating,
+and the honour and dishonour each player received. The numbers sent in `Gather_Summary`
+are the series totals plus each player's counted maps (`rounds`) and rating; the client
+divides the totals by the rounds for the per-map averages and shows the rating. When the
 stats screen ends the queue reopens, and the waiting room returns to a paused
 deathmatch map.
 
 **Assists and MVP.** An assist is credited to the most recent teammate (other than the
 killer) who dealt at least 25% of a full life (37.5 damage) to a victim in the five
 seconds before that victim was killed; one assist per kill, and self-damage, bots and
-suicides never count. The series MVP is the
-player with the highest score over all six players:
-
-`100 × kills + 60 × assists + 300 × captures + 40 × flag grabs + 60 × flag returns + 0.25 × damage dealt + 25 × min(damage dealt ÷ max(damage taken, 1), 3) − 30 × deaths`
-
-Ties break by more kills, more assists, more captures, more damage dealt, fewer
-deaths, then lower slot. The stats screen marks the MVP with a banner and highlights
-the row. Assists are also saved in `player_map_stats`, so the profile and leaderboard
-show career assists alongside kills and deaths; they do not themselves move MMR.
+suicides never count. The series MVP is the player with the highest soldat-stats-web
+score in the gather, the mean of their counted maps' 1–10 ratings (the two lanes and
+their calibration are described under Stats below). Ties break by more kills, more
+assists, more captures, more damage dealt, fewer deaths, then lower slot. The stats
+screen marks the MVP with a banner and highlights the row. Assists are also saved in
+`player_map_stats`, so the profile and leaderboard show career assists alongside kills
+and deaths; they do not themselves move MMR.
 
 ### Waiting-room deathmatch
 
@@ -622,6 +622,15 @@ defaults to **`n`**. It is read as a key, so pause, an open menu and the chat pr
 not block it, and it does not take a key from chat. It also keeps working while Super Soldat Mates owns
 this player's screen. Voice is not sent offline, in demos, or before the server's `Welcome`.
 
+**Mute keys.** The same **TALK** group has four voice commands, defaulting to
+`Shift+F1`–`Shift+F4`: `Shift+F1` toggles your own microphone (silence sending, keep
+hearing), `Shift+F2` and `Shift+F3` toggle the first and second companion in your voice
+channel (teammates in a team game or gather, the other players in the lobby and
+deathmatch), and `Shift+F4` mutes every companion or, pressed again, unmutes them all.
+They are local to your client and print what changed in the console. The gather vote
+screen shows each player's team and captain, and a green microphone beside anyone whose
+voice frames are arriving; activity fades after half a second without frames.
+
 ### Channels and the server relay
 
 Each frame is 16 kHz mono signed 16-bit PCM, 20 ms long (320 samples, 640 bytes, 50
@@ -644,8 +653,11 @@ keeps nothing.
 - A player only ever receives frames from other joined players; the sender never hears
   their own voice back.
 
-The wire is **VERSION 52** (this tree): wire 51 and older clients are incompatible and
-must update. Wire 51 adds the queue player names to `Msg_Gather_State`; wire 50 adds the `queue_only` flag to `Msg_Hello`, so JOIN PUBLIC GATHER
+The wire is **VERSION 54** (this tree): wire 53 and older clients are incompatible and
+must update. Wire 54 adds each gather roster entry's live voice activity to
+`Msg_Gather_State` and the rating/counted rounds to `Msg_Gather_Summary`; wire 53 adds
+the gather accept phase and per-team vote counts; wire 52 adds the `!up` resume countdown
+seconds; wire 51 adds the queue player names to `Msg_Gather_State`; wire 50 adds the `queue_only` flag to `Msg_Hello`, so JOIN PUBLIC GATHER
 connects and queues without entering the lobby deathmatch while a direct public-server
 join enters and respawns in it; wire 49 adds the public lobby's gather redirect (`Msg_Gather_Redirect`), so
 queued players move automatically from the public deathmatch to a gather match server; wire 48 adds each Super Soldat Mates roster fighter's selected gostek look so remote
@@ -761,6 +773,11 @@ to `player_map_stats`:
 | `flag_grabs`, `flag_returns`, `flag_drops`, `flag_throws` | flag plays |
 | `headshots` | damaging hits that struck the head; shown as HS% = headshots ÷ shots_hit |
 | `shots_fired`, `shots_hit` | trigger pulls/projectiles fired, and damaging hits |
+| `clean_caps` | captures whose enemy flag was grabbed at its stand and never dropped, thrown or touched by another player |
+| `flag_carry_seconds` | seconds spent carrying the enemy flag |
+| `carrier_kills` | kills of the enemy flag carrier |
+| `covering_kills` | kills by another teammate while one carried the enemy flag; credited only when the run ended in a capture |
+| `return_value` | a return's worth in cap-equivalents: how much of the base-to-base distance the flag came home, 0–1 |
 
 From those rows and the completed `match_players` / `match_maps` rows, the website
 derives:
@@ -775,8 +792,36 @@ derives:
   explosion can hit several players, so the raw count can exceed the shots fired.
 
 Zero denominators show the numerator for kills and captures and 0 for the others, so a
-profile never divides by zero. The profile also lists raw totals, gather and map records
+profile never divides by zero. The profile and pages show **averages per counted map**
+(round) rather than career totals, plus the player's score below, gather and map records
 and the last eight gathers with per-map lines.
+
+### Player score (soldat-stats-web)
+
+The gather leaderboard is ordered by the two-lane player score ported from
+tin0ob/soldat-stats-web, and the same score appears on profiles, gather pages and the
+in-game post-gather screen. Every counted map is one round; a player's score for a span
+is the mean of their rounds' 1–10 scores, never the rating of merged totals.
+
+- **Damage lane:** the player's share of the round's damage and kills (half each) × 25 ×
+  √(effective damage dealt ÷ taken); with nothing taken, damage itself is the ratio.
+- **Objective lane:** weights captures 0.22, clean caps 0.08, flag carry time 0.16,
+  grabs 0.08, throws 0.05, covering kills 0.16, carrier kills 0.13 and return value 0.12.
+  Each share is shrunk toward the all-time mean (k = 0.25) and scaled by the round's
+  availability of that action (its total ÷ the median round total); the weights
+  re-normalise on the available actions.
+- **Calibration and blend:** across every counted player-round in the database, the
+  objective lane is equalised to the damage lane's mean and spread; the lanes are
+  blended with a weak-λ penalty (below the mean counts half), re-centred and shown on
+  the 1–10 scale (mean 5.5, one sample standard deviation 1.5 points, soft tanh ends).
+
+The calibration runs over all completed maps (Go's `platform/internal/store/rating.go`
+for the website/API, and the same algorithm in `apps/server/gather_rating.odin` for the
+in-game stats screen and MVP). Older rows saved before the extra columns existed read
+as zero for them; availability keeps those missing actions from distorting the score.
+The website leaderboard is compact: score, rounds, MMR, win rate, K/D, damage per round,
+captures per round and honour; the profile carries the full per-round breakdown. The
+leaderboard API includes `stats.rating` and `stats.per_round` on each player.
 
 The waiting-room deathmatch records its own round and player rows:
 `deathmatch_rounds` (map, start, end, duration, reason: `time`, `gather` or `server`) and
@@ -801,10 +846,9 @@ The honour screen writes `gather_honours` (the match, voter, target, `honour` or
 `dishonour`, and when it was given). The gather leaderboard's Honour column and the
 profile's honour counts aggregate those rows; they never change MMR.
 
-Assists used by the post-gather stats screen and MVP are counted live from the series'
-rulings; they are not written to `player_map_stats` and do not affect MMR. The MVP is
-selected from the series totals and shown on the stats screen; it is not stored on the
-profile.
+Assists are written to `player_map_stats` and count in the post-gather stats screen and
+MVP; they do not affect MMR. The MVP is the highest soldat-stats-web gather rating
+(equal activity absent gives no MVP) and is not stored on the profile.
 
 ### MMR
 
@@ -854,8 +898,9 @@ with `CREATE TABLE IF NOT EXISTS` so it can also start alone. Keep the two in st
   winner.
 - `match_players` — the six players, team, captain, MMR before and after.
 - `match_maps` — each map played, who picked it, caps, winner and duration.
-- `player_map_stats` — one row per player per map, including kills, deaths, assists and
-  the other per-map counters.
+- `player_map_stats` — one row per player per map, including kills, deaths, assists, the
+  other per-map counters, and the score inputs (`clean_caps`, `flag_carry_seconds`,
+  `carrier_kills`, `covering_kills`, `return_value`).
 - `gather_weapon_stats` — one row per player, gather map and weapon: shots fired/hit,
   effective damage, kills and headshot hits.
 - `match_map_events` — heatmap points for each gather map and player: kills, deaths,
@@ -948,8 +993,11 @@ gather match workers and Caddy, with SQLite in the shared `sr-data` volume.
 
 ### Compatibility
 
-This tree uses wire **VERSION 52** (`core/network/message.odin`); wire 51 and older clients
-cannot join and must update; the launcher fetches the matching release. Wire 51 adds the
+This tree uses wire **VERSION 54** (`core/network/message.odin`); wire 53 and older clients
+cannot join and must update; the launcher fetches the matching release. Wire 54 adds each
+gather roster entry's live voice activity to `Msg_Gather_State` and the soldat-stats-web
+rating and counted rounds to `Msg_Gather_Summary`; wire 53 adds the accept phase and
+per-team map vote counts; wire 52 adds the `!up` resume countdown seconds; wire 51 adds the
 queue player names to `Msg_Gather_State`; wire 50 adds the
 `queue_only` flag to `Msg_Hello`, so JOIN PUBLIC GATHER connects and queues without
 entering the lobby deathmatch while a direct public-server join enters and respawns in it;
@@ -1073,13 +1121,14 @@ the website's tutorial for the full default key list.
 
 | File | Role |
 |---|---|
-| `core/network/message.odin` | wire messages and `VERSION` 52 (including `Pause.resume_seconds`): `Gather_Pool`, `Gather_State`, `Gather_Action`, `Gather_Party`, `Gather_Summary`, `Pause` (with `PAUSE_MAP_START`), `Voice`, `SSM_Action` (with `Practice`), `SSM_State` (with `practice`), `SSM_Frame` (with `jetting`), `SSM_Input` (with the aim bits and the `extra` jet/prone bits), `SSM_Fighter_State.Prone`, and the account token in `Hello` |
-| `core/resources/client_config.odin` | client config, including `Voice_Settings` defaults, the `+voice` key bind and Super Soldat Mates keybinds (`ssm_binds` / `SSM_DEFAULT_BINDS`: left/right/jump/crouch, jet, prone, light, heavy, block, secondary) |
+| `core/network/message.odin` | wire messages and `VERSION` 54 (including each gather roster entry's `voice` flag and the summary's `rating`/`rounds`): `Gather_Pool`, `Gather_State`, `Gather_Action`, `Gather_Party`, `Gather_Summary`, `Pause` (with `PAUSE_MAP_START`), `Voice`, `SSM_Action` (with `Practice`), `SSM_State` (with `practice`), `SSM_Frame` (with `jetting`), `SSM_Input` (with the aim bits and the `extra` jet/prone bits), `SSM_Fighter_State.Prone`, and the account token in `Hello` |
+| `core/resources/client_config.odin` | client config, including `Voice_Settings` defaults, the `+voice` key bind, the `Shift+F1`–`Shift+F4` voice mute commands and Super Soldat Mates keybinds (`ssm_binds` / `SSM_DEFAULT_BINDS`: left/right/jump/crouch, jet, prone, light, heavy, block, secondary) |
 | `platform/internal/store/schema.sql` | shared database schema, kept identical to `apps/server/gather_schema.odin` |
 | `platform/internal/store/social.go` | profile, avatar, clan and friend data and queries |
 | `platform/internal/store/chat.go` | social chat messages and validation |
 | `platform/internal/store/clanstats.go` | clan and faction stats aggregates |
 | `platform/internal/store/gather.go` | gather list and detail reads: players, maps, per-map stats, heatmap events |
+| `platform/internal/store/rating.go` | the soldat-stats-web two-lane player score, per-round averages, rating leaderboard and score calibration |
 | `platform/internal/store/ssm.go` | Super Soldat Mates rating reads and the Super Soldat Mates leaderboard query |
 | `platform/internal/web/settings.go` | profile settings and avatar serving |
 | `platform/internal/web/social.go` | social page actions (clans and friends) |
@@ -1089,8 +1138,10 @@ the website's tutorial for the full default key list.
 | `platform/internal/web/map_assets.go` | embeds the map SVG bounds metadata for heatmap overlays |
 | `platform/internal/web/ssm_test.go` | Super Soldat Mates API, leaderboard section and profile tests |
 | `apps/server/gather.odin` | gather queue and party orchestration, team balancing, team map votes (with immediate unanimous starts) and the all-six map-3 vote, 10-second map-start hold, effective-damage stats (no overkill) and rope tuning, Bo3, 25%-damage assists, MVP, 15-second honour/stats screens, map heatmap events, MMR, database writes, idle deathmatch (five deathmatch maps) |
+| `apps/server/gather_rating.odin` | the same soldat-stats-web rating computed at gather finish for the stats screen and MVP |
 | `apps/server/party.odin` | friend and clan parties, invites, candidates, the public queue and the clan 3v3 |
 | `apps/server/voice.odin` | voice relay and channel rules (`voice_team_only`, `voice_allowed`) |
+| `scripts/db-report.py` | host-only database growth report (sizes, per-table bytes, bytes per gather map/deathmatch round/chat message), optional WAL checkpoint/VACUUM and old heatmap-point pruning |
 | `apps/server/ssm.odin` | Super Soldat Mates lobby and up-to-six-fighter roster, 3-stock/1:30 rounds, five-second parachute respawns, native 60Hz simulation stepping, weapons and kit drops, shield, ragdoll death data, sound cues, double/triple/multi-kill detection, practice, forfeits and separate MMR writes |
 | `apps/server/ssm_arena.odin` | the core Soldat arena Super Soldat Mates steps its fighters in: one of six real Soldat maps at 2/3× (1.5× smaller) map scale, native 60Hz core soldier stepping and stock gravity, 0.75% jet fuel, weapon and kit drops, deadly floors and real animation state |
 | `apps/server/pause.odin` | `!p`/`!up`, 4-second resume countdown, 45-second player-pause auto-unpause, map-start hold, admin pause ownership and pause broadcasts |

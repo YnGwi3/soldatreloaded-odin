@@ -102,7 +102,6 @@ func TestGatherPageWithMapStatsAndHeatmap(t *testing.T) {
 	body(t, resp)
 }
 
-
 func TestGathersPagePagination(t *testing.T) {
 	ts, _, st := newTestServer(t)
 	ctx := context.Background()

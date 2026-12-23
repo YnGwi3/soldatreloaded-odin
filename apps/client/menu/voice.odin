@@ -53,6 +53,7 @@ tab_voice :: proc(menu: ^Menu) {
 
 	ui.section(k, "HOW IT WORKS")
 	voice_note(menu, "Push to talk: hold the key bound to Push to talk, n by default. It is in the TALK group of the Controls page; pause, menus and the chat prompt don't stop it, and it never takes a chat key.")
+	voice_note(menu, "Voice keys: Shift+F1 toggles your microphone, Shift+F2 and Shift+F3 toggle the first and second teammate in voice, and Shift+F4 toggles all teammates. All four are rebindable in the TALK group of the Controls page.")
 	voice_note(menu, "In the lobby, waiting room and deathmatch everyone hears you; during team games and gathers only your teammates do.")
 	voice_note(menu, "Voice output here is for voice chat alone: the game's own sounds play on the system's default output.")
 	voice_note(menu, "Changes take effect at once.")

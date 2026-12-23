@@ -22,24 +22,24 @@
         <thead>
           <tr>
             <th>Weapon</th>
-            <th class="num">Kills</th>
-            <th class="num">Damage</th>
-            <th class="num">Shots</th>
-            <th class="num">Hits</th>
+            <th class="num">Kills/R</th>
+            <th class="num">Damage/R</th>
+            <th class="num">Shots/R</th>
+            <th class="num">Hits/R</th>
             <th class="num">Accuracy</th>
-            <th class="num">Headshots</th>
+            <th class="num">HS/R</th>
           </tr>
         </thead>
         <tbody>
           {{range $w := $g.Weapons}}
           <tr>
             <td>{{$w.Weapon}}</td>
-            <td class="num strong">{{$w.Kills}}</td>
-            <td class="num">{{$w.DamageDealt}}</td>
-            <td class="num">{{$w.ShotsFired}}</td>
-            <td class="num">{{$w.ShotsHit}}</td>
+            <td class="num strong">{{avg (per $w.Kills $g.Rounds)}}</td>
+            <td class="num">{{avg (per $w.DamageDealt $g.Rounds)}}</td>
+            <td class="num">{{avg (per $w.ShotsFired $g.Rounds)}}</td>
+            <td class="num">{{avg (per $w.ShotsHit $g.Rounds)}}</td>
             <td class="num">{{if $w.ShotsFired}}{{pct $w.Accuracy}}{{else}}—{{end}}</td>
-            <td class="num">{{$w.Headshots}} {{if $w.ShotsHit}}({{pct $w.HeadshotRatio}}){{end}}</td>
+            <td class="num">{{avg (per $w.Headshots $g.Rounds)}} {{if $w.ShotsHit}}({{pct $w.HeadshotRatio}}){{end}}</td>
           </tr>
           {{end}}
         </tbody>
@@ -62,12 +62,12 @@
           <tr>
             <th>Map</th>
             <th class="num">Maps</th>
-            <th class="num">Kills</th>
-            <th class="num">Deaths</th>
-            <th class="num">Assists</th>
-            <th class="num">Damage</th>
-            <th class="num">Taken</th>
-            <th class="num">Caps</th>
+            <th class="num">Kills/R</th>
+            <th class="num">Deaths/R</th>
+            <th class="num">Assists/R</th>
+            <th class="num">Damage/R</th>
+            <th class="num">Taken/R</th>
+            <th class="num">Caps/R</th>
             <th class="num">HS%</th>
             <th class="num">Acc</th>
           </tr>
@@ -77,12 +77,12 @@
           <tr>
             <td>{{mapLabel $m.Map}}</td>
             <td class="num">{{$m.Plays}}</td>
-            <td class="num strong">{{$m.Kills}}</td>
-            <td class="num">{{$m.Deaths}}</td>
-            <td class="num">{{$m.Assists}}</td>
-            <td class="num">{{$m.DamageDealt}}</td>
-            <td class="num">{{$m.DamageTaken}}</td>
-            <td class="num">{{$m.Captures}}</td>
+            <td class="num strong">{{avg (per $m.Kills $m.Plays)}}</td>
+            <td class="num">{{avg (per $m.Deaths $m.Plays)}}</td>
+            <td class="num">{{avg (per $m.Assists $m.Plays)}}</td>
+            <td class="num">{{avg (per $m.DamageDealt $m.Plays)}}</td>
+            <td class="num">{{avg (per $m.DamageTaken $m.Plays)}}</td>
+            <td class="num">{{avg (per $m.Captures $m.Plays)}}</td>
             <td class="num">{{if $m.ShotsHit}}{{pct $m.HeadshotRatio}}{{else}}—{{end}}</td>
             <td class="num">{{if $m.ShotsFired}}{{pct $m.Accuracy}}{{else}}—{{end}}</td>
           </tr>
@@ -109,24 +109,24 @@
         <thead>
           <tr>
             <th>Weapon</th>
-            <th class="num">Kills</th>
-            <th class="num">Damage</th>
-            <th class="num">Shots</th>
-            <th class="num">Hits</th>
+            <th class="num">Kills/R</th>
+            <th class="num">Damage/R</th>
+            <th class="num">Shots/R</th>
+            <th class="num">Hits/R</th>
             <th class="num">Accuracy</th>
-            <th class="num">Headshots</th>
+            <th class="num">HS/R</th>
           </tr>
         </thead>
         <tbody>
           {{range $w := $d.Weapons}}
           <tr>
             <td>{{$w.Weapon}}</td>
-            <td class="num strong">{{$w.Kills}}</td>
-            <td class="num">{{$w.DamageDealt}}</td>
-            <td class="num">{{$w.ShotsFired}}</td>
-            <td class="num">{{$w.ShotsHit}}</td>
+            <td class="num strong">{{avg (per $w.Kills $d.Rounds)}}</td>
+            <td class="num">{{avg (per $w.DamageDealt $d.Rounds)}}</td>
+            <td class="num">{{avg (per $w.ShotsFired $d.Rounds)}}</td>
+            <td class="num">{{avg (per $w.ShotsHit $d.Rounds)}}</td>
             <td class="num">{{if $w.ShotsFired}}{{pct $w.Accuracy}}{{else}}—{{end}}</td>
-            <td class="num">{{$w.Headshots}} {{if $w.ShotsHit}}({{pct $w.HeadshotRatio}}){{end}}</td>
+            <td class="num">{{avg (per $w.Headshots $d.Rounds)}} {{if $w.ShotsHit}}({{pct $w.HeadshotRatio}}){{end}}</td>
           </tr>
           {{end}}
         </tbody>
@@ -149,10 +149,10 @@
           <tr>
             <th>Map</th>
             <th class="num">Rounds</th>
-            <th class="num">Kills</th>
-            <th class="num">Deaths</th>
-            <th class="num">Damage</th>
-            <th class="num">Taken</th>
+            <th class="num">Kills/R</th>
+            <th class="num">Deaths/R</th>
+            <th class="num">Damage/R</th>
+            <th class="num">Taken/R</th>
             <th class="num">HS%</th>
             <th class="num">Acc</th>
           </tr>
@@ -162,10 +162,10 @@
           <tr>
             <td>{{mapLabel $m.Map}}</td>
             <td class="num">{{$m.Plays}}</td>
-            <td class="num strong">{{$m.Kills}}</td>
-            <td class="num">{{$m.Deaths}}</td>
-            <td class="num">{{$m.DamageDealt}}</td>
-            <td class="num">{{$m.DamageTaken}}</td>
+            <td class="num strong">{{avg (per $m.Kills $m.Plays)}}</td>
+            <td class="num">{{avg (per $m.Deaths $m.Plays)}}</td>
+            <td class="num">{{avg (per $m.DamageDealt $m.Plays)}}</td>
+            <td class="num">{{avg (per $m.DamageTaken $m.Plays)}}</td>
             <td class="num">{{if $m.ShotsHit}}{{pct $m.HeadshotRatio}}{{else}}—{{end}}</td>
             <td class="num">{{if $m.ShotsFired}}{{pct $m.Accuracy}}{{else}}—{{end}}</td>
           </tr>

@@ -12,6 +12,7 @@ import (
 	"html/template"
 	"io/fs"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"strings"
@@ -73,10 +74,30 @@ func New(cfg Config, st *store.Store, log *slog.Logger) (*Server, error) {
 	}
 	s.dummy = dummy
 	funcs := template.FuncMap{
-		"date":         formatDate,
-		"datetime":     formatDateTime,
-		"pct":          formatPercent,
-		"ratio":        formatRatio,
+		"date":     formatDate,
+		"datetime": formatDateTime,
+		"pct":      formatPercent,
+		"ratio":    formatRatio,
+		"one":      func(v float64) string { return fmt.Sprintf("%.1f", v) },
+		"whole":    func(v float64) string { return fmt.Sprintf("%.0f", v) },
+		"avg": func(v float64) string {
+			if math.Abs(v-math.Round(v)) < 0.05 {
+				return fmt.Sprintf("%.0f", v)
+			}
+			return fmt.Sprintf("%.1f", v)
+		},
+		"per": func(v, n int) float64 {
+			if n <= 0 {
+				return 0
+			}
+			return float64(v) / float64(n)
+		},
+		"perf": func(v float64, n int) float64 {
+			if n <= 0 {
+				return 0
+			}
+			return v / float64(n)
+		},
 		"mapLabel":     mapLabel,
 		"mapName":      mapDisplayName,
 		"team":         teamLabel,
