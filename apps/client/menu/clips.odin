@@ -1192,16 +1192,16 @@ clips_local_draw :: proc(menu: ^Menu, c: ^Clips_Page) {
 		if note != "" do ui.text_fit(k, ui.TINY, note, r.x + 10, r.y + 13, r.w - uw - 24, ui.WARN if (!signed || c.uploaded >= limit) else ui.MUTED)
 	}
 	if len(c.local) == 0 {
-		r := ui.row(k, 28, false)
-		if r.shown {
-			ui.text_fit(k, ui.BODY, "No clips saved yet. In an online game press the clip key (F5 by default) to save the last seconds here, with the voice that was being heard and the screen video.", r.x + 10, r.y + 14, r.w - 20, ui.MUTED)
+		empty_row := ui.row(k, 28, false)
+		if empty_row.shown {
+			ui.text_fit(k, ui.BODY, "No clips saved yet. In an online game press the clip key (F5 by default) to save the last seconds here, with the voice that was being heard and the screen video.", empty_row.x + 10, empty_row.y + 14, empty_row.w - 20, ui.MUTED)
 		}
 	} else {
 		for i in 0 ..< len(c.local) do clips_local_row(menu, c, i)
 	}
 	if status := utils.short_string_text(&c.status); status != "" {
-		r := ui.row(k, 22, false)
-		if r.shown do ui.text_fit(k, ui.BODY, status, r.x + 10, r.y + 11, r.w - 20, ui.WARN if c.status_error else ui.GOOD)
+		status_row := ui.row(k, 22, false)
+		if status_row.shown do ui.text_fit(k, ui.BODY, status, status_row.x + 10, status_row.y + 11, status_row.w - 20, ui.WARN if c.status_error else ui.GOOD)
 	}
 }
 
@@ -1256,18 +1256,18 @@ clips_community_draw :: proc(menu: ^Menu, c: ^Clips_Page) {
 		ui.text_fit(k, ui.TINY, left, r.x + 10, r.y + 12, r.w - bw - 24, ui.MUTED)
 	}
 	if c.community_status == .Failed {
-		r := ui.row(k, 22, false)
-		if r.shown do ui.text_fit(k, ui.BODY, utils.short_string_text(&c.community_error), r.x + 10, r.y + 11, r.w - 20, ui.WARN)
+		error_row := ui.row(k, 22, false)
+		if error_row.shown do ui.text_fit(k, ui.BODY, utils.short_string_text(&c.community_error), error_row.x + 10, error_row.y + 11, error_row.w - 20, ui.WARN)
 	}
 	if c.community_status == .Loading && len(c.clips) == 0 {
-		r := ui.row(k, 26, false)
-		if r.shown do ui.text_fit(k, ui.BODY, "Loading the community's clips...", r.x + 10, r.y + 13, r.w - 20, ui.MUTED)
+		loading_row := ui.row(k, 26, false)
+		if loading_row.shown do ui.text_fit(k, ui.BODY, "Loading the community's clips...", loading_row.x + 10, loading_row.y + 13, loading_row.w - 20, ui.MUTED)
 		return
 	}
 	if len(c.clips) == 0 {
-		r := ui.row(k, 26, false)
-		if r.shown && c.community_status == .Ready {
-			ui.text_fit(k, ui.BODY, "No clips uploaded yet. Be the first: save one in game and upload it above.", r.x + 10, r.y + 13, r.w - 20, ui.MUTED)
+		empty_row := ui.row(k, 26, false)
+		if empty_row.shown && c.community_status == .Ready {
+			ui.text_fit(k, ui.BODY, "No clips uploaded yet. Be the first: save one in game and upload it above.", empty_row.x + 10, empty_row.y + 13, empty_row.w - 20, ui.MUTED)
 		}
 		return
 	}
