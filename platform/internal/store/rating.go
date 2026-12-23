@@ -530,9 +530,9 @@ type RatedAccount struct {
 	Stats   Stats   `json:"stats"`
 }
 
-// GatherLeaderboard ranks accounts by the soldat-stats-web score (the mean of their
-// counted rounds), then rounds played, MMR and username. Accounts with no counted round
-// have score 0 and follow those that played. The leaderboard stays limited to `limit`.
+// GatherLeaderboard ranks accounts by MMR, then username, and fills in each account's
+// stats with the soldat-stats-web rating and per-round averages. The leaderboard stays
+// limited to `limit`.
 func (s *Store) GatherLeaderboard(ctx context.Context, limit int) ([]RatedAccount, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
@@ -575,12 +575,6 @@ func (s *Store) GatherLeaderboard(ctx context.Context, limit int) ([]RatedAccoun
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i], out[j]
-		if a.Stats.Rating.Score != b.Stats.Rating.Score {
-			return a.Stats.Rating.Score > b.Stats.Rating.Score
-		}
-		if a.Stats.MapsPlayed != b.Stats.MapsPlayed {
-			return a.Stats.MapsPlayed > b.Stats.MapsPlayed
-		}
 		if a.Account.MMR != b.Account.MMR {
 			return a.Account.MMR > b.Account.MMR
 		}

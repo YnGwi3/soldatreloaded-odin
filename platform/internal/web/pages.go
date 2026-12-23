@@ -109,6 +109,23 @@ func (s *Server) pageLeaderboard(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) pageLeaderboardExpanded(w http.ResponseWriter, r *http.Request) {
+	rated, err := s.store.GatherLeaderboard(r.Context(), 200)
+	if err != nil {
+		s.log.Error("expanded leaderboard", "err", err)
+		http.Error(w, "could not read the leaderboard", http.StatusInternalServerError)
+		return
+	}
+	entries := make([]leaderEntry, 0, len(rated))
+	for _, e := range rated {
+		entries = append(entries, leaderEntry{Account: e.Account, Stats: e.Stats})
+	}
+	s.render(w, r, "leaderboard_expanded", http.StatusOK, leaderboardData{
+		Base:    s.baseFor(w, r, "Expanded stats — Soldat Reloaded", "Every gather player's full stat line: soldat-stats-web score and lanes, MMR, record, and per-round kills, deaths, assists, damage, flags and accuracy."),
+		Entries: entries,
+	})
+}
+
 type playerData struct {
 	Base
 	Profile store.Profile

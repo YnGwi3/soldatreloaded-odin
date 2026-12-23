@@ -62,22 +62,36 @@ func TestScoreLeaderboardProfileAndGatherPages(t *testing.T) {
 	resp = get(t, client, base+"/leaderboard")
 	page := body(t, resp)
 	for _, want := range []string{
-		`<th class="num">Score</th>`, `<th class="num">DMG/R</th>`, `<th class="num">CAP/R</th>`,
-		`Score</strong> is the soldat-stats-web rating`, `DMG/R = effective damage dealt`,
+		`<th class="num">Gathers</th>`, `<th class="num">MMR</th>`, `<th class="num">Score</th>`,
+		`<th class="num">Honour</th>`, `<th class="num">W–D–L</th>`,
+		`<th class="num">Damage score</th>`, `<th class="num">Objective score</th>`,
+		`href="/leaderboard/expanded"`, `Ordered by <strong>MMR</strong>`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("leaderboard page missing %q", want)
 		}
 	}
-	for _, gone := range []string{`<th class="num">Dealt</th>`, `<th class="num">Grabs</th>`, `<th class="num">Drops</th>`} {
+	for _, gone := range []string{`<th class="num">DMG/R</th>`, `<th class="num">CAP/R</th>`, `<th class="num">K/D</th>`} {
 		if strings.Contains(page, gone) {
-			t.Errorf("leaderboard still has the old totals column %q", gone)
+			t.Errorf("leaderboard still has a de-collapsed column %q", gone)
 		}
 	}
 	aliceAt := strings.Index(page, `href="/player/Alice"`)
 	bobAt := strings.Index(page, `href="/player/Bob"`)
-	if aliceAt < 0 || bobAt < 0 || aliceAt > bobAt {
-		t.Errorf("leaderboard is not ordered by score: alice=%d bob=%d", aliceAt, bobAt)
+	if aliceAt < 0 || bobAt < 0 {
+		t.Errorf("leaderboard player links: alice=%d bob=%d", aliceAt, bobAt)
+	}
+
+	resp = get(t, client, base+"/leaderboard/expanded")
+	expanded := body(t, resp)
+	for _, want := range []string{
+		"<h1>Expanded stats</h1>", "<th class=\"num\">K/R</th>", "<th class=\"num\">Dmg ratio</th>",
+		"<th class=\"num\">Clean/R</th>", "<th class=\"num\">Carry/R (s)</th>",
+		"<th class=\"num\">Carrier kills/R</th>", "<th class=\"num\">Covering/R</th>", "Alice",
+	} {
+		if !strings.Contains(expanded, want) {
+			t.Errorf("expanded stats page missing %q", want)
+		}
 	}
 
 	resp = get(t, client, base+"/player/Alice")

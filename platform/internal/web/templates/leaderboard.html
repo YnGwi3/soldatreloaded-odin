@@ -8,10 +8,11 @@
 </section>
 <section class="section section-tight" id="gather">
   <div class="wrap">
-    <div class="section-head">
+    <div class="section-head section-head-split">
       <div>
         <h2>Gather</h2>
       </div>
+      <a class="button button-ghost button-small" href="/leaderboard/expanded">Expanded stats</a>
     </div>
     {{if .Entries}}
     <div class="table-wrap">
@@ -20,14 +21,13 @@
           <tr>
             <th>#</th>
             <th>Player</th>
-            <th class="num">Score</th>
-            <th class="num">Rounds</th>
+            <th class="num">Gathers</th>
             <th class="num">MMR</th>
-            <th class="num">Win%</th>
-            <th class="num">K/D</th>
-            <th class="num">DMG/R</th>
-            <th class="num">CAP/R</th>
+            <th class="num">Score</th>
             <th class="num">Honour</th>
+            <th class="num">W–D–L</th>
+            <th class="num">Damage score</th>
+            <th class="num">Objective score</th>
           </tr>
         </thead>
         <tbody>
@@ -35,20 +35,19 @@
           <tr>
             <td class="rank">{{add $i 1}}</td>
             <td><a class="player-cell" href="/player/{{$e.Account.Username}}"><span class="avatar">{{initial $e.Account.Username}}</span>{{$e.Account.Username}}</a></td>
+            <td class="num">{{$e.Stats.Matches}}</td>
+            <td class="num strong">{{$e.Account.MMR}}</td>
             <td class="num strong">{{if $e.Stats.Rating.Rounds}}{{one $e.Stats.Rating.Score}}{{else}}—{{end}}</td>
-            <td class="num">{{$e.Stats.PerRound.Rounds}}</td>
-            <td class="num">{{$e.Account.MMR}}</td>
-            <td class="num">{{pct $e.Stats.WinRate}}</td>
-            <td class="num">{{ratio $e.Stats.KDRatio}}</td>
-            <td class="num">{{whole $e.Stats.PerRound.DamageDealt}}</td>
-            <td class="num">{{one $e.Stats.PerRound.Captures}}</td>
             <td class="num">{{$e.Account.HonourScore}}</td>
+            <td class="num">{{$e.Stats.MatchWins}}–{{$e.Stats.MatchDraws}}–{{$e.Stats.MatchLosses}}</td>
+            <td class="num">{{if $e.Stats.Rating.Rounds}}{{one $e.Stats.Rating.DamageLane}}{{else}}—{{end}}</td>
+            <td class="num">{{if $e.Stats.Rating.Rounds}}{{one $e.Stats.Rating.ObjectiveLane}}{{else}}—{{end}}</td>
           </tr>
           {{end}}
         </tbody>
       </table>
     </div>
-    <p class="table-note"><strong>Score</strong> is the soldat-stats-web rating: the mean of a player's 1–10 counted-round scores, blending a damage lane (round damage share and kills share × 25 × √(dealt/taken)) with an objective lane (caps, clean caps, flag carry time, grabs, throws, covering kills, carrier kills and return value, smoothed and availability-weighted over the round). Every stat shown is an average per counted map; K/D = kills ÷ deaths, DMG/R = effective damage dealt, CAP/R = captures. Rounds = counted maps played. Open a player for the full per-round breakdown and rating lanes.</p>
+    <p class="table-note">Ordered by <strong>MMR</strong>. <strong>Score</strong> is the soldat-stats-web 1–10 player score — the mean of the player's counted-round scores; <strong>Damage score</strong> and <strong>Objective score</strong> are its two calibrated 1–10 lanes. <strong>Gathers</strong> is completed gathers played, <strong>W–D–L</strong> the gather record and <strong>Honour</strong> honours minus dishonours. Open <a href="/leaderboard/expanded">Expanded stats</a> for every stat per counted map (K/D/A, damage ratio, damage and flag numbers, and more), or open a player for their profile.</p>
 
     {{else}}
     <div class="empty-state">

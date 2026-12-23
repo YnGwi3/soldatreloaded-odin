@@ -115,16 +115,25 @@ func TestRatingAndPerRoundStats(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(board) != len(players) || board[0].Account.Username != "Alice" {
+	if len(board) != len(players) {
 		t.Fatalf("leaderboard order: %+v", board)
 	}
 	for i := 1; i < len(board); i++ {
-		if board[i-1].Stats.Rating.Score < board[i].Stats.Rating.Score {
-			t.Fatalf("leaderboard not ordered by score at %d: %+v", i, board)
+		if board[i-1].Account.MMR < board[i].Account.MMR {
+			t.Fatalf("leaderboard not ordered by MMR at %d: %+v", i, board)
 		}
 	}
-	if board[0].Stats.Rating.Score != alice.Rating.Score || board[0].Stats.PerRound.Kills != 10 {
-		t.Fatalf("leaderboard entry: %+v", board[0])
+	foundAlice := false
+	for _, entry := range board {
+		if entry.Account.Username == "Alice" {
+			foundAlice = true
+			if entry.Stats.Rating.Score != alice.Rating.Score || entry.Stats.PerRound.Kills != 10 {
+				t.Fatalf("leaderboard Alice entry: %+v", entry)
+			}
+		}
+	}
+	if !foundAlice {
+		t.Fatalf("leaderboard missing Alice: %+v", board)
 	}
 
 	// An account with no counted round keeps zeroes, not a NaN or a 5.5 default.

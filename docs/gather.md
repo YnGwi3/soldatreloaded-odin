@@ -819,9 +819,13 @@ The calibration runs over all completed maps (Go's `platform/internal/store/rati
 for the website/API, and the same algorithm in `apps/server/gather_rating.odin` for the
 in-game stats screen and MVP). Older rows saved before the extra columns existed read
 as zero for them; availability keeps those missing actions from distorting the score.
-The website leaderboard is compact: score, rounds, MMR, win rate, K/D, damage per round,
-captures per round and honour; the profile carries the full per-round breakdown. The
-leaderboard API includes `stats.rating` and `stats.per_round` on each player.
+`scripts/backfill-gather-scoring.py` derives the historical flag inputs from
+`match_map_events` (see the deploy notes for its estimate rules).
+The website leaderboard is ordered by **MMR** and compact: `#`, player, gathers, MMR,
+score, honour, W–D–L, damage score and objective score. `/leaderboard/expanded` shows
+every stat per counted map (K/D/A, damage ratio, flag numbers, MVP and style), and the
+profile carries the same full per-round breakdown. The leaderboard API includes
+`stats.rating` and `stats.per_round` on each player.
 
 The waiting-room deathmatch records its own round and player rows:
 `deathmatch_rounds` (map, start, end, duration, reason: `time`, `gather` or `server`) and
@@ -1142,6 +1146,7 @@ the website's tutorial for the full default key list.
 | `apps/server/party.odin` | friend and clan parties, invites, candidates, the public queue and the clan 3v3 |
 | `apps/server/voice.odin` | voice relay and channel rules (`voice_team_only`, `voice_allowed`) |
 | `scripts/db-report.py` | host-only database growth report (sizes, per-table bytes, bytes per gather map/deathmatch round/chat message), optional WAL checkpoint/VACUUM and old heatmap-point pruning |
+| `scripts/backfill-gather-scoring.py` | host-only backfill of clean caps, flag carry time (event-index estimate), carrier kills and covering kills from the saved map events for older gathers |
 | `apps/server/ssm.odin` | Super Soldat Mates lobby and up-to-six-fighter roster, 3-stock/1:30 rounds, five-second parachute respawns, native 60Hz simulation stepping, weapons and kit drops, shield, ragdoll death data, sound cues, double/triple/multi-kill detection, practice, forfeits and separate MMR writes |
 | `apps/server/ssm_arena.odin` | the core Soldat arena Super Soldat Mates steps its fighters in: one of six real Soldat maps at 2/3× (1.5× smaller) map scale, native 60Hz core soldier stepping and stock gravity, 0.75% jet fuel, weapon and kit drops, deadly floors and real animation state |
 | `apps/server/pause.odin` | `!p`/`!up`, 4-second resume countdown, 45-second player-pause auto-unpause, map-start hold, admin pause ownership and pause broadcasts |

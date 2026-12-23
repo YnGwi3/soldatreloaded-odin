@@ -107,23 +107,22 @@
       <div class="section-head">
         <p class="eyebrow">The ladder</p>
         <h2>Top of the gather ladder</h2>
-        <p class="section-lede">The ladder is ordered by the 1–10 soldat-stats-web player score (the mean of a player's counted rounds), with MMR shown beside it and per-round averages instead of totals.</p>
+        <p class="section-lede">The ladder is ordered by MMR, with the 1–10 soldat-stats-web player score (the mean of a player's counted rounds) and gather record beside it.</p>
       </div>
       {{if .Leaders}}
       <div class="table-wrap">
         <table class="data-table compact">
           <thead>
-            <tr><th>#</th><th>Player</th><th class="num">Score</th><th class="num">MMR</th><th class="num">Win%</th><th class="num">K/D</th></tr>
+            <tr><th>#</th><th>Player</th><th class="num">MMR</th><th class="num">Score</th><th class="num">W–D–L</th></tr>
           </thead>
           <tbody>
           {{range $i, $p := .Leaders}}
             <tr>
               <td class="rank">{{add $i 1}}</td>
               <td><a class="player-cell" href="/player/{{$p.Account.Username}}"><span class="avatar">{{initial $p.Account.Username}}</span>{{$p.Account.Username}}</a></td>
-              <td class="num strong">{{if $p.Stats.Rating.Rounds}}{{one $p.Stats.Rating.Score}}{{else}}—{{end}}</td>
               <td class="num strong">{{$p.Account.MMR}}</td>
-              <td class="num">{{pct $p.Stats.WinRate}}</td>
-              <td class="num">{{ratio $p.Stats.KDRatio}}</td>
+              <td class="num">{{if $p.Stats.Rating.Rounds}}{{one $p.Stats.Rating.Score}}{{else}}—{{end}}</td>
+              <td class="num">{{$p.Stats.MatchWins}}–{{$p.Stats.MatchDraws}}–{{$p.Stats.MatchLosses}}</td>
             </tr>
           {{end}}
           </tbody>

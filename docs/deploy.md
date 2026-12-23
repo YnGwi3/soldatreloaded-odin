@@ -89,6 +89,29 @@ Pruning only deletes `match_map_events` rows of non-live matches; MMR, profiles,
 leaderboards, per-map stats and Deathmatch/SSM history stay intact. Old gather pages
 lose their heatmap points, so keep a backup if they matter.
 
+## Backfilling historical flag stats
+
+The scoring update adds `clean_caps`, `flag_carry_seconds`, `carrier_kills` and
+`covering_kills` to `player_map_stats`. Existing rows start at zero. After the new
+platform/server has run its schema migration, the host tool can derive those figures
+for old maps that still have `match_map_events` (dry-run by default):
+
+```bash
+scripts/backfill-gather-scoring.py \
+  --db /var/lib/docker/volumes/soldat-reloaded_sr-data/_data/gather.db
+scripts/backfill-gather-scoring.py --apply \
+  --db /var/lib/docker/volumes/soldat-reloaded_sr-data/_data/gather.db
+```
+
+It replays each map's saved grab/kill/death/return/capture order to rebuild clean caps
+(a flag grabbed at home and never dropped or thrown before the capture), carrier kills
+(kills of the current enemy carrier), and covering kills (kills by a teammate while one
+carried the flag, credited only if the run ended in a capture). `flag_carry_seconds` is
+an estimate: old event rows have no timestamps, so each run's share of the event
+sequence is multiplied by the map's stored duration. Maps with no saved events remain
+at zero, and maps already carrying any non-zero scoring column are skipped (use
+`--force` to recompute). Run it with the database backed up first.
+
 ## Ports and addresses
 
 | Name | Default | Notes |
