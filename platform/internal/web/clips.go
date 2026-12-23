@@ -19,15 +19,16 @@ import (
 // Upload limits for clips. The request cap covers the JSON envelope (base64 expands the
 // binary payloads); the decoded caps apply to the actual demo, voice and video bytes.
 const (
-	maxClipUploadBody   = 64 << 20 // JSON request body at most 64 MiB
-	maxClipDemoBytes    = 6 << 20  // decoded demo (.srdm) at most 6 MiB
-	maxClipVoiceBytes   = 8 << 20  // decoded voice (WAV) at most 8 MiB
-	maxClipVideoBytes   = 32 << 20 // decoded uploaded video (MJPEG AVI) at most 32 MiB
-	maxClipVideoStartMS = 120000   // video_start_ms: where in the clip the video starts
-	maxClipTitleRunes   = 80
-	maxClipMapRunes     = 64
-	minClipDuration     = 1
-	maxClipDuration     = 120
+	maxClipUploadBody     = 64 << 20 // JSON request body at most 64 MiB
+	maxClipDemoBytes      = 6 << 20  // decoded demo (.srdm) at most 6 MiB
+	maxClipVoiceBytes     = 8 << 20  // decoded voice (WAV) at most 8 MiB
+	maxClipGameAudioBytes = 10 << 20 // decoded game audio (WAV) at most 10 MiB
+	maxClipVideoBytes     = 32 << 20 // decoded uploaded video (MJPEG AVI) at most 32 MiB
+	maxClipVideoStartMS   = 120000   // video_start_ms: where in the clip the video starts
+	maxClipTitleRunes     = 80
+	maxClipMapRunes       = 64
+	minClipDuration       = 1
+	maxClipDuration       = 120
 	// clipUploadDeadline is how long a clip upload request may take to arrive and be
 	// transcoded. It replaces the server's default 10 s read / 30 s write deadlines for
 	// POST /api/clips only, so a multi-megabyte video and a slow ffmpeg run still finish.
@@ -40,6 +41,7 @@ type clipUploadRequest struct {
 	DurationSeconds int    `json:"duration_seconds"`
 	DemoBase64      string `json:"demo_base64"`
 	VoiceBase64     string `json:"voice_base64"`
+	GameAudioBase64 string `json:"game_audio_base64"`
 	VideoBase64     string `json:"video_base64"`
 	VideoStartMS    int    `json:"video_start_ms"`
 }
@@ -50,6 +52,7 @@ type clipUploadInput struct {
 	Duration     int
 	Demo         []byte
 	Voice        []byte
+	GameAudio    []byte
 	Video        []byte
 	VideoStartMS int
 }
@@ -242,6 +245,22 @@ func validateClipUpload(w http.ResponseWriter, req clipUploadRequest) (clipUploa
 	in.Voice = voice
 	in.Video = video
 	in.VideoStartMS = req.VideoStartMS
+	// The game's own sounds (48 kHz stereo WAV), optional and only used behind a video;
+	// it is mixed under the voice in the transcoded MP4 and not stored on its own.
+	var gameAudio []byte
+	if strings.TrimSpace(req.GameAudioBase64) != "" {
+		decoded, message := decodeClipBase64("game_audio_base64", req.GameAudioBase64, maxClipGameAudioBytes)
+		if message != "" {
+			writeError(w, http.StatusBadRequest, message)
+			return in, false
+		}
+		if len(decoded) < 12 || string(decoded[0:4]) != "RIFF" || string(decoded[8:12]) != "WAVE" {
+			writeError(w, http.StatusBadRequest, "game_audio_base64 must be a WAV file: the decoded audio must start with RIFF and have WAVE at bytes 8..12")
+			return in, false
+		}
+		gameAudio = decoded
+	}
+	in.GameAudio = gameAudio
 	return in, true
 }
 
@@ -327,7 +346,7 @@ func (s *Server) apiClipUpload(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxClipUploadBody)
 	dec := json.NewDecoder(r.Body)
 	if err := dec.Decode(&req); err != nil {
-		writeClipJSONError(w, err, "send a JSON object with title, map, duration_seconds, demo_base64 and optional voice_base64, video_base64 and video_start_ms")
+		writeClipJSONError(w, err, "send a JSON object with title, map, duration_seconds, demo_base64 and optional voice_base64, video_base64, game_audio_base64 and video_start_ms")
 		return
 	}
 	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
@@ -342,7 +361,7 @@ func (s *Server) apiClipUpload(w http.ResponseWriter, r *http.Request) {
 	// the upload still succeeds and the clip is stored without a web video.
 	video := input.Video
 	if len(video) > 0 {
-		mp4, transcodeErr := clipVideoTranscoder(ctx, s.cfg.FFmpegPath, video, input.Voice, input.VideoStartMS)
+		mp4, transcodeErr := clipVideoTranscoder(ctx, s.cfg.FFmpegPath, video, input.Voice, input.GameAudio, input.VideoStartMS)
 		switch {
 		case transcodeErr != nil:
 			s.log.Warn("clip video transcode failed; storing clip without video", "err", transcodeErr)

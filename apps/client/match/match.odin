@@ -574,6 +574,8 @@ shown :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.Sound) {
 		}
 		// heard from whom the camera follows: me, the player I watch, or the free camera.
 		// my own sounds are the point of view's, so a demo hears the watched player's
+		// the clip's game audio is mixed up to this tick's start, before this tick's sounds
+		if match.mode == .Online && clips_voice_on(match) && sounds != nil do sound.clip_audio_advance(sounds, match.clips.ticks)
 		sound.sound_tick(sounds, game, point_of_view(match), watched(match), match.camera.pos, &match.sparks)
 	}
 	match.hud.feed.var_color = rl.Color(config.interface.taunt_var_color)

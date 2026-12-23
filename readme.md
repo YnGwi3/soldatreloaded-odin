@@ -212,11 +212,14 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   **MMR**, **Score** or **Honour**, Deathmatch, Super Soldat Mates — and player profile
   statistics; it is also available in-game under Esc → Settings → Leaderboards. The clip
   key saves the last `demos.clip_seconds` of a match as a demo with its **voice track**
-  (your microphone and the voice you hear) as a WAV beside it, plus a short **MJPEG video**
-  of the last min(clip length, 30) seconds on screen; the platform transcodes that to
-  H.264/AAC MP4 so the website plays clips in a normal web video player (the demo and
-  voice remain downloadable, and in-game playback is the full-screen demo replay with
-  synced voice). Clips from before the video capture still upload and download as demos.
+  (your microphone and the voice you hear) as a WAV beside it, plus a **960x540, 30 fps
+  MJPEG video** of the last min(clip length, 30) seconds on screen and the **game's own
+  sounds** as a separate WAV; the platform mixes the game audio under the voice and
+  transcodes the video to H.264/AAC MP4, so the website plays clips in a normal web video
+  player with game sound and voice (the demo and voice remain downloadable, and in-game
+  playback is the full-screen demo replay with synced voice only, so nothing is heard
+  twice). Clips from before the video/game-audio capture still upload and download as
+  demos.
   The clip of the week is picked from the uploaded clips each ISO week and shown in a boot
   popup that can be dismissed for the week or turned off permanently. The **News** page
   shows the official news and, for registered players, community posts; signed-in players
@@ -242,9 +245,9 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   demo/voice/video download, report and delete) stores each clip's demo, voice and
   transcoded MP4 video in the shared database, lets a player keep at most 3 clips, and
   removes a clip automatically once 3 distinct players report it. Uploading a clip runs
-  **ffmpeg** to turn the client's MJPEG AVI + WAV into a web-playable H.264/AAC MP4
-  (`FFMPEG_PATH`, default `ffmpeg`; a missing/failing ffmpeg still keeps the clip, just
-  without web video). Registered accounts can write news (`POST /api/news`,
+  **ffmpeg** to turn the client's 960x540/30 fps MJPEG AVI, game-audio WAV and voice WAV
+  into a web-playable H.264/AAC MP4 (`FFMPEG_PATH`, default `ffmpeg`; a missing/failing
+  ffmpeg still keeps the clip, just without web video). Registered accounts can write news (`POST /api/news`,
   `DELETE /api/news/{id}`, and the CSRF-protected website form); community news appears
   first, newest first, ahead of the five official items. The clip of the week is chosen
   deterministically from the current ISO week's clips (newest overall when the week has

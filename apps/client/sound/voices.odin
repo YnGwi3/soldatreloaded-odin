@@ -40,6 +40,13 @@ Voice :: struct {
 	held:     int, // a loop's ticks left unrefreshed
 	paused:   bool,
 	started:  u32,
+
+	// The clip audio recorder's copy of the voice: mixed while it plays, from where in
+	// its sample it has reached. `rec_gain` and `rec_pan` are its latest placement.
+	rec_active: bool,
+	rec_pos:    f64,
+	rec_gain:   f32,
+	rec_pan:    f32,
 }
 
 // A voice a soldier keeps for one purpose; it is theirs while the play it started is on.
@@ -208,6 +215,10 @@ voice_start :: proc(s: ^Sound, v: int, sample: Sample, gain, pan: f32) {
 	voice.sample = sample
 	voice.started = s.plays
 	voice.loop = is_loop(sample.name)
+	voice.rec_active = true
+	voice.rec_pos = 0
+	voice.rec_gain = gain
+	voice.rec_pan = pan
 	if voice.loop {
 		voice.stream = rl.LoadAudioStream(u32(sample.rate), 32, 2)
 		voice.cursor = 0
@@ -230,6 +241,8 @@ voice_start :: proc(s: ^Sound, v: int, sample: Sample, gain, pan: f32) {
 
 @(private = "file")
 voice_place :: proc(voice: ^Voice, gain, pan: f32) {
+	voice.rec_gain = gain
+	voice.rec_pan = pan
 	if voice.loop {
 		rl.SetAudioStreamVolume(voice.stream, gain)
 		rl.SetAudioStreamPan(voice.stream, pan)
@@ -249,6 +262,8 @@ voice_playing :: proc(voice: ^Voice) -> bool {
 // The voice stopped and free; a one-shot's alias is kept for its sample's next play.
 voice_end :: proc(voice: ^Voice) {
 	if voice.sample.name == "" do return
+	voice.rec_active = false
+	voice.rec_pos = 0
 	if voice.loop {
 		rl.StopAudioStream(voice.stream)
 		rl.UnloadAudioStream(voice.stream)

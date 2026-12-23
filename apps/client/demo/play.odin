@@ -36,6 +36,12 @@ avi_path :: proc(name: string) -> string {
 	return sidecar_path(name, ".avi")
 }
 
+// The game's own sounds beside a clip's demo `name`: the stem with .game.wav. It is only
+// for the website's video; in-game replay plays the demo's live sounds and the voice WAV.
+game_audio_path :: proc(name: string) -> string {
+	return sidecar_path(name, ".game.wav")
+}
+
 // A tick of mine, as recorded.
 Tick :: struct {
 	using head: Tick_Head,

@@ -35,9 +35,9 @@ CLIPS_PER_PLAYER :: 3 // the platform's maximum, if the API doesn't say
 CLIP_TITLE_MAX :: 80 // characters the website takes
 CLIP_DEMO_MAX_BYTES :: 6 << 20
 CLIP_VOICE_MAX_BYTES :: 8 << 20
+CLIP_GAME_AUDIO_MAX_BYTES :: 10 << 20 // the platform's game WAV cap
 CLIPS_VIDEO_MAX_BYTES :: 32 << 20 // the platform's decoded MJPEG AVI cap
 CLIPS_REQUEST_MAX_BYTES :: 64 << 20 // the platform's whole JSON request cap
-CLIPS_VIDEO_FPS :: 15 // the AVI's frame rate, from CLIP_VIDEO_FPS
 CLIPS_WEEK_MAX :: 16
 LCLIP_ROW_H :: 44
 CLIP_CARD_H :: 96
@@ -185,6 +185,7 @@ Clips_Wire_Upload_Video :: struct {
 	demo_base64:      string `json:"demo_base64"`,
 	voice_base64:     string `json:"voice_base64,omitempty"`,
 	video_base64:     string `json:"video_base64"`,
+	game_audio_base64: string `json:"game_audio_base64,omitempty"`,
 	video_start_ms:   i32    `json:"video_start_ms"`,
 }
 
@@ -541,6 +542,7 @@ clips_delete_local_files :: proc(name: string) -> bool {
 	if err := os.remove(demo.demo_path(name)); err != nil do ok = false
 	_ = os.remove(demo.wav_path(name))
 	_ = os.remove(demo.avi_path(name))
+	_ = os.remove(demo.game_audio_path(name))
 	return ok
 }
 
@@ -619,6 +621,20 @@ clips_build_upload :: proc(lc: ^Clips_Local, title: string) -> (body: string, ok
 			video_start = clips_video_start_ms(lc.listing.header.ticks, frames, rate, scale)
 		}
 	}
+	// the game's own sounds, when the clip has a video to play them behind (a silent
+	// match has none, and older clips have no .game.wav)
+	game_b64 := ""
+	defer if len(game_b64) > 0 do delete(game_b64)
+	if video_b64 != "" {
+		if game_data, gerr := os.read_entire_file(demo.game_audio_path(lc.listing.name), context.allocator); gerr == nil {
+			defer delete(game_data)
+			if len(game_data) > 0 {
+				if len(game_data) > CLIP_GAME_AUDIO_MAX_BYTES do return "", false, fmt.tprintf("That clip's game audio is too large to upload: %d KiB, the limit is %d KiB.", len(game_data) / 1024, CLIP_GAME_AUDIO_MAX_BYTES / 1024)
+				game_b64 = base64.encode(game_data, allocator = context.allocator)
+				if game_b64 == "" do return "", false, "The client couldn't encode the clip's game audio."
+			}
+		}
+	}
 	demo_b64 := base64.encode(data, allocator = context.allocator)
 	if demo_b64 == "" do return "", false, "The client couldn't encode the clip's demo."
 	defer delete(demo_b64)
@@ -634,6 +650,7 @@ clips_build_upload :: proc(lc: ^Clips_Local, title: string) -> (body: string, ok
 			demo_base64      = demo_b64,
 			voice_base64     = voice_b64,
 			video_base64     = video_b64,
+			game_audio_base64 = game_b64,
 			video_start_ms   = video_start,
 		}
 		raw, jerr = json.marshal(payload, allocator = context.allocator)

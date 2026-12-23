@@ -63,12 +63,21 @@ func clipJSONPayload(t *testing.T, title, mapName string, duration int, demo, vo
 
 func clipVideoJSONPayload(t *testing.T, title, mapName string, duration int, demo, voice, video []byte, startMS int) []byte {
 	t.Helper()
+	return clipVideoJSONPayloadWithGame(t, title, mapName, duration, demo, voice, nil, video, startMS)
+}
+
+// clipVideoJSONPayloadWithGame is clipVideoJSONPayload plus the optional game-audio WAV.
+func clipVideoJSONPayloadWithGame(t *testing.T, title, mapName string, duration int, demo, voice, game, video []byte, startMS int) []byte {
+	t.Helper()
 	req := clipUploadRequest{Title: title, Map: mapName, DurationSeconds: duration, VideoStartMS: startMS}
 	if demo != nil {
 		req.DemoBase64 = base64.StdEncoding.EncodeToString(demo)
 	}
 	if voice != nil {
 		req.VoiceBase64 = base64.StdEncoding.EncodeToString(voice)
+	}
+	if game != nil {
+		req.GameAudioBase64 = base64.StdEncoding.EncodeToString(game)
 	}
 	if video != nil {
 		req.VideoBase64 = base64.StdEncoding.EncodeToString(video)
@@ -1216,16 +1225,17 @@ func TestClipVideoUploadTranscodeAndRange(t *testing.T) {
 
 	fakeMP4 := []byte("\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isomfake mp4 bytes for the web player")
 	type transcodeCall struct {
-		ffmpegPath string
-		avi, voice []byte
-		startMS    int
+		ffmpegPath       string
+		avi, voice, game []byte
+		startMS          int
 	}
 	var calls []transcodeCall
-	clipVideoTranscoder = func(ctx context.Context, ffmpegPath string, avi, voice []byte, startMS int) ([]byte, error) {
+	clipVideoTranscoder = func(ctx context.Context, ffmpegPath string, avi, voice, game []byte, startMS int) ([]byte, error) {
 		calls = append(calls, transcodeCall{
 			ffmpegPath: ffmpegPath,
 			avi:        append([]byte(nil), avi...),
 			voice:      append([]byte(nil), voice...),
+			game:       append([]byte(nil), game...),
 			startMS:    startMS,
 		})
 		return append([]byte(nil), fakeMP4...), nil
@@ -1233,11 +1243,12 @@ func TestClipVideoUploadTranscodeAndRange(t *testing.T) {
 
 	demo := []byte("SRDM-video-demo")
 	wav := []byte("RIFF\x24\x00\x00\x00WAVEfmt data")
+	game := []byte("RIFF\x24\x00\x00\x00WAVEfmt game-audio-data")
 	avi := clipTestAVI("frame-one", "frame-two")
 
-	// --- 1) video + voice + video_start_ms: the stub gets all three and the MP4 is stored ---
+	// --- 1) video + voice + game audio + video_start_ms: the stub gets all of them and the MP4 is stored ---
 	resp, text := clipRequest(t, http.MethodPost, base+"/api/clips", alice.Token,
-		clipVideoJSONPayload(t, "Video clip", "ctf_Mint", 45, demo, wav, avi, 4500))
+		clipVideoJSONPayloadWithGame(t, "Video clip", "ctf_Mint", 45, demo, wav, game, avi, 4500))
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("upload video clip: status %d: %s", resp.StatusCode, text)
 	}
@@ -1263,8 +1274,8 @@ func TestClipVideoUploadTranscodeAndRange(t *testing.T) {
 	if calls[0].ffmpegPath != "ffmpeg" {
 		t.Errorf("transcoder ffmpeg path = %q, want the default %q", calls[0].ffmpegPath, "ffmpeg")
 	}
-	if !bytes.Equal(calls[0].avi, avi) || !bytes.Equal(calls[0].voice, wav) || calls[0].startMS != 4500 {
-		t.Errorf("transcoder input = path %q avi %d bytes voice %d bytes start %d", calls[0].ffmpegPath, len(calls[0].avi), len(calls[0].voice), calls[0].startMS)
+	if !bytes.Equal(calls[0].avi, avi) || !bytes.Equal(calls[0].voice, wav) || !bytes.Equal(calls[0].game, game) || calls[0].startMS != 4500 {
+		t.Errorf("transcoder input = path %q avi %d bytes voice %d bytes game %d bytes start %d", calls[0].ffmpegPath, len(calls[0].avi), len(calls[0].voice), len(calls[0].game), calls[0].startMS)
 	}
 	if got := clipVideoLengthInDB(t, st, clip1.ID); got != len(fakeMP4) {
 		t.Errorf("stored video column length = %d, want %d (the transcoded MP4, not the AVI)", got, len(fakeMP4))
@@ -1498,7 +1509,7 @@ func TestClipVideoValidationAndFallback(t *testing.T) {
 	defer func() { clipVideoTranscoder = original }()
 
 	calls := 0
-	clipVideoTranscoder = func(ctx context.Context, ffmpegPath string, avi, voice []byte, startMS int) ([]byte, error) {
+	clipVideoTranscoder = func(ctx context.Context, ffmpegPath string, avi, voice, game []byte, startMS int) ([]byte, error) {
 		calls++
 		return []byte("FAKEMP4"), nil
 	}
@@ -1536,11 +1547,39 @@ func TestClipVideoValidationAndFallback(t *testing.T) {
 		}
 	}
 
+	// Invalid game-audio payloads are rejected the same way, before transcoding.
+	badGames := []struct {
+		name    string
+		payload []byte
+		want    string
+	}{
+		{"not a wav", clipVideoJSONPayloadWithGame(t, "Bad game", "", 10, validDemo, nil, []byte("RIFF\x24\x00\x00\x00AVI not wav"), avi, 0), "game_audio_base64"},
+		{"too short game", clipVideoJSONPayloadWithGame(t, "Short game", "", 10, validDemo, nil, []byte("RIFF"), avi, 0), "game_audio_base64"},
+		{"invalid game base64", []byte(`{"title":"Bad game b64","map":"","duration_seconds":10,"demo_base64":"` + base64.StdEncoding.EncodeToString(validDemo) + `","game_audio_base64":"***not-base64***"}`), "game_audio_base64"},
+	}
+	for _, tc := range badGames {
+		resp, text := clipRequest(t, http.MethodPost, base+"/api/clips", alice.Token, tc.payload)
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s: status %d, want 400: %s", tc.name, resp.StatusCode, text)
+		}
+		if !strings.Contains(text, tc.want) {
+			t.Errorf("%s: error %q does not mention %q", tc.name, text, tc.want)
+		}
+	}
+	bigGame := make([]byte, maxClipGameAudioBytes+1)
+	copy(bigGame, "RIFF")
+	copy(bigGame[8:12], "WAVE")
+	resp, text := clipRequest(t, http.MethodPost, base+"/api/clips", alice.Token,
+		clipVideoJSONPayloadWithGame(t, "Big game", "", 10, validDemo, nil, bigGame, avi, 0))
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(text, "game_audio_base64 is too large") {
+		t.Errorf("oversized game audio: status %d: %s", resp.StatusCode, text)
+	}
+
 	// Decoded video over 32 MiB is rejected (the request is under the 64 MiB body cap).
 	bigVideo := make([]byte, maxClipVideoBytes+1)
 	copy(bigVideo, "RIFF")
 	copy(bigVideo[8:12], "AVI ")
-	resp, text := clipRequest(t, http.MethodPost, base+"/api/clips", alice.Token,
+	resp, text = clipRequest(t, http.MethodPost, base+"/api/clips", alice.Token,
 		clipVideoJSONPayload(t, "Big video", "", 10, validDemo, nil, bigVideo, 0))
 	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(text, "video_base64 is too large") {
 		t.Errorf("oversized video: status %d: %s", resp.StatusCode, text)
@@ -1553,7 +1592,7 @@ func TestClipVideoValidationAndFallback(t *testing.T) {
 	}
 
 	// --- transcode failure: the upload still succeeds, stored without video ---
-	clipVideoTranscoder = func(ctx context.Context, ffmpegPath string, avi, voice []byte, startMS int) ([]byte, error) {
+	clipVideoTranscoder = func(ctx context.Context, ffmpegPath string, avi, voice, game []byte, startMS int) ([]byte, error) {
 		calls++
 		return nil, errors.New("simulated ffmpeg failure")
 	}
@@ -1593,7 +1632,7 @@ func TestClipVideoValidationAndFallback(t *testing.T) {
 	}
 
 	// A transcoder that returns no bytes without an error is treated the same way.
-	clipVideoTranscoder = func(ctx context.Context, ffmpegPath string, avi, voice []byte, startMS int) ([]byte, error) {
+	clipVideoTranscoder = func(ctx context.Context, ffmpegPath string, avi, voice, game []byte, startMS int) ([]byte, error) {
 		calls++
 		return nil, nil
 	}

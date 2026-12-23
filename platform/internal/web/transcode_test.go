@@ -19,57 +19,77 @@ func TestClipVideoFFmpegArgs(t *testing.T) {
 	const (
 		avi  = "/tmp/clip/video.avi"
 		wav  = "/tmp/clip/voice.wav"
+		game = "/tmp/clip/game.wav"
 		out  = "/tmp/clip/out.mp4"
 		base = "-hide_banner -loglevel error -nostdin -y -i " + avi
 	)
 	videoOpts := []string{
 		"-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
-		"-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
+		"-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p",
 		"-movflags", "+faststart",
 	}
+	mix := "[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=1.0[v];" +
+		"[2:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=0.9[g];" +
+		"[v][g]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95[a]"
 
-	// Video only: no audio input, no -ss, no audio mapping or encoder.
+	// Video only: no audio input, no -ss, no audio mapping, filter or encoder.
 	wantVideoOnly := append([]string{
 		"-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", avi,
 		"-map", "0:v:0",
 	}, append(append([]string{}, videoOpts...), "-shortest", "-f", "mp4", out)...)
-	if got := clipVideoFFmpegArgs(avi, "", out, 0); !reflect.DeepEqual(got, wantVideoOnly) {
+	if got := clipVideoFFmpegArgs(avi, "", "", out, 0); !reflect.DeepEqual(got, wantVideoOnly) {
 		t.Errorf("video-only args:\n got: %q\nwant: %q", got, wantVideoOnly)
 	}
 
-	// Voice at offset 0: mux the whole WAV, no -ss trimming.
+	// Voice only: mux the voice WAV, no -ss at offset 0.
 	wantVoice := append([]string{
 		"-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", avi,
 		"-i", wav,
 		"-map", "0:v:0", "-map", "1:a:0",
-	}, append(append([]string{}, videoOpts...), "-c:a", "aac", "-b:a", "96k", "-shortest", "-f", "mp4", out)...)
-	if got := clipVideoFFmpegArgs(avi, wav, out, 0); !reflect.DeepEqual(got, wantVoice) {
+	}, append(append([]string{}, videoOpts...), "-c:a", "aac", "-b:a", "128k", "-shortest", "-f", "mp4", out)...)
+	if got := clipVideoFFmpegArgs(avi, wav, "", out, 0); !reflect.DeepEqual(got, wantVoice) {
 		t.Errorf("voice args at start 0:\n got: %q\nwant: %q", got, wantVoice)
 	}
 
-	// Voice with a start offset: -ss <sec> is an input option before -i voice.wav.
-	wantTrimmed := append([]string{
+	// Game audio only: the second input, still mapped as 1:a:0.
+	wantGame := append([]string{
 		"-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", avi,
-		"-ss", "1.500", "-i", wav,
+		"-i", game,
 		"-map", "0:v:0", "-map", "1:a:0",
-	}, append(append([]string{}, videoOpts...), "-c:a", "aac", "-b:a", "96k", "-shortest", "-f", "mp4", out)...)
-	if got := clipVideoFFmpegArgs(avi, wav, out, 1500); !reflect.DeepEqual(got, wantTrimmed) {
-		t.Errorf("voice args at start 1500ms:\n got: %q\nwant: %q", got, wantTrimmed)
+	}, append(append([]string{}, videoOpts...), "-c:a", "aac", "-b:a", "128k", "-shortest", "-f", "mp4", out)...)
+	if got := clipVideoFFmpegArgs(avi, "", game, out, 0); !reflect.DeepEqual(got, wantGame) {
+		t.Errorf("game-only args:\n got: %q\nwant: %q", got, wantGame)
 	}
 
-	// A negative start is treated as no offset rather than passed to ffmpeg.
+	// Both tracks at an offset: -ss trims each input, then the mix maps [a].
+	wantBoth := append([]string{
+		"-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", avi,
+		"-ss", "1.500", "-i", wav,
+		"-ss", "1.500", "-i", game,
+		"-map", "0:v:0",
+		"-filter_complex", mix,
+		"-map", "[a]",
+	}, append(append([]string{}, videoOpts...), "-c:a", "aac", "-b:a", "128k", "-shortest", "-f", "mp4", out)...)
+	if got := clipVideoFFmpegArgs(avi, wav, game, out, 1500); !reflect.DeepEqual(got, wantBoth) {
+		t.Errorf("voice+game args at start 1500ms:\n got: %q\nwant: %q", got, wantBoth)
+	}
+
+	// A negative start is treated as no offset rather than passed to ffmpeg; both audio
+	// inputs still reach the mix.
 	wantNegative := append([]string{
 		"-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", avi,
-		"-i", wav,
-		"-map", "0:v:0", "-map", "1:a:0",
-	}, append(append([]string{}, videoOpts...), "-c:a", "aac", "-b:a", "96k", "-shortest", "-f", "mp4", out)...)
-	if got := clipVideoFFmpegArgs(avi, wav, out, -250); !reflect.DeepEqual(got, wantNegative) {
-		t.Errorf("voice args at negative start:\n got: %q\nwant: %q", got, wantNegative)
+		"-i", wav, "-i", game,
+		"-map", "0:v:0",
+		"-filter_complex", mix,
+		"-map", "[a]",
+	}, append(append([]string{}, videoOpts...), "-c:a", "aac", "-b:a", "128k", "-shortest", "-f", "mp4", out)...)
+	if got := clipVideoFFmpegArgs(avi, wav, game, out, -250); !reflect.DeepEqual(got, wantNegative) {
+		t.Errorf("voice+game args at negative start:\n got: %q\nwant: %q", got, wantNegative)
 	}
 
 	// The output path is the last argument and -y precedes the input, so ffmpeg overwrites
 	// only the temp output and never prompts.
-	args := clipVideoFFmpegArgs(avi, wav, out, 1500)
+	args := clipVideoFFmpegArgs(avi, wav, game, out, 1500)
 	if args[len(args)-1] != out {
 		t.Errorf("last arg = %q, want output %q", args[len(args)-1], out)
 	}
@@ -125,12 +145,13 @@ func TestTranscodeClipVideoFakeFFmpeg(t *testing.T) {
 	dir := t.TempDir()
 	avi := clipTestAVI("frames")
 	voice := []byte("RIFF\x24\x00\x00\x00WAVEfmt data")
+	game := []byte("RIFF\x24\x00\x00\x00WAVEfmt game data")
 	ctx := context.Background()
 
 	// --- success: args reach ffmpeg, the output is read and the temp dir is cleaned up ---
 	argsFile := filepath.Join(dir, "args.txt")
 	script := clipFakeFFmpeg(t, dir, "ffmpeg-ok", argsFile, `printf 'FAKEMP4-BYTES' > "$last"`)
-	mp4, err := transcodeClipVideo(ctx, script, avi, voice, 2500)
+	mp4, err := transcodeClipVideo(ctx, script, avi, voice, game, 2500)
 	if err != nil {
 		t.Fatalf("transcode with fake ffmpeg: %v", err)
 	}
@@ -146,27 +167,40 @@ func TestTranscodeClipVideoFakeFFmpeg(t *testing.T) {
 		t.Fatalf("recorded args look wrong: %q", args)
 	}
 	aviPath := args[indexOfString(args, "-i")+1]
-	wavPath := args[indexOfString(args, "-ss")+3]
+	wavPath, gamePath := "", ""
+	for i, a := range args {
+		if strings.HasSuffix(a, string(filepath.Separator)+"voice.wav") {
+			wavPath = a
+		}
+		if strings.HasSuffix(a, string(filepath.Separator)+"game.wav") {
+			gamePath = a
+		}
+		_ = i
+	}
 	outPath := args[len(args)-1]
 	if !strings.HasSuffix(aviPath, string(filepath.Separator)+"video.avi") {
 		t.Errorf("ffmpeg video input = %q, want the temp video.avi", aviPath)
 	}
-	if !strings.HasSuffix(wavPath, string(filepath.Separator)+"voice.wav") {
-		t.Errorf("ffmpeg voice input = %q, want the temp voice.wav", wavPath)
+	if wavPath == "" || gamePath == "" {
+		t.Errorf("ffmpeg audio inputs = voice %q game %q, want temp voice.wav and game.wav", wavPath, gamePath)
 	}
 	if !strings.HasSuffix(outPath, string(filepath.Separator)+"clip.mp4") {
 		t.Errorf("ffmpeg output = %q, want the temp clip.mp4", outPath)
 	}
-	if idx := indexOfString(args, "-ss"); idx < 0 || args[idx+1] != "2.500" || args[idx+2] != "-i" || args[idx+3] != wavPath {
-		t.Errorf("-ss/voice ordering wrong: %q", args)
+	if !strings.Contains(strings.Join(args, " "), "-ss 2.500 -i "+wavPath) || !strings.Contains(strings.Join(args, " "), "-ss 2.500 -i "+gamePath) {
+		t.Errorf("-ss/audio ordering wrong: %q", args)
 	}
 	if idx := indexOfString(args, "-i"); idx < 0 || args[idx+1] != aviPath {
 		t.Errorf("first -i is not the AVI: %q", args)
 	}
-	for _, want := range []string{"-map", "0:v:0", "1:a:0", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-c:a", "aac", "-b:a", "96k", "-shortest", "-f", "mp4"} {
+	for _, want := range []string{"-map", "0:v:0", "-map", "[a]", "-filter_complex", "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-c:a", "aac", "-b:a", "128k", "-shortest", "-f", "mp4"} {
 		if indexOfString(args, want) < 0 {
 			t.Errorf("ffmpeg args missing %q: %q", want, args)
 		}
+	}
+	// Both audio tracks are trimmed and fed to the mix.
+	if strings.Count(strings.Join(args, " "), "-ss 2.500") != 2 || !strings.Contains(strings.Join(args, " "), "[1:a]") || !strings.Contains(strings.Join(args, " "), "[2:a]") {
+		t.Errorf("ffmpeg mix args wrong: %q", args)
 	}
 	// The temporary directory holding the AVI/WAV/MP4 is removed after the call.
 	if _, err := os.Stat(filepath.Dir(aviPath)); !os.IsNotExist(err) {
@@ -176,13 +210,13 @@ func TestTranscodeClipVideoFakeFFmpeg(t *testing.T) {
 	// --- no voice: -ss and the audio input/mapping/encoder are absent ---
 	argsFile2 := filepath.Join(dir, "args-video-only.txt")
 	script2 := clipFakeFFmpeg(t, dir, "ffmpeg-video-only", argsFile2, `printf 'VIDEOONLY' > "$last"`)
-	mp4, err = transcodeClipVideo(ctx, script2, avi, nil, 2500)
+	mp4, err = transcodeClipVideo(ctx, script2, avi, nil, nil, 2500)
 	if err != nil || string(mp4) != "VIDEOONLY" {
 		t.Fatalf("video-only fake transcode: %q, %v", mp4, err)
 	}
 	rawArgs, _ = os.ReadFile(argsFile2)
 	args = strings.Split(strings.TrimSpace(string(rawArgs)), "\n")
-	for _, unwanted := range []string{"-ss", "-c:a", "aac", "1:a:0"} {
+	for _, unwanted := range []string{"-ss", "-c:a", "aac", "1:a:0", "-filter_complex"} {
 		if indexOfString(args, unwanted) >= 0 {
 			t.Errorf("video-only ffmpeg args unexpectedly contain %q: %q", unwanted, args)
 		}
@@ -194,7 +228,7 @@ func TestTranscodeClipVideoFakeFFmpeg(t *testing.T) {
 	}
 
 	// --- missing binary: an error, never a panic ---
-	if _, err := transcodeClipVideo(ctx, filepath.Join(dir, "no-such-ffmpeg"), avi, nil, 0); err == nil {
+	if _, err := transcodeClipVideo(ctx, filepath.Join(dir, "no-such-ffmpeg"), avi, nil, nil, 0); err == nil {
 		t.Error("transcode with a missing ffmpeg binary succeeded, want an error")
 	} else if !strings.Contains(err.Error(), "ffmpeg") {
 		t.Errorf("missing ffmpeg error = %v, want it to mention ffmpeg", err)
@@ -202,7 +236,7 @@ func TestTranscodeClipVideoFakeFFmpeg(t *testing.T) {
 
 	// --- failing ffmpeg: stderr is surfaced in the error ---
 	failing := clipFakeFFmpeg(t, dir, "ffmpeg-fails", filepath.Join(dir, "args-fail.txt"), `echo "Invalid data found when processing input" >&2; exit 3`)
-	if _, err := transcodeClipVideo(ctx, failing, avi, nil, 0); err == nil {
+	if _, err := transcodeClipVideo(ctx, failing, avi, nil, nil, 0); err == nil {
 		t.Error("failing ffmpeg succeeded, want an error")
 	} else if !strings.Contains(err.Error(), "Invalid data found") {
 		t.Errorf("failing ffmpeg error = %v, want it to include ffmpeg's stderr", err)
@@ -210,19 +244,19 @@ func TestTranscodeClipVideoFakeFFmpeg(t *testing.T) {
 
 	// --- empty output is rejected ---
 	empty := clipFakeFFmpeg(t, dir, "ffmpeg-empty", filepath.Join(dir, "args-empty.txt"), `: > "$last"`)
-	if _, err := transcodeClipVideo(ctx, empty, avi, nil, 0); err == nil || !strings.Contains(err.Error(), "empty") {
+	if _, err := transcodeClipVideo(ctx, empty, avi, nil, nil, 0); err == nil || !strings.Contains(err.Error(), "empty") {
 		t.Errorf("empty ffmpeg output: err = %v, want an empty-output error", err)
 	}
 
 	// --- output above the 64 MiB cap is rejected ---
 	tooBig := clipFakeFFmpeg(t, dir, "ffmpeg-big", filepath.Join(dir, "args-big.txt"),
 		fmt.Sprintf(`head -c %d /dev/zero > "$last"`, maxClipVideoMP4Bytes+1))
-	if _, err := transcodeClipVideo(ctx, tooBig, avi, nil, 0); err == nil || !strings.Contains(err.Error(), "too large") {
+	if _, err := transcodeClipVideo(ctx, tooBig, avi, nil, nil, 0); err == nil || !strings.Contains(err.Error(), "too large") {
 		t.Errorf("oversized ffmpeg output: err = %v, want a too-large error", err)
 	}
 
 	// --- no input video is an error before ffmpeg runs ---
-	if _, err := transcodeClipVideo(ctx, script, nil, nil, 0); err == nil {
+	if _, err := transcodeClipVideo(ctx, script, nil, nil, nil, 0); err == nil {
 		t.Error("transcode with no AVI succeeded, want an error")
 	}
 }
@@ -246,7 +280,7 @@ func clipProbeMP4(t *testing.T, ffprobePath, dir, name string, mp4 []byte) (stre
 	}
 	out, err := exec.Command(ffprobePath,
 		"-v", "error",
-		"-show_entries", "stream=codec_type,codec_name,width,height",
+		"-show_entries", "stream=codec_type,codec_name,width,height,channels,sample_rate",
 		"-show_entries", "format=duration",
 		"-of", "default=noprint_wrappers=1",
 		path,
@@ -281,6 +315,7 @@ func TestTranscodeClipVideoRealFFmpeg(t *testing.T) {
 	aviPath := filepath.Join(dir, "src.avi")
 	oddPath := filepath.Join(dir, "odd.avi")
 	wavPath := filepath.Join(dir, "voice.wav")
+	gamePath := filepath.Join(dir, "game.wav")
 
 	// 2 s 160x120 MJPEG AVI, a 1 s 161x121 (odd) AVI and a 2 s 16 kHz mono PCM WAV.
 	if err := clipRunFFmpeg(ffmpegPath,
@@ -298,6 +333,11 @@ func TestTranscodeClipVideoRealFFmpeg(t *testing.T) {
 		"-ac", "1", "-c:a", "pcm_s16le", wavPath); err != nil {
 		t.Skipf("ffmpeg cannot generate the WAV test source: %v", err)
 	}
+	if err := clipRunFFmpeg(ffmpegPath,
+		"-f", "lavfi", "-i", "sine=frequency=220:sample_rate=48000:duration=2",
+		"-ac", "2", "-c:a", "pcm_s16le", gamePath); err != nil {
+		t.Skipf("ffmpeg cannot generate the game-audio WAV test source: %v", err)
+	}
 	avi, err := os.ReadFile(aviPath)
 	if err != nil {
 		t.Fatal(err)
@@ -310,11 +350,15 @@ func TestTranscodeClipVideoRealFFmpeg(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	game, err := os.ReadFile(gamePath)
+	if err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 
 	// --- AVI + WAV, full length: H.264 + AAC, faststart puts moov before mdat ---
-	mp4, err := transcodeClipVideo(ctx, ffmpegPath, avi, voice, 0)
+	mp4, err := transcodeClipVideo(ctx, ffmpegPath, avi, voice, nil, 0)
 	if err != nil {
 		t.Fatalf("real transcode (avi+voice): %v", err)
 	}
@@ -336,7 +380,7 @@ func TestTranscodeClipVideoRealFFmpeg(t *testing.T) {
 	}
 
 	// --- video_start_ms=1000 trims the voice WAV, so the muxed output is shorter ---
-	trimmed, err := transcodeClipVideo(ctx, ffmpegPath, avi, voice, 1000)
+	trimmed, err := transcodeClipVideo(ctx, ffmpegPath, avi, voice, nil, 1000)
 	if err != nil {
 		t.Fatalf("real transcode (avi+voice, start 1000ms): %v", err)
 	}
@@ -348,8 +392,48 @@ func TestTranscodeClipVideoRealFFmpeg(t *testing.T) {
 		t.Errorf("trimmed transcode duration = %.3fs, want about 1s (audio trimmed by 1s)", duration)
 	}
 
+	// --- voice + game audio: mixed stereo 48 kHz AAC, same length as the video ---
+	both, err := transcodeClipVideo(ctx, ffmpegPath, avi, voice, game, 0)
+	if err != nil {
+		t.Fatalf("real transcode (avi+voice+game): %v", err)
+	}
+	streams, duration = clipProbeMP4(t, ffprobePath, dir, "both.mp4", both)
+	for _, want := range []string{"codec_name=h264", "codec_name=aac", "codec_type=audio", "channels=2", "sample_rate=48000"} {
+		if !strings.Contains(streams, want) {
+			t.Errorf("voice+game transcode probe missing %q:\n%s", want, streams)
+		}
+	}
+	if duration < 1.8 || duration > 2.3 {
+		t.Errorf("voice+game transcode duration = %.3fs, want about 2s", duration)
+	}
+
+	// The mix is trimmed by video_start_ms just like the voice alone.
+	bothTrimmed, err := transcodeClipVideo(ctx, ffmpegPath, avi, voice, game, 1000)
+	if err != nil {
+		t.Fatalf("real transcode (avi+voice+game, start 1000ms): %v", err)
+	}
+	streams, duration = clipProbeMP4(t, ffprobePath, dir, "both-trimmed.mp4", bothTrimmed)
+	if !strings.Contains(streams, "codec_name=aac") || !strings.Contains(streams, "channels=2") {
+		t.Errorf("trimmed voice+game probe missing stereo aac:\n%s", streams)
+	}
+	if duration < 0.7 || duration > 1.3 {
+		t.Errorf("trimmed voice+game duration = %.3fs, want about 1s", duration)
+	}
+
+	// --- game audio only: still an AAC stereo track ---
+	gameOnly, err := transcodeClipVideo(ctx, ffmpegPath, avi, nil, game, 0)
+	if err != nil {
+		t.Fatalf("real transcode (game only): %v", err)
+	}
+	streams, _ = clipProbeMP4(t, ffprobePath, dir, "game-only.mp4", gameOnly)
+	for _, want := range []string{"codec_name=aac", "channels=2", "sample_rate=48000"} {
+		if !strings.Contains(streams, want) {
+			t.Errorf("game-only transcode probe missing %q:\n%s", want, streams)
+		}
+	}
+
 	// --- no voice: video-only MP4, no audio stream ---
-	videoOnly, err := transcodeClipVideo(ctx, ffmpegPath, avi, nil, 0)
+	videoOnly, err := transcodeClipVideo(ctx, ffmpegPath, avi, nil, nil, 0)
 	if err != nil {
 		t.Fatalf("real transcode (video only): %v", err)
 	}
@@ -362,7 +446,7 @@ func TestTranscodeClipVideoRealFFmpeg(t *testing.T) {
 	}
 
 	// --- odd source dimensions (161x121) are scaled to even ones for yuv420p ---
-	oddMP4, err := transcodeClipVideo(ctx, ffmpegPath, odd, nil, 0)
+	oddMP4, err := transcodeClipVideo(ctx, ffmpegPath, odd, nil, nil, 0)
 	if err != nil {
 		t.Fatalf("real transcode (odd dimensions): %v", err)
 	}

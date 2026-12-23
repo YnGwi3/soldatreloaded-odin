@@ -2,7 +2,7 @@ package client_test
 
 // The clip's video: the size a captured window becomes, the JPEG encoder, the MJPEG AVI
 // writer's RIFF/chunk structure and sizes, the frame sampling that lines captured frames
-// up on the 15 fps grid for a clip segment, and the video_start_ms an upload derives
+// up on the 30 fps grid for a clip segment, and the video_start_ms an upload derives
 // from the AVI's frame count and the demo's length.
 
 import "core:encoding/endian"
@@ -25,28 +25,28 @@ u32_at :: proc(data: []u8, at: int) -> u32 {
 }
 
 @(test)
-clip_video_dims_fits_480_even :: proc(t: ^testing.T) {
+clip_video_dims_fits_960_even :: proc(t: ^testing.T) {
 	w, h := match.clip_video_dims(1920, 1080)
-	testing.expect_value(t, w, 480)
-	testing.expect_value(t, h, 270)
+	testing.expect_value(t, w, 960)
+	testing.expect_value(t, h, 540)
 	w, h = match.clip_video_dims(1280, 720)
-	testing.expect_value(t, w, 480)
-	testing.expect_value(t, h, 270)
+	testing.expect_value(t, w, 960)
+	testing.expect_value(t, h, 540)
 	w, h = match.clip_video_dims(640, 480)
-	testing.expect_value(t, w, 480)
-	testing.expect_value(t, h, 360)
+	testing.expect_value(t, w, 640)
+	testing.expect_value(t, h, 480)
 	w, h = match.clip_video_dims(800, 601) // odd height rounded, made even
-	testing.expect_value(t, w, 480)
-	testing.expect_value(t, h, 360)
+	testing.expect_value(t, w, 800)
+	testing.expect_value(t, h, 600)
 	w, h = match.clip_video_dims(101, 51) // odd sides: even, aspect kept
 	testing.expect_value(t, w, 100)
 	testing.expect_value(t, h, 50)
-	w, h = match.clip_video_dims(50, 30) // narrower than 480: unchanged
+	w, h = match.clip_video_dims(50, 30) // narrower than 960: unchanged
 	testing.expect_value(t, w, 50)
 	testing.expect_value(t, h, 30)
 	w, h = match.clip_video_dims(1000, 1000)
-	testing.expect_value(t, w, 480)
-	testing.expect_value(t, h, 480)
+	testing.expect_value(t, w, 960)
+	testing.expect_value(t, h, 960)
 	w, h = match.clip_video_dims(3, 3)
 	testing.expect_value(t, w, 2)
 	testing.expect_value(t, h, 2)
@@ -113,7 +113,7 @@ clip_video_avi_has_riff_hdrl_and_movi :: proc(t: ^testing.T) {
 	testing.expect_value(t, string(avi[88:92]), "LIST")
 	testing.expect_value(t, u32_at(avi, 92), u32(4 + (8 + 56) + (8 + 40)))
 	testing.expect_value(t, string(avi[96:100]), "strl")
-	// strh: vids/MJPG, scale 1, rate 15, length 3
+	// strh: vids/MJPG, scale 1, rate 30, length 3
 	testing.expect_value(t, string(avi[100:104]), "strh")
 	testing.expect_value(t, u32_at(avi, 104), u32(56))
 	testing.expect_value(t, string(avi[108:112]), "vids")
@@ -161,46 +161,45 @@ clip_video_avi_has_riff_hdrl_and_movi :: proc(t: ^testing.T) {
 }
 
 @(test)
-clip_video_sampling_on_the_15fps_grid :: proc(t: ^testing.T) {
+clip_video_sampling_on_the_30fps_grid :: proc(t: ^testing.T) {
 	v: match.Clip_Video
 	defer {
 		for f in v.frames do delete(f.data)
 		delete(v.frames)
 	}
-	// frames captured at these ticks; slot ticks land every 4
+	// frames captured at these ticks; slot ticks land every 2
 	ticks := []u32{10, 14, 18, 22, 26, 30, 34, 42, 46, 50}
 	for tick in ticks {
 		data := make([]u8, 4, context.allocator)
 		data[0] = u8(tick)
 		append(&v.frames, match.Clip_Video_Frame{tick = tick, data = data})
 	}
-	// a 40-tick segment ending at 50: window 24 -> last 24 ticks, 6 frames at 26,30,34,38,42,46
+	// a 40-tick segment ending at 50: window 24 -> last 24 ticks, 12 slots from 26
 	frames, start, ok := match.clip_video_pick(&v, 50, 40, 24, context.allocator)
 	defer delete(frames)
 	testing.expect(t, ok, "the window is covered")
 	testing.expect_value(t, start, u32(26)) // >= the segment's begin (10)
-	testing.expect_value(t, len(frames), 6)
-	// slot 26 -> latest frame <= 26; 30 -> 30; the skipped 38 repeats 34; 42 -> 42; 46 -> 46
-	got := []u8{26, 30, 34, 34, 42, 46}
+	testing.expect_value(t, len(frames), 12)
+	// each slot takes the latest frame at or before it; skipped frames repeat the one before
+	got := []u8{26, 26, 30, 30, 34, 34, 34, 42, 42, 42, 46, 46}
 	for tick, i in got do testing.expect_value(t, frames[i][0], tick)
 
 	// a segment shorter than the window: start moves to the segment's begin, never before
 	short, short_start, short_ok := match.clip_video_pick(&v, 20, 10, 24, context.allocator)
 	defer delete(short)
 	testing.expect(t, short_ok)
-	testing.expect_value(t, short_start, u32(12)) // 20 - 2 * 4; the segment began at 10
-	testing.expect_value(t, len(short), 2)
-	testing.expect_value(t, short[0][0], u8(10)) // slot 12: the frame at the segment's begin
-	testing.expect_value(t, short[1][0], u8(14)) // slot 16: the latest frame at or before it
+	testing.expect_value(t, short_start, u32(10)) // 20 - 5 * 2; the segment began at 10
+	testing.expect_value(t, len(short), 5)
+	got_short := []u8{10, 10, 14, 14, 18}
+	for tick, i in got_short do testing.expect_value(t, short[i][0], tick)
 	// a segment whose ticks land on the grid exactly:
 	exact, exact_start, exact_ok := match.clip_video_pick(&v, 22, 12, 24, context.allocator)
 	defer delete(exact)
 	testing.expect(t, exact_ok)
-	testing.expect_value(t, exact_start, u32(10)) // 22 - 3 * 4 = 10 = the segment's begin
-	testing.expect_value(t, len(exact), 3)
-	testing.expect_value(t, exact[0][0], u8(10))
-	testing.expect_value(t, exact[1][0], u8(14))
-	testing.expect_value(t, exact[2][0], u8(18))
+	testing.expect_value(t, exact_start, u32(10)) // 22 - 6 * 2 = 10 = the segment's begin
+	testing.expect_value(t, len(exact), 6)
+	got_exact := []u8{10, 10, 14, 14, 18, 18}
+	for tick, i in got_exact do testing.expect_value(t, exact[i][0], tick)
 
 	// no frame in the segment at all: nothing to write
 	empty: match.Clip_Video
@@ -232,18 +231,20 @@ clip_video_trim_keeps_the_window :: proc(t: ^testing.T) {
 
 @(test)
 clip_video_start_ms_follows_the_demo_length :: proc(t: ^testing.T) {
-	// a 15 s clip: 225 frames at 15 fps = 900 ticks = the demo's whole length -> offset 0
-	testing.expect_value(t, menu.clips_video_start_ms(900, 225, 15, 1), i32(0))
-	// a 120 s clip with the last 30 s of video: 450 frames = 1800 ticks; 5400 ticks from the start
-	testing.expect_value(t, menu.clips_video_start_ms(7200, 450, 15, 1), i32(90000))
-	// a 120 s clip with only the last 10 s of video: 150 frames
-	testing.expect_value(t, menu.clips_video_start_ms(7200, 150, 15, 1), i32(110000))
+	// a 15 s clip: 450 frames at 30 fps = 900 ticks = the demo's whole length -> offset 0
+	testing.expect_value(t, menu.clips_video_start_ms(900, 450, 30, 1), i32(0))
+	// a 120 s clip with the last 30 s of video: 900 frames = 1800 ticks; 5400 ticks from the start
+	testing.expect_value(t, menu.clips_video_start_ms(7200, 900, 30, 1), i32(90000))
+	// a 120 s clip with only the last 10 s of video: 300 frames
+	testing.expect_value(t, menu.clips_video_start_ms(7200, 300, 30, 1), i32(110000))
 	// a segment whose ticks don't divide by the frame step: the remainder is the offset
-	testing.expect_value(t, menu.clips_video_start_ms(10, 2, 15, 1), i32(33)) // 2 frames = 8 ticks; 2 ticks left
+	testing.expect_value(t, menu.clips_video_start_ms(10, 2, 30, 1), i32(100)) // 2 frames = 4 ticks; 6 ticks left
+	// a 15 fps AVI uses the same rule (2 frames = 8 ticks; 2 ticks left)
+	testing.expect_value(t, menu.clips_video_start_ms(10, 2, 15, 1), i32(33))
 	// a clip shorter than its video: no negative offset
-	testing.expect_value(t, menu.clips_video_start_ms(3, 1, 15, 1), i32(0))
+	testing.expect_value(t, menu.clips_video_start_ms(2, 1, 30, 1), i32(0))
 	// past the platform's range it holds at 120000
-	testing.expect_value(t, menu.clips_video_start_ms(9000, 1, 15, 1), i32(120000))
+	testing.expect_value(t, menu.clips_video_start_ms(9000, 1, 30, 1), i32(120000))
 }
 
 @(test)
@@ -274,17 +275,17 @@ clip_write_video_writes_the_segment_avi :: proc(t: ^testing.T) {
 		append(&c.video.frames, match.Clip_Video_Frame{tick = tick, data = jpeg})
 		c.video.bytes += len(jpeg)
 	}
-	// the 12-tick segment begun at 100: three frames on the 15 fps grid
+	// the 12-tick segment begun at 100: six frames on the 30 fps grid
 	frames, ok := match.clip_write_video(&c, PATH, 100, 12, 12)
 	testing.expect(t, ok, "the video is written")
-	testing.expect_value(t, frames, 3)
+	testing.expect_value(t, frames, 6)
 	data, err := os.read_entire_file(PATH, context.allocator)
 	testing.expect(t, err == nil, "the AVI is readable back")
 	defer delete(data)
 	testing.expect(t, len(data) > 224, "a whole AVI")
 	n, rate, scale, info_ok := menu.clips_avi_info(data)
 	testing.expect(t, info_ok, "its stream header reads back")
-	testing.expect_value(t, n, 3)
+	testing.expect_value(t, n, 6)
 	testing.expect_value(t, rate, match.CLIP_VIDEO_FPS)
 	testing.expect_value(t, scale, 1)
 	testing.expect_value(t, menu.clips_video_start_ms(12, n, rate, scale), i32(0)) // video covers the whole segment
@@ -294,7 +295,7 @@ clip_write_video_writes_the_segment_avi :: proc(t: ^testing.T) {
 	c.video.frames[2].tick = 132
 	frames2, ok2 := match.clip_write_video(&c, PATH, 100, 40, 12)
 	testing.expect(t, ok2, "the later window is written")
-	testing.expect_value(t, frames2, 3)
+	testing.expect_value(t, frames2, 6)
 	data2, err2 := os.read_entire_file(PATH, context.allocator)
 	testing.expect(t, err2 == nil)
 	defer delete(data2)

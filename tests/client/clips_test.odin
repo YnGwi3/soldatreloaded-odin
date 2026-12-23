@@ -195,9 +195,12 @@ clip_wav_path_is_the_demo_stem :: proc(t: ^testing.T) {
 	testing.expect_value(t, demo.wav_path("demos/community_7"), "demos/community_7.wav")
 	testing.expect_value(t, demo.avi_path("clip_2026-01-02_03-04-05_ctf_Ash"), "demos/clip_2026-01-02_03-04-05_ctf_Ash.avi")
 	testing.expect_value(t, demo.avi_path("demos/community_7.srdm"), "demos/community_7.avi")
+	testing.expect_value(t, demo.game_audio_path("clip_2026-01-02_03-04-05_ctf_Ash"), "demos/clip_2026-01-02_03-04-05_ctf_Ash.game.wav")
+	testing.expect_value(t, demo.game_audio_path("demos/community_7.srdm"), "demos/community_7.game.wav")
 	// and it is a path the filesystem can take
 	_ = os.exists(demo.wav_path("clip_test"))
 	_ = os.exists(demo.avi_path("clip_test"))
+	_ = os.exists(demo.game_audio_path("clip_test"))
 }
 
 // The platform's clip contract, as the client reads it: the list with a featured clip or
@@ -248,9 +251,10 @@ clip_platform_json_shapes :: proc(t: ^testing.T) {
 		map_name         = "ctf_Mint",
 		duration_seconds = 15,
 		demo_base64      = "U1JETQ==",
-		voice_base64     = "UklGRg==",
-		video_base64     = "UklGRg==",
-		video_start_ms   = 90000,
+		voice_base64      = "UklGRg==",
+		video_base64      = "UklGRg==",
+		game_audio_base64 = "UklGRg==",
+		video_start_ms    = 90000,
 	}
 	video_raw, video_err := json.marshal(with_video, allocator = context.temp_allocator)
 	testing.expect(t, video_err == nil, "the upload body with video marshals")
@@ -258,4 +262,17 @@ clip_platform_json_shapes :: proc(t: ^testing.T) {
 	testing.expect(t, strings.contains(video_text, `"video_base64":"UklGRg=="`), "the AVI is sent base64")
 	testing.expect(t, strings.contains(video_text, `"video_start_ms":90000`), "the video start offset is sent")
 	testing.expect(t, strings.contains(video_text, `"voice_base64":"UklGRg=="`), "the voice is still sent")
+	testing.expect(t, strings.contains(video_text, `"game_audio_base64":"UklGRg=="`), "the game audio is sent with the video")
+
+	// A clip with video but no game audio omits the field.
+	no_game := menu.Clips_Wire_Upload_Video {
+		title            = "Mint ace",
+		map_name         = "ctf_Mint",
+		duration_seconds = 15,
+		demo_base64      = "U1JETQ==",
+		video_base64     = "UklGRg==",
+	}
+	no_game_raw, no_game_err := json.marshal(no_game, allocator = context.temp_allocator)
+	testing.expect(t, no_game_err == nil, "the video without game audio marshals")
+	testing.expect(t, !strings.contains(string(no_game_raw), "game_audio_base64"), "no game audio field when there is none")
 }

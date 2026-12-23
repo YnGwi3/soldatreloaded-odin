@@ -74,6 +74,7 @@ Sound :: struct {
 	ringing:    i32,                          // ticks of ringing ears left
 
 	voice: Voice_Engine, // voice chat's own devices and rings (voice.odin)
+	clip_audio: Clip_Audio, // the game's sounds, mixed for a clip's web video
 }
 
 // The sounds of `mod`, on the audio device main opened. Without a device, a warning,
@@ -108,6 +109,7 @@ decode_compressed :: proc(extension: string, data: []byte, allocator: mem.Alloca
 sound_destroy :: proc(s: ^Sound) {
 	voice_engine_destroy(&s.voice)
 	for &voice in s.voices do voice_unload(&voice)
+	clip_audio_clear(&s.clip_audio)
 	for name, sample in s.samples {
 		if len(sample.frames) > 0 do rl.UnloadSound(sample.sound)
 		delete(name)
@@ -160,4 +162,5 @@ sound_silence :: proc(s: ^Sound) {
 	s.whizzed = {}
 	s.rope_ticks = {}
 	s.ringing = 0
+	clip_audio_clear(&s.clip_audio)
 }

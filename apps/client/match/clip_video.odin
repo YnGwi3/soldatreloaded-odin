@@ -17,16 +17,16 @@ import "../online"
 // demo and voice, for the website to transcode to MP4.
 //
 // While online in a round with clips enabled, the rendered window is read back after
-// EndDrawing, resized to at most 480 wide (the window's aspect, even sides), JPEG encoded
-// at quality 80, and kept in a rolling timeline at 15 fps: a frame every
-// TICK_RATE / 15 ticks, labelled with the clips.ticks tick it shows. Only
+// EndDrawing, resized to at most 960 wide (the window's aspect, even sides), JPEG encoded
+// at quality 85, and kept in a rolling timeline at 30 fps: a frame every
+// TICK_RATE / 30 ticks, labelled with the clips.ticks tick it shows. Only
 // min(clips.clip_seconds, 30) seconds are kept, and at most ~32 MiB of frames; older
 // frames are let go as the round goes on. The round's end (clips_drop) and a resize of
 // the window start the video over; a capture failure turns video off for the match (with
 // one warning) and clips are still saved and uploaded without it.
 //
 // At clip_save the selected demo segment is covered from its last min(segment, 30 s):
-// frames are sampled on the 15 fps grid, slots whose frame was skipped (settings or
+// frames are sampled on the 30 fps grid, slots whose frame was skipped (settings or
 // Escape open, SSM overlay, a minimized window) repeat the frame before them, and the
 // AVI is written beside the demo as <stem>.avi. Both the video and the audio start at
 // the same tick: video_start_ms, which the upload sends, is the video's first tick less
@@ -34,17 +34,17 @@ import "../online"
 //
 // The AVI is a plain RIFF/AVI: LIST hdrl (avih, LIST strl with a MJPG vids strh and a
 // BITMAPINFOHEADER strf) and LIST movi of `00dc` chunks holding the JPEG frames, no
-// index. Its frame count and 15 fps rate are all the upload needs to recover
+// index. Its frame count and 30 fps rate are all the upload needs to recover
 // video_start_ms from the demo's length.
 
 CLIP_VIDEO_MAX_SECONDS :: 30
-CLIP_VIDEO_FPS :: 15
-CLIP_VIDEO_WIDTH_MAX :: 480
+CLIP_VIDEO_FPS :: 30
+CLIP_VIDEO_WIDTH_MAX :: 960
 CLIP_VIDEO_MAX_BYTES :: 32 << 20 // decoded AVI the platform takes
 CLIP_REQUEST_MAX_BYTES :: 64 << 20 // the platform's whole upload request cap
 CLIP_VIDEO_BUFFER_MAX_BYTES :: 32 << 20 // rolling frames kept in memory at most
-CLIP_VIDEO_QUALITY :: 80
-CLIP_VIDEO_STEP :: sim.TICK_RATE / CLIP_VIDEO_FPS // 4 ticks a frame
+CLIP_VIDEO_QUALITY :: 85
+CLIP_VIDEO_STEP :: sim.TICK_RATE / CLIP_VIDEO_FPS // 2 ticks a frame
 
 Clip_Video_Frame :: struct {
 	tick: u32, // Clips.ticks when it was captured: the demo tick it shows
@@ -289,7 +289,7 @@ clip_avi_encode :: proc(frames: [][]u8, width, height, fps: int, allocator := co
 	avi_tag(out, at, "LIST"); at += 4
 	avi_u32(out, at, u32(4 + (8 + 56) + (8 + 40))); at += 4
 	avi_tag(out, at, "strl"); at += 4
-	//     strh: AVIStreamHeader, 56 bytes: a 15 fps MJPG video stream
+	//     strh: AVIStreamHeader, 56 bytes: a 30 fps MJPG video stream
 	avi_tag(out, at, "strh"); at += 4
 	avi_u32(out, at, 56); at += 4
 	avi_tag(out, at, "vids"); at += 4 // fccType
@@ -342,7 +342,7 @@ clip_avi_encode :: proc(frames: [][]u8, width, height, fps: int, allocator := co
 }
 
 // The frames an AVI for a segment of `segment_ticks` ending at `segment_end` covers:
-// the demo's last min(segment_ticks, window_ticks) ticks on the 15 fps grid, each slot
+// the demo's last min(segment_ticks, window_ticks) ticks on the 30 fps grid, each slot
 // the captured frame nearest its tick (a skipped frame repeats its neighbour, an early
 // tie the earlier frame), and those before the segment's start not used. `start_tick` is
 // the first slot, at or after the segment's begin; the returned slices point into the
