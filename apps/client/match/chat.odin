@@ -43,6 +43,7 @@ RADIO_COOLDOWN :: 3 * sim.TICK_RATE // a radio call heard, the next stays quiet 
 
 Chat :: struct {
 	mode:          hud.Chat_Mode,
+	discard_opening_char: bool, // some platforms deliver the bind key's text event after the prompt opens
 	text:          [PROMPT_BYTES]u8,
 	length:        int,
 	cursor:        int,              // in bytes, on a letter's boundary
@@ -98,7 +99,11 @@ prompt_open :: proc(match: ^Match, mode: hud.Chat_Mode) {
 	c.cursor = c.length
 	c.changed_at = rl.GetTime()
 	c.completing = 0
-	for rl.GetCharPressed() != 0 {} // the key that opened it is not its first letter
+	first := rl.GetCharPressed()
+	c.discard_opening_char = first == 0 // some platforms deliver its text event on the next frame
+	for first != 0 {
+		first = rl.GetCharPressed() // the key that opened it is not its first letter
+	}
 }
 
 prompt_close :: proc(match: ^Match) {
@@ -131,6 +136,10 @@ chat_keys :: proc(match: ^Match, config: ^res.Client_Config) -> (taken: bool) {
 	}
 	if ctrl && rl.IsKeyPressed(.C) do big_copy(match)
 	for r := rl.GetCharPressed(); r != 0; r = rl.GetCharPressed() {
+		if c.discard_opening_char {
+			c.discard_opening_char = false
+			continue
+		}
 		// "//" brings the last line back, to be sent again
 		if prompt_text(match) == "/" && r == '/' && c.last.text.length > 1 {
 			c.length = copy(c.text[:], utils.short_string_text(&c.last.text))
@@ -142,6 +151,7 @@ chat_keys :: proc(match: ^Match, config: ^res.Client_Config) -> (taken: bool) {
 		}
 		changed = true
 	}
+	c.discard_opening_char = false // no text event followed the bind; accept typing from now on
 	switch {
 	case rl.IsKeyPressed(.ENTER) || rl.IsKeyPressed(.KP_ENTER):
 		chat_send(match)
