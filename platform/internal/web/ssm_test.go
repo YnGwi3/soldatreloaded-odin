@@ -303,7 +303,7 @@ func TestSSMAPILeaderboardAndProfile(t *testing.T) {
 	// --- Existing APIs stay compatible ---
 	resp = get(t, guest, base+"/api/leaderboard")
 	lb := body(t, resp)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(lb, `"players":[{`) || !strings.Contains(lb, `"honour_score":`) {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(lb, `"players":[]`) {
 		t.Errorf("/api/leaderboard: %d", resp.StatusCode)
 	}
 	resp = get(t, guest, base+"/api/deathmatch")

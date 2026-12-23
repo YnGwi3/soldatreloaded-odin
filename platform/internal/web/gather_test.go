@@ -39,7 +39,7 @@ func TestGatherPageWithMapStatsAndHeatmap(t *testing.T) {
 	for _, want := range []string{
 		"Gather #1", "Alpha wins", "Guardian", "Alice", "Bob", "Alice", "captain",
 		"heat-panel", "heat-team", "Alpha", "Bravo", "Kills + assists", "Captures", "data-kind=\"kill\"", "data-team=\"alpha\"", "data-team=\"bravo\"",
-		"/static/maps/ctf_Guardian.svg", "1200", "7:00", "50%", "20%",
+		"/static/maps/ctf_Guardian.svg", "1.2k", "7:00", "20%",
 		"radialGradient id=\"heat-dot-1-kill\"", "fill=\"url(#heat-dot-1-kill)\"", "#ff2b2b", "#23f09a", "Kill / assist",
 		"href=\"/player/Alice\"", "href=\"/player/Bob\"",
 	} {

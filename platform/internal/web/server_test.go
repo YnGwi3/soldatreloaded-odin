@@ -584,6 +584,10 @@ func seedHonourMatch(t *testing.T, st *store.Store, aliceID, bobID, carolID int6
 		(1, ?, ?, 'dishonour', 1800001812),
 		(1, ?, ?, 'dishonour', 1800001813)`,
 		bobID, aliceID, carolID, aliceID, aliceID, bobID, carolID, bobID)
+	exec(`INSERT INTO match_players (match_id, account_id, username, team, captain, mmr_before) VALUES
+		(1, ?, 'Alice', 'alpha', 1, 1000),
+		(1, ?, 'Bob', 'bravo', 1, 1000),
+		(1, ?, 'Carol', 'alpha', 0, 1000)`, aliceID, bobID, carolID)
 }
 
 func TestHonourScoreOnLeaderboardProfileAndAPI(t *testing.T) {

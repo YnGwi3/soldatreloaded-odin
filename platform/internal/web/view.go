@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"fmt"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -182,6 +183,18 @@ func formatDateTime(ts int64) string {
 func formatPercent(v float64) string { return fmt.Sprintf("%.1f%%", v*100) }
 
 func formatRatio(v float64) string { return fmt.Sprintf("%.2f", v) }
+
+// formatDamage shows damage in thousands once it is large: 7627 becomes "7.6k".
+func formatDamage(v float64) string {
+	if math.Abs(v) < 1000 {
+		return fmt.Sprintf("%.0f", v)
+	}
+	scaled := v / 1000
+	if math.Abs(scaled) >= 10 {
+		return fmt.Sprintf("%.0fk", scaled)
+	}
+	return fmt.Sprintf("%.1fk", scaled)
+}
 
 func initial(name string) string {
 	if name == "" {

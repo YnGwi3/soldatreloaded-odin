@@ -102,6 +102,9 @@ func TestRatingAndPerRoundStats(t *testing.T) {
 	if !alice.Rating.Provisional {
 		t.Fatal("two rounds should be marked provisional")
 	}
+	if alice.Rating.MVPs != 1 {
+		t.Fatalf("Alice should be MVP of the gather once (best average score), got %d", alice.Rating.MVPs)
+	}
 
 	frank, err := st.StatsFor(ctx, accounts["Frank"].ID)
 	if err != nil {
@@ -109,6 +112,9 @@ func TestRatingAndPerRoundStats(t *testing.T) {
 	}
 	if !(alice.Rating.Score > frank.Rating.Score) {
 		t.Fatalf("Alice (%v) should outscore Frank (%v)", alice.Rating.Score, frank.Rating.Score)
+	}
+	if frank.Rating.MVPs != 0 {
+		t.Fatalf("Frank should not have a gather MVP, got %d", frank.Rating.MVPs)
 	}
 
 	board, err := st.GatherLeaderboard(ctx, 10)

@@ -80,6 +80,19 @@ func New(cfg Config, st *store.Store, log *slog.Logger) (*Server, error) {
 		"ratio":    formatRatio,
 		"one":      func(v float64) string { return fmt.Sprintf("%.1f", v) },
 		"whole":    func(v float64) string { return fmt.Sprintf("%.0f", v) },
+		"k": func(v any) string {
+			switch n := v.(type) {
+			case int:
+				return formatDamage(float64(n))
+			case int64:
+				return formatDamage(float64(n))
+			case float32:
+				return formatDamage(float64(n))
+			case float64:
+				return formatDamage(n)
+			}
+			return ""
+		},
 		"avg": func(v float64) string {
 			if math.Abs(v-math.Round(v)) < 0.05 {
 				return fmt.Sprintf("%.0f", v)

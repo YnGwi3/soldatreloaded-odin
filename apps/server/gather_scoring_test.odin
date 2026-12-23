@@ -104,3 +104,23 @@ gather_scoring_stats :: proc(t: ^testing.T) {
 	gather_observe_tick(sv)
 	testing.expectf(t, utils.length({f32(g.stats[0].return_value - 0.25), 0}) < 0.001, "return value %v", g.stats[0].return_value)
 }
+
+@(test)
+gather_mvp_uses_best_average_score :: proc(t: ^testing.T) {
+	g: Gather
+	g.roster_count = 6
+	for i in 0 ..< 6 {
+		g.roster[i] = game.Soldier_Id(i)
+		g.series_accounts[i] = i64(i + 1)
+		g.series_stats[i] = {kills = 1}
+	}
+	g.rating_ready = true
+	g.series_rating[0] = 8.0
+	g.series_rating[1] = 7.0
+	// More kills does not beat a better average round score.
+	g.series_stats[1].kills = 100
+	testing.expect_value(t, gather_mvp_slot(&g), u8(0))
+	// The other direction: the higher average wins.
+	g.series_rating[2] = 9.0
+	testing.expect_value(t, gather_mvp_slot(&g), u8(2))
+}

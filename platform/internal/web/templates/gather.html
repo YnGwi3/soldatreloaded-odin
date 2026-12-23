@@ -20,7 +20,7 @@
             {{range $g.Players}}
             <tr>
               <td><span class="team-dot team-{{.Team}}"></span>{{team .Team}}</td>
-              <td><a href="/player/{{.Username}}">{{.Username}}</a>{{if .Captain}} <span class="tag">captain</span>{{end}}</td>
+              <td><a href="/player/{{.Username}}">{{.Username}}</a>{{if .Captain}} <span class="tag">captain</span>{{end}}{{if .MVP}} <span class="tag tag-alpha">MVP</span>{{end}}</td>
               <td class="num strong">{{if .Score}}{{one .Score}}{{else}}—{{end}}</td>
               <td class="num">{{.MMRBefore}}</td>
               <td class="num">{{if .MMRAfter}}{{.MMRAfter}}{{else}}—{{end}}</td>
@@ -114,7 +114,7 @@
 
       <div class="table-wrap">
         <table class="data-table">
-          <thead><tr><th>Team</th><th>Player</th><th class="num">Score</th><th class="num">K</th><th class="num">D</th><th class="num">A</th><th class="num">K/D</th><th class="num">Damage</th><th class="num">Taken</th><th class="num">Caps</th><th class="num">Clean</th><th class="num">Carry</th><th class="num">Grab/Ret</th><th class="num">HS%</th><th class="num">Acc</th></tr></thead>
+          <thead><tr><th>Team</th><th>Player</th><th class="num">Score</th><th class="num">K</th><th class="num">D</th><th class="num">A</th><th class="num">K/D</th><th class="num">Damage</th><th class="num">Taken</th><th class="num">Caps</th><th class="num">Clean</th><th class="num">Carry</th><th class="num">Grab/Ret</th><th class="num">HS%</th></tr></thead>
           <tbody>
             {{range .Players}}
             <tr>
@@ -125,14 +125,13 @@
               <td class="num">{{.Deaths}}</td>
               <td class="num">{{.Assists}}</td>
               <td class="num">{{.KDRatio}}</td>
-              <td class="num">{{.DamageDealt}}</td>
-              <td class="num">{{.DamageTaken}}</td>
+              <td class="num">{{k .DamageDealt}}</td>
+              <td class="num">{{k .DamageTaken}}</td>
               <td class="num">{{.Captures}}</td>
               <td class="num">{{.CleanCaps}}</td>
               <td class="num">{{.FlagCarrySeconds}}s</td>
               <td class="num">{{.FlagGrabs}}/{{.FlagReturns}}</td>
               <td class="num">{{.Headshot}}</td>
-              <td class="num">{{.Accuracy}}</td>
             </tr>
             {{end}}
           </tbody>

@@ -231,7 +231,7 @@ func TestGatherStatsResetKeepsLoginCommunityAndResetsReads(t *testing.T) {
 		t.Errorf("/api/me after reset not at defaults: %s", meText)
 	}
 
-	// --- Leaderboard API: all at 1000/0, no honours; stats zero ---
+	// --- Leaderboard API: no completed gathers remain, so no players are listed ---
 	resp = get(t, ts.Client(), base+"/api/leaderboard")
 	lbText := body(t, resp)
 	if resp.StatusCode != http.StatusOK {
@@ -246,24 +246,8 @@ func TestGatherStatsResetKeepsLoginCommunityAndResetsReads(t *testing.T) {
 	if err := json.Unmarshal([]byte(lbText), &lb); err != nil {
 		t.Fatalf("/api/leaderboard JSON: %v: %s", err, lbText)
 	}
-	if len(lb.Players) != 3 {
+	if len(lb.Players) != 0 {
 		t.Fatalf("/api/leaderboard players after reset: %d", len(lb.Players))
-	}
-	names := map[string]bool{}
-	for _, p := range lb.Players {
-		names[p.Account.Username] = true
-		if p.Account.MMR != 1000 || p.Account.MMRGames != 0 || p.Account.Honour != 0 ||
-			p.Account.Dishonour != 0 || p.Account.HonourScore != 0 || p.Stats != (store.Stats{}) {
-			t.Errorf("/api/leaderboard player not reset: %+v stats=%+v", p.Account, p.Stats)
-		}
-	}
-	if !names["Alice"] || !names["Bob"] || !names["Carol"] {
-		t.Errorf("/api/leaderboard after reset doesn't list every account: %v", names)
-	}
-	for _, want := range []string{`"mmr":1000,"mmr_games":0`, `"honour":0,"dishonour":0,"honour_score":0`, `"stats":{"matches":0,"match_wins":0`} {
-		if !strings.Contains(lbText, want) {
-			t.Errorf("/api/leaderboard after reset missing %q: %s", want, lbText)
-		}
 	}
 
 	// --- Deathmatch and SSM boards are empty; home counts are zero ---

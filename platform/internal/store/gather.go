@@ -29,6 +29,7 @@ type GatherDetailPlayer struct {
 	MMRBefore int
 	MMRAfter  *int
 	Score     float64
+	MVP       bool
 }
 
 type GatherDetailMap struct {
@@ -95,6 +96,8 @@ func (s *Store) GatherDetailFor(ctx context.Context, id int64) (GatherDetail, er
 	if err != nil {
 		return GatherDetail{}, err
 	}
+	matchScores := ratings.matchScoresFor(id)
+	mvpAccount, hasMVP := ratings.matchMVPAccount(id)
 
 	prows, err := s.db.QueryContext(ctx, `
 		SELECT mp.account_id, COALESCE(a.username, mp.username), mp.team, mp.captain, mp.mmr_before, mp.mmr_after
@@ -115,7 +118,8 @@ func (s *Store) GatherDetailFor(ctx context.Context, id int64) (GatherDetail, er
 			v := int(after.Int64)
 			p.MMRAfter = &v
 		}
-		p.Score = ratings.accountRating(p.AccountID).Score
+		p.Score = matchScores[p.AccountID]
+		p.MVP = hasMVP && p.AccountID == mvpAccount
 		g.Players = append(g.Players, p)
 	}
 	if err := prows.Err(); err != nil {

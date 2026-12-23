@@ -26,7 +26,6 @@
             <th class="num">Damage/R</th>
             <th class="num">Shots/R</th>
             <th class="num">Hits/R</th>
-            <th class="num">Accuracy</th>
             <th class="num">HS/R</th>
           </tr>
         </thead>
@@ -35,10 +34,9 @@
           <tr>
             <td>{{$w.Weapon}}</td>
             <td class="num strong">{{avg (per $w.Kills $g.Rounds)}}</td>
-            <td class="num">{{avg (per $w.DamageDealt $g.Rounds)}}</td>
+            <td class="num">{{k (per $w.DamageDealt $g.Rounds)}}</td>
             <td class="num">{{avg (per $w.ShotsFired $g.Rounds)}}</td>
             <td class="num">{{avg (per $w.ShotsHit $g.Rounds)}}</td>
-            <td class="num">{{if $w.ShotsFired}}{{pct $w.Accuracy}}{{else}}—{{end}}</td>
             <td class="num">{{avg (per $w.Headshots $g.Rounds)}} {{if $w.ShotsHit}}({{pct $w.HeadshotRatio}}){{end}}</td>
           </tr>
           {{end}}
@@ -69,7 +67,6 @@
             <th class="num">Taken/R</th>
             <th class="num">Caps/R</th>
             <th class="num">HS%</th>
-            <th class="num">Acc</th>
           </tr>
         </thead>
         <tbody>
@@ -80,11 +77,10 @@
             <td class="num strong">{{avg (per $m.Kills $m.Plays)}}</td>
             <td class="num">{{avg (per $m.Deaths $m.Plays)}}</td>
             <td class="num">{{avg (per $m.Assists $m.Plays)}}</td>
-            <td class="num">{{avg (per $m.DamageDealt $m.Plays)}}</td>
-            <td class="num">{{avg (per $m.DamageTaken $m.Plays)}}</td>
+            <td class="num">{{k (per $m.DamageDealt $m.Plays)}}</td>
+            <td class="num">{{k (per $m.DamageTaken $m.Plays)}}</td>
             <td class="num">{{avg (per $m.Captures $m.Plays)}}</td>
             <td class="num">{{if $m.ShotsHit}}{{pct $m.HeadshotRatio}}{{else}}—{{end}}</td>
-            <td class="num">{{if $m.ShotsFired}}{{pct $m.Accuracy}}{{else}}—{{end}}</td>
           </tr>
           {{end}}
         </tbody>
@@ -113,7 +109,6 @@
             <th class="num">Damage/R</th>
             <th class="num">Shots/R</th>
             <th class="num">Hits/R</th>
-            <th class="num">Accuracy</th>
             <th class="num">HS/R</th>
           </tr>
         </thead>
@@ -122,10 +117,9 @@
           <tr>
             <td>{{$w.Weapon}}</td>
             <td class="num strong">{{avg (per $w.Kills $d.Rounds)}}</td>
-            <td class="num">{{avg (per $w.DamageDealt $d.Rounds)}}</td>
+            <td class="num">{{k (per $w.DamageDealt $d.Rounds)}}</td>
             <td class="num">{{avg (per $w.ShotsFired $d.Rounds)}}</td>
             <td class="num">{{avg (per $w.ShotsHit $d.Rounds)}}</td>
-            <td class="num">{{if $w.ShotsFired}}{{pct $w.Accuracy}}{{else}}—{{end}}</td>
             <td class="num">{{avg (per $w.Headshots $d.Rounds)}} {{if $w.ShotsHit}}({{pct $w.HeadshotRatio}}){{end}}</td>
           </tr>
           {{end}}
@@ -154,7 +148,6 @@
             <th class="num">Damage/R</th>
             <th class="num">Taken/R</th>
             <th class="num">HS%</th>
-            <th class="num">Acc</th>
           </tr>
         </thead>
         <tbody>
@@ -164,10 +157,9 @@
             <td class="num">{{$m.Plays}}</td>
             <td class="num strong">{{avg (per $m.Kills $m.Plays)}}</td>
             <td class="num">{{avg (per $m.Deaths $m.Plays)}}</td>
-            <td class="num">{{avg (per $m.DamageDealt $m.Plays)}}</td>
-            <td class="num">{{avg (per $m.DamageTaken $m.Plays)}}</td>
+            <td class="num">{{k (per $m.DamageDealt $m.Plays)}}</td>
+            <td class="num">{{k (per $m.DamageTaken $m.Plays)}}</td>
             <td class="num">{{if $m.ShotsHit}}{{pct $m.HeadshotRatio}}{{else}}—{{end}}</td>
-            <td class="num">{{if $m.ShotsFired}}{{pct $m.Accuracy}}{{else}}—{{end}}</td>
           </tr>
           {{end}}
         </tbody>

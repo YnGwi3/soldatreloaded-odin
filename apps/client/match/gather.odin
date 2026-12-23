@@ -1357,8 +1357,10 @@ gather_avg1_text :: proc(value, rounds: u32) -> string {
 }
 
 @(private = "file")
-gather_avg_int_text :: proc(value, rounds: u32) -> string {
-	return fmt.tprintf("%d", int(f32(value) / f32(max(rounds, 1)) + 0.5))
+gather_avg_k_text :: proc(value, rounds: u32) -> string {
+	avg := f32(value) / f32(max(rounds, 1))
+	if avg < 1000 do return fmt.tprintf("%d", int(avg + 0.5))
+	return fmt.tprintf("%.1fk", avg / 1000)
 }
 
 // The stats table's columns, anchored from the panel's right edge so a narrow view keeps
@@ -1369,7 +1371,7 @@ Stats_Cols :: struct {
 	score, k, d, a, kd: f32,
 	dealt, taken:   f32,
 	cap, grab:      f32,
-	hs, acc, hon:   f32,
+	hs, hon:        f32,
 }
 
 @(private = "file")
@@ -1377,8 +1379,6 @@ gather_stats_cols :: proc(x, w: f32) -> (c: Stats_Cols) {
 	right := x + w - 12
 	c.hon = right
 	right -= 48
-	c.acc = right
-	right -= 38
 	c.hs = right
 	right -= 26
 	c.grab = right
@@ -1413,12 +1413,11 @@ gather_draw_stats_values :: proc(u: ^ui.Ui, cols: Stats_Cols, y: f32, style: ui.
 	gather_text_right(u, style, gather_avg1_text(s.deaths, s.rounds), cols.d, y, color)
 	gather_text_right(u, style, gather_avg1_text(s.assists, s.rounds), cols.a, y, color)
 	gather_text_right(u, style, gather_kd_text(s.kills, s.deaths), cols.kd, y, color)
-	gather_text_right(u, style, gather_avg_int_text(s.dealt, s.rounds), cols.dealt, y, color)
-	gather_text_right(u, style, gather_avg_int_text(s.taken, s.rounds), cols.taken, y, color)
+	gather_text_right(u, style, gather_avg_k_text(s.dealt, s.rounds), cols.dealt, y, color)
+	gather_text_right(u, style, gather_avg_k_text(s.taken, s.rounds), cols.taken, y, color)
 	gather_text_right(u, style, gather_avg1_text(s.cap, s.rounds), cols.cap, y, color)
 	gather_text_right(u, style, fmt.tprintf("%.1f/%.1f", f32(s.grab) / f32(max(s.rounds, 1)), f32(s.ret) / f32(max(s.rounds, 1))), cols.grab, y, color)
 	gather_text_right(u, style, gather_acc_text(s.hs, s.hit), cols.hs, y, color)
-	gather_text_right(u, style, gather_acc_text(s.hit, s.fired), cols.acc, y, color)
 	gather_text_right(u, style, fmt.tprintf("%d/%d", s.hon, s.dis), cols.hon, y, color)
 }
 
@@ -1462,7 +1461,6 @@ gather_draw_stats_panel :: proc(
 	gather_text_right(u, ui.TINY, "CAP", cols.cap, hy, ui.FAINT)
 	gather_text_right(u, ui.TINY, "GRAB/RET", cols.grab, hy, ui.FAINT)
 	gather_text_right(u, ui.TINY, "HS%", cols.hs, hy, ui.FAINT)
-	gather_text_right(u, ui.TINY, "ACC", cols.acc, hy, ui.FAINT)
 	gather_text_right(u, ui.TINY, "HON/DIS", cols.hon, hy, ui.FAINT)
 	ui.rule(u, x + 10, x + w - 10, y + 42, ui.LINE)
 
@@ -1561,7 +1559,7 @@ gather_draw_stats :: proc(match: ^Match, u: ^ui.Ui, state: ^net.Msg_Gather_State
 		gather_draw_stats_panel(u, state, summary, .Bravo, m, 226, view_w - 2 * m, panel_h, u8(match.me))
 	}
 	gather_text_mid(u, ui.BODY, fmt.tprintf("Queue reopens in %d seconds.", state.vote_seconds), view_w / 2, 400, ui.MUTED)
-	legend := "Every stat is an average per map, except HON/DIS totals. SCORE is the 1-10 soldat-stats-web rating (damage + objective lanes). DMG/TKN effective damage  ·  GRAB/RET per map  ·  HS% headshot hits/hits  ·  ACC shots hit/fired"
+	legend := "Every stat is an average per map, except HON/DIS totals. SCORE is the 1-10 soldat-stats-web rating (damage + objective lanes). DMG/TKN effective damage in thousands  ·  GRAB/RET per map  ·  HS% headshot hits/hits"
 	gather_text_mid_fit(u, ui.TINY, legend, view_w / 2, 428, view_w - 2 * m, ui.FAINT)
 	rlgl.EnableBackfaceCulling()
 }

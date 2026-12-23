@@ -80,6 +80,8 @@ type ratingInput struct {
 	damage    float64
 	taken     float64
 	kills     float64
+	deaths    float64
+	assists   float64
 	obj       [8]float64
 }
 
@@ -103,6 +105,11 @@ type ratingRowResult struct {
 	score      float64
 	damageLane float64
 	objective  float64
+	kills      float64
+	deaths     float64
+	assists    float64
+	captures   float64
+	damage     float64
 }
 
 type roundAccountKey struct {
@@ -123,6 +130,10 @@ type ratingTable struct {
 	}
 	accounts map[int64]Rating
 	rounds   map[roundAccountKey]RoundScore
+	// matchScores is each account's mean round score in a gather, and matchMVP its
+	// winner: the best score average across all the gather's counted rounds.
+	matchScores map[int64]map[int64]float64
+	matchMVP    map[int64]int64
 }
 
 // ratingObjective extracts the eight objective figures from a player's map stats row.
@@ -227,11 +238,13 @@ func ratingStyle(zd, zo float64) string {
 // calibration and every player's and round's rating.
 func (s *Store) loadRatingTable(ctx context.Context) (*ratingTable, error) {
 	table := &ratingTable{
-		accounts: make(map[int64]Rating),
-		rounds:   make(map[roundAccountKey]RoundScore),
+		accounts:    make(map[int64]Rating),
+		rounds:      make(map[roundAccountKey]RoundScore),
+		matchScores: make(map[int64]map[int64]float64),
+		matchMVP:    make(map[int64]int64),
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT pms.account_id, pms.damage_dealt, pms.damage_taken, pms.kills,
+		SELECT pms.account_id, pms.damage_dealt, pms.damage_taken, pms.kills, pms.deaths, pms.assists,
 		       pms.captures, pms.clean_caps, pms.flag_carry_seconds, pms.flag_grabs,
 		       pms.flag_throws, pms.covering_kills, pms.carrier_kills, pms.return_value,
 		       pms.match_id, pms.map_number
@@ -248,9 +261,9 @@ func (s *Store) loadRatingTable(ctx context.Context) (*ratingTable, error) {
 	var lastMatch, lastMap int64
 	for rows.Next() {
 		var accountID, matchID, mapNumber int64
-		var damage, taken, kills, captures, cleanCaps, carrySeconds, grabs, throws, covering, carrier int64
+		var damage, taken, kills, deaths, assists, captures, cleanCaps, carrySeconds, grabs, throws, covering, carrier int64
 		var returnValue float64
-		if err := rows.Scan(&accountID, &damage, &taken, &kills,
+		if err := rows.Scan(&accountID, &damage, &taken, &kills, &deaths, &assists,
 			&captures, &cleanCaps, &carrySeconds, &grabs, &throws, &covering, &carrier, &returnValue,
 			&matchID, &mapNumber); err != nil {
 			return nil, err
@@ -265,6 +278,8 @@ func (s *Store) loadRatingTable(ctx context.Context) (*ratingTable, error) {
 			damage:    float64(damage),
 			taken:     float64(taken),
 			kills:     float64(kills),
+			deaths:    float64(deaths),
+			assists:   float64(assists),
 			obj:       ratingObjective(captures, cleanCaps, carrySeconds, grabs, throws, covering, carrier, returnValue),
 		}
 		current.rows = append(current.rows, row)
@@ -353,6 +368,11 @@ func (s *Store) loadRatingTable(ctx context.Context) (*ratingTable, error) {
 				mapNumber: round.mapNumber,
 				d:         d,
 				o:         o,
+				kills:     row.kills,
+				deaths:    row.deaths,
+				assists:   row.assists,
+				captures:  row.obj[0],
+				damage:    row.damage,
 			})
 		}
 	}
@@ -395,27 +415,6 @@ func (s *Store) loadRatingTable(ctx context.Context) (*ratingTable, error) {
 		displaySD = 1
 	}
 
-	// MVP per round: the highest raw score, ties sharing the crown.
-	mvps := make(map[int64]int)
-	for i := 0; i < len(results); {
-		j := i
-		for j < len(results) && results[j].matchID == results[i].matchID && results[j].mapNumber == results[i].mapNumber {
-			j++
-		}
-		best := math.Inf(-1)
-		for k := i; k < j; k++ {
-			if results[k].raw > best {
-				best = results[k].raw
-			}
-		}
-		for k := i; k < j; k++ {
-			if results[k].raw == best {
-				mvps[results[k].accountID]++
-			}
-		}
-		i = j
-	}
-
 	type aggregate struct {
 		n                int
 		scoreSum         float64
@@ -424,6 +423,14 @@ func (s *Store) loadRatingTable(ctx context.Context) (*ratingTable, error) {
 		zdSum, zoSum     float64
 	}
 	aggregates := make(map[int64]*aggregate)
+	type gatherAggregate struct {
+		n                 int
+		scoreSum          float64
+		kills, deaths     float64
+		assists, captures float64
+		damage            float64
+	}
+	gathers := make(map[int64]map[int64]*gatherAggregate)
 	for i := range results {
 		r := &results[i]
 		r.raw = r.raw - rmean + m
@@ -435,6 +442,23 @@ func (s *Store) loadRatingTable(ctx context.Context) (*ratingTable, error) {
 			DamageLane:    r.damageLane,
 			ObjectiveLane: r.objective,
 		}
+		gather := gathers[r.matchID]
+		if gather == nil {
+			gather = make(map[int64]*gatherAggregate)
+			gathers[r.matchID] = gather
+		}
+		ga := gather[r.accountID]
+		if ga == nil {
+			ga = &gatherAggregate{}
+			gather[r.accountID] = ga
+		}
+		ga.n++
+		ga.scoreSum += r.score
+		ga.kills += r.kills
+		ga.deaths += r.deaths
+		ga.assists += r.assists
+		ga.captures += r.captures
+		ga.damage += r.damage
 		agg := aggregates[r.accountID]
 		if agg == nil {
 			agg = &aggregate{}
@@ -446,6 +470,45 @@ func (s *Store) loadRatingTable(ctx context.Context) (*ratingTable, error) {
 		agg.objectiveLaneSum += r.objective
 		agg.zdSum += (r.d - m) / displaySD
 		agg.zoSum += (r.ol - m) / displaySD
+	}
+	// Each gather's MVP is the best average round score, with the server's tie-break.
+	mvps := make(map[int64]int)
+	for matchID, players := range gathers {
+		scores := make(map[int64]float64, len(players))
+		bestID := int64(0)
+		var best *gatherAggregate
+		bestSet := false
+		for accountID, ga := range players {
+			avg := ga.scoreSum / float64(ga.n)
+			scores[accountID] = avg
+			better := false
+			switch {
+			case !bestSet:
+				better = true
+			case avg != best.scoreSum/float64(best.n):
+				better = avg > best.scoreSum/float64(best.n)
+			case ga.kills != best.kills:
+				better = ga.kills > best.kills
+			case ga.assists != best.assists:
+				better = ga.assists > best.assists
+			case ga.captures != best.captures:
+				better = ga.captures > best.captures
+			case ga.damage != best.damage:
+				better = ga.damage > best.damage
+			case ga.deaths != best.deaths:
+				better = ga.deaths < best.deaths
+			default:
+				better = accountID < bestID
+			}
+			if better {
+				bestID, best, bestSet = accountID, ga, true
+			}
+		}
+		table.matchScores[matchID] = scores
+		if bestSet {
+			table.matchMVP[matchID] = bestID
+			mvps[bestID]++
+		}
 	}
 	for accountID, agg := range aggregates {
 		n := float64(agg.n)
@@ -482,6 +545,23 @@ func (t *ratingTable) roundScore(matchID int64, mapNumber int, accountID int64) 
 	}
 	score, ok := t.rounds[roundAccountKey{matchID: matchID, mapNumber: mapNumber, accountID: accountID}]
 	return score, ok
+}
+
+// matchScoresFor returns each account's average round score in a gather.
+func (t *ratingTable) matchScoresFor(matchID int64) map[int64]float64 {
+	if t == nil {
+		return nil
+	}
+	return t.matchScores[matchID]
+}
+
+// matchMVPAccount returns the gather's MVP account (best average round score).
+func (t *ratingTable) matchMVPAccount(matchID int64) (int64, bool) {
+	if t == nil {
+		return 0, false
+	}
+	id, ok := t.matchMVP[matchID]
+	return id, ok
 }
 
 // ratingForAccount loads the rating table and returns one account's rating. The table
@@ -568,6 +648,10 @@ func (s *Store) GatherLeaderboard(ctx context.Context, limit int) ([]RatedAccoun
 		st, err := s.statsTotalsFor(ctx, a.ID)
 		if err != nil {
 			return nil, err
+		}
+		// Leaderboards show players who have actually played a gather.
+		if st.Matches == 0 {
+			continue
 		}
 		st.PerRound = perRoundFromStats(st)
 		st.Rating = table.accountRating(a.ID)
