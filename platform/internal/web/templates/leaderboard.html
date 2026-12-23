@@ -21,6 +21,7 @@
           <tr>
             <th>#</th>
             <th>Player</th>
+            <th>Profile</th>
             <th class="num">Gathers</th>
             <th class="num">MMR</th>
             <th class="num">Score</th>
@@ -35,6 +36,7 @@
           <tr>
             <td class="rank">{{add $i 1}}</td>
             <td><a class="player-cell" href="/player/{{$e.Account.Username}}"><span class="avatar">{{initial $e.Account.Username}}</span>{{$e.Account.Username}}</a></td>
+            <td>{{if $e.Stats.Rating.Rounds}}<span class="tag">{{$e.Stats.Rating.Profile}}</span>{{else}}—{{end}}</td>
             <td class="num">{{$e.Stats.Matches}}</td>
             <td class="num strong">{{$e.Account.MMR}}</td>
             <td class="num strong">{{if $e.Stats.Rating.Rounds}}{{one $e.Stats.Rating.Score}}{{else}}—{{end}}</td>
@@ -47,7 +49,7 @@
         </tbody>
       </table>
     </div>
-    <p class="table-note">Ordered by <strong>MMR</strong>. <strong>Score</strong> is the soldat-stats-web 1–10 player score — the mean of the player's counted-round scores; <strong>Damage score</strong> and <strong>Objective score</strong> are its two calibrated 1–10 lanes. <strong>Gathers</strong> is completed gathers played, <strong>W–D–L</strong> the gather record and <strong>Honour</strong> honours minus dishonours. Open <a href="/leaderboard/expanded">Expanded stats</a> for every stat per counted map (K/D/A, damage ratio, damage and flag numbers, and more), or open a player for their profile.</p>
+    <p class="table-note">Ordered by <strong>MMR</strong>. <strong>Profile</strong> classifies the player's capture-the-flag role: <strong>all-round</strong> (strong on both lanes), <strong>flag runner</strong> (captures, clean caps, carry time, grabs and throws), <strong>defender</strong> (flag returns and carrier kills), <strong>support</strong> (covering kills and assists), <strong>damage</strong> (the damage lane), <strong>objective</strong> (the objective lane without one dominant role), or <strong>balanced</strong>. <strong>Score</strong> is the 1–10 player score — the mean of the player's counted-round scores; <strong>Damage score</strong> and <strong>Objective score</strong> are its two calibrated 1–10 lanes. Open <a href="/leaderboard/expanded">Expanded stats</a> for every stat per counted map, or open a player for their profile.</p>
 
     {{else}}
     <div class="empty-state">

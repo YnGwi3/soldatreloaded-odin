@@ -198,9 +198,9 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   demos and played back.
 - **The platform** (`platform/`) is the website and account API: registration and login
   with salted password hashes and bearer sessions, MMR profiles and ratios, the
-  tutorial, the leaderboards (gather ordered by MMR with the soldat-stats-web 1–10 score,
-  damage/objective lanes, record and honour, a compact table plus `/leaderboard/expanded`
-  with every per-round stat, the deathmatch ladder,
+  tutorial, the leaderboards (gather ordered by MMR with the adapted soldat-stats-web
+  1–10 score, damage/objective lanes, a CTF role profile, record and honour, a compact
+  table plus `/leaderboard/expanded` with every per-round stat, the deathmatch ladder,
   and the Super Soldat Mates free-for-all ladder on one page), overall `/stats` for
   gather and deathmatch maps and weapons as averages per round, downloads and the
   server-list lobby. It also

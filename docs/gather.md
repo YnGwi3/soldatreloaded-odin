@@ -823,10 +823,28 @@ as zero for them; availability keeps those missing actions from distorting the s
 `scripts/backfill-gather-scoring.py` derives the historical flag inputs from
 `match_map_events` (see the deploy notes for its estimate rules).
 The website leaderboard is ordered by **MMR** and compact: `#`, player, gathers, MMR,
-score, honour, W–D–L, damage score and objective score. `/leaderboard/expanded` shows
-every stat per counted map (K/D/A, damage ratio, flag numbers, MVP and style), and the
-profile carries the same full per-round breakdown. The leaderboard API includes
+profile, score, honour, W–D–L, damage score and objective score. `/leaderboard/expanded`
+shows every stat per counted map (K/D/A, damage ratio, flag numbers, MVP and profile),
+and the profile carries the same full per-round breakdown. The leaderboard API includes
 `stats.rating` and `stats.per_round` on each player.
+
+### Player profiles (capture-the-flag roles)
+
+Each rated player has a profile derived from the same rating inputs, using z-scores
+across players with counted rounds:
+
+- **all-round** — strong on both the damage and objective lanes.
+- **flag runner** — weighted strength in captures, clean caps, flag carry time, grabs
+  and throws.
+- **defender** — weighted strength in flag returns and carrier kills.
+- **support** — strength in covering kills (70%) and assists (30%).
+- **damage** — the damage lane is the player's strongest contribution.
+- **objective** — the objective lane is strongest without one role dominating.
+- **balanced** — no role is far enough above average.
+
+The compact `/leaderboard` shows the profile next to each player; profiles also appear
+on `/leaderboard/expanded` and player pages. The API returns it as `stats.rating.profile`
+with `stats.rating.style` kept as a compatibility alias.
 
 The waiting-room deathmatch records its own round and player rows:
 `deathmatch_rounds` (map, start, end, duration, reason: `time`, `gather` or `server`) and

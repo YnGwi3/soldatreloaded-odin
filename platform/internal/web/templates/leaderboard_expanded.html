@@ -43,7 +43,7 @@
             <th class="num">Ret value/R</th>
             <th class="num">HS%</th>
             <th class="num">Gather MVPs</th>
-            <th>Style</th>
+            <th>Profile</th>
           </tr>
         </thead>
         <tbody>
@@ -79,13 +79,13 @@
             <td class="num">{{one $e.Stats.PerRound.ReturnValue}}</td>
             <td class="num">{{pct $e.Stats.HeadshotRatio}}</td>
             <td class="num">{{$e.Stats.Rating.MVPs}}</td>
-            <td>{{if $e.Stats.Rating.Style}}{{$e.Stats.Rating.Style}}{{if $e.Stats.Rating.Provisional}} (provisional){{end}}{{else}}—{{end}}</td>
+            <td>{{if $e.Stats.Rating.Profile}}{{$e.Stats.Rating.Profile}}{{if $e.Stats.Rating.Provisional}} (provisional){{end}}{{else}}—{{end}}</td>
           </tr>
           {{end}}
         </tbody>
       </table>
     </div>
-    <p class="table-note">Ordered by MMR. Every counter except Gathers, Maps, MMR, Honour, W–D–L, Win%, K/D, Dmg ratio and HS% is an average per counted map (round); damage is in thousands. Score, Damage and Objective are the soldat-stats-web 1–10 rating and its two calibrated lanes. Gather MVPs counts the gathers where the player had the best average round score; provisional means fewer than five counted rounds.</p>
+    <p class="table-note">Ordered by MMR. Every counter except Gathers, Maps, MMR, Honour, W–D–L, Win%, K/D, Dmg ratio and HS% is an average per counted map (round); damage is in thousands. Score, Damage and Objective are the adapted soldat-stats-web 1–10 rating and its two calibrated lanes; Profile is the player's capture-the-flag role. Gather MVPs counts the gathers where the player had the best average round score; provisional means fewer than five counted rounds.</p>
     {{else}}
     <div class="empty-state">
       <h2>No rated gathers yet.</h2>

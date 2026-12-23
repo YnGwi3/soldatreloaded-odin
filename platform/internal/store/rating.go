@@ -46,8 +46,10 @@ type Rating struct {
 	ObjectiveLane float64 `json:"objective_lane"`
 	Rounds        int     `json:"rounds"`
 	MVPs          int     `json:"mvps"`
-	Style         string  `json:"style"`
-	Provisional   bool    `json:"provisional"`
+	Profile       string  `json:"profile"`
+	// Style is kept as an alias of Profile for older API clients.
+	Style       string `json:"style"`
+	Provisional bool   `json:"provisional"`
 }
 
 // PerRound is a player's gather career as averages per counted round (completed map),
@@ -229,17 +231,49 @@ func ratingRound1(v float64) float64 {
 	return math.Round(v*10) / 10
 }
 
-func ratingStyle(zd, zo float64) string {
-	switch {
-	case zd > 0.35 && zo < 0:
-		return "damage"
-	case zo > 0.35 && zd < 0:
-		return "objective"
-	case zd > 0.2 && zo > 0.2:
+// ratingProfile turns the lane z-scores and the CTF role z-scores into one player
+// profile. All-round players are strong on both lanes; otherwise the strongest role
+// above a modest threshold wins: flag runner (captures, clean caps, carry, grabs,
+// throws), defender (returns, carrier kills), support (covering kills and assists),
+// damage (the damage lane) or objective (the objective lane). Everything else is
+// balanced.
+func ratingProfile(damage, objective, offense, defense, support float64) string {
+	if damage > 0.35 && objective > 0.35 {
 		return "all-round"
-	default:
-		return "balanced"
 	}
+	candidates := []struct {
+		name  string
+		score float64
+	}{
+		{"flag runner", offense},
+		{"defender", defense},
+		{"support", support},
+		{"damage", damage},
+		{"objective", objective},
+	}
+	best := candidates[0]
+	for _, c := range candidates[1:] {
+		if c.score > best.score {
+			best = c
+		}
+	}
+	if best.score > 0.25 {
+		return best.name
+	}
+	return "balanced"
+}
+
+func ratingZScores(values []float64) []float64 {
+	mean := ratingMean(values)
+	sd := ratingPopulationSD(values, mean)
+	out := make([]float64, len(values))
+	if sd <= 0 {
+		return out
+	}
+	for i, v := range values {
+		out[i] = (v - mean) / sd
+	}
+	return out
 }
 
 // loadRatingTable reads every counted player-round and computes the reference's global
@@ -333,6 +367,12 @@ func (s *Store) loadRatingTable(ctx context.Context) (*ratingTable, error) {
 	ds := make([]float64, 0, totalRows)
 	os := make([]float64, 0, totalRows)
 	results := make([]ratingRowResult, 0, totalRows)
+	type profileAccum struct {
+		n       int
+		assists float64
+		obj     [9]float64
+	}
+	profiles := make(map[int64]*profileAccum)
 	for ri := range rounds {
 		round := &rounds[ri]
 		for _, row := range round.rows {
@@ -381,6 +421,16 @@ func (s *Store) loadRatingTable(ctx context.Context) (*ratingTable, error) {
 				captures:  row.obj[0],
 				damage:    row.damage,
 			})
+			pa := profiles[row.accountID]
+			if pa == nil {
+				pa = &profileAccum{}
+				profiles[row.accountID] = pa
+			}
+			pa.n++
+			pa.assists += row.assists
+			for c := range row.obj {
+				pa.obj[c] += row.obj[c]
+			}
 		}
 	}
 
@@ -511,17 +561,78 @@ func (s *Store) loadRatingTable(ctx context.Context) (*ratingTable, error) {
 			mvps[bestID]++
 		}
 	}
+	// Build CTF role profiles from per-account average objective actions, normalized
+	// across the players who have counted rounds.
+	ids := make([]int64, 0, len(aggregates))
+	for accountID := range aggregates {
+		ids = append(ids, accountID)
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	type roleInputs struct {
+		zd, zo  float64
+		assists float64
+		metrics [9]float64
+	}
+	raw := make(map[int64]*roleInputs, len(ids))
+	metricValues := make([][]float64, 9)
+	assistValues := make([]float64, 0, len(ids))
+	for _, accountID := range ids {
+		agg := aggregates[accountID]
+		pa := profiles[accountID]
+		n := float64(agg.n)
+		ri := &roleInputs{
+			zd:      agg.zdSum / n,
+			zo:      agg.zoSum / n,
+			assists: pa.assists / n,
+		}
+		for c := range ri.metrics {
+			ri.metrics[c] = pa.obj[c] / n
+			metricValues[c] = append(metricValues[c], ri.metrics[c])
+		}
+		assistValues = append(assistValues, ri.assists)
+		raw[accountID] = ri
+	}
+	metricZ := make([][]float64, 9)
+	for c := range metricZ {
+		metricZ[c] = ratingZScores(metricValues[c])
+	}
+	assistZ := ratingZScores(assistValues)
+	roleScores := make(map[int64][5]float64, len(ids))
+	offenseWeight := ratingObjWeights[0] + ratingObjWeights[1] + ratingObjWeights[2] + ratingObjWeights[3] + ratingObjWeights[4]
+	defenseWeight := ratingObjWeights[6] + ratingObjWeights[7]
+	for i, accountID := range ids {
+		offense := (ratingObjWeights[0]*metricZ[0][i] +
+			ratingObjWeights[1]*metricZ[1][i] +
+			ratingObjWeights[2]*metricZ[2][i] +
+			ratingObjWeights[3]*metricZ[3][i] +
+			ratingObjWeights[4]*metricZ[4][i]) / offenseWeight
+		defense := (ratingObjWeights[6]*metricZ[6][i] +
+			ratingObjWeights[7]*metricZ[7][i]) / defenseWeight
+		support := 0.7*metricZ[5][i] + 0.3*assistZ[i]
+		roleScores[accountID] = [5]float64{
+			raw[accountID].zd,
+			raw[accountID].zo,
+			offense,
+			defense,
+			support,
+		}
+	}
+	profilesByAccount := make(map[int64]string, len(ids))
+	for _, accountID := range ids {
+		roles := roleScores[accountID]
+		profilesByAccount[accountID] = ratingProfile(roles[0], roles[1], roles[2], roles[3], roles[4])
+	}
 	for accountID, agg := range aggregates {
 		n := float64(agg.n)
-		zd := agg.zdSum / n
-		zo := agg.zoSum / n
+		profile := profilesByAccount[accountID]
 		table.accounts[accountID] = Rating{
 			Score:         agg.scoreSum / n,
 			DamageLane:    agg.damageLaneSum / n,
 			ObjectiveLane: agg.objectiveLaneSum / n,
 			Rounds:        agg.n,
 			MVPs:          mvps[accountID],
-			Style:         ratingStyle(zd, zo),
+			Profile:       profile,
+			Style:         profile,
 			Provisional:   agg.n < 5,
 		}
 	}

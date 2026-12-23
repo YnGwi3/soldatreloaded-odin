@@ -95,9 +95,14 @@ func TestRatingAndPerRoundStats(t *testing.T) {
 		alice.Rating.ObjectiveLane < 1 || alice.Rating.ObjectiveLane > 10 {
 		t.Fatalf("Alice rating: %+v", alice.Rating)
 	}
-	if alice.Rating.Style != "all-round" && alice.Rating.Style != "balanced" &&
-		alice.Rating.Style != "damage" && alice.Rating.Style != "objective" {
-		t.Fatalf("Alice style: %q", alice.Rating.Style)
+	if alice.Rating.Profile != "all-round" && alice.Rating.Profile != "balanced" &&
+		alice.Rating.Profile != "damage" && alice.Rating.Profile != "objective" &&
+		alice.Rating.Profile != "flag runner" && alice.Rating.Profile != "defender" &&
+		alice.Rating.Profile != "support" {
+		t.Fatalf("Alice profile: %q", alice.Rating.Profile)
+	}
+	if alice.Rating.Style != alice.Rating.Profile {
+		t.Fatalf("Style alias %q != Profile %q", alice.Rating.Style, alice.Rating.Profile)
 	}
 	if !alice.Rating.Provisional {
 		t.Fatal("two rounds should be marked provisional")
@@ -154,5 +159,26 @@ func TestRatingAndPerRoundStats(t *testing.T) {
 	if noStats.Rating != (Rating{}) || noStats.PerRound != (PerRound{}) ||
 		math.IsNaN(noStats.Rating.Score) || noStats.Rating.Rounds != 0 {
 		t.Fatalf("empty account stats: %+v", noStats)
+	}
+}
+
+func TestRatingProfiles(t *testing.T) {
+	cases := []struct {
+		name                                         string
+		damage, objective, offense, defense, support float64
+		want                                         string
+	}{
+		{"all-round", 0.5, 0.5, 0.8, 0.1, 0.1, "all-round"},
+		{"flag runner", 0.1, 0.1, 0.8, 0.0, 0.0, "flag runner"},
+		{"defender", 0.1, 0.1, 0.2, 0.8, 0.1, "defender"},
+		{"support", 0.1, 0.1, 0.1, 0.2, 0.8, "support"},
+		{"damage", 0.6, 0.1, 0.1, 0.1, 0.1, "damage"},
+		{"objective", 0.1, 0.6, 0.1, 0.1, 0.1, "objective"},
+		{"balanced", 0.1, 0.1, 0.1, 0.1, 0.1, "balanced"},
+	}
+	for _, tc := range cases {
+		if got := ratingProfile(tc.damage, tc.objective, tc.offense, tc.defense, tc.support); got != tc.want {
+			t.Errorf("%s: got %q", tc.name, got)
+		}
 	}
 }

@@ -22,7 +22,7 @@
       <article class="metric">
         <span>Score</span>
         <b>{{if $p.Stats.Rating.Rounds}}{{one $p.Stats.Rating.Score}}{{else}}—{{end}}</b>
-        <small>{{if $p.Stats.Rating.Rounds}}{{$p.Stats.Rating.Rounds}} counted round{{if ne $p.Stats.Rating.Rounds 1}}s{{end}} · {{$p.Stats.Rating.Style}}{{if $p.Stats.Rating.Provisional}} · provisional{{end}} · {{$p.Stats.Rating.MVPs}} gather MVP{{if ne $p.Stats.Rating.MVPs 1}}s{{end}}{{else}}No counted rounds yet{{end}}</small>
+        <small>{{if $p.Stats.Rating.Rounds}}{{$p.Stats.Rating.Rounds}} counted round{{if ne $p.Stats.Rating.Rounds 1}}s{{end}} · {{$p.Stats.Rating.Profile}}{{if $p.Stats.Rating.Provisional}} · provisional{{end}} · {{$p.Stats.Rating.MVPs}} gather MVP{{if ne $p.Stats.Rating.MVPs 1}}s{{end}}{{else}}No counted rounds yet{{end}}</small>
       </article>
       <article class="metric">
         <span>K/D ratio</span>
