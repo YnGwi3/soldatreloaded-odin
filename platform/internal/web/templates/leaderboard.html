@@ -12,7 +12,15 @@
       <div>
         <h2>Gather</h2>
       </div>
-      <a class="button button-ghost button-small" href="/leaderboard/expanded">Expanded stats</a>
+      <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px;">
+        <div class="heat-group" role="group" aria-label="Sort the gather leaderboard">
+          <span style="align-self: center; color: var(--muted); font-size: 0.8rem;">Sort by</span>
+          <a class="heat-btn{{if eq .Sort "mmr"}} is-active{{end}}" href="/leaderboard?sort=mmr" data-sort="mmr"{{if eq .Sort "mmr"}} aria-current="true"{{end}}>MMR</a>
+          <a class="heat-btn{{if eq .Sort "score"}} is-active{{end}}" href="/leaderboard?sort=score" data-sort="score"{{if eq .Sort "score"}} aria-current="true"{{end}}>Score</a>
+          <a class="heat-btn{{if eq .Sort "honour"}} is-active{{end}}" href="/leaderboard?sort=honour" data-sort="honour"{{if eq .Sort "honour"}} aria-current="true"{{end}}>Honour</a>
+        </div>
+        <a class="button button-ghost button-small" href="/leaderboard/expanded">Expanded stats</a>
+      </div>
     </div>
     {{if .Entries}}
     <div class="table-wrap">
@@ -49,7 +57,8 @@
         </tbody>
       </table>
     </div>
-    <p class="table-note">Ordered by <strong>MMR</strong>. <strong>Profile</strong> classifies the player's capture-the-flag role: <strong>all-round</strong> (strong on both lanes), <strong>flag runner</strong> (captures, clean caps, carry time, grabs and throws), <strong>defender</strong> (flag returns and carrier kills), <strong>support</strong> (covering kills and assists), <strong>damage</strong> (the damage lane), <strong>objective</strong> (the objective lane without one dominant role), or <strong>balanced</strong>. <strong>Score</strong> is the 1–10 player score — the mean of the player's counted-round scores; <strong>Damage score</strong> and <strong>Objective score</strong> are its two calibrated 1–10 lanes. Open <a href="/leaderboard/expanded">Expanded stats</a> for every stat per counted map, or open a player for their profile.</p>
+    <p class="table-note">{{if eq .Sort "score"}}Ordered by <strong>Score</strong>, highest first, among players with a counted round; players without a counted round are listed last. Ties go to higher <strong>MMR</strong>, then username.{{else if eq .Sort "honour"}}Ordered by <strong>Honour</strong> score, highest first (negative scores rank below zero), then higher <strong>MMR</strong>, then username.{{else}}Ordered by <strong>MMR</strong>. Highest MMR first, then username.{{end}}</p>
+    <p class="table-note"><strong>Profile</strong> classifies the player's capture-the-flag role: <strong>all-round</strong> (strong on both lanes), <strong>flag runner</strong> (captures, clean caps, carry time, grabs and throws), <strong>defender</strong> (flag returns and carrier kills), <strong>support</strong> (covering kills and assists), <strong>damage</strong> (the damage lane), <strong>objective</strong> (the objective lane without one dominant role), or <strong>balanced</strong>. <strong>Score</strong> is the 1–10 player score — the mean of the player's counted-round scores; <strong>Damage score</strong> and <strong>Objective score</strong> are its two calibrated 1–10 lanes. Open <a href="/leaderboard/expanded">Expanded stats</a> for every stat per counted map, or open a player for their profile.</p>
 
     {{else}}
     <div class="empty-state">

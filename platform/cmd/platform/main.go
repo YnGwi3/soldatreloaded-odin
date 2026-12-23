@@ -51,6 +51,7 @@ func main() {
 	cfg.GitHubRepository = env("GITHUB_REPOSITORY", cfg.GitHubRepository)
 	cfg.TrustProxy = envBool("TRUST_PROXY", cfg.TrustProxy)
 	cfg.CookieSecure = envBool("COOKIE_SECURE", cfg.CookieSecure)
+	cfg.FFmpegPath = env("FFMPEG_PATH", cfg.FFmpegPath)
 
 	if cfg.DatabasePath != ":memory:" {
 		if dir := filepath.Dir(cfg.DatabasePath); dir != "." && dir != "" {

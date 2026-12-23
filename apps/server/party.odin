@@ -314,6 +314,7 @@ gather_public_queue_join :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	g := &sv.gather
 	player := &sv.players[slot]
 	if !player.joined || player.account_id == 0 do return
+	if gather_accept_cooldown_refuse(sv, slot) do return
 	if g.active || g.phase != .Idle {
 		tell(sv, slot, "A gather is already in progress. The queue opens when it finishes.")
 		return
@@ -352,6 +353,11 @@ gather_public_queue_join :: proc(sv: ^Server, slot: game.Soldier_Id) {
 				tell(sv, slot, "A party member can't join the queue right now.")
 				return
 			}
+			if seconds := gather_accept_cooldown_left(sv, party.members[i]); seconds > 0 {
+				member_name := utils.short_string_text(&m.name)
+				tell(sv, slot, fmt.tprintf("%s didn't accept the last gather in time; the party can queue again in %d seconds.", member_name, seconds))
+				return
+			}
 		}
 		gather_party_clear_invites_from(g, slot) // invites are cleared when the party queues
 		if g.queue_count == 0 do gather_queue_reset_mode(g)
@@ -383,6 +389,7 @@ gather_clan_queue_action :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	g := &sv.gather
 	player := &sv.players[slot]
 	if !player.joined || player.account_id == 0 do return
+	if gather_accept_cooldown_refuse(sv, slot) do return
 	if gather_party_idle_refusal(sv, slot, "You're in a gather right now.") do return
 	clan, has_clan := social_account_clan(&g.db, player.account_id)
 	party, in_party := gather_party_of(g, slot)
@@ -427,6 +434,11 @@ gather_clan_queue_action :: proc(sv: ^Server, slot: game.Soldier_Id) {
 		mp := &sv.players[m]
 		if !mp.joined || mp.account_id == 0 || mp.gather_in_match || mp.gather_queued {
 			tell(sv, slot, "A party member can't enter the clan queue right now.")
+			return
+		}
+		if seconds := gather_accept_cooldown_left(sv, m); seconds > 0 {
+			member_name := utils.short_string_text(&mp.name)
+			tell(sv, slot, fmt.tprintf("%s didn't accept the last gather in time; the party can enter the queue again in %d seconds.", member_name, seconds))
 			return
 		}
 		m_clan, m_has := social_account_clan_id(&g.db, mp.account_id)

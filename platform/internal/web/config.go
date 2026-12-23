@@ -14,7 +14,8 @@ type Config struct {
 	GatherBackupAddress string
 	GitHubRepository    string
 	TrustProxy          bool
-	CookieSecure        bool // false: secure only when the request arrived over HTTPS
+	CookieSecure        bool   // false: secure only when the request arrived over HTTPS
+	FFmpegPath          string // ffmpeg binary used to transcode uploaded clip video to MP4
 	SessionTTL          time.Duration
 	LobbyTTL            time.Duration
 	LobbyHeartbeat      time.Duration
@@ -31,6 +32,7 @@ func DefaultConfig() Config {
 		GatherBackupAddress: "soldat.c0ns.gripe:23076",
 		GitHubRepository:    "tin0ob/soldatreloaded",
 		TrustProxy:          true,
+		FFmpegPath:          "ffmpeg",
 		SessionTTL:          30 * 24 * time.Hour,
 		LobbyTTL:            95 * time.Second,
 		LobbyHeartbeat:      30 * time.Second,

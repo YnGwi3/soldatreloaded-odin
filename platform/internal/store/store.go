@@ -233,6 +233,15 @@ func migrateSchema(db *sql.DB) error {
 			return err
 		}
 	}
+	// Clips gained a web-playable video beside their demo and voice. Existing clips keep
+	// NULL (and so no video) until a new clip is uploaded with one.
+	if has, err := columnExists(db, "clips", "video"); err != nil {
+		return err
+	} else if !has {
+		if _, err := db.Exec(`ALTER TABLE clips ADD COLUMN video BLOB`); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

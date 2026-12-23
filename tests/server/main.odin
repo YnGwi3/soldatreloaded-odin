@@ -757,18 +757,18 @@ no_grenades :: proc(t: ^testing.T) {
 	testing.expect(t, grenade_kits(other) > 0, "ctf_Ash has its grenade kits")
 }
 
-// A server with sv_downroll on (the default) or off: the setting, the world rule and the
-// Map message the client is told all agree.
+// A server with sv_downroll on or off: the setting, the world rule and the Map message
+// the client is told all agree.
 @(private = "file")
-check_downroll_server :: proc(t: ^testing.T, off: bool) {
+check_downroll_server :: proc(t: ^testing.T, on: bool) {
 	sv := new(server.Server)
 	defer free(sv)
 	config := res.DEFAULT_SERVER_CONFIG
 	config.server.port = PORT
-	if off do config.server.sv_downroll = false
+	if on do config.server.sv_downroll = true
 	if !testing.expect(t, server.server_init(sv, {config = &config, data_dir = game.DATA_DIR, first_map = "ctf_Ash"})) do return
 	defer server.server_destroy(sv)
-	want := !off
+	want := on
 	testing.expect_value(t, sv.game.settings.downroll, want)
 	testing.expect_value(t, sv.game.world.rules.downroll, want)
 
@@ -781,13 +781,13 @@ check_downroll_server :: proc(t: ^testing.T, off: bool) {
 	testing.expect_value(t, c.map_msg.downroll, want)
 }
 
-// sv_downroll, the server config's: on by default for a public server, false reaches the
-// client's Map message too.
+// sv_downroll, the server config's: off by default (a client enables it in its own
+// Keybinds settings too), and the setting reaches the client's Map message.
 @(test)
 downroll_setting :: proc(t: ^testing.T) {
 	testing.expect(t, net.net_init())
 	defer net.net_shutdown()
-	testing.expect_value(t, res.DEFAULT_SERVER_CONFIG.server.sv_downroll, true)
+	testing.expect_value(t, res.DEFAULT_SERVER_CONFIG.server.sv_downroll, false)
 	check_downroll_server(t, false)
 	check_downroll_server(t, true)
 }

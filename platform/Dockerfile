@@ -1,5 +1,6 @@
 # The Soldat Reloaded website, account API and lobby. One static Go binary: the SQLite
-# driver is pure Go and the site's templates and assets are embedded.
+# driver is pure Go and the site's templates and assets are embedded. The runtime image
+# carries ffmpeg so uploaded clip video can be transcoded to web-playable MP4.
 FROM golang:1.27-bookworm AS build
 
 WORKDIR /src
@@ -11,7 +12,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/platfor
 FROM debian:bookworm-slim
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && apt-get install -y --no-install-recommends ca-certificates curl ffmpeg \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --home-dir /app --shell /usr/sbin/nologin soldat \
     && mkdir -p /app /data \

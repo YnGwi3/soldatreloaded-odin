@@ -26,7 +26,7 @@ KILL_SCROLL_TICKS :: 240
 KILL_LINE_WAIT :: 70
 MAX_CONSOLE_LINES :: 16
 BIG_CONSOLE_LINES :: 256 // the big console keeps the scrollback (CONSOLE_MAX_MESSAGES)
-BIG_CONSOLE_SHOWN :: 30  // and shows what fits 85% of the view while a line is typed
+BIG_CONSOLE_SHOWN :: 12  // the most lines it shows while a line is typed; draw_feed.odin fits fewer to the screen
 SSM_CHAT_LINES :: 6     // player chat lines shown over the fight
 SSM_CHAT_TICKS :: 300   // they expire after 5 seconds instead of sitting there
 CONSOLE_SCROLL_TICKS :: 150
@@ -47,6 +47,7 @@ Feed :: struct {
 	console_scroll: i32,
 	ssm_chat:      sa.Small_Array(SSM_CHAT_LINES, Ssm_Chat_Line), // chat only, timed, over the fight
 	scrollback:     sa.Small_Array(BIG_CONSOLE_LINES, Console_Line), // the same lines kept long, newest last: the big console
+	big_shown:      int, // how many big-console lines the screen last had room for: the page size paging is clamped by
 	console_length: int, // the lines it shows, as the config has it
 	kill_length:    int, // the kill feed's lines kept, as the config has it (0 for none); set before each tick
 	// the kill log's colours by who a line is about, relative to the viewer; none keeps the
@@ -238,9 +239,13 @@ console_chat :: proc(feed: ^Feed, color: rl.Color, text: string) {
 	sa.append(&feed.ssm_chat, line)
 }
 
-// How far back the big console can be paged.
+// How far back the big console can be paged: the lines older than the page the screen
+// currently has room to show (draw_feed.odin sets big_shown as it lays the console out).
 console_scroll_max :: proc(feed: ^Feed) -> int {
-	return max(sa.len(feed.scrollback) - BIG_CONSOLE_SHOWN, 0)
+	shown := feed.big_shown
+	if shown <= 0 do shown = BIG_CONSOLE_SHOWN
+	shown = clamp(shown, 1, BIG_CONSOLE_SHOWN)
+	return max(sa.len(feed.scrollback) - shown, 0)
 }
 
 // A new round's begun, a new map or the same one restarted: the kill feed emptied, the

@@ -8,6 +8,7 @@ import "core:strings"
 import rl "vendor:raylib"
 
 import res "../../../core/resources"
+import "../draw"
 import "../ui"
 
 // What is drawn: the window (its mode, the display it is on, its resolution, vsync and the frame rate's limit,
@@ -96,7 +97,6 @@ tab_graphics :: proc(menu: ^Menu) {
 	ui.toggle(k, "Background scenery", &graphics.scenery)
 	ui.toggle(k, "Weather", &graphics.weather)
 	ui.toggle(k, "Bullet trails", &graphics.trails)
-	ui.toggle(k, "Show other players as the classic soldier", &graphics.original_soldiers) // every style but mine drawn as the male
 	ui.toggle(k, "Render smooth polygons", &graphics.smooth_polygons) // no edge texture along their outsides
 	ui.slider(k, "Map saturation", &graphics.map_saturation, 0, res.MAP_SATURATION_HIGHEST, 5, "%d%%")
 	ui.slider(k, "Map brightness", &graphics.map_brightness, res.MAP_BRIGHTNESS_LOWEST, res.MAP_BRIGHTNESS_HIGHEST, 5, "%d%%")
@@ -109,12 +109,92 @@ tab_graphics :: proc(menu: ^Menu) {
 		ui.color_row(k, "Sky top", &graphics.forced_sky_top)
 		ui.color_row(k, "Sky bottom", &graphics.forced_sky_bottom)
 	}
+	ui.section(k, "HAIRSTYLES")
+	if note := ui.row(k, 22, false); note.shown {
+		ui.text_fit(k, ui.TINY, "Hidden cuts are drawn bald on other players. Your own soldier keeps yours.", note.x + 10, note.y + note.h / 2, note.w - 20, ui.MUTED)
+	}
+	hair_show_all_row(menu)
+	for entry in hair_toggle_list() {
+		hidden := hair_is_hidden(graphics.hidden_hair, entry.name)
+		if ui.toggle(k, entry.label, &hidden) do hair_hide(menu, entry.name, hidden)
+	}
 	ui.section(k, "ANIMATIONS") // drawn alone: the hitboxes stay Soldat 1's
 	ui.enum_select(k, "Jump wind-up", &graphics.air_wind_up, AIR_STYLE_NAMES[:])
 	ui.enum_select(k, "Rising", &graphics.air_rising, AIR_STYLE_NAMES[:])
 	ui.enum_select(k, "Falling", &graphics.air_falling, FALL_STYLE_NAMES[:])
 	ui.enum_select(k, "Jetting", &graphics.air_jetting, AIR_STYLE_NAMES[:])
 	ui.enum_select(k, "Recoil", &graphics.air_recoil, AIR_STYLE_NAMES[:]) // on the ground too
+}
+
+// The hairstyles the Graphics tab lets the player hide on other players: the twelve
+// built-in cuts, then every custom POA hair found in gostek-gfx/poa-hair, in
+// poa_hair_load's order. `name` is what hidden_hair stores and drawing matches; a
+// built-in cut is named as POA_HAIR_NAMES names it, a custom one by its JSON file stem.
+@(private = "file")
+Hair_Toggle :: struct {
+	label: string,
+	name:  string,
+}
+
+@(private = "file")
+hair_toggles: []Hair_Toggle
+@(private = "file")
+hair_toggles_loaded: bool
+
+@(private = "file")
+hair_toggle_list :: proc() -> []Hair_Toggle {
+	if hair_toggles_loaded do return hair_toggles
+	hair_toggles_loaded = true
+	list := make([dynamic]Hair_Toggle, 0, len(res.Hair_Style) + 8)
+	for style in res.Hair_Style {
+		append(&list, Hair_Toggle{HAIR_NAMES[style], draw.POA_HAIR_NAMES[style]})
+	}
+	for name in draw.poa_hair_custom_names(context.temp_allocator) {
+		duplicate := false
+		for entry in list { if strings.equal_fold(entry.name, name) { duplicate = true; break } }
+		if duplicate do continue
+		cloned := strings.clone(name)
+		append(&list, Hair_Toggle{cloned, cloned})
+	}
+	hair_toggles = list[:]
+	return hair_toggles
+}
+
+@(private = "file")
+hair_is_hidden :: proc(hidden: []string, name: string) -> bool {
+	for entry in hidden do if strings.equal_fold(entry, name) do return true
+	return false
+}
+
+// `name` hidden or shown on other players in config.graphics.hidden_hair: hidden adds it
+// once, shown drops every spelling of it. The rebuilt list is in the config's arena, where
+// the strings it keeps outlive the old list; no string of the old one is freed under it.
+@(private = "file")
+hair_hide :: proc(menu: ^Menu, name: string, hide: bool) {
+	allocator := config_allocator(menu)
+	old := menu.config.graphics.hidden_hair
+	next := make([dynamic]string, 0, len(old) + 1, allocator)
+	for current in old {
+		if strings.equal_fold(current, name) do continue
+		duplicate := false
+		for kept in next do if strings.equal_fold(kept, current) { duplicate = true; break }
+		if !duplicate do append(&next, current)
+	}
+	if hide do append(&next, strings.clone(name, allocator))
+	menu.config.graphics.hidden_hair = next[:]
+}
+
+// Every hairstyle shown again: hidden_hair empty.
+@(private = "file")
+hair_show_all_row :: proc(menu: ^Menu) {
+	k := &menu.kit
+	r := ui.row(k, ui.ROW_H, true)
+	if !r.shown do return
+	ui.row_label(k, r, "Hide none")
+	bw := ui.button_w(k, "Show all hairstyles")
+	if ui.button_at(k, ui.ctrl_x(r) + ui.ctrl_w(r) - bw, ui.ctrl_y(r), bw, ui.CTRL_H, "Show all hairstyles", false, false) {
+		menu.config.graphics.hidden_hair = nil
+	}
 }
 
 // The resolutions offered on this screen, smallest first, and the screen's own; any

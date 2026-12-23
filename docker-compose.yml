@@ -27,6 +27,7 @@ services:
       GITHUB_REPOSITORY: ${GITHUB_REPOSITORY:-tin0ob/soldatreloaded}
       TRUST_PROXY: "true"
       COOKIE_SECURE: "false"
+      FFMPEG_PATH: ${FFMPEG_PATH:-ffmpeg}
     volumes:
       - sr-data:/data
     ports:

@@ -135,7 +135,7 @@ online_step :: proc(match: ^Match, config: ^res.Client_Config) -> sim.Command {
 	}
 	match.sequence += 1
 	aim := draw.camera_to_world(match.camera, input.input_aim_cursor(&match.input, config.controls.classic_mouse))
-	mine := input.input_take_command(&match.input, match.sequence, aim, config.controls.legacy_flag_throw)
+	mine := input.input_take_command(&match.input, match.sequence, aim, config.controls.legacy_flag_throw, config.controls.glide_roll, me.active && !me.body.on_ground)
 	commands[match.me] = match.playback.tick.command if playing else mine
 	scoped := scoped_now(match)
 	draw.snapshot_take(&match.before, w)

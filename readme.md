@@ -22,8 +22,10 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   low sideways drift and gentle fall; it resets on landing. The four tuning constants are
   at the top of `core/game/soldier_movement.odin` (`GLIDE_ROLL_SPEED`,
   `GLIDE_ROLL_START_FALL`, `GLIDE_ROLL_GRAVITY_SCALE`, `GLIDE_ROLL_MAX_FALL`). Servers
-  enable or disable the move with `sv_downroll` in `server.config.mjson`; it is on by
-  default, and gather servers always enable it.
+  enable or disable the move with `sv_downroll` in `server.config.mjson`; it is off by
+  default, and the client's own **Glide roll (crouch + left/right + jet in the air)**
+  option in Settings → Keybinds is off by default too, so a player opts into the move
+  there (the server must allow it as well). Gather servers allow it.
 - **The dedicated server** hosts games over the network, with bots, votes, admin
   commands, bans and mutes, a listing in the server browser and Lua scripts. Its
   **gather mode** (`-gather`) hosts one account-only 3v3 best-of-three at a time, with
@@ -38,9 +40,12 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   (`-gather-worker:<address>` on the two gather servers). The queue posts its current
   six slots to the Discord webhook in `DISCORD_QUEUE_WEBHOOK` whenever a player joins or
   leaves; each player name links to its website profile and the embed links to How to
-  play and Download. The workers start the 3v3 with the lobby's teams and return the six to the
-  public lobby when the match ends. Map votes show the voted map numbers grouped by
-  team in Alpha red and Bravo blue, with per-team counts on the all-six decider. While the queue is open, signed-in players can also opt into the
+  play and Download. A player who lets the 20-second accept window run out is removed
+  from the queue and cannot queue again for 30 seconds. The workers start the 3v3 with
+  the lobby's teams and return the six to the
+  public lobby when the match ends. Map votes show every candidate by name with its vote
+  count, and the all-six decider shows each team's count by name (Alpha 2 · Bravo 1) and
+  a summary using map names; a tie is decided at random. While the queue is open, signed-in players can also opt into the
   waiting-room deathmatch: random five-minute maps (Rok, Jungle, Arena, Arena2, Arena3),
   no kill limit, teamless, with the top killer winning each map, rounds won, and a
   separate deathmatch TrueSkill MMR; each gather
@@ -60,7 +65,8 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   Every completed gather has a `/gather/ID` page with its maps, stats and selectable-player
   heatmaps, and `/gathers` lists every completed gather so you can pick one to view.
   The random pool now includes Chispas and redshep, and Mint's updated map and textures
-  carry the tribute "In memory of Nico, best Mint player of all time." The lobby bar can be hidden with `F7` (or Settings -> Interface); the bar shows its hide key.
+  (the reuploaded `ctf_Mint`, with its oversized art corrected) carry the tribute "In
+  memory of Nico, best Mint player of all time." The lobby bar can be hidden with `F7` (or Settings -> Interface); the bar shows its hide key.
   Ctrl+F7 minimizes to the system tray (Windows, or the taskbar elsewhere) and keeps
   queue status notifications coming while hidden; the setting is in Settings → Interface.
   The waiting room puts **JOIN PUBLIC GATHER** first/top (solo, or a Friends party kept
@@ -187,23 +193,62 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   default). All rebindable on that page and in **Settings → Keybinds**.
   Super Soldat Mates and deathmatch can run concurrently; joining one leaves the other for
   that player. Native **voice chat** is configured in the Settings **Voice**
-  tab (off, push-to-talk or open mic, microphone and voice output devices, mic gain and
-  voice volume; push-to-talk is `n` by default; `Shift+F1`–`Shift+F4` mute yourself, the
+  tab (off, push-to-talk or open mic, microphone and voice output devices, mic gain,
+  sensitivity gate and voice volume, and a **Test microphone** button that plays your
+  microphone back through the voice output locally — even with voice chat Off — so you
+  can check it works; push-to-talk is `n` by default; `Shift+F1`–`Shift+F4` mute yourself, the
   first/second companion and all companions): in the lobby, waiting room and
   deathmatch everyone joined hears you, while in team games and active gathers only your
-  teammates do, and the game's own sound stays on the system default output. The gather
+  teammates do, and the game's own sound stays on the system default output. A transient
+  banner and console line say when you move into the **team voice channel** and when you
+  return to the **waiting-room voice channel** (and on a public CTF round's start and end).
+  The gather
   vote screen shows teams, captains and a mic beside active voice speakers. The shared
   pause overlay notes the 45-second auto-unpause. A **Social** page above Customize shows friends
-  (with direct messages), your clan and roster, and faction chat. Games are recorded as
-  demos and played back.
+  (with direct messages), your clan and roster, and faction chat. The game opens on
+  **News** (the week's news and the clip of the week); **Clips** lists your saved clips
+  and the community's (play with the recorded voice, upload up to 3 per player, report or
+  delete), and **Leaderboards** shows the website's ladders — Gather sortable by
+  **MMR**, **Score** or **Honour**, Deathmatch, Super Soldat Mates — and player profile
+  statistics; it is also available in-game under Esc → Settings → Leaderboards. The clip
+  key saves the last `demos.clip_seconds` of a match as a demo with its **voice track**
+  (your microphone and the voice you hear) as a WAV beside it, plus a short **MJPEG video**
+  of the last min(clip length, 30) seconds on screen; the platform transcodes that to
+  H.264/AAC MP4 so the website plays clips in a normal web video player (the demo and
+  voice remain downloadable, and in-game playback is the full-screen demo replay with
+  synced voice). Clips from before the video capture still upload and download as demos.
+  The clip of the week is picked from the uploaded clips each ISO week and shown in a boot
+  popup that can be dismissed for the week or turned off permanently. The **News** page
+  shows the official news and, for registered players, community posts; signed-in players
+  can write news from the website's `/news` form or directly from the in-game News page
+  (**WRITE NEWS**), and delete their own posts. Games are recorded as demos and played
+  back.
+  **Visual and audio options:** the old "show other players as the classic soldier"
+  switch is gone; Settings → Graphics → **Hairstyles** instead lets you hide any
+  built-in or custom POA haircut on other players (a hidden cut is drawn bald; your own
+  soldier keeps yours). Settings → Sound adds a **Kill confirmation sound** (off by
+  default) that plays a short cue when you kill an enemy, and the shuriken contact/deflection
+  sound has its own **Shuriken contact** volume (and is quieter out of the box).
 - **The platform** (`platform/`) is the website and account API: registration and login
   with salted password hashes and bearer sessions, MMR profiles and ratios, the
-  tutorial, the leaderboards (gather ordered by MMR with the adapted soldat-stats-web
-  1–10 score, damage/objective lanes, a CTF role profile, record and honour, a compact
+  tutorial, the leaderboards (gather sortable by **MMR**, **Score** or **Honour**, with
+  the adapted soldat-stats-web 1–10 score, damage/objective lanes, a CTF role profile,
+  record and honour, a compact
   table plus `/leaderboard/expanded` with every per-round stat, the deathmatch ladder,
   and the Super Soldat Mates free-for-all ladder on one page), overall `/stats` for
   gather and deathmatch maps and weapons as averages per round, downloads and the
-  server-list lobby. It also
+  server-list lobby. The `/news` and `/clips` pages show the game's news and the
+  community clips; the API (`/api/news`, `/api/clips`, `/api/clips/featured`, upload,
+  demo/voice/video download, report and delete) stores each clip's demo, voice and
+  transcoded MP4 video in the shared database, lets a player keep at most 3 clips, and
+  removes a clip automatically once 3 distinct players report it. Uploading a clip runs
+  **ffmpeg** to turn the client's MJPEG AVI + WAV into a web-playable H.264/AAC MP4
+  (`FFMPEG_PATH`, default `ffmpeg`; a missing/failing ffmpeg still keeps the clip, just
+  without web video). Registered accounts can write news (`POST /api/news`,
+  `DELETE /api/news/{id}`, and the CSRF-protected website form); community news appears
+  first, newest first, ahead of the five official items. The clip of the week is chosen
+  deterministically from the current ISO week's clips (newest overall when the week has
+  none). It also
   has profile settings (faction, gender, hobbies and a picture), a `/social` page for
   clans and friends, combined clan and faction stats at `/clans`, and the unified
   social chat API. Profiles carry the deathmatch, Super Soldat Mates, weapon and map
@@ -213,8 +258,9 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   derives the historical flag stats from saved map events.
 - **Releases** are built and published by tagging (docs/git.md), each package with a
   manifest of its files. **The launcher** keeps a player's install at the newest
-  release by them, then opens the game on the Gather page (or Online play, Offline play
-  or the Gostek editor, chosen from its console menu).
+  release by them, then starts the game on its **News** page (the week's news and the
+  clip of the week); there is no launcher page prompt, and every page is on the game's
+  own rail.
 
 The game has capture the flag and a teamless deathmatch waiting room; the C game's
 other modes, the bonus kits, the flamer and the bows are left out. The **shuriken**
@@ -442,6 +488,9 @@ The platform runs a website, account API, player profiles and server-list lobby:
 cd platform && go run ./cmd/platform
 ```
 
+Uploading a clip with web video runs `ffmpeg` (H.264 + AAC; libx264). It is installed in
+the platform's Docker image; for a host run install it or point `FFMPEG_PATH` at it.
+
 The gather server shares its SQLite database:
 
 ```bash
@@ -457,8 +506,11 @@ keeps their seat and team for that account to reconnect; no other account can jo
 running gather. A running gather is cancelled only by `!cancel` from a majority of each
 team (two of three); all three players of a team can concede the gather with `!ff` or the
 current map with `!ffr` after one minute of round play. Accounts
-are required for gathers and optional for the public lobby. The launcher chooses the page
-the game opens on: Gather (the default), Online play, Offline play or the player editor.
+are required for gathers and optional for the public lobby. The game opens on its
+**News** page (the game's news and the clip of the week); the launcher starts it there
+without a page prompt, and every page is on the game's own rail.
+The client also takes `-playdemo:<name>` to open a demo from `demos/` immediately (handy
+for replaying or capturing a saved clip without clicking through the Demos page).
 On the Gather page, **JOIN PUBLIC GATHER** connects and, when you are signed in,
 automatically queues you in the public gather and enters the waiting room without joining
 the lobby deathmatch; it sits
@@ -516,7 +568,9 @@ odin test tests/server -define:ODIN_TEST_THREADS=1
 ```
 
 The other suites run the same way: `tests/bots`, `tests/configs`, `tests/lists`, `tests/lobby`, `tests/mods`,
-`tests/script` and `tests/client`. The server's and the client's tests use real sockets
+`tests/script`, `tests/poahair`, `tests/glide-roll`, `tests/launcher` and `tests/client`.
+The voice engine's rings and sensitivity gate are tested in `apps/client/sound`. The
+server's and the client's tests use real sockets
 on the loopback, so they run one at a time.
 
 The gather flow has its own real-socket, real-database tests in the server package, and

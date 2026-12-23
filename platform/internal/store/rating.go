@@ -722,13 +722,95 @@ type RatedAccount struct {
 	Stats   Stats   `json:"stats"`
 }
 
-// GatherLeaderboard ranks accounts by MMR, then username, and fills in each account's
-// stats with the soldat-stats-web rating and per-round averages. The leaderboard stays
-// limited to `limit`.
-func (s *Store) GatherLeaderboard(ctx context.Context, limit int) ([]RatedAccount, error) {
-	if limit <= 0 || limit > 200 {
-		limit = 50
+// Sort keys accepted by GatherLeaderboardBy. Unknown keys fall back to MMR.
+const (
+	GatherSortMMR    = "mmr"
+	GatherSortScore  = "score"
+	GatherSortHonour = "honour"
+)
+
+// NormalizeGatherSort returns the canonical sort key for the gather leaderboard:
+// GatherSortScore, GatherSortHonour, or GatherSortMMR for empty or unknown input.
+func NormalizeGatherSort(sortKey string) string {
+	switch strings.ToLower(strings.TrimSpace(sortKey)) {
+	case GatherSortScore:
+		return GatherSortScore
+	case GatherSortHonour:
+		return GatherSortHonour
+	default:
+		return GatherSortMMR
 	}
+}
+
+// gatherLeaderboardLimit clamps a requested row count: non-positive values use the default
+// of 50 rows and anything above the 200-row cap is clamped to 200.
+func gatherLeaderboardLimit(limit int) int {
+	if limit <= 0 {
+		return 50
+	}
+	if limit > 200 {
+		return 200
+	}
+	return limit
+}
+
+// ratingScoresTied treats scores that differ only by floating-point noise as a tie. Round
+// scores are tenths, so genuine score differences are far larger than this.
+func ratingScoresTied(a, b float64) bool {
+	return math.Abs(a-b) <= 1e-9
+}
+
+// gatherLeaderboardLess compares two leaderboard rows under a canonical sort key:
+//
+//   - mmr: MMR desc, then username asc.
+//   - score: mean round score desc among players with at least one counted round, with
+//     players without a counted round listed last, then MMR desc and username asc.
+//   - honour: HonourScore desc (negative scores included), then MMR desc and username asc.
+//
+// Usernames compare case-insensitively, matching the old MMR board's tie-break.
+func gatherLeaderboardLess(sortKey string, a, b RatedAccount) bool {
+	switch sortKey {
+	case GatherSortScore:
+		aRated, bRated := a.Stats.Rating.Rounds > 0, b.Stats.Rating.Rounds > 0
+		if aRated != bRated {
+			return aRated
+		}
+		if aRated && !ratingScoresTied(a.Stats.Rating.Score, b.Stats.Rating.Score) {
+			return a.Stats.Rating.Score > b.Stats.Rating.Score
+		}
+	case GatherSortHonour:
+		if a.Account.HonourScore != b.Account.HonourScore {
+			return a.Account.HonourScore > b.Account.HonourScore
+		}
+	}
+	if a.Account.MMR != b.Account.MMR {
+		return a.Account.MMR > b.Account.MMR
+	}
+	al, bl := strings.ToLower(a.Account.Username), strings.ToLower(b.Account.Username)
+	if al != bl {
+		return al < bl
+	}
+	if a.Account.Username != b.Account.Username {
+		return a.Account.Username < b.Account.Username
+	}
+	return a.Account.ID < b.Account.ID
+}
+
+// GatherLeaderboard ranks accounts by MMR, then username, and fills in each account's
+// stats with the soldat-stats-web rating and per-round averages. It is kept for callers
+// that want the default MMR ordering; see GatherLeaderboardBy for the other orders.
+func (s *Store) GatherLeaderboard(ctx context.Context, limit int) ([]RatedAccount, error) {
+	return s.GatherLeaderboardBy(ctx, limit, GatherSortMMR)
+}
+
+// GatherLeaderboardBy ranks accounts by the requested sort key (mmr, score or honour,
+// with empty or unknown values falling back to mmr) and fills in each account's stats with
+// the soldat-stats-web rating and per-round averages. Only accounts that have played at
+// least one completed gather are listed. limit defaults to 50 for non-positive values and
+// is clamped to at most 200 rows.
+func (s *Store) GatherLeaderboardBy(ctx context.Context, limit int, sortKey string) ([]RatedAccount, error) {
+	limit = gatherLeaderboardLimit(limit)
+	sortKey = NormalizeGatherSort(sortKey)
 	table, err := s.loadRatingTable(ctx)
 	if err != nil {
 		return nil, err
@@ -770,11 +852,7 @@ func (s *Store) GatherLeaderboard(ctx context.Context, limit int) ([]RatedAccoun
 		out = append(out, RatedAccount{Account: a, Stats: st})
 	}
 	sort.SliceStable(out, func(i, j int) bool {
-		a, b := out[i], out[j]
-		if a.Account.MMR != b.Account.MMR {
-			return a.Account.MMR > b.Account.MMR
-		}
-		return strings.ToLower(a.Account.Username) < strings.ToLower(b.Account.Username)
+		return gatherLeaderboardLess(sortKey, out[i], out[j])
 	})
 	if len(out) > limit {
 		out = out[:limit]

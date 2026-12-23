@@ -63,7 +63,7 @@ Client :: struct {
 	catalog:       online.Catalog, // the mods' catalogue, and the mod being installed from it
 	settings:      ^menu.Menu, // the settings over a match, while they are up (the escape menu's Settings)
 	last_map:      string, // Offline Play's last, which the menu offers again
-	start_page:    menu.Page, // the menu page a start opens on: -page:gather, or Gather by default
+	start_page:    menu.Page, // the menu page a start opens on: -page:gather, or News by default
 	discord:       online.Discord, // the pipe to the Discord app here
 	showing:       Maybe(Showing), // what Discord was last shown (discord_update), none before the first
 	showing_since: i64, // and since when, Unix seconds
@@ -123,6 +123,11 @@ main :: proc() {
 			log.warnf("not a join link the game takes: %s", link)
 		}
 	}
+	// `-playdemo:<name>` opens a demo from demos/ at once, as the Demos page's Play does:
+	// a scripted way to replay or capture a clip without clicking through the menu.
+	if name, asked := demo_arg(os.args[1:]); asked {
+		demo_play(&client, name)
+	}
 
 	for client.screen != nil && !rl.WindowShouldClose() {
 		window_follow(&client.window, &client.config.graphics)
@@ -147,6 +152,10 @@ main :: proc() {
 		rl.BeginDrawing()
 		draw(&client)
 		rl.EndDrawing()
+		// a clip's video: the frame just put on the window, for a clip being recorded
+		if playing, is_match := client.screen.(^match.Match); is_match && client.settings == nil {
+			match.clip_video_capture(playing)
+		}
 		if shot do screenshot_take()
 		free_all(context.temp_allocator)
 	}
@@ -165,6 +174,15 @@ main :: proc() {
 	delete(client.last_map)
 	res.mod_destroy(&client.mod)
 	res.client_config_destroy(client.config)
+}
+
+// The demo name a `-playdemo:<name>` argument asks the client to open at once, if any.
+@(private = "file")
+demo_arg :: proc(args: []string) -> (name: string, asked: bool) {
+	for arg in args {
+		if strings.has_prefix(arg, "-playdemo:") do return arg[len("-playdemo:"):], true
+	}
+	return "", false
 }
 
 // ---------------------------------------------------------------------------------
@@ -377,6 +395,9 @@ leave :: proc(client: ^Client) {
 		client.last_map = strings.clone(playing.map_name)
 	}
 	online.line_disconnect(&client.line)
+	// Close the in-game settings before the new menu is made: its destroy releases the
+	// package-level page state (news, clips, leaderboards) the new menu has just begun.
+	settings_close(client)
 	screen_switch(client, menu_open(client))
 }
 
@@ -404,6 +425,7 @@ connect :: proc(client: ^Client, target: string, queue_only := false) {
 demo_play :: proc(client: ^Client, name: string) {
 	playing := new(match.Match)
 	if error, ok := match.match_play_demo(playing, &client.line, name, client.config, client.mod, &client.sound); ok {
+		log.infof("demo: playing %s", name)
 		screen_switch(client, playing)
 		return
 	} else if m, is_menu := client.screen.(^menu.Menu); is_menu {

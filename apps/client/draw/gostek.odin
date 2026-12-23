@@ -210,13 +210,14 @@ Outfit :: struct {
 // A soldier on its figure's points, in the shirt it wears (its team's). `grenade_color`
 // puts the belt's grenades in a flat colour of the player's choosing; nil leaves them as
 // the art has them. `standing`, the round stands still: no jets burn, though held.
-// `original`, it is drawn as Soldat 1 draws every soldier, the male (as_original).
+// `hidden_hair`, another player's hairstyles not to show: one of them is drawn as the
+// bald cut (poa_hair_effective); the player's own look (`own`) keeps its hairstyle.
 @(private = "package")
-draw_gostek :: proc(art: ^Gostek_Art, soldier: ^sim.Soldier, figure: ^Figure, shirt: utils.Rgba, grenade_color: Maybe(utils.Rgba), standing := false, original := false, hair_player: ^Poa_Hair_Player = nil, hair_alpha: f32 = 1, team_colors := true) {
+draw_gostek :: proc(art: ^Gostek_Art, soldier: ^sim.Soldier, figure: ^Figure, shirt: utils.Rgba, grenade_color: Maybe(utils.Rgba), standing := false, hidden_hair: []string = nil, own := true, hair_player: ^Poa_Hair_Player = nil, hair_alpha: f32 = 1, team_colors := true) {
 	points := &figure.points
 	facing_left := soldier.body.direction != 1
 	team := 0 if !team_colors else 1 if soldier.team == .Bravo || soldier.team == .Delta else 0
-	outfit := outfit_of(soldier, figure.corpse, original)
+	outfit := outfit_of(soldier, figure.corpse, &art.poa, hidden_hair, own)
 	if standing do outfit.jetting = false
 	style := outfit.look.gostek
 	// the kang wears only the army cut: no custom hair either
@@ -288,8 +289,8 @@ draw_gostek :: proc(art: ^Gostek_Art, soldier: ^sim.Soldier, figure: ^Figure, sh
 }
 
 @(private = "file")
-outfit_of :: proc(soldier: ^sim.Soldier, corpse: bool, original: bool) -> (outfit: Outfit) {
-	outfit.look = as_original(soldier.player.look) if original else soldier.player.look
+outfit_of :: proc(soldier: ^sim.Soldier, corpse: bool, hair: ^Poa_Hair, hidden_hair: []string, own: bool) -> (outfit: Outfit) {
+	outfit.look = poa_hair_effective(hair, soldier.player.look, hidden_hair, own)
 	outfit.jetting = !corpse && soldier_jetting(soldier)
 	outfit.wounds = wound_alpha(soldier.vitals.health)
 	outfit.cigar = soldier.antics.cigar == 5 || soldier.antics.cigar == 10
@@ -305,26 +306,6 @@ outfit_of :: proc(soldier: ^sim.Soldier, corpse: bool, original: bool) -> (outfi
 	outfit.capped = outfit.look.head_style != .None && soldier.antics.helmet == 1 && !furred
 	outfit.hair_shown = outfit.grabbed || !outfit.capped || outfit.look.hair_style == .Mr_T
 	return
-}
-
-// A look as Soldat 1 would draw it, which has the male alone: the male, his hair and
-// headgear as they were; the cuts it hasn't (the waifu's fringe and bob, the mullet,
-// the wolfcut, the baldcut, the afro, the emo) his normal hair, the waifu's headgear his
-// helmet, the backwards cap his hat, and no eyewear. A mod made for Soldat 1 dresses
-// every soldier then.
-as_original :: proc(look: sim.Look) -> sim.Look {
-	look := look
-	look.hair_custom = 0
-	look.gostek = .Male
-	#partial switch look.hair_style {
-	case .Fringe, .Bob, .Mullet, .Wolfcut, .Baldcut, .Afro, .Emo: look.hair_style = .Normal
-	}
-	#partial switch look.head_style {
-	case .Waifu:         look.head_style = .Helmet
-	case .Backwards_Cap: look.head_style = .Hat
-	}
-	look.eyewear = .None
-	return look
 }
 
 @(private = "file")

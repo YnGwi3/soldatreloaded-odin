@@ -27,11 +27,11 @@ TEAM_CAPTIONS := #partial [res.Team]string {
 // Each team's caption, plain and under the cursor.
 @(private = "file", rodata)
 TEAM_COLORS := #partial [res.Team][2]rl.Color {
-	.Alpha     = {{210, 15, 5, 255}, {210, 15, 5, 250}},
-	.Bravo     = {{5, 15, 205, 255}, {5, 15, 205, 250}},
-	.Charlie   = {{210, 210, 5, 255}, {210, 210, 5, 250}},
-	.Delta     = {{5, 210, 5, 255}, {5, 210, 5, 250}},
-	.Spectator = {{210, 210, 105, 255}, {210, 210, 105, 250}},
+	.Alpha     = {{210, 15, 5, 255}, {255, 95, 80, 255}},
+	.Bravo     = {{5, 15, 205, 255}, {95, 120, 255, 255}},
+	.Charlie   = {{210, 210, 5, 255}, {250, 250, 120, 255}},
+	.Delta     = {{5, 210, 5, 255}, {120, 250, 120, 255}},
+	.Spectator = {{210, 210, 105, 255}, {255, 245, 190, 255}},
 }
 
 // What the windows' buttons say, by their Window_Button.
@@ -42,8 +42,9 @@ WINDOW_CAPTIONS := #partial [Menu][Window_Button]string {
 }
 
 @(private = "file") CAPTION_COLOR :: rl.Color{255, 255, 255, 230}
+@(private = "file") CAPTION_HOT_COLOR :: rl.Color{242, 112, 66, 255} // the accent under the cursor, as the menu's buttons
 @(private = "file") CHOSEN_COLOR :: rl.Color{55, 165, 55, 230}
-@(private = "file") CHOSEN_HOT_COLOR :: rl.Color{85, 105, 55, 230}
+@(private = "file") CHOSEN_HOT_COLOR :: rl.Color{120, 235, 120, 255}
 @(private = "file") OFF_COLOR :: rl.Color{140, 140, 140, 120} // a gun the server gives nobody
 
 // The boxes behind the team and weapons menus, and the weapons' icons: drawn before the
@@ -110,6 +111,8 @@ draw_menus :: proc(u: ^ui.Ui, art: ^Art, menus: ^Menus, data: ^Hud_Data, dim: bo
 					color = OFF_COLOR
 				} else if data.loadout.gear == gear {
 					color = CHOSEN_HOT_COLOR if hover else CHOSEN_COLOR
+				} else if hover {
+					color = CAPTION_HOT_COLOR
 				}
 				write(u, gear_caption(gear), at, SMALL_FONT, color)
 				continue
@@ -124,6 +127,7 @@ draw_menus :: proc(u: ^ui.Ui, art: ^Art, menus: ^Menus, data: ^Hud_Data, dim: bo
 				color = CHOSEN_HOT_COLOR if hover else CHOSEN_COLOR
 			} else if hover {
 				at += {1, -1}
+				color = CAPTION_HOT_COLOR
 			}
 			write(u, weapon_caption(data, i), at, SMALL_FONT, color)
 		}
@@ -161,7 +165,7 @@ draw_menus :: proc(u: ^ui.Ui, art: ^Art, menus: ^Menus, data: ^Hud_Data, dim: bo
 			if !b.shown do continue
 			h := f32(int(hovered(.Escape, hot_menu, i, hot)))
 			at := [2]f32{b.rect.x + h + 10, b.rect.y - h + (b.rect.height - line_height(u, MENU_FONT)) / 2}
-			write(u, escape_caption(menus, Escape_Choice(i)), at, MENU_FONT, {255, 255, 255, 250})
+			write(u, escape_caption(menus, Escape_Choice(i)), at, MENU_FONT, CAPTION_HOT_COLOR if h > 0 else {255, 255, 255, 250})
 		}
 	}
 
@@ -212,7 +216,7 @@ draw_windows :: proc(u: ^ui.Ui, art: ^Art, menus: ^Menus, data: ^Hud_Data) {
 			if !b.shown do continue
 			h := f32(int(window == hot_menu && i == hot))
 			at := [2]f32{b.rect.x + 10 + h, b.rect.y - h + (b.rect.height - line_height(u, MENU_FONT)) / 2}
-			write(u, WINDOW_CAPTIONS[window][Window_Button(i)], at, MENU_FONT, {255, 255, 255, 250})
+			write(u, WINDOW_CAPTIONS[window][Window_Button(i)], at, MENU_FONT, CAPTION_HOT_COLOR if h > 0 else {255, 255, 255, 250})
 		}
 	}
 }

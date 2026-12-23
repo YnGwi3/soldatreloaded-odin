@@ -42,16 +42,37 @@ import "../ui"
 
 VERSION :: #config(SOLDATRELOADED_VERSION, "dev") // the release build sets it
 
+// A voice channel: the waiting room's, where everyone in the lobby hears everyone, or
+// the team-only channel of an active gather (and of a CTF round being played). The
+// match's voice_channel.odin follows it and says when it changes.
+Voice_Channel :: enum u8 {
+	Waiting,
+	Team,
+}
+
+// The transient banner over the gather panels that says the voice channel changed, and
+// the channel last seen: `known` is false until a match has seen one.
+Voice_Notice :: struct {
+	known:    bool,
+	channel:  Voice_Channel,
+	active:   bool,
+	kind:     Voice_Channel,
+	color:    rl.Color,
+	shown_at: f64,
+	until:    f64,
+}
+
 // What the HUD keeps: the match owns it.
 Hud :: struct {
-	art:        Art,
-	feed:       Feed,
-	menus:      Menus,
-	scoreboard: bool, // the frags menu: F1, and up while a round's scores stand
-	stats:      bool, // my weapon stats: F2
-	mute:       Maybe(Mute_Target), // a click on the open scoreboard asking to mute; the match takes and clears it
-	demo_bar:   Demo_Bar, // a demo's player bar
-	demo_ask:   Demo_Ask, // what it asked this frame; the match takes and clears it
+	art:          Art,
+	feed:         Feed,
+	menus:        Menus,
+	scoreboard:   bool, // the frags menu: F1, and up while a round's scores stand
+	stats:        bool, // my weapon stats: F2
+	mute:         Maybe(Mute_Target), // a click on the open scoreboard asking to mute; the match takes and clears it
+	demo_bar:     Demo_Bar, // a demo's player bar
+	demo_ask:     Demo_Ask, // what it asked this frame; the match takes and clears it
+	voice_notice: Voice_Notice, // the gather voice channel's change banner (voice_channel.odin)
 }
 
 hud_init :: proc(hud: ^Hud, mod: res.Mod) {

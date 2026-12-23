@@ -188,6 +188,8 @@ kill_sounds :: proc(s: ^Sound, kill: sim.Kill, world: ^sim.World, me: sim.Soldie
 		play_at(s, pick(s, DEATHS[:]), kill.pos)
 	}
 	reserved_stop(s, &s.reserved[kill.target][.Reload])
+	// mine, another's death: a short confirmation of the kill, at the listener
+	if kill.killer == me && kill.target != me && s.kill_confirm do sound_flat(s, "kill-confirm.wav")
 	if kill.target == me do sound_flat(s, "playerdeath.wav")
 }
 

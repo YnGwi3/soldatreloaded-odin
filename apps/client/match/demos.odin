@@ -1,6 +1,7 @@
 package match
 
 import "core:fmt"
+import "core:log"
 import "core:strconv"
 import "core:strings"
 import "core:time"
@@ -74,6 +75,8 @@ match_play_demo :: proc(match: ^Match, n: ^online.Line, name: string, config: ^r
 		online.line_disconnect(n)
 		return fmt.tprintf("The demo's map %s couldn't be loaded.", map_name), false
 	}
+	// the clip's voice beside the demo, if it has one: played in step as it runs
+	_ = clip_audio_load(demo.wav_path(name))
 	match.playback.caps = demo.player_caps(player)
 	seconds := header.ticks / sim.TICK_RATE
 	client_say(match, "Playing demo %s: %s on %s, %d:%02d", player.name, utils.short_string_text(&header.name), map_name, seconds / 60, seconds % 60)
@@ -95,6 +98,7 @@ demo_tick_ready :: proc(match: ^Match) -> bool {
 			p.ticked = true
 			return true
 		case nil:
+			log.infof("demo: ended")
 			client_say(match, "Demo ended")
 			return false
 		}
@@ -149,6 +153,7 @@ demo_command :: proc(match: ^Match, word, rest: string) {
 @(private = "file")
 demo_seek :: proc(match: ^Match, to: i64) {
 	p := &match.playback
+	clip_audio_invalidate() // the voice follows where the demo is taken
 	to := u32(clamp(to, 0, i64(p.player.header.ticks)))
 	if to < demo_at(match) {
 		demo.player_rewind(p.player)

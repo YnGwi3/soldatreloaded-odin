@@ -134,12 +134,17 @@ voice_tick :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.Sou
 	mode := config.voice.mode
 	talking := !match.voice_self_muted && (mode == .Open || (mode == .Push_To_Talk && input.input_command_held(config, "+voice")))
 	sound.voice_talk(sounds, talking)
+	// The clip's voice timeline: the same real time as the demo being kept, tick by tick.
+	// A tick with nothing said is silence, so the timeline always reaches the present.
+	clip_voice := clips_voice_on(match)
+	if clip_voice do clips_voice_advance(&match.clips, match.clips.ticks)
 	if talking {
 		for _ in 0 ..< VOICE_SEND_PER_TICK {
 			frame: [network.VOICE_FRAME_BYTES]u8
 			if !sound.voice_capture(sounds, &frame) do break
 			match.voice_seq += 1
 			online.line_voice_send(n, match.voice_seq, frame[:])
+			if clip_voice do clips_voice_mix(&match.clips, match.clips.ticks, 0, frame[:])
 		}
 	}
 	// What the others said, into the voice output. With voice chat off the frames are
@@ -150,5 +155,6 @@ voice_tick :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.Sou
 		if mode == .Off do continue
 		if match.voice_muted[int(voice.slot)] do continue
 		sound.voice_hear(sounds, int(voice.slot), voice.data[:])
+		if clip_voice do clips_voice_mix(&match.clips, match.clips.ticks, int(voice.slot) + 1, voice.data[:])
 	}
 }

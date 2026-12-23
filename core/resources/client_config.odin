@@ -110,6 +110,7 @@ Control_Settings :: struct {
 	classic_mouse:     bool `jsoncomment:"the cursor moves once a tick, as Soldat 1.7.1's does: mouse motion gathered between ticks is applied at the tick's start and the cursor is drawn between the last two ticks, a constant speed a tick behind the mouse. Off, the cursor moves every frame and is drawn from the last tick's start toward it, faster through the tick"`,
 	legacy_flag_throw: bool `jsoncomment:"jump and crouch held together (w+s) throw the flag too, as older versions did"`,
 	prone_press:       bool `jsoncomment:"the prone key counts once each time it is pressed, however long it is held: down, and up only when pressed again. Off, a held key goes down and up over and over, as in Soldat"`,
+	glide_roll:        bool `jsoncomment:"the airborne glide roll: in the air, holding Crouch + Left/Right + Jet starts one forward or backward roll per airtime that cuts momentum to a low drift and gentle fall. Off by default, as a legacy move; the server must also allow it (sv_downroll), and gathers always do"`,
 }
 
 // The mouse's speed the settings allow, its slider's and the `sensitivity` command's.
@@ -144,7 +145,7 @@ Graphics_Settings :: struct {
 	force_polygon_color: bool `jsoncomment:"every polygon in forced_polygon_color over its texture instead of the map's own colours, each corner's opacity kept"`,
 	forced_polygon_color: utils.Rgba `jsoncomment:"the forced polygons' colour, RRGGBB; white shows the texture as it is"`,
 	grenade_color:     Maybe(utils.Rgba) `jsoncomment:"the grenades in this colour, RRGGBB, flat and solid; empty for their own art"`,
-	original_soldiers: bool `jsoncomment:"every other player's soldier drawn as Soldat 1's, the male, whatever style its player picked (the female, rat, furry or waifu), a waifu's hair and headgear as his nearest: so a mod made for Soldat 1 looks the same on everyone; your own stays in the style you picked"`,
+	hidden_hair:       []string `jsoncomment:"hairstyles not shown on other players, by name: a built-in one (army, dreadlocks, punk, mr_t, normal, fringe, bob, mullet, wolfcut, baldcut, afro, emo) or a custom POA hair's name from gostek-gfx/poa-hair (e.g. \"metal hair\"). A hidden hairstyle is drawn as the bald cut. Empty shows every hairstyle"`,
 	air_wind_up:       Air_Style `jsoncomment:"a jump's wind-up drawn as Soldat 1's (classic) or as the new airborne clips (fluid): what is drawn alone, the game's moves and hitboxes are Soldat 1's either way"`,
 	air_rising:        Air_Style `jsoncomment:"a soldier rising or hanging in the air after a jump, without jets: classic or fluid"`,
 	air_falling:       Fall_Style `jsoncomment:"a soldier falling without jets: ballerina, Soldat 1's fall, or fluid"`,
@@ -216,6 +217,8 @@ Interface_Settings :: struct {
 	minimize_to_tray:   bool `jsoncomment:"Ctrl+F7 minimizes to the system tray (Windows) or taskbar, with queue notifications while hidden"`,
 	scale_interface:    bool `jsoncomment:"the HUD as big at any window size, as Soldat's Scale_Interface (on, the default); off, each part at the size it has in a 640 by 480 window, kept where it would be"`,
 	discord:            bool `jsoncomment:"Playing Soldat Reloaded on your Discord profile, with the map and the server, while the Discord app runs here"`,
+	clip_popup:         bool `jsoncomment:"the clip of the week popup as the game starts, when there is one; off never shows it"`,
+	dismissed_clip_week: string `jsoncomment:"the week whose clip-of-the-week popup has been dismissed (\"Don't show me this again\"); empty for none. The client sets it itself"`,
 }
 
 Typing_Style :: enum {
@@ -241,6 +244,7 @@ Sound_Settings :: struct {
 	volume:            i32 `jsoncomment:"0 to 100"`,
 	battle_effects:    bool `jsoncomment:"a far shot or blast also plays its distant sound"`,
 	explosion_effects: bool `jsoncomment:"a blast next to you rings your ears and muffles the rest for a few seconds"`,
+	kill_confirm:      bool `jsoncomment:"a short confirmation sound when you kill an enemy, so a kill is known at once in the middle of the action; off by default"`,
 	levels:            Sound_Levels `jsoncomment:"each kind of sound's own volume, 0 to 200 percent of the volume above: 100 as the game has it, 0 none"`,
 }
 
@@ -260,6 +264,7 @@ Voice_Settings :: struct {
 	input_device:  string `jsoncomment:"the microphone's name, as the Voice settings list it; empty for the system's default"`,
 	output_device: string `jsoncomment:"the voice output device's name, as the Voice settings list it; empty for the system's default. Voice chat alone uses it: the game's sounds play on the system's default output"`,
 	input_gain:    i32 `jsoncomment:"the microphone's gain, percent: 0 to 200, 100 as it is"`,
+	input_sensitivity: i32 `jsoncomment:"how quiet a sound from the microphone still reaches the others, 0 to 100: 100 transmits everything (the quietest background included), 0 only the loudest speech; the microphone's gain is applied on top"`,
 	output_volume: i32 `jsoncomment:"the other players' voices' volume, percent: 0 to 100, 80 as it is"`,
 }
 
@@ -287,6 +292,8 @@ Sound_Group :: enum {
 	Headshots,
 	Deaths,
 	Ricochets,
+	Shuriken,
+	Kill_Confirm,
 	Spawns,
 	Flags,
 	Pickups,
@@ -323,6 +330,8 @@ Sound_Levels :: struct {
 	headshots:      i32 `jsoncomment:"a headshot, a head chopped off"`,
 	deaths:         i32 `jsoncomment:"the dying, and the bodies falling"`,
 	ricochets:      i32 `jsoncomment:"bullets off the map, whizzing past, a thrown gun striking"`,
+	shuriken:       i32 `jsoncomment:"the shuriken's contact and deflection sounds"`,
+	kill_confirm:   i32 `jsoncomment:"the kill confirmation sound, when it is on"`,
 	spawns:         i32 `jsoncomment:"a soldier placed, and your own spawn's tune"`,
 	flags:          i32 `jsoncomment:"the flags grabbed, captured, returned and fluttering"`,
 	pickups:        i32 `jsoncomment:"a gun, a medikit or a grenade kit taken, kits landing"`,
@@ -347,7 +356,8 @@ sound_levels :: proc(levels: ^Sound_Levels) -> ^[Sound_Group]i32 {
 SOUND_LEVELS_DEFAULT :: Sound_Levels {
 	desert_eagles = 100, mp5 = 100, ak74 = 100, steyr_aug = 100, spas12 = 100, ruger77 = 100, m79 = 100, barrett = 100,
 	minimi = 100, minigun = 100, ussocom = 100, knife = 100, chainsaw = 100, law = 100, grenades = 100,
-	explosions = 100, distant_battle = 100, hits = 100, headshots = 100, deaths = 100, ricochets = 100, spawns = 100,
+	explosions = 100, distant_battle = 100, hits = 100, headshots = 100, deaths = 100, ricochets = 100,
+	shuriken = 100, kill_confirm = 100, spawns = 100,
 	flags = 100, pickups = 100, gun_handling = 100, movement = 100, jets = 100, world = 100, antics = 100, radio = 100,
 	clock = 100, menus = 100,
 }
@@ -450,7 +460,7 @@ DEFAULT_CLIENT_CONFIG := Client_Config {
 		chain_style      = .None,
 		secondary_weapon = .Knife,
 	},
-	controls = {sensitivity = 1.0, classic_mouse = true, legacy_flag_throw = true},
+	controls = {sensitivity = 1.0, classic_mouse = true, legacy_flag_throw = true, glide_roll = false},
 	mutes = {allow_taunts = true, allow_radio = true}, // a muted player's taunts and radio still come through
 
 	graphics = {
@@ -494,9 +504,10 @@ DEFAULT_CLIENT_CONFIG := Client_Config {
 		minimize_to_tray = true,
 		scale_interface = true,
 		discord         = true,
+		clip_popup      = true,
 	},
 	sound = {volume = 50, levels = SOUND_LEVELS_DEFAULT},
-	voice = {mode = .Push_To_Talk, input_gain = 100, output_volume = 80},
+	voice = {mode = .Push_To_Talk, input_gain = 100, input_sensitivity = 75, output_volume = 80},
 	demos = {clip_seconds = 15},
 	network = {server = "127.0.0.1:23073", lobby = LOBBY_URL, platform = PLATFORM_URL, gather = GATHER_URL, gather_backup = GATHER_BACKUP_URL, mods_index = MODS_INDEX_URL, smooth = 100},
 	offline = {time_limit = 15, capture_limit = 10, respawn_time = 2, max_grenades = 2, shuriken = true, aimbot_miss_chance = 5, bots = {difficulty = 100, chat = true}},

@@ -54,6 +54,7 @@ Sound :: struct {
 	levels:     [res.Sound_Group]f32, // each group's own over it, 0 to 2 (groups.odin)
 	battle:     bool,    // battle_effects: a far shot or blast also plays its distant sample
 	explosions: bool,    // explosion_effects: a blast next to me rings the ears
+	kill_confirm: bool,  // kill_confirm: my own kills play the confirmation cue
 	weather:    bool,    // the map's weather is shown, and its wind heard
 	rng:        sim.Rng, // its own, for which of a few samples plays
 
@@ -127,6 +128,7 @@ sound_configure :: proc(s: ^Sound, config: ^res.Client_Config) {
 	for percent, group in res.sound_levels(&config.sound.levels) do s.levels[group] = f32(clamp(percent, 0, 200)) / 100
 	s.battle = config.sound.battle_effects
 	s.explosions = config.sound.explosion_effects
+	s.kill_confirm = config.sound.kill_confirm
 	s.weather = config.graphics.weather
 	voice_engine_configure(&s.voice, config) // voice chat's mode, devices, gain and volume
 }

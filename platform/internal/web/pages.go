@@ -76,10 +76,14 @@ type leaderboardData struct {
 	Entries    []leaderEntry
 	Deathmatch []store.DeathmatchEntry
 	SSM        []store.SSMEntry
+	// Sort is the canonical gather ordering: "mmr", "score" or "honour".
+	Sort string
 }
 
 func (s *Server) pageLeaderboard(w http.ResponseWriter, r *http.Request) {
-	rated, err := s.store.GatherLeaderboard(r.Context(), 50)
+	query := r.URL.Query()
+	sortKey := store.NormalizeGatherSort(query.Get("sort"))
+	rated, err := s.store.GatherLeaderboardBy(r.Context(), leaderboardLimit(query.Get("limit")), sortKey)
 	if err != nil {
 		s.log.Error("leaderboard", "err", err)
 		http.Error(w, "could not read the leaderboard", http.StatusInternalServerError)
@@ -106,6 +110,7 @@ func (s *Server) pageLeaderboard(w http.ResponseWriter, r *http.Request) {
 		Entries:    entries,
 		Deathmatch: deathmatch,
 		SSM:        ssm,
+		Sort:       sortKey,
 	})
 }
 

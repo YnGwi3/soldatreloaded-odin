@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,6 +27,30 @@ type authResponse struct {
 type leaderEntry struct {
 	Account store.Account `json:"account"`
 	Stats   store.Stats   `json:"stats"`
+}
+
+type leaderboardResponse struct {
+	Players []leaderEntry `json:"players"`
+	Sort    string        `json:"sort"`
+}
+
+const (
+	defaultLeaderboardLimit = 50
+	maxLeaderboardLimit     = 200
+)
+
+// leaderboardLimit parses the ?limit= query parameter of the gather leaderboard: a missing,
+// non-numeric or non-positive value uses the default of 50, and values above the cap are
+// clamped to 200.
+func leaderboardLimit(raw string) int {
+	n, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil || n <= 0 {
+		return defaultLeaderboardLimit
+	}
+	if n > maxLeaderboardLimit {
+		return maxLeaderboardLimit
+	}
+	return n
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -179,7 +204,9 @@ func (s *Server) apiPlayer(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) apiLeaderboard(w http.ResponseWriter, r *http.Request) {
-	rated, err := s.store.GatherLeaderboard(r.Context(), 50)
+	query := r.URL.Query()
+	sortKey := store.NormalizeGatherSort(query.Get("sort"))
+	rated, err := s.store.GatherLeaderboardBy(r.Context(), leaderboardLimit(query.Get("limit")), sortKey)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not read the leaderboard")
 		return
@@ -188,7 +215,7 @@ func (s *Server) apiLeaderboard(w http.ResponseWriter, r *http.Request) {
 	for _, e := range rated {
 		players = append(players, leaderEntry{Account: e.Account, Stats: e.Stats})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"players": players})
+	writeJSON(w, http.StatusOK, leaderboardResponse{Players: players, Sort: sortKey})
 }
 
 func (s *Server) apiDeathmatch(w http.ResponseWriter, r *http.Request) {

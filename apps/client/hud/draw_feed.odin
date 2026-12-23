@@ -19,6 +19,8 @@ KILL_FEED_LEFT_TEXT :: 45 // a line's start, the kill feed on the left: past the
 KILL_ROW_GAP :: 2 // between the kill feed's lines, past font_weaponmenusize
 KILL_GAP :: 8 // KILLCONSOLE_SEPARATE_HEIGHT: above each killer's line
 CONSOLE_LINE_HEIGHT :: 1.5 // font_consolelineheight: a console line, in the small font's points
+BIG_CONSOLE_SHARE :: 0.40 // of the view's height, at most, the big console may cover while typing
+CONSOLE_PROMPT_GAP :: 4 // units kept clear above the chat prompt's line
 BIG_MESSAGE_BASELINE :: 420
 BIG_MESSAGE_WIDTH :: 0.7 // of the view's, at most
 NARROW_WINDOW :: 1024 // pixels: narrower, the kill feed fades behind the scoreboard
@@ -88,16 +90,25 @@ draw_kill_feed :: proc(u: ^ui.Ui, art: ^Art, feed: ^Feed, place: res.Kill_Log_Po
 // The console in the top-left corner, or while a line is `typing` the big console in its
 // place, paged `scroll` lines back; faint behind the scoreboard and the menus, a line
 // smaller where it runs past the view.
+//
+// Only the lines that fit above the chat prompt (and, for the big console, at most
+// BIG_CONSOLE_SHARE of the view) are drawn: the waiting room's lobby bar and an
+// invitation bar push `top` down, and typing never takes over the screen the game is
+// played on. The big console's page size is kept in the feed so chat's scroll clamp
+// pages through the whole scrollback.
 draw_console :: proc(u: ^ui.Ui, feed: ^Feed, dim, typing: bool, scroll: int, top := f32(1)) {
 	lines: []Console_Line
 	if typing {
 		all := sa.slice(&feed.scrollback)
-		shown := min(len(all), BIG_CONSOLE_SHOWN)
-		back := clamp(scroll, 0, len(all) - shown)
+		shown := min(len(all), console_lines_fit(u, top, BIG_CONSOLE_SHOWN, BIG_CONSOLE_SHARE))
+		feed.big_shown = shown
+		back := clamp(scroll, 0, max(len(all) - shown, 0))
 		lines = all[len(all) - shown - back:][:shown]
 	} else {
 		all := sa.slice(&feed.console)
-		lines = all[len(all) - min(len(all), max(feed.console_length, 0)):]
+		wanted := min(len(all), max(feed.console_length, 0))
+		shown := min(wanted, console_lines_fit(u, top, max(wanted, 1)))
+		lines = all[len(all) - shown:]
 	}
 	for &line, i in lines {
 		text := utils.short_string_text(&line.text)
@@ -105,6 +116,28 @@ draw_console :: proc(u: ^ui.Ui, feed: ^Feed, dim, typing: bool, scroll: int, top
 		alpha := 60 if dim else 255
 		write_marked(u, text, {5, top + f32(i) * console_row(u)}, font, with_alpha(line.color, alpha), with_alpha(feed.var_color, alpha))
 	}
+}
+
+// The bottom of the console: the top of the chat prompt's line, less a small gap. The
+// prompt's baseline is PROMPT_BASELINE (draw_chat.odin), its line one small font high
+// above it.
+@(private = "file")
+console_bottom :: proc(u: ^ui.Ui) -> f32 {
+	l := u.hud[SMALL_FONT.style]
+	return PROMPT_BASELINE - ui.line_height(u, l.size * SMALL_FONT.scale, l.face) - CONSOLE_PROMPT_GAP
+}
+
+// How many console lines fit between `top` and the chat prompt, at most `cap` and, when
+// `share` is above zero, at most that share of the view's height; one if there is room
+// for a single line, so the console never vanishes entirely.
+@(private = "file")
+console_lines_fit :: proc(u: ^ui.Ui, top: f32, cap: int, share: f32 = 0) -> int {
+	row := console_row(u)
+	if row <= 0 do return max(cap, 1)
+	avail := console_bottom(u) - top
+	if share > 0 do avail = min(avail, f32(ui.VIEW_HEIGHT) * share)
+	if avail < row do return 1
+	return clamp(int(avail / row), 1, max(cap, 1))
 }
 
 // The console's latest lines at a chosen place, over the SSM overlay's map: each on a

@@ -1,5 +1,6 @@
 package menu
 
+import "core:fmt"
 import "core:strings"
 import "core:time"
 
@@ -7,10 +8,15 @@ import "../sound"
 import "../ui"
 
 // The Settings page's Voice tab: how voice chat is used (off, push to talk, or open), the
-// microphone and voice output devices, the microphone's gain and the voices' volume, and
-// what the player needs to know: where the push-to-talk key is bound, and who hears them.
-// Voice output is a device of its own; the game's own sounds stay on the system's default
-// (raylib's), which is said plainly here because there is no picker for them.
+// microphone and voice output devices, the microphone's gain and sensitivity, the
+// voices' volume, the live microphone test, and what the player needs to know: where the
+// push-to-talk key is bound, and who hears them. Voice output is a device of its own; the
+// game's own sounds stay on the system's default (raylib's), which is said plainly here
+// because there is no picker for them.
+//
+// The microphone test plays the microphone straight to the voice output (through the
+// gain, without the sensitivity gate) and sends nothing; it works even with voice chat
+// Off. It stops when the tab is left, when the menu goes, or when the devices change.
 //
 // The devices are listed anew as the tab is shown (not every frame), so a microphone or
 // headset plugged in since the game started shows up when the page is opened again or
@@ -26,9 +32,15 @@ DEVICE_REFRESH :: 2 * time.Second
 @(private = "file")
 devices_at: time.Tick
 
+// Leaving the Voice tab (or the menu): the microphone test, if it is running, stops.
+voice_page_leave :: proc() {
+	sound.voice_test_set(false)
+}
+
 tab_voice :: proc(menu: ^Menu) {
 	k := &menu.kit
 	config := menu.config
+	sound.voice_test_pump() // while this tab is shown, the test stays alive
 	now := time.tick_now()
 	if devices_at == {} || time.tick_diff(devices_at, now) >= DEVICE_REFRESH {
 		devices_at = now
@@ -38,6 +50,8 @@ tab_voice :: proc(menu: ^Menu) {
 	ui.section(k, "VOICE CHAT")
 	ui.enum_select(k, "Voice chat", &config.voice.mode, VOICE_MODE_NAMES[:])
 	ui.slider(k, "Microphone gain", &config.voice.input_gain, 0, 200, 5, "%d%%")
+	ui.slider(k, "Microphone sensitivity", &config.voice.input_sensitivity, 0, 100, 5, "%d%%")
+	voice_note(menu, "0 sends only the loudest speech; 100 sends everything, the quietest background included. 75 lets normal speech through while cutting quiet background; the gain is applied first.")
 	ui.slider(k, "Voice output volume", &config.voice.output_volume, 0, 100, 5, "%d%%")
 
 	ui.section(k, "DEVICES")
@@ -51,12 +65,65 @@ tab_voice :: proc(menu: ^Menu) {
 		voice_note(menu, "No voice output device was found: the others' voices won't play. Plug one in, then Refresh or open this page again.")
 	}
 
+	ui.section(k, "MICROPHONE TEST")
+	voice_test_row(menu)
+	voice_test_notes(menu)
+
 	ui.section(k, "HOW IT WORKS")
 	voice_note(menu, "Push to talk: hold the key bound to Push to talk, n by default. It is in the TALK group of the Controls page; pause, menus and the chat prompt don't stop it, and it never takes a chat key.")
 	voice_note(menu, "Voice keys: Shift+F1 toggles your microphone, Shift+F2 and Shift+F3 toggle the first and second teammate in voice, and Shift+F4 toggles all teammates. All four are rebindable in the TALK group of the Controls page.")
 	voice_note(menu, "In the lobby, waiting room and deathmatch everyone hears you; during team games and gathers only your teammates do.")
-	voice_note(menu, "Voice output here is for voice chat alone: the game's own sounds play on the system's default output.")
+	voice_note(menu, "Microphone sensitivity: a gate on what is sent. 100 sends everything, 0 only the loudest speech, and 75 lets normal speech through while cutting quiet background. Your microphone gain is applied first.")
+	voice_note(menu, "Test microphone: plays your microphone through the voice output so you can hear it, locally only; nothing is sent. It works even with Voice chat Off, bypasses the sensitivity gate, and stops when you leave this tab, leave the menu or change the devices.")
+	voice_note(menu, "Voice output here is for voice chat and the microphone test alone: the game's own sounds play on the system's default output.")
 	voice_note(menu, "Changes take effect at once.")
+}
+
+// The Test microphone button: starts and stops the live monitor; its caption says which.
+@(private = "file")
+voice_test_row :: proc(menu: ^Menu) {
+	k := &menu.kit
+	testing := sound.voice_testing()
+	caption := "Stop test" if testing else "Test microphone"
+	r := ui.row(k, ui.ROW_H, true)
+	if !r.shown do return
+	ui.row_label(k, r, "Hear your microphone through the voice output")
+	bw := ui.button_w(k, "Test microphone") // one width for both captions, so the button doesn't jump
+	if ui.button_at(k, ui.ctrl_x(r) + ui.ctrl_w(r) - bw, ui.ctrl_y(r), bw, ui.CTRL_H, caption, false, false) {
+		sound.voice_test_set(!testing)
+	}
+}
+
+// The test's status under its button: what it is doing and through which output, or why
+// it couldn't start; a short word on what it does when it is off.
+@(private = "file")
+voice_test_notes :: proc(menu: ^Menu) {
+	st := sound.voice_test_status()
+	#partial switch st.error {
+	case .Unavailable:
+		voice_note(menu, "The voice audio engine could not start on this system, so the microphone can't be tested.", ui.WARN)
+		return
+	case .No_Microphone:
+		voice_note(menu, fmt.tprintf("Could not open the microphone %s. Check the Microphone device above, plug one in if needed, and press Test microphone again.", voice_device_shown(st.input_name)), ui.WARN)
+		return
+	case .No_Output:
+		voice_note(menu, fmt.tprintf("Could not open the voice output device %s. Check the Voice output device above and press Test microphone again.", voice_device_shown(st.output_name)), ui.WARN)
+		return
+	case .None:
+	}
+	if st.active {
+		voice_note(menu, "Listening... speak into your microphone.", ui.GOOD)
+		voice_note(menu, fmt.tprintf("Testing your microphone through %s.", voice_device_shown(st.output_name)), ui.MUTED)
+		return
+	}
+	voice_note(menu, "Plays your microphone through the voice output so you can check it; nothing is sent. It works even with Voice chat Off.")
+}
+
+// A device's name as a player reads it in the test's status: the system default, or the
+// named device in quotes.
+@(private = "file")
+voice_device_shown :: proc(name: string) -> string {
+	return fmt.tprintf("'%s'", name) if name != "" else "the system default"
 }
 
 // A picker for one of voice chat's devices: "System default" ("") then the devices the
@@ -105,7 +172,7 @@ device_reset_row :: proc(menu: ^Menu) {
 // A player-facing note in the tab, wrapped to the page; its row is as tall as the text so
 // the page scrolls it with the rest.
 @(private = "file")
-voice_note :: proc(menu: ^Menu, text: string) {
+voice_note :: proc(menu: ^Menu, text: string, color := ui.MUTED) {
 	k := &menu.kit
 	lh := ui.height_of(k.ui, ui.BODY) + 2
 	lines := 1
@@ -121,6 +188,6 @@ voice_note :: proc(menu: ^Menu, text: string) {
 		}
 	}
 	r := ui.row(k, f32(lines) * lh, false)
-	if r.shown do ui.text_wrap(k, ui.BODY, text, r.x + 2, r.y, r.w - 4, ui.MUTED)
+	if r.shown do ui.text_wrap(k, ui.BODY, text, r.x + 2, r.y, r.w - 4, color)
 	ui.gap(k, 4)
 }

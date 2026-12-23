@@ -77,16 +77,17 @@ kbd {
   backdrop-filter: blur(16px);
   border-bottom: 1px solid var(--line);
 }
-.header-inner { display: flex; align-items: center; gap: 20px; min-height: 68px; }
+.header-inner { display: flex; align-items: center; gap: 10px; min-height: 68px; }
 .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text); font-size: 1.05rem; letter-spacing: 0.02em; font-weight: 500; text-transform: uppercase; }
 .brand:hover { text-decoration: none; color: var(--text); }
 .brand img { border-radius: 8px; box-shadow: 0 0 0 1px var(--line); }
 .brand b { color: var(--accent); font-weight: 800; }
-.site-nav { display: flex; flex-wrap: wrap; gap: 2px; margin-right: auto; }
-.site-nav a { color: var(--muted); padding: 7px 9px; border-radius: 8px; font-size: 0.89rem; font-weight: 600; }
+.site-nav { display: flex; flex-wrap: wrap; gap: 0; margin-right: auto; }
+.site-nav a { color: var(--muted); padding: 7px 5px; border-radius: 8px; font-size: 0.8rem; font-weight: 600; }
 .site-nav a:hover { color: var(--text); background: rgba(255, 255, 255, 0.04); text-decoration: none; }
 .site-nav a[aria-current="page"] { color: var(--text); background: rgba(255, 255, 255, 0.06); }
-.account-nav { display: flex; align-items: center; gap: 12px; font-size: 0.9rem; font-weight: 600; }
+.account-nav { display: flex; align-items: center; gap: 7px; font-size: 0.85rem; font-weight: 600; white-space: nowrap; }
+.account-nav .button { padding: 6px 11px; font-size: 0.82rem; }
 .account-nav form { margin: 0; }
 .account-link { color: var(--accent); }
 .link-button { background: none; border: 0; padding: 0; color: var(--muted); font: inherit; cursor: pointer; }
@@ -470,14 +471,14 @@ details p { margin: 10px 0 0; color: var(--muted); font-size: 0.93rem; }
 @media (max-width: 1120px) {
   .header-inner { gap: 12px; }
   .site-nav { gap: 0; }
-  .site-nav a { padding: 7px 6px; font-size: 0.84rem; }
+  .site-nav a { padding: 7px 5px; font-size: 0.8rem; }
   .account-nav { gap: 7px; font-size: 0.84rem; }
 }
 
 @media (max-width: 980px) {
   .header-inner { gap: 10px; }
   .site-nav { gap: 0; }
-  .site-nav a { padding: 7px 5px; font-size: 0.82rem; }
+  .site-nav a { padding: 7px 4px; font-size: 0.78rem; }
   .account-nav { gap: 6px; font-size: 0.82rem; }
   .hero-grid { grid-template-columns: 1fr; gap: 38px; }
   .hero-copy { max-width: 760px; }
@@ -658,3 +659,63 @@ details p { margin: 10px 0 0; color: var(--muted); font-size: 0.93rem; }
 .gather-teams { display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.88rem; color: var(--muted); }
 .gather-teams b { color: var(--text); }
 .gather-row-actions { display: flex; justify-content: flex-end; }
+
+/* News and community clips */
+.news-layout { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.8fr); gap: 28px; align-items: start; }
+.news-list { display: grid; gap: 18px; }
+.news-item { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 26px 28px; }
+.news-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; }
+.news-meta time { color: var(--faint); font-size: 0.8rem; }
+.news-item h2 { font-size: clamp(1.3rem, 2.2vw, 1.7rem); margin-bottom: 0.5em; }
+.news-item p { color: #c4d0e2; margin: 0 0 0.9em; }
+.news-item p:last-child { margin-bottom: 0; }
+.news-aside { display: grid; gap: 14px; position: sticky; top: 92px; }
+.news-aside-note { margin: 0; color: var(--faint); font-size: 0.8rem; line-height: 1.55; }
+
+.featured-clip { background: linear-gradient(160deg, var(--surface-2), var(--surface)); border: 1px solid var(--line-strong); border-radius: var(--radius); padding: 24px; }
+.featured-clip .eyebrow { margin-bottom: 8px; }
+.featured-clip-title { margin: 0 0 10px; font-size: clamp(1.3rem, 2.2vw, 1.75rem); overflow-wrap: anywhere; }
+.featured-clip-empty { border-style: dashed; }
+.featured-clip-empty .featured-clip-title { color: var(--muted); }
+
+.clip-meta { margin: 0; color: var(--muted); font-size: 0.85rem; line-height: 1.55; }
+.clip-meta a { font-weight: 700; }
+.clip-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
+.clip-actions form { margin: 0; }
+.clip-actions .button { margin: 0; }
+
+.clips-top { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.7fr); gap: 16px; align-items: start; margin-bottom: 34px; }
+.clips-upload-note .eyebrow { margin-bottom: 8px; }
+.clips-upload-note p { color: var(--muted); font-size: 0.88rem; line-height: 1.6; }
+.clips-upload-note p:last-child { margin-bottom: 0; }
+.clips-upload-note strong { color: var(--text); }
+.clips-list-head { margin-bottom: 18px; }
+
+.clip-list { display: grid; gap: 12px; }
+.clip-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 18px 20px; }
+.clip-card:hover { border-color: var(--line-strong); }
+.clip-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 14px; margin-bottom: 5px; }
+.clip-card h3 { margin: 0; font-size: 1.1rem; overflow-wrap: anywhere; }
+.clip-badges { display: inline-flex; flex-wrap: wrap; gap: 6px; flex: none; }
+.clip-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line-strong); background: rgba(255, 255, 255, 0.04); color: var(--muted); font-size: 0.66rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; }
+.clip-badge-mine { color: var(--cyan); border-color: rgba(76, 201, 240, 0.35); background: rgba(76, 201, 240, 0.1); }
+.clip-badge-reported { color: var(--accent); border-color: rgba(246, 189, 65, 0.35); background: rgba(246, 189, 65, 0.1); }
+.clip-reported { color: var(--accent); font-size: 0.8rem; font-weight: 700; }
+.clip-danger { color: var(--red); border-color: rgba(255, 107, 122, 0.4); }
+.clip-danger:hover { color: var(--red); background: rgba(255, 107, 122, 0.08); }
+
+@media (max-width: 980px) {
+  .news-layout, .clips-top { grid-template-columns: 1fr; }
+  .news-aside { position: static; }
+}
+
+/* Clip video player (H.264/AAC MP4 transcoded from the uploaded AVI) */
+.clip-video { margin-top: 12px; width: 100%; max-width: 720px; }
+.clip-video video { display: block; width: 100%; height: auto; max-height: 420px; background: #000; border: 1px solid var(--line); border-radius: 10px; }
+.featured-clip .clip-video { margin: 4px 0 12px; max-width: none; }
+.featured-clip video { display: block; width: 100%; height: auto; max-height: 360px; background: #000; border: 1px solid var(--line); border-radius: 10px; }
+.clip-no-video { margin: 10px 0 0; color: var(--faint); font-size: 0.78rem; }
+
+@media (max-width: 760px) {
+  .clip-video video, .featured-clip video { max-height: 260px; }
+}

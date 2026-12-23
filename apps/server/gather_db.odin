@@ -174,6 +174,9 @@ gather_db_migrate_schema :: proc(conn: ^Sqlite) -> bool {
 	if added_ssm_mu {
 		if !gdb_exec(conn, "UPDATE ssm_ratings SET mu = 25.0 + (mmr - 1000) / 8.0;") do return false
 	}
+	if !gather_db_table_has_column(conn, "PRAGMA table_info(clips)", "video") {
+		if !gdb_exec(conn, "ALTER TABLE clips ADD COLUMN video BLOB;") do return false
+	}
 	return true
 }
 

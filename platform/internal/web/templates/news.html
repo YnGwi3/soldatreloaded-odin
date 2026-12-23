@@ -1,0 +1,66 @@
+{{template "header" .}}
+<section class="page-head page-head-small">
+  <div class="wrap">
+    <p class="eyebrow">Community news</p>
+    <h1>News</h1>
+    <p class="lede">Stories, milestones and updates from the Soldat Reloaded community — written by the community, and the clip of the week.</p>
+  </div>
+</section>
+<section class="section section-tight">
+  <div class="wrap">
+    {{if .Notice}}<p class="form-notice" role="status">{{.Notice}}</p>{{end}}
+    {{if .Error}}<p class="form-error" role="alert">{{.Error}}</p>{{end}}
+    <div class="news-layout">
+      <div class="news-list">
+        {{if .Account}}
+        <form class="panel profile-form" method="post" action="/news" id="write-news">
+          <h2>Write news</h2>
+          <p class="form-note">Posting as <strong>{{.Account.Username}}</strong>. Every registered player can publish community news.</p>
+          <input type="hidden" name="csrf" value="{{.CSRF}}">
+          <label for="news-title">Title</label>
+          <input id="news-title" name="title" type="text" minlength="3" maxlength="100" placeholder="A short headline" required>
+          <label for="news-tag">Tag</label>
+          <input id="news-tag" name="tag" type="text" maxlength="24" placeholder="Community">
+          <label for="news-body">Body</label>
+          <textarea id="news-body" name="body" rows="6" maxlength="4000" placeholder="Write the story. Leave a blank line between paragraphs." required></textarea>
+          <p class="form-note">Title 3–100 characters, tag up to 24 (defaults to Community), body up to 4000. Plain text; separate paragraphs with a blank line.</p>
+          <button class="button" type="submit">Publish news</button>
+        </form>
+        {{else}}
+        <div class="panel">
+          <h2>Write news</h2>
+          <p>Every registered player can write news for the game and the website. <a href="/login?next=%2Fnews">Sign in to write news</a>.</p>
+        </div>
+        {{end}}
+        {{range .Items}}
+        <article class="news-item" id="news-{{.ID}}">
+          <div class="news-meta">
+            <span class="tag">{{.Tag}}</span>
+            <time>{{.Date}}</time>
+            {{if .Official}}
+            <span class="news-author">Soldat Reloaded</span>
+            {{else}}
+            <span class="news-author">by <a href="/player/{{.Author}}">{{.Author}}</a></span>
+            {{end}}
+            {{if .Mine}}<span class="tag">Yours</span>{{end}}
+          </div>
+          <h2>{{.Title}}</h2>
+          {{range .Paragraphs}}<p>{{.}}</p>{{end}}
+          {{if .Mine}}
+          <form method="post" action="/news/{{.ID}}/delete">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <button class="button button-small button-ghost" type="submit">Delete</button>
+          </form>
+          {{end}}
+        </article>
+        {{end}}
+      </div>
+      <aside class="news-aside" aria-label="Clip of the week">
+        {{template "featuredClipCard" .Featured}}
+        <a class="button button-ghost button-block" href="/clips">Browse all clips</a>
+        <p class="news-aside-note">Clips are short recordings uploaded by players from the Clips tab in the game client. <a href="/downloads">Get the game</a> to record your own.</p>
+      </aside>
+    </div>
+  </div>
+</section>
+{{template "footer" .}}

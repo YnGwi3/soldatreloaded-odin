@@ -8,7 +8,7 @@
   <meta name="description" content="{{.Description}}">
   <meta name="theme-color" content="#0b1220">
   <link rel="icon" type="image/png" href="/static/icon.png">
-  <link rel="stylesheet" href="/static/site.css?v=2">
+  <link rel="stylesheet" href="/static/site.css?v=3">
   <script src="/static/site.js?v=2" defer></script>
 </head>
 <body>
@@ -21,6 +21,8 @@
       </a>
       <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
       <nav class="site-nav" id="site-nav" aria-label="Main">
+        <a href="/news"{{if eq .Path "/news"}} aria-current="page"{{end}}>News</a>
+        <a href="/clips"{{if eq .Path "/clips"}} aria-current="page"{{end}}>Clips</a>
         <a href="/tutorial"{{if eq .Path "/tutorial"}} aria-current="page"{{end}}>How to play</a>
         <a href="/leaderboard"{{if eq .Path "/leaderboard"}} aria-current="page"{{end}}>Leaderboard</a>
         <a href="/gathers"{{if or (eq .Path "/gathers") (hasPrefix .Path "/gather/")}} aria-current="page"{{end}}>Gathers</a>
@@ -56,6 +58,8 @@
         <p>A community rewrite of the classic 2D capture-the-flag shooter. Gathers are 3v3, best of three, 10 minutes and 10 captures per map.</p>
       </div>
       <div class="footer-links">
+        <a href="/news">News</a>
+        <a href="/clips">Clips</a>
         <a href="/tutorial">How to play</a>
         <a href="/leaderboard">Leaderboard</a>
         <a href="/gathers">Gathers</a>
@@ -72,4 +76,32 @@
   </footer>
 </body>
 </html>
+{{end}}
+
+{{define "featuredClipCard"}}
+{{if .Clip}}
+<article class="featured-clip">
+  <p class="eyebrow">Clip of the week{{if .Week}} · {{.Week}}{{end}}</p>
+  <h2 class="featured-clip-title">{{.Clip.Title}}</h2>
+  <p class="clip-meta">
+    by <a href="/player/{{.Clip.Author}}">{{.Clip.Author}}</a>
+    {{if .Clip.Map}} · {{mapName .Clip.Map}}{{end}}
+    · {{.Clip.DurationSeconds}}s
+    · {{date .Clip.CreatedAt}}
+  </p>
+  {{if .Clip.HasVideo}}<div class="clip-video"><video controls preload="metadata" playsinline src="/api/clips/{{.Clip.ID}}/video"></video></div>{{end}}
+  <div class="clip-actions">
+    {{if .Clip.HasVideo}}<a class="button button-small" download href="/api/clips/{{.Clip.ID}}/video">Download video (MP4)</a>{{end}}
+    <a class="button button-small{{if .Clip.HasVideo}} button-ghost{{end}}" href="/api/clips/{{.Clip.ID}}/demo">Download demo</a>
+    {{if .Clip.HasVoice}}<a class="button button-small button-ghost" href="/api/clips/{{.Clip.ID}}/voice">Download voice</a>{{end}}
+  </div>
+  {{if not .Clip.HasVideo}}<p class="clip-no-video">video unavailable — download the demo</p>{{end}}
+</article>
+{{else}}
+<div class="featured-clip featured-clip-empty">
+  <p class="eyebrow">Clip of the week</p>
+  <h2 class="featured-clip-title">No clip of the week yet</h2>
+  <p class="clip-meta">Be the first: record a clip in the game client with the clip key (F5 by default) and upload it from the Clips tab.</p>
+</div>
+{{end}}
 {{end}}

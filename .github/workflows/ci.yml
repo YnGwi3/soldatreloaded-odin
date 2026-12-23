@@ -52,5 +52,6 @@ jobs:
             odin test tests/$suite ${ODIN_FLAGS:+"$ODIN_FLAGS"}
           done
           odin test apps/server -define:ODIN_TEST_THREADS=1 ${ODIN_FLAGS:+"$ODIN_FLAGS"} # the gather flow, with a real database and sockets
+          odin test apps/client/sound ${ODIN_FLAGS:+"$ODIN_FLAGS"} # the voice engine's rings and sensitivity gate
           odin test tests/server -define:ODIN_TEST_THREADS=1 ${ODIN_FLAGS:+"$ODIN_FLAGS"} # real sockets, one at a time
           odin test tests/client -define:ODIN_TEST_THREADS=1 ${ODIN_FLAGS:+"$ODIN_FLAGS"}

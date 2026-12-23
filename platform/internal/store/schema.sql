@@ -378,3 +378,51 @@ CREATE TABLE IF NOT EXISTS gather_assignments (
 
 CREATE INDEX IF NOT EXISTS gather_assignments_worker ON gather_assignments(worker_address, state, id);
 CREATE INDEX IF NOT EXISTS gather_assignments_expiry ON gather_assignments(state, expires_at);
+
+-- Community clips: short in-game recordings uploaded from the client, with an optional
+-- match voice track. week is the ISO week of created_at (UTC, Monday start) and decides
+-- the clip of the week; demo and voice are the raw file bytes (the demo is the .srdm
+-- file, voice is a PCM WAV). Clips are removed automatically after 3 distinct reports.
+CREATE TABLE IF NOT EXISTS clips (
+	id               INTEGER PRIMARY KEY AUTOINCREMENT,
+	account_id       INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+	username         TEXT NOT NULL,
+	title            TEXT NOT NULL,
+	map_name         TEXT NOT NULL DEFAULT '',
+	duration_seconds INTEGER NOT NULL DEFAULT 0,
+	demo             BLOB NOT NULL,
+	voice            BLOB,
+	video            BLOB,
+	created_at       INTEGER NOT NULL,
+	week             TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS clips_created ON clips(created_at DESC);
+CREATE INDEX IF NOT EXISTS clips_account ON clips(account_id);
+
+-- One row per report. reporter is an opaque key set by the platform ("account:<id>" for a
+-- signed-in reporter, "ip:<address>" for a guest); it is never shown to other players. The
+-- primary key keeps a reporter to one report per clip, and rows go with their clip.
+CREATE TABLE IF NOT EXISTS clip_reports (
+	clip_id    INTEGER NOT NULL REFERENCES clips(id) ON DELETE CASCADE,
+	reporter   TEXT NOT NULL,
+	created_at INTEGER NOT NULL,
+	PRIMARY KEY (clip_id, reporter)
+);
+
+-- Community-written news. The five official news items stay in the platform's code; rows
+-- here are written by registered players (account_id) and shown first, newest first, on
+-- /news and in the game client's News tab. Text is plain text; paragraphs are separated
+-- by a blank line.
+CREATE TABLE IF NOT EXISTS news (
+	id         INTEGER PRIMARY KEY AUTOINCREMENT,
+	account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+	author     TEXT NOT NULL,
+	tag        TEXT NOT NULL DEFAULT 'Community',
+	title      TEXT NOT NULL,
+	body       TEXT NOT NULL,
+	created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS news_created ON news(created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS news_account ON news(account_id);

@@ -54,7 +54,7 @@ Host_Settings :: struct {
 	medikit_cooldown:   i32 `jsoncomment:"seconds before a second medikit, as sv_healthcooldown; 0 for none"`,
 	shuriken:           bool `jsoncomment:"the shuriken secondary is available (sv_shuriken): false gives it to nobody and greys it out in the weapons menu"`,
 	rope:               bool `jsoncomment:"the rope gear replaces the jets for a soldier that chooses it in the weapons menu; off, every soldier's boots are jets"`,
-	sv_downroll:        bool `jsoncomment:"the airborne glide roll is enabled (sv_downroll): in the air, holding Crouch + a direction + Jet plays one forward or backward roll per airtime that cuts momentum to a low drift and gentle fall; false turns it off and the combo leaves the jets as they were. On by default, and always on in gathers"`,
+	sv_downroll:        bool `jsoncomment:"the airborne glide roll is enabled (sv_downroll): in the air, holding Crouch + a direction + Jet plays one forward or backward roll per airtime that cuts momentum to a low drift and gentle fall; false turns it off and the combo leaves the jets as they were. Off by default; a player also enables it in their own Keybinds settings, and gathers always allow it"`,
 	vote_percent:       i32 `jsoncomment:"the percentage of players whose yes passes a vote"`,
 	scripts:            string `jsoncomment:"the folder of Lua scripts the server runs: every .lua in it, in name order (docs/scripting.md); a .lua.disabled is passed over; none ship with the server, and examples are at https://github.com/soldatreloaded/soldatreloaded-scripts; empty for none"`,
 }
@@ -150,7 +150,7 @@ DEFAULT_SERVER_CONFIG := Server_Config {
 		medikit_cooldown   = 2,
 		shuriken           = true,
 		rope               = true,
-		sv_downroll        = true,
+		sv_downroll        = false,
 		vote_percent       = 60,
 		rcon               = true,
 		scripts            = "scripts",

@@ -29,7 +29,7 @@ var templateFiles embed.FS
 var staticFiles embed.FS
 
 var pageNames = []string{
-	"home", "tutorial", "leaderboard", "leaderboard_expanded", "clans", "clan", "player", "stats", "gather", "gathers", "social", "settings", "downloads", "login", "register", "notfound",
+	"home", "news", "clips", "tutorial", "leaderboard", "leaderboard_expanded", "clans", "clan", "player", "stats", "gather", "gathers", "social", "settings", "downloads", "login", "register", "notfound",
 }
 
 type Server struct {
@@ -163,6 +163,12 @@ func (s *Server) routes(static http.Handler) {
 	s.mux.Handle("GET /static/", static)
 
 	s.mux.HandleFunc("GET /{$}", s.pageHome)
+	s.mux.HandleFunc("GET /news", s.pageNews)
+	s.mux.HandleFunc("POST /news", s.newsPost)
+	s.mux.HandleFunc("POST /news/{id}/delete", s.newsDeletePost)
+	s.mux.HandleFunc("GET /clips", s.pageClips)
+	s.mux.HandleFunc("POST /clips/{id}/report", s.clipsReportPost)
+	s.mux.HandleFunc("POST /clips/{id}/delete", s.clipsDeletePost)
 	s.mux.HandleFunc("GET /tutorial", s.pageTutorial)
 	s.mux.HandleFunc("GET /leaderboard", s.pageLeaderboard)
 	s.mux.HandleFunc("GET /leaderboard/expanded", s.pageLeaderboardExpanded)
@@ -215,6 +221,17 @@ func (s *Server) routes(static http.Handler) {
 	s.mux.HandleFunc("GET /api/social", s.apiSocial)
 	s.mux.HandleFunc("GET /api/social/chat", s.apiSocialChatGet)
 	s.mux.HandleFunc("POST /api/social/chat", s.apiSocialChatPost)
+	s.mux.HandleFunc("GET /api/news", s.apiNews)
+	s.mux.HandleFunc("POST /api/news", s.apiNewsCreate)
+	s.mux.HandleFunc("DELETE /api/news/{id}", s.apiNewsDelete)
+	s.mux.HandleFunc("GET /api/clips", s.apiClipsList)
+	s.mux.HandleFunc("GET /api/clips/featured", s.apiClipFeatured)
+	s.mux.HandleFunc("POST /api/clips", s.apiClipUpload)
+	s.mux.HandleFunc("GET /api/clips/{id}/demo", s.apiClipDemo)
+	s.mux.HandleFunc("GET /api/clips/{id}/voice", s.apiClipVoice)
+	s.mux.HandleFunc("GET /api/clips/{id}/video", s.apiClipVideo)
+	s.mux.HandleFunc("POST /api/clips/{id}/report", s.apiClipReport)
+	s.mux.HandleFunc("DELETE /api/clips/{id}", s.apiClipDelete)
 
 	// The lobby the game server browser and game servers speak (the same protocol as
 	// the soldatreloaded-lobby service).

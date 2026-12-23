@@ -410,7 +410,17 @@ button_styled :: proc(k: ^Kit, x, y, w, h: f32, caption: string, primary, disabl
 	focus_ring(k, focused, x, y, w, h, RADIUS)
 	button_ground(k, x, y, w, h, primary, disabled, hot)
 	tw := width_of(k.ui, style, caption)
-	text_mid(k, style, caption, x + (w - tw) / 2, cy, FAINT if disabled else TEXT)
+	// Under the cursor the caption warms to the accent (a primary button's fill already
+	// brightens, so its caption goes white), so "LEAVE QUEUE", "LEAVE DEATHMATCH" and the
+	// rest read as live controls. Disabled stays faint.
+	caption_color: rl.Color
+	switch {
+	case disabled:          caption_color = FAINT
+	case hot && primary:    caption_color = {255, 255, 255, 255}
+	case hot:               caption_color = ACCENT_HOT
+	case:                   caption_color = TEXT
+	}
+	text_mid(k, style, caption, x + (w - tw) / 2, cy, caption_color)
 	pressed := take(k, id, x, y, w, h) || take_enter(k, focused)
 	return pressed && !disabled
 }

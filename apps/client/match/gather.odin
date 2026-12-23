@@ -30,6 +30,8 @@ GATHER_VIEW_Y :: f32(480)
 GATHER_BLUE :: rl.Color{84, 150, 255, 255}
 GATHER_BUTTON_FILL :: rl.Color{44, 62, 96, 255}
 GATHER_BUTTON_EDGE :: rl.Color{108, 143, 204, 255}
+GATHER_BUTTON_FILL_HOT :: rl.Color{58, 82, 126, 255}
+GATHER_BUTTON_EDGE_HOT :: rl.Color{196, 222, 255, 255}
 
 // The compact mini-game bar over an active deathmatch: its full width, its four buttons'
 // widths and the panel's header button that hides the queue panel again.
@@ -141,28 +143,34 @@ gather_overlay_veil :: proc(u: ^ui.Ui, fade: f32) {
 	ui.rect(u, 0, 0, u.width, ui.VIEW_HEIGHT, {8, 10, 17, alpha})
 }
 
+// A gather panel button. `hovered` (the cursor over it, from the match's cursor) lights
+// its label and edges so hoverable controls read as controls; disabled, chosen and
+// primary states keep their own look.
 @(private = "file")
-gather_button_style :: proc(u: ^ui.Ui, x, y, w, h: f32, label: string, primary, chosen, enabled: bool, hint := "") {
+gather_button_style :: proc(u: ^ui.Ui, x, y, w, h: f32, label: string, primary, chosen, enabled, hovered: bool, hint := "") {
 	fill, border, text := ui.CONTROL, ui.BORDER_HOT, ui.TEXT
 	if chosen {
 		fill, border, text = ui.ACCENT_SOFT, ui.ACCENT, ui.TEXT
+		if hovered && enabled do border, text = ui.ACCENT_HOT, ui.ACCENT_HOT
 	} else if !enabled {
 		fill, border, text = {30, 34, 44, 255}, ui.DISABLED_EDGE, ui.FAINT
 	} else if primary {
-		fill, border = ui.ACCENT, ui.ACCENT_HOT
+		fill, border, text = ui.ACCENT, ui.ACCENT_HOT, ui.TEXT
+		if hovered do fill, border, text = ui.ACCENT_HOT, {255, 208, 158, 255}, {255, 255, 255, 255}
 	} else {
 		fill, border, text = GATHER_BUTTON_FILL, GATHER_BUTTON_EDGE, ui.TEXT
+		if hovered do fill, border, text = GATHER_BUTTON_FILL_HOT, GATHER_BUTTON_EDGE_HOT, ui.ACCENT_HOT
 	}
 	ui.box(u, x, y, w, h, fill, border)
 	if hint != "" {
 		label_h := ui.height_of(u, ui.BOLD)
 		hint_h := ui.height_of(u, ui.TINY)
 		cy := y + (h - label_h - hint_h - 1) / 2
-		gather_text_mid(u, ui.BOLD, label, x + w / 2, cy, ui.TEXT if (primary || chosen) && enabled else text)
+		gather_text_mid(u, ui.BOLD, label, x + w / 2, cy, text)
 		gather_text_mid(u, ui.TINY, hint, x + w / 2, cy + label_h + 1, ui.with_alpha(ui.TEXT, 190))
 	} else {
 		cy := y + (h - ui.height_of(u, ui.BOLD)) / 2
-		gather_text_mid(u, ui.BOLD, label, x + w / 2, cy, ui.TEXT if (primary || chosen) && enabled else text)
+		gather_text_mid(u, ui.BOLD, label, x + w / 2, cy, text)
 	}
 }
 
@@ -175,7 +183,7 @@ gather_honour_mode_button :: proc(u: ^ui.Ui, x, y, w, h: f32, label: string, act
 	} else if !enabled {
 		fill, border, text = ui.DISABLED, ui.DISABLED_EDGE, ui.FAINT
 	} else if hovered {
-		fill, border = ui.CONTROL_HOT, ui.BORDER_HOT
+		fill, border, text = ui.CONTROL_HOT, ui.BORDER_HOT, ui.ACCENT_HOT
 	}
 	ui.box(u, x, y, w, h, fill, border)
 	cy := y + (h - ui.height_of(u, ui.BOLD)) / 2
@@ -375,7 +383,7 @@ gather_bar_shown :: proc(match: ^Match) -> bool {
 
 // Where the invitation bar sits: under the lobby bar when it is shown, otherwise at
 // the top of the screen where the bar would have been.
-@(private = "file")
+@(private = "package")
 gather_invite_top :: proc(match: ^Match) -> f32 {
 	top := GATHER_DM_BAR_Y
 	if match.config.interface.lobby_bar do top += GATHER_DM_BAR_H + 4
@@ -581,31 +589,34 @@ gather_draw_accept :: proc(match: ^Match, u: ^ui.Ui, view_w: f32) {
 	status := fmt.tprintf("ACCEPTED %d/6", int(state.accept_count))
 	gather_text_mid(u, ui.TINY, status, x + w / 2, y + 142, ui.TEXT if state.accept_ready else ui.MUTED)
 	accept := state.queued && !state.accept_ready
+	point := match.input.cursor
 	ax, ay, aw, ah := gather_accept_button_rect(view_w, false)
-	gather_button_style(u, ax, ay, aw, ah, "ACCEPT" if accept else "ACCEPTED", accept, false, accept)
+	gather_button_style(u, ax, ay, aw, ah, "ACCEPT" if accept else "ACCEPTED", accept, false, accept, accept && gather_inside(point, ax, ay, aw, ah))
 	dx, dy, dw, dh := gather_accept_button_rect(view_w, true)
-	gather_button_style(u, dx, dy, dw, dh, "DECLINE", false, false, state.queued)
+	gather_button_style(u, dx, dy, dw, dh, "DECLINE", false, false, state.queued, state.queued && gather_inside(point, dx, dy, dw, dh))
 	gather_draw_pointer(match, u)
 }
 
 gather_vote_rect :: proc(view_w: f32) -> (x, y, w, h: f32) {
 	w = clamp(view_w - 110, 440, 600)
 	x = (view_w - w) / 2
-	y, h = 26, 424
+	// The top clears the voice-channel notice's place (top-centre, 4..36) so entering
+	// the team channel at the vote does not cover the vote's own heading.
+	y, h = 44, 420
 	return
 }
 
 gather_vote_roster_top :: proc(view_w: f32) -> f32 {
 	_, y, _, _ := gather_vote_rect(view_w)
-	return y + 74
+	return y + 100
 }
 
 gather_vote_button_rect :: proc(view_w: f32, index: int) -> (x, y, w, h: f32) {
 	px, py, pw, _ := gather_vote_rect(view_w)
 	colw := (pw - 48) / 3
 	x = px + 12 + f32(index %% 3) * (colw + 12)
-	y = py + 170 + f32(index / 3) * 34
-	w, h = colw, 26
+	y = py + 172 + f32(index / 3) * 44
+	w, h = colw, 38
 	return
 }
 
@@ -632,6 +643,117 @@ gather_vote_eligible :: proc(state: ^net.Msg_Gather_State) -> bool {
 	if state.phase != .Vote do return false
 	if gather_vote_all(state) do return state.my_team != .None
 	return state.my_team == state.vote_team
+}
+
+// A side's name in running text ("Alpha", "Bravo"), as the vote's sentences write it.
+gather_vote_side_name :: proc(side: net.Gather_Side) -> string {
+	switch side {
+	case .Alpha: return "Alpha"
+	case .Bravo: return "Bravo"
+	case .Draw:  return "Draw"
+	case .None:  return ""
+	}
+	return ""
+}
+
+// The map vote's heading: which map of the three it is and who is choosing it. Maps 1
+// and 2 are a team's pick; map 3 is the all-six vote.
+gather_vote_title :: proc(state: ^net.Msg_Gather_State) -> string {
+	if gather_vote_all(state) do return fmt.tprintf("MAP %d OF 3 — ALL SIX PLAYERS VOTE", int(state.map_number))
+	team := strings.to_upper(gather_vote_side_name(state.vote_team), context.temp_allocator)
+	if team == "" do return fmt.tprintf("MAP %d OF 3 — CAPTAIN'S PICK", int(state.map_number))
+	return fmt.tprintf("MAP %d OF 3 — %s'S PICK", int(state.map_number), team)
+}
+
+// Who may vote in this map's vote and the rule that decides it.
+gather_vote_rule :: proc(state: ^net.Msg_Gather_State) -> string {
+	if gather_vote_all(state) do return "All six players vote. The two played maps are out."
+	team := gather_vote_side_name(state.vote_team)
+	if team == "" do return "Only a team's players vote. Pick a map; most votes wins."
+	return fmt.tprintf("Only %s votes. Pick a map; most votes wins.", team)
+}
+
+// How to vote, in terms of the key badges drawn on the map buttons; a watcher is told
+// who is choosing instead.
+gather_vote_hint :: proc(state: ^net.Msg_Gather_State) -> string {
+	if gather_vote_eligible(state) {
+		return "Click a map or press its key badge (1-9, 0, Q/W/E/R/T) to vote; you can change it until time runs out."
+	}
+	if gather_vote_all(state) do return "You can follow the count; the six players choose map 3."
+	if team := gather_vote_side_name(state.vote_team); team != "" {
+		return fmt.tprintf("You can follow the count; only %s's votes count.", team)
+	}
+	return "You can follow the count."
+}
+
+// A map's votes in this vote: the voting team's on maps 1 and 2, both teams' together
+// on map 3.
+gather_vote_total :: proc(state: ^net.Msg_Gather_State, pool_index: int) -> int {
+	if gather_vote_all(state) do return int(state.votes_alpha[pool_index]) + int(state.votes_bravo[pool_index])
+	return int(state.votes[pool_index])
+}
+
+// The maps with the most votes right now, by pool index: the vote's current leaders.
+// None of them when nobody has voted yet or the vote is not open.
+gather_vote_leaders :: proc(state: ^net.Msg_Gather_State) -> (leaders: [net.GATHER_POOL_MAX]bool) {
+	if state.phase != .Vote do return
+	pool, count := gather_vote_visible(state)
+	if count == 0 do return
+	top := 0
+	for n in 0 ..< count {
+		if total := gather_vote_total(state, pool[n]); total > top do top = total
+	}
+	if top <= 0 do return
+	for n in 0 ..< count {
+		i := pool[n]
+		if gather_vote_total(state, i) == top do leaders[i] = true
+	}
+	return
+}
+
+// A map button's readable vote count, whole words rather than letters: maps 1 and 2
+// are one team's vote ("No votes yet", "1 vote", "2 votes"); map 3 names both teams
+// ("Alpha 2 · Bravo 1") so neither has to be decoded.
+gather_vote_tally_text :: proc(state: ^net.Msg_Gather_State, pool_index: int) -> string {
+	if gather_vote_all(state) {
+		return fmt.tprintf("Alpha %d · Bravo %d", int(state.votes_alpha[pool_index]), int(state.votes_bravo[pool_index]))
+	}
+	votes := int(state.votes[pool_index])
+	if votes <= 0 do return "No votes yet"
+	if votes == 1 do return "1 vote"
+	return fmt.tprintf("%d votes", votes)
+}
+
+// One team's votes by map name for the summary, in the order the maps are shown:
+// "Alpha: Guardian (2 votes), Mint (1 vote)". `map_names` are the gather pool's names,
+// by pool index. A team that has not voted yet says so.
+gather_vote_summary_text :: proc(state: ^net.Msg_Gather_State, side: net.Gather_Side, map_names: []string) -> string {
+	name := gather_vote_side_name(side)
+	if name == "" do return ""
+	pool, count := gather_vote_visible(state)
+	all_vote := gather_vote_all(state)
+	b := strings.builder_make(context.temp_allocator)
+	strings.write_string(&b, name)
+	strings.write_string(&b, ": ")
+	shown := 0
+	for n in 0 ..< count {
+		i := pool[n]
+		votes := 0
+		if all_vote {
+			votes = int(state.votes_alpha[i]) if side == .Alpha else int(state.votes_bravo[i])
+		} else if state.vote_team == side || state.vote_team == .None {
+			votes = int(state.votes[i])
+		}
+		if votes <= 0 do continue
+		map_name := ""
+		if i < len(map_names) do map_name = gather_map_title(map_names[i])
+		if map_name == "" do map_name = fmt.tprintf("Map %d", n + 1)
+		if shown > 0 do strings.write_string(&b, ", ")
+		strings.write_string(&b, fmt.tprintf("%s (%d vote%s)", map_name, votes, "" if votes == 1 else "s"))
+		shown += 1
+	}
+	if shown == 0 do strings.write_string(&b, "no votes yet")
+	return strings.to_string(b)
 }
 
 // The key pressed this frame, as the map number it stands for: 1..9, 0 for the tenth,
@@ -846,7 +968,14 @@ gather_honour_input :: proc(match: ^Match, state: ^net.Msg_Gather_State, point: 
 gather_panel_draw :: proc(match: ^Match, u: ^ui.Ui) {
 	if match.mode != .Online || match.line == nil do return
 	if ssm_overlay_active(match) do return // the SSM overlay is drawn in match_draw in its place
-	if !match.line.gather_known do return
+	// The voice channel notice follows every online match: a gather's waiting room and
+	// active channel, and a public CTF round's team-only play. A demo or an offline match
+	// never reaches here, so neither shows it.
+	voice_notice_update(match)
+	if !match.line.gather_known {
+		if .Escape not_in match.hud.menus.open do voice_notice_draw(match, u)
+		return
+	}
 	if .Escape in match.hud.menus.open do return
 	state := match.line.gather
 	if state.phase != match.overlay_phase {
@@ -862,7 +991,7 @@ gather_panel_draw :: proc(match: ^Match, u: ^ui.Ui) {
 		if match.config.interface.lobby_bar {
 			pui := online.gather_party_ui(&state, &match.line.gather_party, match.line.gather_party_known, u8(match.me), match.line.hello.token.length > 0)
 			bar := gather_bar_layout(match, &state, pui, view_w)
-			gather_draw_bar(u, bar)
+			gather_draw_bar(u, bar, match.input.cursor)
 		}
 		gather_draw_dm_invite(match, u, view_w, &state)
 	case .Accept:
@@ -882,12 +1011,13 @@ gather_panel_draw :: proc(match: ^Match, u: ^ui.Ui) {
 	if state.phase == .Accept || state.phase == .Vote || state.phase == .Honour || state.phase == .Results {
 		gather_overlay_veil(u, gather_overlay_fade(match))
 	}
+	voice_notice_draw(match, u) // over the overlay's fade, never taking a click or a key
 }
 
 // The compact mini-game bar: the mini-game and its map/players, the public queue's
 // state and player names, and its solid direct buttons with their keys.
 @(private = "file")
-gather_draw_bar :: proc(u: ^ui.Ui, bar: Gather_Bar) {
+gather_draw_bar :: proc(u: ^ui.Ui, bar: Gather_Bar, point: [2]f32) {
 	ui.box(u, bar.x, bar.y, bar.w, bar.h, {10, 13, 21, 255}, ui.BORDER_HOT)
 	qw := ui.width_of(u, ui.TINY, bar.queue_text)
 	ui.write(u, ui.BOLD, gather_fit(u, ui.BOLD, bar.title, bar.w - 24 - qw - 10), {bar.x + 12, bar.y + 7}, ui.TEXT)
@@ -896,7 +1026,8 @@ gather_draw_bar :: proc(u: ^ui.Ui, bar: Gather_Bar) {
 	ui.write(u, ui.BODY, gather_fit(u, ui.BODY, names, bar.w - 24), {bar.x + 12, bar.y + 22}, ui.ACCENT if bar.queue_names != "" else ui.MUTED)
 	for i in 0 ..< bar.button_count {
 		b := bar.button[i]
-		gather_button_style(u, b.x, b.y, b.w, b.h, bar.caption[i], bar.primary[i], false, bar.enabled[i], bar.hint[i])
+		hovered := bar.enabled[i] && gather_inside(point, b.x, b.y, b.w, b.h)
+		gather_button_style(u, b.x, b.y, b.w, b.h, bar.caption[i], bar.primary[i], false, bar.enabled[i], hovered, bar.hint[i])
 	}
 	if bar.hide_hint != "" && bar.button_count > 0 {
 		last := bar.button[bar.button_count - 1]
@@ -923,8 +1054,9 @@ gather_draw_dm_invite :: proc(match: ^Match, u: ^ui.Ui, view_w: f32, state: ^net
 		ui.write(u, ui.TINY, gather_fit(u, ui.TINY, il.note, title_w), {il.x + 12, il.note_y}, ui.WARN)
 	}
 	a, d := il.accept_rect, il.decline_rect
-	gather_button_style(u, a.x, a.y, a.w, a.h, "ACCEPT", il.accept_enabled, false, il.accept_enabled)
-	gather_button_style(u, d.x, d.y, d.w, d.h, "DECLINE", false, false, true)
+	point := match.input.cursor
+	gather_button_style(u, a.x, a.y, a.w, a.h, "ACCEPT", il.accept_enabled, false, il.accept_enabled, il.accept_enabled && gather_inside(point, a.x, a.y, a.w, a.h))
+	gather_button_style(u, d.x, d.y, d.w, d.h, "DECLINE", false, false, true, gather_inside(point, d.x, d.y, d.w, d.h))
 }
 
 // A small microphone beside a player using voice: capsule, cradle, stem and base. Tinted
@@ -975,99 +1107,115 @@ gather_draw_vote :: proc(match: ^Match, u: ^ui.Ui, view_w: f32) {
 	gather_modal_backdrop(u)
 	gather_modal_box(u, x, y, w, h)
 	all_vote := gather_vote_all(&state)
-	team := gather_team_name(state.vote_team)
-	title := fmt.tprintf("%s VOTES ON MAP %d", team, state.map_number)
-	title_color := gather_side_color(state.vote_team)
-	if all_vote {
-		title = fmt.tprintf("ALL SIX VOTE ON MAP %d", state.map_number)
-		title_color = ui.ACCENT
-	}
-	ui.write(u, ui.SECTION, title, {x + 14, y + 12}, title_color)
-	timer := fmt.tprintf("0:%02d", state.vote_seconds)
-	gather_text_right(u, ui.BOLD, timer, x + w - 14, y + 10, ui.WARN if state.vote_seconds <= 10 else ui.TEXT)
 	eligible := gather_vote_eligible(&state)
-	if eligible {
-		hint := "Click a map or press 1-9, 0, Q/W/E/R/T (15 maps) to vote; change it until time ends."
-		if all_vote do hint = "All six players vote; the two played maps are out. Click a map or press 1-9, 0, Q/W/E/R/T."
-		ui.write(u, ui.BODY, gather_fit(u, ui.BODY, hint, w - 28), {x + 14, y + 35}, ui.MUTED)
-	} else if all_vote {
-		line := "The six players are choosing map 3. You can follow the count."
-		ui.write(u, ui.BODY, gather_fit(u, ui.BODY, line, w - 28), {x + 14, y + 35}, ui.MUTED)
-	} else {
-		line := fmt.tprintf("%s is choosing its map. You can follow the count.", team)
-		ui.write(u, ui.BODY, gather_fit(u, ui.BODY, line, w - 28), {x + 14, y + 35}, ui.MUTED)
-	}
-	// The voted map numbers, grouped by team and drawn in the team's colour.
+	point := match.input.cursor
+
+	// The heading, in the voting side's colour (the all-six vote in the accent), and the
+	// clock at its right.
+	title_color := gather_side_color(state.vote_team)
+	if all_vote || state.vote_team == .None do title_color = ui.ACCENT
+	timer := fmt.tprintf("0:%02d", state.vote_seconds)
+	timer_w := ui.width_of(u, ui.BOLD, timer)
+	gather_text_right(u, ui.BOLD, timer, x + w - 14, y + 10, ui.WARN if state.vote_seconds <= 10 else ui.TEXT)
+	title := gather_vote_title(&state)
+	ui.write(u, ui.SECTION, gather_fit(u, ui.SECTION, title, w - 28 - timer_w - 12), {x + 14, y + 10}, title_color)
+	// Who may vote, how the vote is decided, and how the key badges below work.
+	ui.write(u, ui.BODY, gather_fit(u, ui.BODY, gather_vote_rule(&state), w - 28), {x + 14, y + 28}, ui.MUTED)
+	ui.write(u, ui.TINY, gather_fit(u, ui.TINY, gather_vote_hint(&state), w - 28), {x + 14, y + 45}, ui.MUTED)
+
+	// The vote by map name, in each side's colour: "Alpha: Guardian (2 votes), Mint
+	// (1 vote)". Maps 1 and 2 show only the team that votes; map 3 shows both teams.
 	pool, count := gather_vote_visible(&state)
-	summary_y := y + 56
-	sx := x + 14
-	for side in ([2]net.Gather_Side{.Alpha, .Bravo}) {
-		vote_counts := &state.votes_alpha if side == .Alpha else &state.votes_bravo
-		summary := strings.builder_make(context.temp_allocator)
-		for n in 0 ..< count {
-			mi := pool[n]
-			for _ in 0 ..< int(vote_counts[mi]) {
-				if strings.builder_len(summary) > 0 do strings.write_string(&summary, " ")
-				strings.write_string(&summary, gather_vote_key_label(n))
-			}
-		}
-		if strings.builder_len(summary) == 0 do continue
-		text := fmt.tprintf("%s %s", gather_team_name(side), strings.to_string(summary))
-		ui.write(u, ui.TINY, text, {sx, summary_y}, gather_side_color(side))
-		sx += ui.width_of(u, ui.TINY, text) + 18
-		if sx > x + w - 40 do break
+	map_names: [net.GATHER_POOL_MAX]string
+	for i in 0 ..< net.GATHER_POOL_MAX {
+		if i < int(match.line.gather_pool.count) do map_names[i] = utils.short_string_text(&match.line.gather_pool.maps[i])
 	}
+	sides: [2]net.Gather_Side
+	side_count := 0
+	if all_vote || state.vote_team == .None {
+		sides[0], sides[1] = .Alpha, .Bravo
+		side_count = 2
+	} else {
+		sides[0] = state.vote_team
+		side_count = 1
+	}
+	for k in 0 ..< side_count {
+		side := sides[k]
+		text := gather_vote_summary_text(&state, side, map_names[:])
+		ui.write(u, ui.BODY, gather_fit(u, ui.BODY, text, w - 28), {x + 14, y + 63 + f32(k) * 15}, gather_side_color(side))
+	}
+
 	gather_draw_vote_roster(u, &state, x, gather_vote_roster_top(view_w), w)
+	// Each map: a key badge that is only the hotkey hint, its name, the readable vote
+	// count and a highlight for the leader and for my own vote.
+	leaders := gather_vote_leaders(&state)
+	role_color := ui.ACCENT
+	if !all_vote && (state.vote_team == .Alpha || state.vote_team == .Bravo) do role_color = gather_side_color(state.vote_team)
 	for n in 0 ..< count {
 		i := pool[n]
 		bx, by, bw, bh := gather_vote_button_rect(view_w, n)
 		chosen := int(state.my_vote) == i + 1
-		team_color := gather_side_color(state.vote_team if !all_vote else .None)
-		if all_vote {
-			if state.votes_alpha[i] > state.votes_bravo[i] {
-				team_color = ui.ACCENT
-			} else if state.votes_bravo[i] > state.votes_alpha[i] {
-				team_color = GATHER_BLUE
+		leading := leaders[i]
+		hovered := eligible && gather_inside(point, bx, by, bw, bh)
+		fill, border := ui.CONTROL, ui.BORDER_HOT if eligible else ui.BORDER
+		if leading do fill, border = ui.with_alpha(role_color, 28), role_color
+		if chosen do fill, border = ui.with_alpha(role_color, 56), role_color
+		if hovered {
+			if chosen {
+				border = ui.ACCENT_HOT
 			} else {
-				team_color = ui.MUTED
+				fill, border = ui.CONTROL_HOT, ui.ACCENT_HOT
 			}
 		}
-		fill, border := ui.CONTROL, ui.BORDER_HOT if eligible else ui.BORDER
-		if chosen {
-			fill, border = ui.with_alpha(team_color, 48), team_color
-		}
 		ui.box(u, bx, by, bw, bh, fill, border)
-		// The number on the left of the map's button, in its voting/leading team colour.
+
+		// The key badge at the left: the key that votes for this map, as a keycap.
 		badge := f32(18)
-		bx_badge, by_badge := bx + 5, by + (bh - badge) / 2
-		badge_fill := team_color if team_color != ui.MUTED else ui.CONTROL_HOT
-		badge_text: rl.Color = {255, 255, 255, 255} if eligible else ui.MUTED
-		ui.rrect(u, bx_badge, by_badge, badge, badge, 3, badge_fill)
-		number := gather_vote_key_label(n)
-		gather_text_mid(u, ui.TINY, number, bx_badge + badge / 2, by_badge + (badge - ui.height_of(u, ui.TINY)) / 2, badge_text)
+		badge_x, badge_y := bx + 6, by + 5
+		badge_edge := ui.BORDER_HOT if eligible else ui.BORDER
+		if leading || chosen do badge_edge = role_color
+		if hovered do badge_edge = ui.ACCENT_HOT
+		ui.box_r(u, badge_x, badge_y, badge, badge, 3, ui.CONTROL_HOT, badge_edge)
+		gather_text_mid(u, ui.TINY, gather_vote_key_label(n), badge_x + badge / 2, badge_y + (badge - ui.height_of(u, ui.TINY)) / 2, ui.TEXT if eligible else ui.MUTED)
+
+		// The map's name, and at its right the current leader's or my own vote's tag.
 		name := ""
 		if i < int(match.line.gather_pool.count) {
 			name = gather_map_title(utils.short_string_text(&match.line.gather_pool.maps[i]))
 		}
-		name_x := bx + 5 + badge + 6
-		name_w := (bx + bw - 9 - (46 if all_vote else 26)) - name_x
-		ui.write(u, ui.BOLD, gather_fit(u, ui.BOLD, name, name_w), {name_x, by + (bh - ui.height_of(u, ui.BOLD)) / 2}, ui.TEXT if eligible else ui.MUTED)
+		tag := ""
+		if chosen {
+			tag = "YOUR VOTE"
+		} else if leading {
+			tag = "LEADING"
+		}
+		name_x := badge_x + badge + 6
+		tag_w := ui.width_of(u, ui.TINY, tag) if tag != "" else 0
+		tag_gap := f32(6) if tag != "" else 0
+		name_w := (bx + bw - 8 - tag_w - tag_gap) - name_x
+		ui.write(u, ui.BOLD, gather_fit(u, ui.BOLD, name, name_w), {name_x, by + 6}, ui.TEXT if eligible || hovered else ui.MUTED)
+		if tag != "" do gather_text_right(u, ui.TINY, tag, bx + bw - 8, by + 8, role_color)
+
+		// Readable vote counts: whole words for a team's vote, both teams named in full
+		// and coloured for the all-six vote; never "A2 B0".
 		if all_vote {
-			// Alpha's and Bravo's counts, grouped by team colour, side by side.
-			ac := state.votes_alpha[i]
-			bc := state.votes_bravo[i]
-			bt := fmt.tprintf("B%d", int(bc))
-			at := fmt.tprintf("A%d", int(ac))
-			gather_text_right(u, ui.BODY, bt, bx + bw - 9, by + (bh - ui.height_of(u, ui.BODY)) / 2, GATHER_BLUE if bc > 0 else ui.FAINT)
-			gather_text_right(u, ui.BODY, at, bx + bw - 9 - ui.width_of(u, ui.BODY, bt) - 5, by + (bh - ui.height_of(u, ui.BODY)) / 2, ui.ACCENT if ac > 0 else ui.FAINT)
+			ac := int(state.votes_alpha[i])
+			bc := int(state.votes_bravo[i])
+			tx := name_x
+			alpha_text := fmt.tprintf("Alpha %d", ac)
+			ui.write(u, ui.TINY, alpha_text, {tx, by + 22}, ui.ACCENT if ac > 0 else ui.FAINT)
+			tx += ui.width_of(u, ui.TINY, alpha_text)
+			ui.write(u, ui.TINY, " · ", {tx, by + 22}, ui.FAINT)
+			tx += ui.width_of(u, ui.TINY, " · ")
+			ui.write(u, ui.TINY, fmt.tprintf("Bravo %d", bc), {tx, by + 22}, GATHER_BLUE if bc > 0 else ui.FAINT)
 		} else {
-			votes := state.votes[i]
-			vote_text := fmt.tprintf("%d", votes)
-			gather_text_right(u, ui.BODY, vote_text, bx + bw - 9, by + (bh - ui.height_of(u, ui.BODY)) / 2, team_color if votes > 0 else ui.FAINT)
+			votes := int(state.votes[i])
+			ui.write(u, ui.TINY, gather_fit(u, ui.TINY, gather_vote_tally_text(&state, i), bx + bw - 6 - name_x), {name_x, by + 22}, role_color if votes > 0 else ui.FAINT)
 		}
 	}
-	// A compact explanation of the tie rule, beneath the list.
-	ui.write(u, ui.TINY, "Most votes wins. The team captain breaks a tie.", {x + 14, y + h - 22}, ui.FAINT)
+	// The rule that decides the map, beneath the list: the server draws a tie at random.
+	tie_rule :: "Most votes wins. A tied team vote goes to its captain's pick; an all-six tie is random."
+	ui.write(u, ui.TINY, gather_fit(u, ui.TINY, tie_rule, w - 28), {x + 14, y + h - 24}, ui.FAINT)
 	gather_draw_pointer(match, u)
 }
 
@@ -1265,7 +1413,8 @@ gather_draw_honour :: proc(match: ^Match, u: ^ui.Ui, state: ^net.Msg_Gather_Stat
 		hot = clickable && gather_inside(point, x, y, w, h)
 		gather_honour_mode_button(u, x, y, w, h, "DISHONOUR", !active, !state.honour_ready, hot, ui.BAD)
 		rx, ry, rw, rh := gather_honour_ready_rect(view_w)
-		gather_button_style(u, rx, ry, rw, rh, "WAITING..." if state.honour_ready else "READY", !state.honour_ready, state.honour_ready, !state.honour_ready)
+		ready_enabled := !state.honour_ready
+		gather_button_style(u, rx, ry, rw, rh, "WAITING..." if state.honour_ready else "READY", ready_enabled, state.honour_ready, ready_enabled, ready_enabled && gather_inside(point, rx, ry, rw, rh))
 	} else {
 		ui.write(u, ui.TINY, "SPECTATING", {m, HONOUR_CONTROLS_Y + 12}, ui.FAINT)
 	}

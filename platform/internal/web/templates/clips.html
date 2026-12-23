@@ -1,0 +1,88 @@
+{{template "header" .}}
+<section class="page-head page-head-small">
+  <div class="wrap">
+    <p class="eyebrow">Community clips</p>
+    <h1>Clips</h1>
+    <p class="lede">Short recordings of the best moments in Soldat Reloaded, uploaded by players with optional match voice. Watch the web video here, or download a demo and watch it back in the game.</p>
+  </div>
+</section>
+<section class="section section-tight">
+  <div class="wrap">
+    {{if .Notice}}<p class="form-notice" role="status">{{.Notice}}</p>{{end}}
+    {{if .Error}}<p class="form-error" role="alert">{{.Error}}</p>{{end}}
+
+    <div class="clips-top">
+      {{template "featuredClipCard" .Featured}}
+      <aside class="clips-upload-note panel">
+        <p class="eyebrow">Upload a clip</p>
+        {{if .Account}}
+        <p>You have uploaded <strong>{{.Uploaded}} of {{.MaxPerPlayer}}</strong> clips. Record a clip in game with the clip key (F5 by default), then upload it from the <strong>Clips</strong> tab in the game client.</p>
+        {{else}}
+        <p>Record a clip in game with the clip key (F5 by default), then upload it from the <strong>Clips</strong> tab in the game client. <a href="/login?next=%2Fclips">Sign in</a> to upload and manage your own clips.</p>
+        {{end}}
+        <p class="muted">Each player can have up to {{.MaxPerPlayer}} clips at a time. A clip reported by three different players is removed automatically.</p>
+        <p class="muted">Clips recorded in game include a short web-playable video. Older clips without video can still be downloaded as demos.</p>
+      </aside>
+    </div>
+
+    <div class="section-head section-head-split clips-list-head">
+      <div>
+        <h2>All clips</h2>
+        <p class="section-lede">{{if .Clips}}{{len .Clips}} clip{{if ne (len .Clips) 1}}s{{end}} from the community, newest first.{{else}}Nothing uploaded yet.{{end}}</p>
+      </div>
+      <a class="text-link" href="/news">News and clip of the week</a>
+    </div>
+
+    {{if .Clips}}
+    <div class="clip-list">
+      {{range .Clips}}
+      <article class="clip-card" id="clip-{{.ID}}">
+        <div class="clip-head">
+          <h3>{{.Title}}</h3>
+          <span class="clip-badges">
+            {{if .Mine}}<span class="clip-badge clip-badge-mine">Yours</span>{{end}}
+            {{if .HasVideo}}<span class="clip-badge">Video</span>{{end}}
+            {{if .HasVoice}}<span class="clip-badge">Voice</span>{{end}}
+            {{if .Reported}}<span class="clip-badge clip-badge-reported">Reported</span>{{end}}
+          </span>
+        </div>
+        <p class="clip-meta">
+          by <a href="/player/{{.Author}}">{{.Author}}</a>
+          · {{if .Map}}{{mapName .Map}}{{else}}Unknown map{{end}}
+          · {{.DurationSeconds}}s
+          · {{date .CreatedAt}}
+        </p>
+        {{if .HasVideo}}<div class="clip-video"><video controls preload="metadata" playsinline src="/api/clips/{{.ID}}/video"></video></div>{{end}}
+        <div class="clip-actions">
+          {{if .HasVideo}}<a class="button button-small" download href="/api/clips/{{.ID}}/video">Download video (MP4)</a>{{end}}
+          <a class="button button-small{{if .HasVideo}} button-ghost{{end}}" href="/api/clips/{{.ID}}/demo">Download demo</a>
+          {{if .HasVoice}}<a class="button button-small button-ghost" href="/api/clips/{{.ID}}/voice">Download voice (WAV)</a>{{end}}
+          {{if .Mine}}
+          <form method="post" action="/clips/{{.ID}}/delete">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <button class="button button-small button-ghost clip-danger" type="submit">Delete</button>
+          </form>
+          {{end}}
+          {{if .Reported}}
+          <span class="clip-reported">Reported — thanks</span>
+          {{else}}
+          <form method="post" action="/clips/{{.ID}}/report">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <button class="button button-small button-ghost" type="submit">Report</button>
+          </form>
+          {{end}}
+        </div>
+        {{if not .HasVideo}}<p class="clip-no-video">video unavailable — download the demo</p>{{end}}
+      </article>
+      {{end}}
+    </div>
+    {{else}}
+    <div class="empty-state">
+      <h2>No clips yet</h2>
+      <p>Nobody has uploaded a clip yet. Record a great moment in game — the clip key (F5 by default) saves the last few seconds of your match — then upload it from the Clips tab in the game client.</p>
+      <a class="button" href="/downloads">Download the game</a>
+    </div>
+    {{end}}
+  </div>
+</section>
+{{template "footer" .}}

@@ -13,6 +13,29 @@ import "../../../core/utils"
 // A demo read back, record by record: its packets for the line to hear, its frame marks
 // for what they began to be taken, its ticks for mine to be played.
 
+// A file beside the demo `name` (as demo_path takes a name or a path): the demo's stem
+// with `extension` (.wav, .avi). A clip written by clip_save has its voice and video so
+// beside it; older demos may not.
+@(private = "file")
+sidecar_path :: proc(name, extension: string) -> string {
+	path := demo_path(name)
+	lower := strings.to_lower(path, context.temp_allocator)
+	if strings.has_suffix(lower, EXTENSION) {
+		return strings.concatenate({path[:len(path) - len(EXTENSION)], extension}, context.temp_allocator)
+	}
+	return strings.concatenate({path, extension}, context.temp_allocator)
+}
+
+// The WAV voice track beside the demo `name`: the stem with .wav.
+wav_path :: proc(name: string) -> string {
+	return sidecar_path(name, ".wav")
+}
+
+// The MJPEG AVI video beside a clip's demo `name`: the stem with .avi.
+avi_path :: proc(name: string) -> string {
+	return sidecar_path(name, ".avi")
+}
+
 // A tick of mine, as recorded.
 Tick :: struct {
 	using head: Tick_Head,

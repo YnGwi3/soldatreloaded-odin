@@ -38,7 +38,9 @@ TIME_LEFT_PLACES := [?]string{"None", "Top center", "Top right", "Both"}
 
 page_settings :: proc(menu: ^Menu) {
 	k := &menu.kit
+	previous := settings_tab
 	settings_tab = Settings_Tab(ui.tabs(k, SETTINGS_TAB_NAMES[:], int(settings_tab)))
+	if previous == .Voice && settings_tab != .Voice do voice_page_leave() // the microphone test stops with the tab
 	ui.gap(k, 8)
 	switch settings_tab {
 	case .Graphics:  tab_graphics(menu)
@@ -103,6 +105,8 @@ tab_interface :: proc(menu: ^Menu) {
 	ui.section(k, "MUTING")
 	ui.toggle(k, "Allow taunts from muted players", &config.mutes.allow_taunts)
 	ui.toggle(k, "Allow radio from muted players", &config.mutes.allow_radio)
+	ui.section(k, "NEWS & CLIPS")
+	ui.toggle(k, "Show the clip of the week popup at startup", &config.interface.clip_popup)
 	ui.section(k, "CAMERA")
 	ui.toggle(k, "Follow scoped shot", &config.graphics.track_shot)
 	ui.toggle(k, "Others' fire shakes the screen", &config.graphics.screen_shake)

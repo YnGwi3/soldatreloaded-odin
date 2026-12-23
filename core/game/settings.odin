@@ -45,7 +45,7 @@ DEFAULT_GAME_SETTINGS :: Game_Settings {
 	max_grenades     = 2,
 	medikit_cooldown = 2,
 	rope             = false,
-	downroll         = true,
+	downroll         = false,
 	gravity          = 0.06,
 	weapons          = SOLDAT_WEAPONS,
 }

@@ -478,7 +478,7 @@ func TestOdinSchemaCopyMatchesSQL(t *testing.T) {
 		"deathmatch_rounds", "deathmatch_stats", "gather_weapon_stats", "deathmatch_weapon_stats", "gather_honours",
 		"gather_workers", "gather_assignments",
 		"account_profiles", "account_avatars", "clans", "clan_members", "friends", "friend_requests",
-		"social_messages", "ssm_ratings", "ssm_matches", "match_map_events",
+		"social_messages", "ssm_ratings", "ssm_matches", "match_map_events", "clips", "clip_reports", "news",
 	} {
 		if !strings.Contains(got, "CREATE TABLE IF NOT EXISTS "+table+" (") {
 			t.Fatalf("Odin schema copy is missing table %s", table)
@@ -515,6 +515,10 @@ func TestOdinSchemaCopyMatchesSQL(t *testing.T) {
 		"CREATE INDEX IF NOT EXISTS ssm_matches_winner ON ssm_matches(winner_account_id, id);",
 		"CREATE INDEX IF NOT EXISTS ssm_matches_loser ON ssm_matches(loser_account_id, id);",
 		"CREATE INDEX IF NOT EXISTS ssm_ratings_mmr ON ssm_ratings(mmr DESC, wins DESC);",
+		"CREATE TABLE IF NOT EXISTS clips (",
+		"CREATE INDEX IF NOT EXISTS clips_created ON clips(created_at DESC);",
+		"CREATE INDEX IF NOT EXISTS clips_account ON clips(account_id);",
+		"CREATE TABLE IF NOT EXISTS clip_reports (",
 	} {
 		if !containsSchemaLine(want) {
 			t.Fatalf("schema.sql is missing %q", want)

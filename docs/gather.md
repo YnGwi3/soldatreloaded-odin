@@ -26,8 +26,9 @@ fighter's lives and shield state; wire 36 added the weapon change/reload input b
 added the
 six-fighter roster, aim input, and weapons/kits/drops/bullets in the Super Soldat Mates frame;
 wire 34 added `Msg_SSM_State.map_name`; wire 33 adds
-`Msg_Map.downroll` for the server's `sv_downroll` switch (default on for public servers,
-always on for gathers), and wire 32 added the glide-roll state
+`Msg_Map.downroll` for the server's `sv_downroll` switch (off by default for public
+servers, allowed by gathers; the player also opts in with the client's Glide roll keybind
+option), and wire 32 added the glide-roll state
 (`glide_roll_dir`, `glide_roll_used`) to the owned soldier controls. v0.48.1 fixes the
 Super Soldat Mates pose/effect pass: light/heavy and power bodies are back
 on Soldat's original animations (`bije.poa`/`kolba.poa`/roll) and only the foot **kick**
@@ -280,15 +281,21 @@ waiting for the minute.
 
 The map picker is a modal, dark settings-like overlay: the map
 is dimmed behind a strong dark panel, and the in-game pointer is shown so clicks are
-visible. Every candidate map has a key badge on its left (1..9, 0, Q, W, E, R, T in
-pool order; the list is compacted for later maps, keeping badges and keys equal). The
+visible. Its title says whose pick it is (`MAP 1 OF 3 — ALPHA'S PICK`, `MAP 2 OF 3 —
+BRAVO'S PICK`, or `MAP 3 OF 3 — ALL SIX PLAYERS VOTE`) and the line under it says who
+may vote and how. Every candidate map is a two-line button with a key badge as its
+hotkey hint (1..9, 0, Q, W, E, R, T in pool order; the list is compacted for later maps,
+keeping badges and keys equal), the map's name, a `YOUR VOTE` or `LEADING` tag, and a
+plain count: `No votes yet`, `1 vote` or `2 votes` on a team's pick, or `Alpha 2 · Bravo 1`
+on the all-six vote. A summary above the list names the voted maps rather than showing
+code-like numbers (`Alpha: Guardian (2 votes), Mint (1 vote)`). The
 eligible players vote by clicking a map or pressing **1–9**, **0** or
 **Q/W/E/R/T** (keypad digits count too); the vote goes to the displayed map and can be
-changed until the timer runs out. The hint reads "Click a map or press 1-9, 0, Q/W/E/R/T
-(15 maps) to vote; change it until time ends." On map 3 the hint says the two played
-maps are out. The other players follow the count. The old top-centre
+changed until the timer runs out. On map 3 the hint says the two played maps are out. The
+other players follow the count. The old top-centre
 `GATHER #… · MAP #… · ALPHA x - y BRAVO` score box is gone; the series score is on the
-scoreboard (`F1`) and the gather screens.
+scoreboard (`F1`) and the gather screens. The footer reads "Most votes wins. A tied team
+vote goes to its captain's pick; an all-six tie is random."
 
 The highest vote wins. On maps 1 and 2, if two or more maps are tied, the voting team's
 captain's vote decides when it is for one of the tied maps; otherwise the server chooses
@@ -609,10 +616,15 @@ The client's **Settings → Voice** tab controls it. The config fields and defau
 | `voice.input_device` | Microphone device name; `""` is the system default | `""` |
 | `voice.output_device` | Voice output device name; `""` is the system default | `""` |
 | `voice.input_gain` | Microphone gain, 0–200% | `100` |
+| `voice.input_sensitivity` | Microphone sensitivity gate, 0–100%: 100 sends everything, 0 only the loudest speech (75 lets normal speech through while cutting quiet background) | `75` |
 | `voice.output_volume` | Other players' voices, 0–100% | `80` |
 
 The tab lists the current input and output devices, lets you refresh them, and says
-plainly where the push-to-talk key lives. Changes take effect at once. `Off` sends
+plainly where the push-to-talk key lives. **Test microphone** starts/stops a local
+monitor that plays your microphone through the voice output (gain applied, sensitivity
+gate bypassed) so you can check it; it works even with voice chat `Off`, sends nothing to
+the server, and stops when you leave the Voice tab or the menu or change devices.
+Changes take effect at once. `Off` sends
 nothing and plays nothing (received frames are dropped); `Push_To_Talk` sends while the
 key bound to the **Push to talk** action (`+voice`) is held; `Open` sends continuously
 while joined to a server.
@@ -652,6 +664,12 @@ keeps nothing.
   be heard either.
 - A player only ever receives frames from other joined players; the sender never hears
   their own voice back.
+
+The client tracks that same rule: when the gather becomes active (moving from the
+waiting room into the team-only channel) it shows a **TEAM VOICE CHANNEL** banner and a
+console line ("Only your teammates can hear you now."), and when the gather ends and
+the room is all-chat again it shows **WAITING ROOM VOICE** ("Everyone in the lobby can
+hear you again."). The same notice appears on a public CTF round's start and end.
 
 The wire is **VERSION 54** (this tree): wire 53 and older clients are incompatible and
 must update. Wire 54 adds each gather roster entry's live voice activity to
@@ -1146,7 +1164,12 @@ the website's tutorial for the full default key list.
 |---|---|
 | `core/network/message.odin` | wire messages and `VERSION` 54 (including each gather roster entry's `voice` flag and the summary's `rating`/`rounds`): `Gather_Pool`, `Gather_State`, `Gather_Action`, `Gather_Party`, `Gather_Summary`, `Pause` (with `PAUSE_MAP_START`), `Voice`, `SSM_Action` (with `Practice`), `SSM_State` (with `practice`), `SSM_Frame` (with `jetting`), `SSM_Input` (with the aim bits and the `extra` jet/prone bits), `SSM_Fighter_State.Prone`, and the account token in `Hello` |
 | `core/resources/client_config.odin` | client config, including `Voice_Settings` defaults, the `+voice` key bind, the `Shift+F1`–`Shift+F4` voice mute commands and Super Soldat Mates keybinds (`ssm_binds` / `SSM_DEFAULT_BINDS`: left/right/jump/crouch, jet, prone, light, heavy, block, secondary) |
-| `platform/internal/store/schema.sql` | shared database schema, kept identical to `apps/server/gather_schema.odin` |
+| `platform/internal/store/schema.sql` | shared database schema (including `clips` and `clip_reports`), kept identical to `apps/server/gather_schema.odin` |
+| `platform/internal/store/clips.go` | community clips: upload/list/download, the 3-per-account limit, reports with auto-removal at 3 distinct reporters, owner delete, stored MP4 video and the deterministic weekly clip of the week |
+| `platform/internal/web/clips.go` | `/api/clips` (list, featured, upload, demo/voice/video download, report, delete) and the website `/clips` page and its forms |
+| `platform/internal/web/transcode.go` | ffmpeg transcoding of an uploaded MJPEG AVI + WAV into a web-playable H.264/AAC MP4 (audio trimmed by `video_start_ms`; best-effort) |
+| `platform/internal/store/news.go` | community news rows: create, list (newest first), owner-aware delete |
+| `platform/internal/web/news.go` | the five official news items, community news merge, `/api/news` create/delete and the website `/news` page and form |
 | `platform/internal/store/social.go` | profile, avatar, clan and friend data and queries |
 | `platform/internal/store/chat.go` | social chat messages and validation |
 | `platform/internal/store/clanstats.go` | clan and faction stats aggregates |
@@ -1185,10 +1208,18 @@ the website's tutorial for the full default key list.
 | `apps/client/menu/account.odin` | account, Gather page and in-game Gather tab: JOIN PUBLIC GATHER first/top, JOIN FRIEND/CLAN QUEUE, invite subviews, mini-game toggles and RETURN TO GAME |
 | `apps/client/menu/social.odin` | social API data and the menu Social page state |
 | `apps/client/menu/social_page.odin` | Faction, Clan and Friends tabs, chat and DM |
-| `apps/client/menu/voice.odin` | Settings Voice tab: mode, devices, gain, volume and help |
+| `apps/client/menu/voice.odin` | Settings Voice tab: mode, devices, gain, sensitivity, test microphone, volume and help |
 | `apps/client/online/party.odin` | client party/queue rules, public queue line and UI state shared by the Gather pages and the in-match bar |
 | `apps/client/online/ssm.odin` | client Super Soldat Mates state (including `practice`), fighter data (including secondary powers), roles, status, fighter-picker rules and button state |
-| `apps/client/match/gather.odin` | in-match mini-game bar (public queue state, waiting-room and deathmatch controls, F7 hide/show), dark modal map picker with pointer/numbers/1-9-0/Q-W-E-R-T hotkeys, all-six map-3 vote, honour grid and post-gather stats/MVP overlays (full-screen overlays fade in capped at 90% opacity) |
+| `apps/client/match/gather.odin` | in-match mini-game bar (public queue state, waiting-room and deathmatch controls with hover labels, F7 hide/show), dark modal map picker with readable map names, full team-name vote counts, key badges and 1-9-0/Q-W-E-R-T hotkeys, voice-channel notice, honour grid and post-gather stats/MVP overlays (full-screen overlays fade in capped at 90% opacity) |
+| `apps/client/match/voice_channel.odin` | detects the waiting-room ↔ team voice channel change and shows the transient banner and console line |
+| `apps/client/match/clips.odin` | the clip key's demo segments and the clip's voice timeline (16 kHz mono s16: microphone sent + voice heard), WAV writing and reading |
+| `apps/client/match/clip_video.odin` | rolling 15 fps / 480-wide JPEG screen frames, MJPEG AVI writing and segment sampling for the clip's web video |
+| `apps/client/match/clip_playback.odin` | plays a clip's WAV in step with its demo (start, pause, resume, seek, end) |
+| `apps/client/menu/news.odin` | the default News page, community author bylines, the in-game Write News composer and the clip-of-the-week boot popup (dismiss for the week, turn popups off, play) |
+| `apps/client/menu/clips.odin` | the Clips tab: local clip list, title + upload up to 3, community clips, featured clip, play/report/delete and downloads, sending the AVI video and its start offset |
+| `apps/client/menu/ladder.odin` | the Leaderboards page (Gather sortable by MMR/Score/Honour, Deathmatch, Super Soldat Mates) and player profile statistics, also in game |
+| `apps/client/menu/web_client.odin` | threaded website requests and JSON shapes for news, clips, ladders and profiles |
 | `apps/client/match/ssm.odin` | Super Soldat Mates overlay (fighter labels, shield ring, Soldat kit sprites, multi-kill banners, lobby controls, gather-queue strip and chat over the fight) |
 | `apps/client/draw/ssm_art.odin` | Super Soldat Mates VFX sheet loader (`data/ssm/sparks/*.png`) and Soldat kit sprite loader (`data/ssm/kits/berserkerkit.png`, `vestkit.png`, `predatorkit.png`) |
 | `scripts/map_svg.py` | Generates the website's static map SVGs and heatmap bounds from the .pms files (`platform/internal/web/static/maps/`) |
@@ -1198,7 +1229,7 @@ the website's tutorial for the full default key list.
 | `apps/client/hud/menus.odin` | Escape, team, weapons (including the Movement Jets/Rope rows), kick and map menus, including the dynamic Leave deathmatch / Leave Super Soldat Mates row |
 | `apps/client/draw/preview.odin` | gostek preview poses, including Super Soldat Mates' real Soldat animation frames and its fighting poses |
 | `apps/client/match/voice.odin` | per-tick voice capture send and received-frame playback |
-| `apps/client/sound/voice.odin` | miniaudio capture/playback engine, device list and mixing |
+| `apps/client/sound/voice.odin` | miniaudio capture/playback engine, device list and mixing, the sensitivity gate and the local microphone-test monitor ring |
 | `apps/client/online/line.odin` | line state: gather, party, Super Soldat Mates and voice frames |
 | `apps/client/hud/draw_pause.odin` | the shared pause overlay with the 4-second `RESUMING IN N` countdown, 45-second auto-unpause note and the gather `MAP STARTS IN N` countdown |
 | `assets/mods/classic/sfx/ssm_*.wav` | dedicated arcade sounds for Super Soldat Mates superpowers, hits/blocks and KO |

@@ -219,11 +219,18 @@ input_held_digit :: proc(input: ^Input) -> (digit: int, held: bool) {
 
 // The command for a tick, aimed at `aim` in the world: the buttons held, and the
 // presses since the last, which it takes. With `legacy_flag_throw`, jump and crouch held
-// together throw the flag too, as the original's LocalInput has it.
-input_take_command :: proc(input: ^Input, sequence: u32, aim: [2]f32, legacy_flag_throw := false) -> sim.Command {
+// together throw the flag too, as the original's LocalInput has it. With `glide_roll`
+// off (its default in the client's settings), an airborne Crouch + direction + Jet is
+// sent without the crouch, so the move the server would start never begins and the jets
+// behave as they did before it existed.
+input_take_command :: proc(input: ^Input, sequence: u32, aim: [2]f32, legacy_flag_throw := false, glide_roll := true, airborne := false) -> sim.Command {
 	command := sim.Command{sequence = sequence, buttons = input.held + input.pressed, aim = aim}
 	command.buttons = one_at_a_time(input, command.buttons)
 	if legacy_flag_throw && (sim.Buttons{.Jump, .Crouch} <= command.buttons) do command.buttons += {.Flag_Throw}
+	if !glide_roll && airborne && (sim.Buttons{.Crouch, .Jet} <= command.buttons) &&
+	   ((.Left in command.buttons) || (.Right in command.buttons)) {
+		command.buttons -= {.Crouch}
+	}
 	input.pressed = {}
 	return command
 }

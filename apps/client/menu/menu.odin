@@ -55,10 +55,13 @@ VERSION :: #config(SOLDATRELOADED_VERSION, "dev") // the release build sets it
 VERSION_LABEL :: "dev build" when VERSION == "dev" else "v" + VERSION // as the rail shows it
 
 Page :: enum {
+	News,     // the news of the game and the clip of the week
 	Gather,
 	Servers,
 	Offline,
+	Clips,    // local clips and the community's clips
 	Demos,
+	Ladder,   // the website's leaderboards and player records
 	Social,   // faction, clan and friends
 	Player,   // Gostek
 	Controls, // Keybinds
@@ -100,7 +103,7 @@ Menu :: struct {
 // the Gather tab (the public queue, its friend/clan invites and the mini-games). The
 // player's name and look are said to a server as it is joined, and a mod is loaded with
 // the game, so neither is among them.
-IN_GAME_PAGES :: bit_set[Page]{.Gather, .Controls, .Settings, .Taunts}
+IN_GAME_PAGES :: bit_set[Page]{.Gather, .Ladder, .Controls, .Settings, .Taunts}
 
 // What the menu asks of the client.
 Request :: union {
@@ -181,11 +184,14 @@ menu_init :: proc(menu: ^Menu, config: ^res.Client_Config, mod: res.Mod, last_ma
 	menu.taunts.slot = -1
 	menu.taunts.modifier = taunts_modifier(menu.config) // the one the taunts are already on
 	menu.ssm_bots = 1
+	news_init(menu)
+	clips_init(menu)
+	ladder_init(menu)
 	go_page(menu, page)
 }
 
-// The page a `-page:<name>` argument asks the client to open on (the launcher passes
-// -page:gather for its Gather choice). Gather is the first screen when none is given.
+// The page a `-page:<name>` argument asks the client to open on. News is the first screen
+// (the game's news and the clip of the week) when none is given.
 page_from_args :: proc(args: []string) -> Page {
 	for arg in args {
 		if !strings.has_prefix(arg, "-page:") do continue
@@ -194,14 +200,17 @@ page_from_args :: proc(args: []string) -> Page {
 			if strings.equal_fold(PAGE_NAMES[page], name) do return page
 		}
 		switch {
+		case strings.equal_fold(name, "home"), strings.equal_fold(name, "news"): return .News
 		case strings.equal_fold(name, "gather"):  return .Gather
 		case strings.equal_fold(name, "servers"), strings.equal_fold(name, "online"): return .Servers
 		case strings.equal_fold(name, "offline"): return .Offline
+		case strings.equal_fold(name, "clips"), strings.equal_fold(name, "clip"): return .Clips
+		case strings.equal_fold(name, "ladder"), strings.equal_fold(name, "leaderboard"), strings.equal_fold(name, "leaderboards"): return .Ladder
 		case strings.equal_fold(name, "player"), strings.equal_fold(name, "gostek"): return .Player
 		case strings.equal_fold(name, "ssm"), strings.equal_fold(name, "fightgame"), strings.equal_fold(name, "fight-game"), strings.equal_fold(name, "super soldat mates"), strings.equal_fold(name, "supersoldatmates"), strings.equal_fold(name, "super-soldat-mates"): return .Ssm
 		}
 	}
-	return .Gather
+	return .News
 }
 
 menu_destroy :: proc(menu: ^Menu) {
@@ -217,6 +226,10 @@ menu_destroy :: proc(menu: ^Menu) {
 	delete(menu.custom_size.problem)
 	if menu.previewed do draw.preview_destroy(&menu.preview)
 	hud.art_destroy(&menu.art)
+	news_destroy(menu)
+	clips_destroy(menu)
+	ladder_destroy(menu)
+	voice_page_leave()
 	menu^ = {}
 }
 
@@ -235,6 +248,9 @@ menu_mods_changed :: proc(menu: ^Menu, mod: res.Mod) {
 menu_update :: proc(menu: ^Menu) -> Request {
 	social_update(menu)
 	ui.kit_input(&menu.kit)
+	news_update(menu)
+	clips_update(menu)
+	ladder_update(menu)
 	request := menu.request
 	menu.request = nil
 	if redirect, redirected := account_take_redirect(menu); redirected {
@@ -278,10 +294,13 @@ menu_draw :: proc(menu: ^Menu, u: ^ui.Ui) {
 	ui.kit_column(k, x, w, BODY_TOP, BODY_BOTTOM)
 	menu.bar_x = nil
 	switch menu.page {
+	case .News:     page_news(menu)
 	case .Gather:   page_gather(menu)
 	case .Servers:  page_servers(menu)
 	case .Offline:  page_offline(menu)
+	case .Clips:    page_clips(menu)
 	case .Demos:    page_demos(menu)
+	case .Ladder:   page_ladder(menu)
 	case .Social:   page_social(menu)
 	case .Player:   page_player(menu)
 	case .Controls: page_controls(menu)
@@ -297,6 +316,7 @@ menu_draw :: proc(menu: ^Menu, u: ^ui.Ui) {
 	if ui.kit_page_keys(k) do menu.side = rail_index(menu, menu.page) // up from the page's first widget: back out to the rail
 	ui.kit_page_scroll(k, {PANEL_X, BODY_TOP, panel_w, BODY_BOTTOM - BODY_TOP}, menu.bar_x.? or_else x + w + 8)
 	ui.popup_draw(k)
+	news_popup_draw(menu, u)
 	ui.kit_end(k)
 
 	rlgl.DrawRenderBatchActive()
@@ -323,15 +343,18 @@ BODY_TOP :: PANEL_TOP + HEADER_H + 10
 BODY_BOTTOM :: PANEL_BOTTOM - FOOTER_H - 8
 ACTION_CY :: PANEL_BOTTOM - FOOTER_H / 2
 BIG_H :: 30 // the footer's button
-RAIL_ITEM_H :: 18 // eleven pages in four groups fit above Quit at 480
+RAIL_ITEM_H :: 15 // fourteen pages in five groups fit above Quit at 480
 RAIL_PAD :: 10
 
 @(rodata)
 PAGE_NAMES := [Page]string {
+	.News     = "News",
 	.Gather   = "Gather",
 	.Servers  = "Online play",
 	.Offline  = "Offline play",
+	.Clips    = "Clips",
 	.Demos    = "Demos",
+	.Ladder   = "Leaderboards",
 	.Social   = "Social",
 	.Player   = "Gostek",
 	.Controls = "Keybinds",
@@ -343,10 +366,13 @@ PAGE_NAMES := [Page]string {
 
 @(rodata)
 PAGE_LINES := [Page]string {
+	.News     = "What is new in Soldat Reloaded, and the clip of the week.",
 	.Gather   = "Sign in, see your record and join the 3v3 gather queue.",
 	.Servers  = "The games being played now, from the lobby; or a server by its address.",
 	.Offline  = "Capture the flag against bots, on this machine alone.",
+	.Clips    = "Your saved clips and the community's. Save one in game, upload it here.",
 	.Demos    = "Games recorded here, to watch again.",
+	.Ladder   = "The website's leaderboards and player records, without leaving the game.",
 	.Social   = "Your faction, clan and friends, and the chat that goes with them.",
 	.Player   = "Your name, and how your soldier looks and what it carries.",
 	.Controls = "The keys. Click a binding, then press the new key; Escape cancels.",
@@ -375,8 +401,9 @@ Rail_Group :: struct {
 
 @(rodata)
 RAIL_GROUPS := [?]Rail_Group{
+	{"HOME", .News, .News},
 	{"PLAY", .Gather, .Demos},
-	{"SOCIAL", .Social, .Social},
+	{"COMMUNITY", .Ladder, .Social},
 	{"CUSTOMIZE", .Player, .Mods},
 	{"MINI-GAME", .Ssm, .Ssm},
 }
@@ -385,6 +412,7 @@ RAIL_GROUPS := [?]Rail_Group{
 @(rodata)
 IN_GAME_NOTES := #partial [Page]string {
 	.Gather   = "Mini-games run while the public queue fills; at 6 the gather starts.",
+	.Ladder   = "The website's leaderboards and player records, as they stand now.",
 	.Taunts   = "Saved in client.config.mjson as you go back to the game.",
 	.Controls = "Changes take effect at once, and are saved in client.config.mjson as you go back to the game.",
 	.Settings = "Changes take effect at once, and are saved in client.config.mjson as you go back to the game.",
@@ -528,7 +556,7 @@ rail :: proc(menu: ^Menu) {
 		// the group's label: small, faint and set apart, so it reads as a heading and not
 		// as one more item
 		ui.text_at(k, ui.GROUP, group.name, x, y, ui.with_alpha(ui.FAINT, 200))
-		y += ui.height_of(u, ui.GROUP) + 6
+		y += ui.height_of(u, ui.GROUP) + 4
 		for page, index in sa.slice(&pages) {
 			if page < group.first || page > group.last do continue
 			chosen, focused := menu.page == page, focus_rail && menu.side == index
@@ -546,9 +574,9 @@ rail :: proc(menu: ^Menu) {
 				go_page(menu, page)
 				k.in_page = false
 			}
-			y += RAIL_ITEM_H + 2
+			y += RAIL_ITEM_H + 1
 		}
-		y += 10
+		y += 6
 	}
 
 	// the bottom, from the bottom up: the version, and Quit

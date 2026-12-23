@@ -406,6 +406,131 @@ lobby_queue_waits_for_a_worker :: proc(t: ^testing.T) {
 
 LOBBY_RECONNECT_PORT :: 40067
 
+LOBBY_COOLDOWN_PORT :: 40069
+LOBBY_COOLDOWN_WORKER_PORT :: 40070
+
+// A queued player who lets the 20-second accept window run out is removed from the queue
+// and put on a 30-second cooldown before they can queue again (and reconnecting to the
+// same account doesn't clear it); once it expires they can queue again.
+@(test)
+lobby_accept_timeout_penalty_cooldown :: proc(t: ^testing.T) {
+	gather_test_enter_assets()
+	testing.expect(t, net.net_init())
+	defer net.net_shutdown()
+
+	dir, db_path, db, db_ok := gtest_temp_db(t, "soldatreloaded_lobby_cooldown_test")
+	if !db_ok do return
+	defer os.remove_all(dir)
+	now := i64(time.to_unix_seconds(time.now()))
+	names := [6]string{"Ace", "Bolt", "Chip", "Dune", "Echo", "Flint"}
+	tokens := [6]string{"ca1", "cb2", "cc3", "cd4", "ce5", "cf6"}
+	for i in 0 ..< 6 do testing.expectf(t, gtest_seed_account(&db, names[i], tokens[i], 1000, now) != 0, "seed %s", names[i])
+	gather_db_close(&db)
+
+	worker_config: res.Server_Config
+	worker_config = res.DEFAULT_SERVER_CONFIG
+	worker_config.server.port = LOBBY_COOLDOWN_WORKER_PORT
+	worker_config.server.hostname = "Gather cooldown worker"
+	worker_config.server.rcon = false
+	worker_config.lobby.public = false
+	worker_sv := new(Server)
+	worker_ok := server_init(worker_sv, Options{
+		config = &worker_config, data_dir = game.DATA_DIR, first_map = "Arena",
+		weapons = res.GATHER_WEAPONS, gather = true, gather_db = db_path,
+		gather_worker = "127.0.0.1:40070", gather_lobby = "127.0.0.1:40069",
+	})
+	testing.expect(t, worker_ok, "the gather worker starts")
+	if !worker_ok do return
+	defer free(worker_sv)
+	defer server_destroy(worker_sv)
+
+	lobby_config: res.Server_Config
+	lobby_config = res.DEFAULT_SERVER_CONFIG
+	lobby_config.server.port = LOBBY_COOLDOWN_PORT
+	lobby_config.server.hostname = "Gather cooldown lobby"
+	lobby_config.server.rcon = false
+	lobby_config.lobby.public = false
+	lobby_sv := new(Server)
+	rotation := []string{"Arena", "Rok"}
+	lobby_ok := server_init(lobby_sv, Options{
+		config = &lobby_config, data_dir = game.DATA_DIR, first_map = "Arena",
+		weapons = res.GATHER_WEAPONS, lobby = true, deathmatch = true,
+		time_limit_minutes = 10, maps = rotation, gather_db = db_path,
+	})
+	testing.expect(t, lobby_ok, "the lobby starts")
+	if !lobby_ok do return
+	defer free(lobby_sv)
+	defer server_destroy(lobby_sv)
+
+	clients: [6]^GTest_Client
+	for i in 0 ..< 6 {
+		c := new(GTest_Client)
+		clients[i] = c
+		testing.expectf(t, gtest_open(c, names[i], tokens[i], LOBBY_COOLDOWN_PORT), "connect %s", names[i])
+	}
+	defer for c in clients do free(c)
+	defer for c in clients do if c.link.host != nil do net.net_close(&c.link)
+	live := make([]^GTest_Client, 6, context.temp_allocator)
+	copy(live, clients[:])
+	for _ in 0 ..< 240 {
+		ready := true
+		for c in clients do ready = ready && c.welcomed && c.has_state
+		if ready do break
+		lobby_test_pump(lobby_sv, worker_sv, live, nil, 1)
+	}
+	for c in clients do gtest_action(c, .Join_Queue, 0)
+	for _ in 0 ..< 120 {
+		lobby_test_pump(lobby_sv, worker_sv, live, nil, 1)
+		if lobby_sv.gather.phase == .Accept do break
+	}
+	testing.expect_value(t, lobby_sv.gather.phase, net.Gather_Phase.Accept)
+
+	// Five accept; Flint lets the window run out.
+	for i in 0 ..< 5 do gtest_action(clients[i], .Accept_Gather, 0)
+	flint := clients[5]
+	flint_slot := flint.slot
+	for _ in 0 ..< GATHER_ACCEPT_SECONDS * game.TICK_RATE + 60 {
+		lobby_test_pump(lobby_sv, worker_sv, live, nil, 1)
+		if lobby_sv.gather.phase == .Idle do break
+	}
+	testing.expect_value(t, lobby_sv.gather.phase, net.Gather_Phase.Idle)
+	testing.expect(t, !lobby_sv.players[flint_slot].gather_queued, "the player who didn't accept left the queue")
+	testing.expect_value(t, lobby_sv.gather.queue_count, 5)
+	testing.expectf(t, gather_accept_cooldown_left(lobby_sv, flint_slot) > 0, "Flint is on cooldown")
+	testing.expectf(t, gather_accept_cooldown_left(lobby_sv, flint_slot) <= GATHER_ACCEPT_COOLDOWN_SECONDS, "the cooldown is at most 30 seconds")
+
+	// Immediately queueing again is refused, with how long is left.
+	gtest_action(flint, .Join_Queue, 0)
+	for _ in 0 ..< 6 do lobby_test_pump(lobby_sv, worker_sv, live, nil, 1)
+	testing.expect(t, !lobby_sv.players[flint_slot].gather_queued, "the cooldown keeps Flint out of the queue")
+	testing.expect(t, gtest_chat_text_has(flint, "You didn't accept the last gather in time"), "Flint is told why")
+
+	// Reconnecting to the same account doesn't clear the cooldown.
+	net.net_close(&flint.link)
+	for _ in 0 ..< 10 do lobby_test_pump(lobby_sv, worker_sv, live[:5], nil, 1)
+	rejoined := new(GTest_Client)
+	defer free(rejoined)
+	connecting := []^GTest_Client{rejoined}
+	testing.expect(t, gtest_open(rejoined, names[5], tokens[5], LOBBY_COOLDOWN_PORT), "Flint reconnects")
+	defer if rejoined.link.host != nil do net.net_close(&rejoined.link)
+	for _ in 0 ..< 120 {
+		lobby_test_pump(lobby_sv, worker_sv, connecting, nil, 1)
+		if rejoined.welcomed && rejoined.has_state do break
+	}
+	gtest_action(rejoined, .Join_Queue, 0)
+	for _ in 0 ..< 6 do lobby_test_pump(lobby_sv, worker_sv, connecting, nil, 1)
+	testing.expect(t, !lobby_sv.players[rejoined.slot].gather_queued, "reconnecting doesn't escape the cooldown")
+	testing.expect(t, gtest_chat_text_has(rejoined, "You didn't accept the last gather in time"), "the reconnected player is told too")
+
+	// Once the 30 seconds have passed, queueing works again.
+	for &c in lobby_sv.gather.accept_cooldowns {
+		if c.account_id == lobby_sv.players[rejoined.slot].account_id do c.until = lobby_sv.ticks
+	}
+	gtest_action(rejoined, .Join_Queue, 0)
+	for _ in 0 ..< 8 do lobby_test_pump(lobby_sv, worker_sv, connecting, nil, 1)
+	testing.expect(t, lobby_sv.players[rejoined.slot].gather_queued, "the player can queue again after the cooldown")
+}
+
 // A player who still belongs to an active assignment and reconnects to the public lobby
 // is immediately sent back to the gather worker (reclaiming their reserved seat).
 @(test)

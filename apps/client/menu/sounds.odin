@@ -30,6 +30,8 @@ GROUP_NAMES := [res.Sound_Group]string {
 	.Headshots      = "Headshots",
 	.Deaths         = "Deaths",
 	.Ricochets      = "Ricochets and whizzes",
+	.Shuriken       = "Shuriken contact",
+	.Kill_Confirm   = "Kill confirmation",
 	.Spawns         = "Spawns",
 	.Flags          = "Flags",
 	.Pickups        = "Pickups",
@@ -50,6 +52,7 @@ tab_sound :: proc(menu: ^Menu) {
 	ui.slider(k, "Volume", &config.sound.volume, 0, 100, 5, "%d%%")
 	ui.toggle(k, "Distant battle sounds", &config.sound.battle_effects)
 	ui.toggle(k, "Deafening blasts", &config.sound.explosion_effects)
+	ui.toggle(k, "Kill confirmation sound", &config.sound.kill_confirm)
 	levels := res.sound_levels(&config.sound.levels)
 	ui.section(k, "EACH SOUND'S OWN VOLUME")
 	reset_row(menu)

@@ -173,6 +173,7 @@ match_start :: proc(match: ^Match, maps: []string, config: ^res.Client_Config, m
 		free(match.game)
 		return false
 	}
+	match.game.settings.downroll = config.controls.glide_roll // the client's own legacy toggle
 	match.maps = make([]string, len(maps))
 	for name, i in maps do match.maps[i] = strings.clone(name)
 	match.map_name = match.maps[0]
@@ -242,6 +243,7 @@ match_join :: proc(match: ^Match, n: ^online.Line, config: ^res.Client_Config, m
 match_end :: proc(match: ^Match) {
 	recording_stop(match)
 	clips_drop(match)
+	clip_audio_unload() // a demo's voice track, if one was playing
 	if match.sounds != nil {
 		sound.ssm_stop_loops(match.sounds)   // the Super Soldat Mates's chainsaw/jet loops
 		sound.voice_talk(match.sounds, false) // nothing more is captured
@@ -331,6 +333,7 @@ match_update :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.S
 		if match.mode == .Demo && !demo_tick_ready(match) do return Leave{} // the demo is over
 		tick(match, config, sounds)
 	}
+	if match.mode == .Demo do clip_audio_follow(match) // its voice, in step after its ticks
 	if match.mode != .Offline do line_second(match, dt)
 
 	offsets: ^[sim.MAX_PLAYERS][2]f32
@@ -371,7 +374,6 @@ match_draw :: proc(match: ^Match, u: ^ui.Ui, config: ^res.Client_Config) {
 	if view_world {
 		draw_graphics.force_sky = false
 		draw_graphics.force_polygon_color = false
-		draw_graphics.original_soldiers = false
 	}
 	sky := draw.sky_of(&match.game.polymap, &config.graphics)
 	if view_world do sky = draw.sky_of(&match.ssm_view.polymap, &draw_graphics)
@@ -551,7 +553,7 @@ shown :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.Sound) {
 	// after the airborne poses' blend, whose head the hair hangs from; online, where the
 	// head is drawn, the corrections eased (frame_build's offsets)
 	offsets := &match.line.stream.blend if match.mode == .Online else nil
-	draw.poa_hair_tick(&match.art, game, config.graphics.original_soldiers, match.me, offsets)
+	draw.poa_hair_tick(&match.art, game, false, match.me, offsets, config.graphics.hidden_hair)
 	names := soldier_names(match)
 	match.hud.feed.console_length = int(config.interface.console_lines)
 	match.hud.feed.kill_length = int(config.interface.kill_log_length)

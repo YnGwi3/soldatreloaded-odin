@@ -34,6 +34,7 @@ GATHER_TEAM_SIZE :: GATHER_QUEUE_SIZE / 2
 GATHER_CANCEL_VOTES :: GATHER_TEAM_SIZE / 2 + 1 // a majority of each three-player team
 GATHER_PICK_SECONDS :: 60
 GATHER_ACCEPT_SECONDS :: 20 // the six queued players accept before a gather starts
+GATHER_ACCEPT_COOLDOWN_SECONDS :: 30 // after letting the accept window time out, before queueing again
 GATHER_MAP_START_SECONDS :: 10 // ready-up hold before a gather map starts playing
 GATHER_HONOUR_SECONDS :: 15
 GATHER_STATS_SECONDS :: 15
@@ -250,6 +251,15 @@ Gather :: struct {
 	// The public queue's 20-second accept window, before the six are sent to a worker.
 	accept_deadline: u32,
 	accept_done: [MAX_PLAYERS]bool,
+	// Who let the accept window time out, by account, and until when they may queue
+	// again (server ticks). Kept apart from the player slot so reconnecting doesn't
+	// escape the cooldown.
+	accept_cooldowns: [MAX_PLAYERS]Accept_Cooldown,
+}
+
+Accept_Cooldown :: struct {
+	account_id: i64,
+	until:      u32,
 }
 
 // The gather's game rules: 10 minutes, 10 captures, respawns 3 to 5 seconds, one
@@ -263,7 +273,7 @@ gather_tune_settings :: proc(settings: ^game.Game_Settings) {
 	settings.max_grenades = 2 // the game's own 2 gives the 1 a soldier carries at spawn
 	settings.medikit_cooldown = 2
 	settings.rope = true // gather rounds allow the rope/boots row in the weapon menu
-	settings.downroll = true // gathers always enable the glide roll (sv_downroll)
+	settings.downroll = true // gathers allow the glide roll; the client's own Keybinds option still opts in
 	settings.guns_off = {}
 }
 
@@ -749,6 +759,55 @@ gather_start_match :: proc(sv: ^Server) {
 
 // The public queue is full and at least one worker is free: open the 20-second accept
 // window. Teams are computed only after all six accept, so no team is shown in the popup.
+// How long `slot` must still wait before queueing again after letting the accept window
+// run out; 0 when they may queue now. Kept by account, so reconnecting doesn't help.
+gather_accept_cooldown_left :: proc(sv: ^Server, slot: game.Soldier_Id) -> int {
+	account := sv.players[slot].account_id
+	if account == 0 do return 0
+	for i in 0 ..< MAX_PLAYERS {
+		c := &sv.gather.accept_cooldowns[i]
+		if c.account_id != account do continue
+		if i64(sv.ticks) >= i64(c.until) {
+			c^ = {}
+			return 0
+		}
+		return int((c.until - sv.ticks + game.TICK_RATE - 1) / game.TICK_RATE)
+	}
+	return 0
+}
+
+// Put `slot`'s account on the accept cooldown for GATHER_ACCEPT_COOLDOWN_SECONDS.
+gather_accept_cooldown_set :: proc(sv: ^Server, slot: game.Soldier_Id) {
+	account := sv.players[slot].account_id
+	if account == 0 do return
+	until := sv.ticks + u32(GATHER_ACCEPT_COOLDOWN_SECONDS * game.TICK_RATE)
+	free := -1
+	oldest := 0
+	for i in 0 ..< MAX_PLAYERS {
+		c := &sv.gather.accept_cooldowns[i]
+		if c.account_id == account {
+			c.until = until
+			return
+		}
+		if c.account_id == 0 || i64(sv.ticks) >= i64(c.until) {
+			if free < 0 do free = i
+		}
+		if c.account_id != 0 && (sv.gather.accept_cooldowns[oldest].account_id == 0 || c.until < sv.gather.accept_cooldowns[oldest].until) {
+			oldest = i
+		}
+	}
+	if free < 0 do free = oldest
+	sv.gather.accept_cooldowns[free] = {account_id = account, until = until}
+}
+
+// If `slot` is on the accept cooldown, tell them how long is left and return true.
+gather_accept_cooldown_refuse :: proc(sv: ^Server, slot: game.Soldier_Id) -> bool {
+	seconds := gather_accept_cooldown_left(sv, slot)
+	if seconds <= 0 do return false
+	tell(sv, slot, fmt.tprintf("You didn't accept the last gather in time. You can queue again in %d seconds.", seconds))
+	return true
+}
+
 gather_accept_start :: proc(sv: ^Server) {
 	g := &sv.gather
 	if g.phase != .Idle || g.active || g.queue_count != GATHER_QUEUE_SIZE || g.queue_kind != .Open do return
@@ -820,6 +879,7 @@ gather_accept_timeout :: proc(sv: ^Server) {
 	}
 	for i in 0 ..< remove_count {
 		slot := remove[i]
+		gather_accept_cooldown_set(sv, slot)
 		if party, in_party := gather_party_of(g, slot); in_party && party.queued {
 			gather_party_unqueue(sv, party)
 		} else {

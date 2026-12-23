@@ -76,6 +76,37 @@ POA_HAIR_NAMES := [res.Hair_Style]string{
 	.Wolfcut="wolfcut", .Baldcut="baldcut", .Afro="afro", .Emo="emo",
 }
 
+// Where custom POA hair is looked for: the install root, and Classic's own folder (the
+// nested mods/ rule). The settings menu lists the same files hidden_hair names.
+@(rodata)
+POA_HAIR_DIRS := [?]string{"gostek-gfx/poa-hair", "mods/classic/gostek-gfx/poa-hair"}
+
+// The custom POA hair files found in those folders, sorted by name without regard to
+// case and de-duplicated the same way, as poa_hair_load and the Graphics settings both
+// see them. Each stem is allocated with `allocator`.
+poa_hair_custom_files :: proc(allocator := context.temp_allocator) -> []Poa_Hair_File {
+	files := make([dynamic]Poa_Hair_File, allocator)
+	for dir in POA_HAIR_DIRS {
+		for stem in utils.list_files(dir, ".json", context.temp_allocator) {
+			duplicate := false
+			for file in files { if strings.equal_fold(file.stem, stem) { duplicate = true; break } }
+			if !duplicate do append(&files, Poa_Hair_File{strings.clone(stem, allocator), dir})
+		}
+	}
+	slice.sort_by(files[:], proc(a, b: Poa_Hair_File) -> bool { return strings.to_lower(a.stem, context.temp_allocator) < strings.to_lower(b.stem, context.temp_allocator) })
+	return files[:]
+}
+
+// The names of the custom POA hair found, in poa_hair_custom_files's order: the JSON
+// files' stems, which hidden_hair and the Gostek page both call them. Allocated with
+// `allocator`.
+poa_hair_custom_names :: proc(allocator := context.temp_allocator) -> []string {
+	files := poa_hair_custom_files(context.temp_allocator)
+	names := make([]string, len(files), allocator)
+	for file, i in files do names[i] = strings.clone(file.stem, allocator)
+	return names
+}
+
 poa_hair_load :: proc(h: ^Poa_Hair, source: Source) {
 	for style in res.Hair_Style {
 		path := fmt.tprintf("gostek-gfx/poa-hair/%s.json", POA_HAIR_NAMES[style])
@@ -90,16 +121,7 @@ poa_hair_load :: proc(h: ^Poa_Hair, source: Source) {
 	}
 	// Accept both the install-root folder and Classic's normal gostek-gfx folder.
 	// Sorting and de-duplicating names keeps the network selection stable.
-	dirs := [?]string{"gostek-gfx/poa-hair", "mods/classic/gostek-gfx/poa-hair"}
-	files := make([dynamic]Poa_Hair_File, context.temp_allocator)
-	for dir in dirs {
-		for stem in utils.list_files(dir, ".json", context.temp_allocator) {
-			duplicate := false
-			for file in files { if strings.equal_fold(file.stem, stem) { duplicate = true; break } }
-			if !duplicate do append(&files, Poa_Hair_File{stem, dir})
-		}
-	}
-	slice.sort_by(files[:], proc(a, b: Poa_Hair_File) -> bool { return strings.to_lower(a.stem) < strings.to_lower(b.stem) })
+	files := poa_hair_custom_files(context.temp_allocator)
 	custom := make([dynamic]Poa_Hair_Entry)
 	for file in files[:min(len(files), 254)] {
 		path := utils.temp_path(file.dir, strings.concatenate({file.stem, ".json"}, context.temp_allocator))
@@ -108,7 +130,7 @@ poa_hair_load :: proc(h: ^Poa_Hair, source: Source) {
 		pkg, problem := hair.load_bytes(bytes)
 		if pkg == nil { log.warnf("native POA hair %s: %s", path, problem); continue }
 		entry := Poa_Hair_Entry{name = strings.clone(file.stem), pkg = pkg}
-		if !poa_images_load(pkg, source.atlas, &entry.images, file.dir, dirs[0]) { hair.destroy(pkg); delete(entry.name); log.warnf("native POA hair %s: invalid PNG", path); continue }
+		if !poa_images_load(pkg, source.atlas, &entry.images, file.dir, POA_HAIR_DIRS[0]) { hair.destroy(pkg); delete(entry.name); log.warnf("native POA hair %s: invalid PNG", path); continue }
 		append(&custom, entry)
 	}
 	h.custom = custom[:]
@@ -144,12 +166,42 @@ poa_project :: proc(n: hair.Node, dir: i32) -> [2]f32 {
 	return {f32(-3*n.x/1.1*f64(dir)), f32(-3*n.z)}
 }
 
-// Called exactly once after each 60 Hz game tick, including invisible demo seeks. With
-// `original`, every soldier's hair but `me`'s as Soldat 1's (draw_soldiers). Online,
-// `offsets` are what each soldier's corrections still have to show (frame_build's): the
-// hair hangs from the head where it is drawn, so a correction's jump of the served
-// position, which the drawn body eases through, doesn't whip the strands each time.
-poa_hair_tick :: proc(art: ^Art, game: ^sim.Game, original := false, me: sim.Soldier_Id = 0, offsets: ^[sim.MAX_PLAYERS]utils.Vec2 = nil) {
+// The name `look`'s hairstyle is hidden by: a custom POA hair's name when `look` wears
+// one (hair_custom), else the built-in cut's (POA_HAIR_NAMES). A custom number past the
+// loaded ones falls back to the built-in cut, as drawing it does.
+poa_hair_name :: proc(h: ^Poa_Hair, look: sim.Look) -> string {
+	if look.hair_custom > 0 && int(look.hair_custom) <= len(h.custom) do return h.custom[int(look.hair_custom)-1].name
+	return POA_HAIR_NAMES[look.hair_style]
+}
+
+// Whether `look`'s hairstyle is one of `hidden`, by name, without regard to case.
+poa_hair_hidden :: proc(h: ^Poa_Hair, look: sim.Look, hidden: []string) -> bool {
+	if len(hidden) == 0 do return false
+	name := poa_hair_name(h, look)
+	if name == "" do return false
+	for entry in hidden do if strings.equal_fold(entry, name) do return true
+	return false
+}
+
+// `look` as another player sees it: a hairstyle the player hides is drawn as the bald
+// cut, built-in art and no custom POA hair (so neither its strands nor its physics
+// show). The player's own look (`own`) and every other look are as they are.
+poa_hair_effective :: proc(h: ^Poa_Hair, look: sim.Look, hidden: []string, own := false) -> sim.Look {
+	if own || !poa_hair_hidden(h, look, hidden) do return look
+	look := look
+	look.hair_style = .Baldcut
+	look.hair_custom = 0
+	return look
+}
+
+// Called exactly once after each 60 Hz game tick, including invisible demo seeks. Every
+// soldier's hair but `me`'s is resolved through `hidden_hair` (poa_hair_effective). The
+// `original` parameter is kept for the call's shape: the classic-soldier option it was
+// for is gone. Online, `offsets` are what each soldier's corrections still have to show
+// (frame_build's): the hair hangs from the head where it is drawn, so a correction's
+// jump of the served position, which the drawn body eases through, doesn't whip the
+// strands each time.
+poa_hair_tick :: proc(art: ^Art, game: ^sim.Game, original := false, me: sim.Soldier_Id = 0, offsets: ^[sim.MAX_PLAYERS]utils.Vec2 = nil, hidden_hair: []string = nil) {
 	h := &art.gostek.poa
 	if game.world.tick < h.last_tick {
 		for &player in h.players do player.ready = false
@@ -158,7 +210,7 @@ poa_hair_tick :: proc(art: ^Art, game: ^sim.Game, original := false, me: sim.Sol
 	for &soldier, id in game.world.soldiers {
 		if id >= len(h.players) do return
 		p := &h.players[id]
-		look := as_original(soldier.player.look) if original && sim.Soldier_Id(id) != me else soldier.player.look
+		look := poa_hair_effective(h, soldier.player.look, hidden_hair, sim.Soldier_Id(id) == me)
 		style, custom := look.hair_style, look.hair_custom
 		pkg := h.packages[style]
 		if custom > 0 && int(custom) <= len(h.custom) do pkg = h.custom[int(custom)-1].pkg

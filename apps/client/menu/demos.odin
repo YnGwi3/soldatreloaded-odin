@@ -38,13 +38,37 @@ demos_destroy :: proc(demos: ^Demos) {
 	demos^ = {}
 }
 
+// The clips live on the Clips page: the clip key's `clip_*.srdm` and the community clips
+// fetched as `community_*.srdm` are not listed here. A normal recording is anything else.
+@(private = "file")
+demo_is_clip :: proc(name: string) -> bool {
+	lower := strings.to_lower(name, context.temp_allocator)
+	return strings.has_prefix(lower, "clip_") || strings.has_prefix(lower, "community_")
+}
+
+@(private = "file")
+filtered_listings :: proc() -> []demo.Listing {
+	all := demo.demo_list()
+	kept := make([dynamic]demo.Listing, 0, len(all))
+	for l in all {
+		if demo_is_clip(l.name) {
+			delete(l.name)
+			delete(l.recorded)
+			continue
+		}
+		append(&kept, l)
+	}
+	delete(all)
+	return kept[:]
+}
+
 page_demos :: proc(menu: ^Menu) {
 	k := &menu.kit
 	u := k.ui
 	demos := &menu.demos
 	if !demos.listed {
 		demo.listings_destroy(demos.listings)
-		demos.listings = demo.demo_list()
+		demos.listings = filtered_listings()
 		demos.listed = true
 		demos.selected = -1
 	}

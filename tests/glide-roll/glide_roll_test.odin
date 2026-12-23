@@ -16,6 +16,7 @@ EPS :: f32(0.001)
 make_arena :: proc() -> ^sim.Game {
 	g := new(sim.Game)
 	settings := sim.DEFAULT_GAME_SETTINGS
+	settings.downroll = true // this suite tests the move itself; the dedicated test toggles sv_downroll
 	if !sim.game_init(g, settings, authority = true) do panic("cannot load the game resources")
 	g.polymap = res.map_flat_make(2000, 1200, FLOOR_Y, 100)
 	sim.world_init(&g.world, &g.polymap, settings.gravity, seed = 1)
