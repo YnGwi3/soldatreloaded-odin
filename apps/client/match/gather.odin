@@ -532,16 +532,21 @@ gather_pick_name :: proc(state: ^net.Msg_Gather_State, pick: u8) -> string {
 gather_accept_rect :: proc(view_w: f32) -> (x, y, w, h: f32) {
 	w = clamp(view_w - 120, 430, 520)
 	x = (view_w - w) / 2
-	y, h = 80, 220
+	y, h = 52, 276
 	return
 }
 
 gather_accept_button_rect :: proc(view_w: f32, decline: bool) -> (x, y, w, h: f32) {
 	px, py, pw, _ := gather_accept_rect(view_w)
 	w, h = 150, 34
-	y = py + 168
+	y = py + 222
 	x = px + pw / 2 - 160 if !decline else px + pw / 2 + 10
 	return
+}
+
+gather_accept_player_name :: proc(state: ^net.Msg_Gather_State, index: int) -> string {
+	if index < 0 || index >= net.GATHER_ROSTER_MAX do return ""
+	return utils.short_string_text(&state.queue_names[index])
 }
 
 gather_accept_input :: proc(match: ^Match, state: ^net.Msg_Gather_State, point: [2]f32, view_w: f32) {
@@ -561,8 +566,7 @@ gather_accept_input :: proc(match: ^Match, state: ^net.Msg_Gather_State, point: 
 	}
 }
 
-// The twenty-second acceptance popup before a public gather is sent to a worker. No
-// teams are shown here: only the six queued names, the countdown and the two choices.
+// The twenty-second acceptance popup before a public gather is sent to a worker.
 @(private = "file")
 gather_draw_accept :: proc(match: ^Match, u: ^ui.Ui, view_w: f32) {
 	state := match.line.gather
@@ -574,20 +578,22 @@ gather_draw_accept :: proc(match: ^Match, u: ^ui.Ui, view_w: f32) {
 	gather_text_mid(u, ui.SECTION, "GATHER READY", x + w / 2, y + 12, ui.ACCENT)
 	timer := fmt.tprintf("0:%02d", state.vote_seconds)
 	gather_text_right(u, ui.BOLD, timer, x + w - 14, y + 10, ui.WARN if state.vote_seconds <= 5 else ui.TEXT)
-	gather_text_mid_fit(u, ui.BODY, "All six players must accept. Teams stay hidden until the map vote.", x + w / 2, y + 38, w - 28, ui.MUTED)
-	// The six queued names, safely no teams.
-	col_w := (w - 40) / 2
-	// lay the six names in two columns of three
+	gather_text_mid_fit(u, ui.BODY, "All six players must accept to start the gather.", x + w / 2, y + 38, w - 28, ui.MUTED)
 	for i in 0 ..< net.GATHER_ROSTER_MAX {
-		name := utils.short_string_text(&state.queue_names[i])
+		name := gather_accept_player_name(&state, i)
 		if name == "" do continue
-		col := i %% 2
-		row := i / 2
-		text := fmt.tprintf("%d. %s", i + 1, name)
-		ui.write(u, ui.BODY, gather_fit(u, ui.BODY, text, col_w), {x + 20 + f32(col) * (col_w + 8), y + 64 + f32(row) * 24}, ui.TEXT)
+		row_y := y + 62 + f32(i) * 19
+		fill := rl.Color{17, 21, 31, GATHER_OVERLAY_MAX_ALPHA}
+		border, text_color := ui.BORDER, ui.TEXT
+		if state.queue_accepts[i] {
+			fill = {63, 129, 91, GATHER_OVERLAY_MAX_ALPHA}
+			border = {63, 129, 91, 255}
+		}
+		ui.box(u, x + 20, row_y, w - 40, 18, fill, border)
+		gather_text_mid_fit(u, ui.BODY, name, x + w / 2, row_y + 2, w - 52, text_color)
 	}
 	status := fmt.tprintf("ACCEPTED %d/6", int(state.accept_count))
-	gather_text_mid(u, ui.TINY, status, x + w / 2, y + 142, ui.TEXT if state.accept_ready else ui.MUTED)
+	gather_text_mid(u, ui.TINY, status, x + w / 2, y + 180, ui.TEXT if state.accept_ready else ui.MUTED)
 	accept := state.queued && !state.accept_ready
 	point := match.input.cursor
 	ax, ay, aw, ah := gather_accept_button_rect(view_w, false)
