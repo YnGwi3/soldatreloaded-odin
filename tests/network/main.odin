@@ -829,7 +829,7 @@ gather_redirect_wire :: proc(t: ^testing.T) {
 // Training Dummy challenger (slot SSM_NO_SLOT) and practice=false.
 @(test)
 ssm_practice_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 54)
+	testing.expect_value(t, net.VERSION, 55)
 	buf: [net.MTU]u8
 
 	action := net.Msg_SSM_Action{action = .Practice, fighter = .Dhalsim, primary_power = .Yoga_Fire, secondary_power = .Yoga_Flame}
@@ -891,11 +891,11 @@ ssm_practice_wire :: proc(t: ^testing.T) {
 	}
 }
 
-// Wire 51: the gather state carries the queued player names, and a worst-case state fits
-// one packet.
+// Wire 55: the gather state carries the queue's per-player acceptances, and a worst-case
+// state fits one packet.
 @(test)
-gather_state_queue_names_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 54)
+gather_state_queue_players_wire :: proc(t: ^testing.T) {
+	testing.expect_value(t, net.VERSION, 55)
 	state: net.Msg_Gather_State
 	state.phase = .Accept
 	state.queue_count = 2
@@ -907,6 +907,7 @@ gather_state_queue_names_wire :: proc(t: ^testing.T) {
 	state.votes_bravo[7] = 1
 	utils.short_string_set(&state.queue_names[0], "Alice")
 	utils.short_string_set(&state.queue_names[1], "Bob")
+	state.queue_accepts[0] = true
 	buf: [net.MTU]u8
 	bytes := net.build(buf[:], .Gather_State, net.msg_gather_state, &state)
 	testing.expect(t, bytes != nil)
@@ -920,6 +921,8 @@ gather_state_queue_names_wire :: proc(t: ^testing.T) {
 	testing.expect_value(t, heard.queue_count, u8(2))
 	testing.expect_value(t, utils.short_string_text(&heard.queue_names[0]), "Alice")
 	testing.expect_value(t, utils.short_string_text(&heard.queue_names[1]), "Bob")
+	testing.expect_value(t, heard.queue_accepts[0], true)
+	testing.expect_value(t, heard.queue_accepts[1], false)
 	testing.expect_value(t, heard.dm_joined, true)
 	testing.expect_value(t, heard.phase, net.Gather_Phase.Accept)
 	testing.expect_value(t, heard.accept_ready, true)
@@ -960,7 +963,7 @@ gather_state_queue_names_wire :: proc(t: ^testing.T) {
 // counted rounds its averages divide by.
 @(test)
 gather_summary_rating_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 54)
+	testing.expect_value(t, net.VERSION, 55)
 	m: net.Msg_Gather_Summary
 	m.count = 1
 	m.mvp_slot = 2
@@ -1030,7 +1033,7 @@ ssm_state_fits_mtu :: proc(t: ^testing.T) {
 // per-fighter frame.jetting flag round-trip.
 @(test)
 ssm_jet_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 54)
+	testing.expect_value(t, net.VERSION, 55)
 	testing.expect_value(t, net.SSM_INPUT_JET, u8(1 << 0))
 	testing.expect_value(t, net.SSM_INPUT_PRONE, u8(1 << 1))
 	buf: [net.MTU]u8

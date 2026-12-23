@@ -2542,7 +2542,10 @@ gather_state_of :: proc(sv: ^Server, slot: game.Soldier_Id) -> net.Msg_Gather_St
 	}
 	for i in 0 ..< min(g.queue_count, net.GATHER_ROSTER_MAX) {
 		queued_slot := g.queue[i]
-		if sv.players[queued_slot].joined do m.queue_names[i] = sv.players[queued_slot].name
+		if sv.players[queued_slot].joined {
+			m.queue_names[i] = sv.players[queued_slot].name
+			if g.phase == .Accept do m.queue_accepts[i] = g.accept_done[queued_slot]
+		}
 	}
 	if g.queue_kind == .Clan do m.queue_clan = g.queue_clan
 	m.queue_eligible = gather_queue_eligible(sv, slot)

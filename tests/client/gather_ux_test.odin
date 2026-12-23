@@ -9,6 +9,18 @@ import match "../../apps/client/match"
 import "../../apps/client/online"
 import sim "../../core/game"
 import net "../../core/network"
+import "../../core/utils"
+
+@(test)
+gather_accept_list_shows_player_names :: proc(t: ^testing.T) {
+	state: net.Msg_Gather_State
+	utils.short_string_set(&state.queue_names[0], "Alice")
+	utils.short_string_set(&state.queue_names[1], "Bob")
+
+	testing.expect_value(t, match.gather_accept_player_name(&state, 0), "Alice")
+	testing.expect_value(t, match.gather_accept_player_name(&state, 1), "Bob")
+	testing.expect_value(t, match.gather_accept_player_name(&state, 6), "")
+}
 
 // The gather map vote's labels: the heading, the rule, the hotkey hint, the per-map
 // tallies and the summary are whole words tied to the visible key badges, never the old
