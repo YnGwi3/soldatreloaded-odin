@@ -209,7 +209,7 @@ clip_wav_path_is_the_demo_stem :: proc(t: ^testing.T) {
 // (`map` again, voice omitted when there is none).
 @(test)
 clip_platform_json_shapes :: proc(t: ^testing.T) {
-	LIST :: `{"clips":[{"id":7,"title":"Mint ace","author":"tino","account_id":3,"map":"ctf_Mint","duration_seconds":15,"created_at":1700000000,"week":"2023-W46","demo_size":1234,"voice_size":48044,"video_size":12345,"source_size":54321,"game_audio_size":6789,"has_voice":true,"has_video":true,"has_source":true,"has_game_audio":true,"mine":true,"reported":false}],"featured":null,"week":"2023-W46","max_per_player":3,"uploaded":2}`
+	LIST :: `{"clips":[{"id":7,"title":"Mint ace","author":"tino","account_id":3,"map":"ctf_Mint","duration_seconds":15,"created_at":1700000000,"week":"2023-W46","demo_size":1234,"voice_size":48044,"video_size":12345,"source_size":54321,"game_audio_size":6789,"has_voice":true,"has_video":true,"has_source":true,"has_game_audio":true,"mine":true,"reported":false}],"featured":null,"week":"2023-W46","max_per_player":1,"uploaded":1}`
 	list_json := LIST
 	list: menu.Clips_Wire_List
 	err := json.unmarshal(transmute([]u8)list_json, &list, allocator = context.temp_allocator)
@@ -226,11 +226,11 @@ clip_platform_json_shapes :: proc(t: ^testing.T) {
 	testing.expect_value(t, list.clips[0].video_size, i64(12345))
 	testing.expect_value(t, list.clips[0].mine, true)
 	testing.expect_value(t, list.featured.id, i64(0))
-	testing.expect_value(t, list.max_per_player, i32(3))
-	testing.expect_value(t, list.uploaded, i32(2))
+	testing.expect_value(t, list.max_per_player, i32(1))
+	testing.expect_value(t, list.uploaded, i32(1))
 	testing.expect_value(t, list.week, "2023-W46")
 
-	FEATURED :: `{"clips":[],"featured":{"id":9,"title":"Week clip","author":"a","account_id":4,"map":"ctf_Ash","duration_seconds":30,"created_at":1700001000,"week":"2023-W46","demo_size":1,"voice_size":0,"video_size":0,"source_size":999,"game_audio_size":0,"has_voice":false,"has_video":false,"has_source":true,"has_game_audio":false,"mine":false,"reported":true},"week":"2023-W46","max_per_player":3,"uploaded":0}`
+	FEATURED :: `{"clips":[],"featured":{"id":9,"title":"Week clip","author":"a","account_id":4,"map":"ctf_Ash","duration_seconds":30,"created_at":1700001000,"week":"2023-W46","demo_size":1,"voice_size":0,"video_size":0,"source_size":999,"game_audio_size":0,"has_voice":false,"has_video":false,"has_source":true,"has_game_audio":false,"mine":false,"reported":true},"week":"2023-W46","max_per_player":1,"uploaded":0}`
 	featured_json := FEATURED
 	with_featured: menu.Clips_Wire_List
 	err = json.unmarshal(transmute([]u8)featured_json, &with_featured, allocator = context.temp_allocator)
@@ -245,7 +245,7 @@ clip_platform_json_shapes :: proc(t: ^testing.T) {
 
 	// An older answer without the source/game-audio fields still reads: they default to
 	// false, so such a clip keeps the full-screen replay path.
-	LEGACY :: `{"clips":[{"id":8,"title":"Old clip","author":"tino","account_id":3,"map":"ctf_Ash","duration_seconds":15,"created_at":1700000000,"week":"2023-W46","demo_size":10,"voice_size":0,"has_voice":false,"mine":false,"reported":false}],"featured":null,"week":"2023-W46","max_per_player":3,"uploaded":0}`
+	LEGACY :: `{"clips":[{"id":8,"title":"Old clip","author":"tino","account_id":3,"map":"ctf_Ash","duration_seconds":15,"created_at":1700000000,"week":"2023-W46","demo_size":10,"voice_size":0,"has_voice":false,"mine":false,"reported":false}],"featured":null,"week":"2023-W46","max_per_player":1,"uploaded":0}`
 	legacy_json := LEGACY
 	legacy: menu.Clips_Wire_List
 	testing.expect_value(t, json.unmarshal(transmute([]u8)legacy_json, &legacy, allocator = context.temp_allocator), nil)

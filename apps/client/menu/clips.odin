@@ -46,7 +46,7 @@ import "../demo"
 import "../ui"
 
 CLIPS_LIMIT :: 50
-CLIPS_PER_PLAYER :: 3 // the platform's maximum, if the API doesn't say
+CLIPS_PER_PLAYER :: 1 // the platform's maximum, if the API doesn't say
 CLIP_TITLE_MAX :: 80 // characters the website takes
 CLIP_DEMO_MAX_BYTES :: 6 << 20
 CLIP_VOICE_MAX_BYTES :: 8 << 20
@@ -764,7 +764,7 @@ clips_start_upload :: proc(menu: ^Menu, c: ^Clips_Page) {
 	}
 	limit := clips_limit(c)
 	if c.uploaded >= limit {
-		clips_set_error(c, fmt.tprintf("You already have %d clips uploaded (the limit is %d); delete one in the community list first.", c.uploaded, limit))
+		clips_set_error(c, fmt.tprintf("You have reached the clip limit (%d of %d uploaded); delete a clip in the community list first.", c.uploaded, limit))
 		return
 	}
 	base := clips_platform_url(menu)
@@ -1718,7 +1718,7 @@ clips_local_draw :: proc(menu: ^Menu, c: ^Clips_Page) {
 		note := ""
 		switch {
 		case !signed:                note = "Sign in on the Gather page to upload clips."
-		case c.uploaded >= limit:    note = fmt.tprintf("You have %d/%d clips uploaded; delete one below first.", c.uploaded, limit)
+		case c.uploaded >= limit:    note = fmt.tprintf("Upload limit reached: %d/%d clips used; delete a clip below first.", c.uploaded, limit)
 		case len(c.local) == 0:      note = "Save a clip in game with the clip key first."
 		case c.busy == .Upload:      note = "Sending the selected clip and its voice track..."
 		case busy:                   note = "Wait for the current request to finish."

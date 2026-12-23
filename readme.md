@@ -207,7 +207,7 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   pause overlay notes the 45-second auto-unpause. A **Social** page above Customize shows friends
   (with direct messages), your clan and roster, and faction chat. The game opens on
   **News** (the week's news and the clip of the week); **Clips** lists your saved clips
-  and the community's (play, upload up to 3 per player, report or delete), and
+  and the community's (play, upload one clip per player, report or delete), and
   **Leaderboards** shows the website's ladders — Gather sortable by **MMR**, **Score** or
   **Honour**, Deathmatch, Super Soldat Mates — and player profile statistics; it is also
   available in-game under Esc → Settings → Leaderboards. The clip
@@ -250,7 +250,7 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   community clips; the API (`/api/news`, `/api/clips`, `/api/clips/featured`, upload,
   demo/voice/video/source/game-audio download, report and delete) stores each clip's
   demo, voice, transcoded MP4 video, original MJPEG AVI (`source`) and game-audio WAV
-  (`game_audio`) in the shared database, lets a player keep at most 3 clips, and removes a
+  (`game_audio`) in the shared database, lets a player keep at most 1 clip, and removes a
   clip automatically once 3 distinct players report it. The website uses the MP4; the game
   downloads `/api/clips/{id}/source`, `/game` and `/voice` to play the windowed video, and
   caches them in `demos/`. Uploading a clip runs **ffmpeg** to turn the client's MJPEG AVI
@@ -258,7 +258,8 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   game-audio WAV and voice WAV into a web-playable H.264/AAC MP4 (`FFMPEG_PATH`, default
   `ffmpeg`; a missing/failing ffmpeg still keeps the clip and its source, just without web
   video). Because source and game audio are kept, the database grows with video clips
-  (roughly the AVI size plus audio, up to ~40 MB a clip); see `docs/deploy.md`.
+  (roughly the AVI size plus audio, up to ~40 MB per player, who keeps one clip); see
+  `docs/deploy.md`.
   Registered accounts can write news (`POST /api/news`,
   `DELETE /api/news/{id}`, and the CSRF-protected website form); community news appears
   first, newest first, ahead of the five official items. The clip of the week is chosen

@@ -13,7 +13,10 @@ import (
 // Community clip rules. An account may hold at most MaxClipsPerAccount clips at once, and
 // a clip is removed automatically once ClipReportThreshold distinct reporters flag it.
 const (
-	MaxClipsPerAccount  = 3
+	// MaxClipsPerAccount is one: source video and game audio make each clip large, so a
+	// player keeps a single clip at a time. Accounts that already hold more keep their
+	// clips, but no new upload is accepted until they delete some.
+	MaxClipsPerAccount  = 1
 	ClipReportThreshold = 3
 
 	// DefaultClipLimit and MaxClipLimit bound the number of clips a list request returns.
@@ -23,7 +26,7 @@ const (
 
 var (
 	// ErrClipLimit is returned when an account already holds the maximum number of clips.
-	ErrClipLimit = errors.New("clip limit reached: an account may have at most 3 clips")
+	ErrClipLimit = errors.New("clip limit reached: an account may have at most 1 clip")
 	// ErrNotClipOwner is returned when someone other than the author tries to delete a clip.
 	ErrNotClipOwner = errors.New("only the clip's author can delete it")
 	// ErrClipDemoEmpty is returned when a clip is uploaded without demo data.

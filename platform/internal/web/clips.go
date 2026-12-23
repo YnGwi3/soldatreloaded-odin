@@ -137,7 +137,7 @@ func parseClipLimit(raw string) int {
 }
 
 func clipLimitMessage() string {
-	return fmt.Sprintf("you already have %d clips (the maximum is %d); delete one on the website or in the Clips tab before uploading another",
+	return fmt.Sprintf("you already have %d clip (the maximum is %d); delete it on the website or in the Clips tab before uploading another",
 		store.MaxClipsPerAccount, store.MaxClipsPerAccount)
 }
 

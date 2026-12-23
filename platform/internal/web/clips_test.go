@@ -445,13 +445,14 @@ func TestNewsAPIAndPage(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------------
-// Clip API: upload validation, max 3, listing, featured, downloads and the /clips page
+// Clip API: upload validation, max 1, listing, featured, downloads and the /clips page
 
 func TestClipAPIUploadListAndDownload(t *testing.T) {
 	ts, _, _ := newTestServer(t)
 	base := ts.URL
 	aliceClient, aliceAuth := webRegister(t, ts, "Alice")
 	bob := registerAccount(t, ts, "Bob", "correct horse battery")
+	carol := registerAccount(t, ts, "Carol", "correct horse battery")
 	wantWeek := store.ISOWeek(time.Now().Unix())
 
 	if aliceAuth.Token == "" || aliceClient == nil {
@@ -560,30 +561,33 @@ func TestClipAPIUploadListAndDownload(t *testing.T) {
 		t.Errorf("upload 1 sizes/flags = %+v", clip1)
 	}
 
-	// --- Upload 2: 80-character (not byte) title, empty map, minimum duration, no voice ---
+	// --- Upload 2 (bob): 80-character (not byte) title, empty map, minimum duration, no voice ---
 	unicodeTitle := strings.Repeat("é", 80)
-	clip2 := clipUploadOK(t, base, aliceAuth.Token, unicodeTitle, "", 1, []byte("SRDM-ALICE-TWO"), nil)
+	clip2 := clipUploadOK(t, base, bob.Token, unicodeTitle, "", 1, []byte("SRDM-BOB-TWO"), nil)
 	if clip2.Title != unicodeTitle || clip2.Map != "" || clip2.DurationSeconds != 1 ||
-		clip2.HasVoice || clip2.VoiceSize != 0 || clip2.DemoSize != len("SRDM-ALICE-TWO") || !clip2.Mine ||
+		clip2.HasVoice || clip2.VoiceSize != 0 || clip2.DemoSize != len("SRDM-BOB-TWO") || !clip2.Mine ||
 		clip2.HasSource || clip2.SourceSize != 0 || clip2.HasGameAudio || clip2.GameAudioSize != 0 {
 		t.Errorf("upload 2 clip = %+v", clip2)
 	}
 
-	// --- Upload 3: 64-character map and maximum duration ---
+	// --- Upload 3 (carol): 64-character map and maximum duration ---
 	longMap := strings.Repeat("m", 64)
-	clip3 := clipUploadOK(t, base, aliceAuth.Token, "Third clip", longMap, 120, []byte("SRDM-ALICE-THREE"), nil)
+	clip3 := clipUploadOK(t, base, carol.Token, "Third clip", longMap, 120, []byte("SRDM-CAROL-THREE"), nil)
 
-	// --- Max 3 clips per account: the fourth is rejected with a helpful 409 ---
+	// --- Max 1 clip per account: alice's second is rejected with a helpful 409 ---
 	resp, text = clipRequest(t, http.MethodPost, base+"/api/clips", aliceAuth.Token,
-		clipJSONPayload(t, "Fourth clip", "ctf_Mint", 10, []byte("demo"), nil))
+		clipJSONPayload(t, "Second clip", "ctf_Mint", 10, []byte("demo"), nil))
 	if resp.StatusCode != http.StatusConflict {
-		t.Fatalf("fourth upload: status %d, want 409: %s", resp.StatusCode, text)
+		t.Fatalf("second upload: status %d, want 409: %s", resp.StatusCode, text)
 	}
 	lower := strings.ToLower(text)
-	for _, want := range []string{"maximum", "3", "delete"} {
+	for _, want := range []string{"maximum", "1", "delete", "1 clip", "the maximum is 1"} {
 		if !strings.Contains(lower, want) {
 			t.Errorf("409 error %q does not mention %q", text, want)
 		}
+	}
+	if strings.Contains(lower, "1 clips") {
+		t.Errorf("409 error has plural grammar for the one-clip limit: %q", text)
 	}
 
 	// --- GET /api/clips as a guest ---
@@ -606,7 +610,7 @@ func TestClipAPIUploadListAndDownload(t *testing.T) {
 	}
 	assertClipJSONKeys(t, rawList.Clips[0], "list clip")
 	assertClipJSONKeys(t, rawList.Featured, "list featured")
-	if rawList.Week != wantWeek || rawList.MaxPerPlayer != 3 || rawList.Uploaded != 0 {
+	if rawList.Week != wantWeek || rawList.MaxPerPlayer != 1 || rawList.Uploaded != 0 {
 		t.Errorf("list envelope: week %q max %d uploaded %d", rawList.Week, rawList.MaxPerPlayer, rawList.Uploaded)
 	}
 	var guestList clipListResponse
@@ -646,21 +650,21 @@ func TestClipAPIUploadListAndDownload(t *testing.T) {
 
 	// --- Listing with tokens: uploaded count and mine ---
 	aliceList := clipList(t, base, aliceAuth.Token, "")
-	if aliceList.Uploaded != 3 || len(aliceList.Clips) != 3 {
-		t.Errorf("alice list: uploaded %d clips %d", aliceList.Uploaded, len(aliceList.Clips))
+	if aliceList.Uploaded != 1 || len(aliceList.Clips) != 3 {
+		t.Errorf("alice list: uploaded %d clips %d, want 1 and 3", aliceList.Uploaded, len(aliceList.Clips))
 	}
 	for _, c := range aliceList.Clips {
-		if !c.Mine {
-			t.Errorf("alice does not own clip %d", c.ID)
+		if c.Mine != (c.ID == clip1.ID) {
+			t.Errorf("alice list: clip %d mine = %v, want %v", c.ID, c.Mine, c.ID == clip1.ID)
 		}
 	}
 	bobList := clipList(t, base, bob.Token, "")
-	if bobList.Uploaded != 0 || len(bobList.Clips) != 3 {
-		t.Errorf("bob list: uploaded %d clips %d", bobList.Uploaded, len(bobList.Clips))
+	if bobList.Uploaded != 1 || len(bobList.Clips) != 3 {
+		t.Errorf("bob list: uploaded %d clips %d, want 1 and 3", bobList.Uploaded, len(bobList.Clips))
 	}
 	for _, c := range bobList.Clips {
-		if c.Mine {
-			t.Errorf("bob owns alice's clip %d", c.ID)
+		if c.Mine != (c.ID == clip2.ID) {
+			t.Errorf("bob list: clip %d mine = %v, want %v", c.ID, c.Mine, c.ID == clip2.ID)
 		}
 	}
 	// An invalid bearer token is treated as signed out, not an error.
@@ -673,10 +677,24 @@ func TestClipAPIUploadListAndDownload(t *testing.T) {
 			t.Errorf("bad token sees mine on clip %d", c.ID)
 		}
 	}
-	// The owner's featured view marks mine when it is their clip.
-	ownerFeatured := clipFeatured(t, base, aliceAuth.Token)
+	// The owner's featured view marks mine when it is their clip, and another account's
+	// view does not.
+	ownerToken := aliceAuth.Token
+	if guestList.Featured.ID == clip2.ID {
+		ownerToken = bob.Token
+	} else if guestList.Featured.ID == clip3.ID {
+		ownerToken = carol.Token
+	}
+	ownerFeatured := clipFeatured(t, base, ownerToken)
 	if ownerFeatured.Clip == nil || !ownerFeatured.Clip.Mine || ownerFeatured.Clip.Reported {
 		t.Errorf("owner featured = %+v", ownerFeatured.Clip)
+	}
+	otherToken := aliceAuth.Token
+	if ownerToken == aliceAuth.Token {
+		otherToken = bob.Token
+	}
+	if otherFeatured := clipFeatured(t, base, otherToken); otherFeatured.Clip == nil || otherFeatured.Clip.Mine {
+		t.Errorf("non-owner featured = %+v, want mine false", otherFeatured.Clip)
 	}
 
 	// --- ?limit= is applied and clamped ---
@@ -713,7 +731,7 @@ func TestClipAPIUploadListAndDownload(t *testing.T) {
 	if cd := resp.Header.Get("Content-Disposition"); !strings.Contains(cd, "attachment") || !strings.Contains(cd, fmt.Sprintf("clip-%d.wav", clip1.ID)) {
 		t.Errorf("voice content disposition = %q", cd)
 	}
-	if resp, got := clipRequest(t, http.MethodGet, fmt.Sprintf("%s/api/clips/%d/demo", base, clip2.ID), "", nil); resp.StatusCode != http.StatusOK || got != "SRDM-ALICE-TWO" {
+	if resp, got := clipRequest(t, http.MethodGet, fmt.Sprintf("%s/api/clips/%d/demo", base, clip2.ID), "", nil); resp.StatusCode != http.StatusOK || got != "SRDM-BOB-TWO" {
 		t.Errorf("demo download without voice: %d %q", resp.StatusCode, got)
 	}
 	if resp, text := clipRequest(t, http.MethodGet, fmt.Sprintf("%s/api/clips/%d/voice", base, clip2.ID), "", nil); resp.StatusCode != http.StatusNotFound {
@@ -768,7 +786,8 @@ func TestClipAPIUploadListAndDownload(t *testing.T) {
 		fmt.Sprintf(`action="/clips/%d/report"`, clip3.ID),
 		`name="csrf"`,
 		"Sign in",
-		"up to 3 clips",
+		"Each player can have up to 1 clip at a time.",
+		"up to 1 clip",
 	} {
 		if !strings.Contains(clipsHTML, want) {
 			t.Errorf("/clips (guest) missing %q", want)
@@ -790,12 +809,15 @@ func TestClipAPIUploadListAndDownload(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET /clips (alice): status %d", resp.StatusCode)
 	}
-	for _, id := range []int64{clip1.ID, clip2.ID, clip3.ID} {
-		if !strings.Contains(aliceHTML, fmt.Sprintf(`action="/clips/%d/delete"`, id)) {
-			t.Errorf("/clips (alice) missing delete form for clip %d", id)
+	if !strings.Contains(aliceHTML, fmt.Sprintf(`action="/clips/%d/delete"`, clip1.ID)) {
+		t.Errorf("/clips (alice) missing delete form for her clip %d", clip1.ID)
+	}
+	for _, id := range []int64{clip2.ID, clip3.ID} {
+		if strings.Contains(aliceHTML, fmt.Sprintf(`action="/clips/%d/delete"`, id)) {
+			t.Errorf("/clips (alice) shows a delete form for clip %d she does not own", id)
 		}
 	}
-	for _, want := range []string{"<strong>3 of 3</strong>", "Yours", "Delete"} {
+	for _, want := range []string{"<strong>1 of 1</strong>", "Yours", "Delete"} {
 		if !strings.Contains(aliceHTML, want) {
 			t.Errorf("/clips (alice) missing %q", want)
 		}
@@ -812,9 +834,11 @@ func TestClipAPIReportDeleteAndLimitFreed(t *testing.T) {
 	bob := registerAccount(t, ts, "Bob", "correct horse battery")
 	carol := registerAccount(t, ts, "Carol", "correct horse battery")
 
+	// One clip per account (the limit): the report flow runs on alice's clip, the owner
+	// delete on bob's, and carol's clip stays put throughout.
 	clipA := clipUploadOK(t, base, alice.Token, "Report me", "ctf_Mint", 10, []byte("demo A"), nil)
-	clipB := clipUploadOK(t, base, alice.Token, "Delete me", "ctf_Mint", 10, []byte("demo B"), nil)
-	clipC := clipUploadOK(t, base, alice.Token, "Keep me", "ctf_Mint", 10, []byte("demo C"), nil)
+	clipB := clipUploadOK(t, base, bob.Token, "Delete me", "ctf_Mint", 10, []byte("demo B"), nil)
+	clipC := clipUploadOK(t, base, carol.Token, "Keep me", "ctf_Mint", 10, []byte("demo C"), nil)
 
 	// --- Reports: guests are keyed by IP, accounts by id; duplicates count once ---
 	status, report, text := clipReportAPI(t, base, "", clipA.ID)
@@ -901,8 +925,8 @@ func TestClipAPIReportDeleteAndLimitFreed(t *testing.T) {
 	if resp, text := clipRequest(t, http.MethodPost, base+"/api/clips/notanid/report", "", nil); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("reporting an invalid id: %d %s", resp.StatusCode, text)
 	}
-	if got := clipList(t, base, alice.Token, ""); got.Uploaded != 2 || len(got.Clips) != 2 {
-		t.Errorf("after auto-delete: uploaded %d clips %d", got.Uploaded, len(got.Clips))
+	if got := clipList(t, base, alice.Token, ""); got.Uploaded != 0 || len(got.Clips) != 2 {
+		t.Errorf("after auto-delete: uploaded %d clips %d, want 0 and 2", got.Uploaded, len(got.Clips))
 	}
 	if resp, _ := clipRequest(t, http.MethodGet, fmt.Sprintf("%s/api/clips/%d/demo", base, clipA.ID), "", nil); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("demo of a removed clip: %d, want 404", resp.StatusCode)
@@ -915,13 +939,13 @@ func TestClipAPIReportDeleteAndLimitFreed(t *testing.T) {
 	if resp, text := clipRequest(t, http.MethodDelete, fmt.Sprintf("%s/api/clips/%d", base, clipB.ID), "bad-token", nil); resp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("delete with bad bearer: %d %s", resp.StatusCode, text)
 	}
-	if resp, text := clipRequest(t, http.MethodDelete, fmt.Sprintf("%s/api/clips/%d", base, clipB.ID), bob.Token, nil); resp.StatusCode != http.StatusForbidden {
+	if resp, text := clipRequest(t, http.MethodDelete, fmt.Sprintf("%s/api/clips/%d", base, clipB.ID), alice.Token, nil); resp.StatusCode != http.StatusForbidden {
 		t.Errorf("non-owner delete: %d %s", resp.StatusCode, text)
 	}
 	if n := clipRowCountInDB(t, st, clipB.ID); n != 1 {
 		t.Errorf("non-owner delete removed the clip: %d rows", n)
 	}
-	resp, text := clipRequest(t, http.MethodDelete, fmt.Sprintf("%s/api/clips/%d", base, clipB.ID), alice.Token, nil)
+	resp, text := clipRequest(t, http.MethodDelete, fmt.Sprintf("%s/api/clips/%d", base, clipB.ID), bob.Token, nil)
 	if resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("owner delete: status %d: %s", resp.StatusCode, text)
 	}
@@ -931,7 +955,7 @@ func TestClipAPIReportDeleteAndLimitFreed(t *testing.T) {
 	if n := clipRowCountInDB(t, st, clipB.ID); n != 0 {
 		t.Errorf("clip row survived owner delete: %d", n)
 	}
-	if resp, text := clipRequest(t, http.MethodDelete, fmt.Sprintf("%s/api/clips/%d", base, clipB.ID), alice.Token, nil); resp.StatusCode != http.StatusNotFound {
+	if resp, text := clipRequest(t, http.MethodDelete, fmt.Sprintf("%s/api/clips/%d", base, clipB.ID), bob.Token, nil); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("delete already-deleted clip: %d %s", resp.StatusCode, text)
 	}
 	if resp, text := clipRequest(t, http.MethodDelete, base+"/api/clips/99999", alice.Token, nil); resp.StatusCode != http.StatusNotFound {
@@ -944,15 +968,19 @@ func TestClipAPIReportDeleteAndLimitFreed(t *testing.T) {
 		t.Errorf("demo of a deleted clip: %d, want 404", resp.StatusCode)
 	}
 
-	// Auto-delete and owner delete free slots: alice has one clip left and can add two more.
+	// Auto-delete (alice's clip) and owner delete (bob's clip) free their slots: each can
+	// upload one replacement, and the next upload is rejected at the limit again.
 	clipD := clipUploadOK(t, base, alice.Token, "Fourth", "ctf_Mint", 10, []byte("demo D"), nil)
-	clipE := clipUploadOK(t, base, alice.Token, "Fifth", "ctf_Mint", 10, []byte("demo E"), nil)
+	clipE := clipUploadOK(t, base, bob.Token, "Fifth", "ctf_Mint", 10, []byte("demo E"), nil)
 	if resp, text := clipRequest(t, http.MethodPost, base+"/api/clips", alice.Token, clipJSONPayload(t, "Sixth", "", 10, []byte("demo"), nil)); resp.StatusCode != http.StatusConflict {
-		t.Errorf("upload after refilling to 3: %d %s", resp.StatusCode, text)
+		t.Errorf("upload after refilling to 1: %d %s", resp.StatusCode, text)
+	}
+	if resp, text := clipRequest(t, http.MethodPost, base+"/api/clips", bob.Token, clipJSONPayload(t, "Sixth bob", "", 10, []byte("demo"), nil)); resp.StatusCode != http.StatusConflict {
+		t.Errorf("bob upload after refilling to 1: %d %s", resp.StatusCode, text)
 	}
 	finalList := clipList(t, base, alice.Token, "")
-	if finalList.Uploaded != 3 || len(finalList.Clips) != 3 {
-		t.Errorf("final list: uploaded %d clips %d", finalList.Uploaded, len(finalList.Clips))
+	if finalList.Uploaded != 1 || len(finalList.Clips) != 3 {
+		t.Errorf("final list: uploaded %d clips %d, want 1 and 3", finalList.Uploaded, len(finalList.Clips))
 	}
 	for _, removedID := range []int64{clipA.ID, clipB.ID} {
 		for _, c := range finalList.Clips {
@@ -981,13 +1009,15 @@ func TestClipAPIReportDeleteAndLimitFreed(t *testing.T) {
 func TestClipsPageFormsReportAndDelete(t *testing.T) {
 	ts, _, st := newTestServer(t)
 	base := ts.URL
-	aliceClient, aliceAuth := webRegister(t, ts, "Alice")
+	_, aliceAuth := webRegister(t, ts, "Alice")
 	bobClient, _ := webRegister(t, ts, "Bob")
-	carolClient, _ := webRegister(t, ts, "Carol")
+	carolClient, carolAuth := webRegister(t, ts, "Carol")
 	guest := newWebClient(t)
 
+	// One clip per account (the limit): alice's clip gets reported and removed, carol's
+	// clip is deleted by its owner, and bob owns neither.
 	clipA := clipUploadOK(t, base, aliceAuth.Token, "Form report clip", "ctf_Mint", 12, []byte("demo A"), []byte("RIFF0000WAVEfmt "))
-	clipB := clipUploadOK(t, base, aliceAuth.Token, "Delete me", "ctf_Mint", 8, []byte("demo B"), nil)
+	clipB := clipUploadOK(t, base, carolAuth.Token, "Delete me", "ctf_Mint", 8, []byte("demo B"), nil)
 
 	reportURL := fmt.Sprintf("%s/clips/%d/report", base, clipA.ID)
 	deleteURL := fmt.Sprintf("%s/clips/%d/delete", base, clipB.ID)
@@ -1114,11 +1144,10 @@ func TestClipsPageFormsReportAndDelete(t *testing.T) {
 	}
 
 	// --- Delete form: bad CSRF is rejected for the owner ---
-	if resp := get(t, aliceClient, base+"/clips"); resp.StatusCode != http.StatusOK {
-		t.Fatalf("alice GET /clips: %d", resp.StatusCode)
+	if resp := get(t, carolClient, base+"/clips"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("carol GET /clips: %d", resp.StatusCode)
 	}
-	aliceCSRF := csrfFor(t, aliceClient, base)
-	if resp, _ := postForm(t, aliceClient, deleteURL, url.Values{"csrf": {"wrong-token"}}); resp.StatusCode != http.StatusBadRequest {
+	if resp, _ := postForm(t, carolClient, deleteURL, url.Values{"csrf": {"wrong-token"}}); resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("owner delete with bad CSRF: status %d, want 400", resp.StatusCode)
 	}
 	if n := clipRowCountInDB(t, st, clipB.ID); n != 1 {
@@ -1126,18 +1155,18 @@ func TestClipsPageFormsReportAndDelete(t *testing.T) {
 	}
 
 	// --- Delete form: the owner deletes and is redirected to /clips ---
-	alicePage := body(t, get(t, aliceClient, base+"/clips"))
-	if !strings.Contains(alicePage, fmt.Sprintf(`action="/clips/%d/delete"`, clipB.ID)) {
+	carolPage := body(t, get(t, carolClient, base+"/clips"))
+	if !strings.Contains(carolPage, fmt.Sprintf(`action="/clips/%d/delete"`, clipB.ID)) {
 		t.Error("owner /clips page is missing the delete form")
 	}
-	resp, _ = postForm(t, aliceClient, deleteURL, url.Values{"csrf": {aliceCSRF}})
+	resp, _ = postForm(t, carolClient, deleteURL, url.Values{"csrf": {carolCSRF}})
 	if resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("owner delete form: status %d, want 303", resp.StatusCode)
 	}
 	if loc := resp.Header.Get("Location"); !strings.HasPrefix(loc, "/clips") {
 		t.Errorf("owner delete redirect = %q, want /clips", loc)
 	}
-	afterDelete := followGet(t, aliceClient, base, resp)
+	afterDelete := followGet(t, carolClient, base, resp)
 	if !strings.Contains(afterDelete, "Clip deleted.") {
 		t.Error("owner delete notice missing after redirect")
 	}
@@ -1157,9 +1186,9 @@ func TestClipsPageFormsReportAndDelete(t *testing.T) {
 		want   string
 	}{
 		{"report missing", guest, base + "/clips/99999/report", guestCSRF, "no longer exists"},
-		{"delete missing", aliceClient, base + "/clips/99999/delete", aliceCSRF, "no longer exists"},
+		{"delete missing", carolClient, base + "/clips/99999/delete", carolCSRF, "no longer exists"},
 		{"report invalid", guest, base + "/clips/notanid/report", guestCSRF, "no longer exists"},
-		{"delete invalid", aliceClient, base + "/clips/notanid/delete", aliceCSRF, "no longer exists"},
+		{"delete invalid", carolClient, base + "/clips/notanid/delete", carolCSRF, "no longer exists"},
 	} {
 		resp, _ := postForm(t, tc.client, tc.target, url.Values{"csrf": {tc.csrf}})
 		if resp.StatusCode != http.StatusSeeOther {
@@ -1248,6 +1277,21 @@ func TestNewsAndClipsNavAndEscaping(t *testing.T) {
 			t.Errorf("%s template output looks unfinished", path)
 		}
 	}
+
+	// With a single clip the page counts it in the singular and states the one-clip limit.
+	clipsOnly := body(t, get(t, guest, base+"/clips"))
+	for _, want := range []string{
+		"1 clip from the community, newest first.",
+		"Each player can have up to 1 clip at a time.",
+		"up to 1 clip",
+	} {
+		if !strings.Contains(clipsOnly, want) {
+			t.Errorf("/clips with one clip missing %q", want)
+		}
+	}
+	if strings.Contains(clipsOnly, "up to 3 clips") {
+		t.Error("/clips still states the old three-clip limit")
+	}
 }
 
 // ---------------------------------------------------------------------------------
@@ -1258,6 +1302,9 @@ func TestClipVideoUploadTranscodeAndRange(t *testing.T) {
 	base := ts.URL
 	alice := registerAccount(t, ts, "Alice", "correct horse battery")
 	bob := registerAccount(t, ts, "Bob", "correct horse battery")
+	carol := registerAccount(t, ts, "Carol", "correct horse battery")
+	dave := registerAccount(t, ts, "Dave", "correct horse battery")
+	erin := registerAccount(t, ts, "Erin", "correct horse battery")
 
 	original := clipVideoTranscoder
 	defer func() { clipVideoTranscoder = original }()
@@ -1392,7 +1439,7 @@ func TestClipVideoUploadTranscodeAndRange(t *testing.T) {
 	}
 
 	// --- 2) video without voice, with a start offset ---
-	resp, text = clipRequest(t, http.MethodPost, base+"/api/clips", alice.Token,
+	resp, text = clipRequest(t, http.MethodPost, base+"/api/clips", bob.Token,
 		clipVideoJSONPayload(t, "Video no voice", "ctf_Rotten", 60, demo, nil, avi, 30000))
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("upload silent video: status %d: %s", resp.StatusCode, text)
@@ -1436,7 +1483,7 @@ func TestClipVideoUploadTranscodeAndRange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, text = clipRequest(t, http.MethodPost, base+"/api/clips", alice.Token, omitted)
+	resp, text = clipRequest(t, http.MethodPost, base+"/api/clips", carol.Token, omitted)
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("upload video with omitted video_start_ms: status %d: %s", resp.StatusCode, text)
 	}
@@ -1450,18 +1497,18 @@ func TestClipVideoUploadTranscodeAndRange(t *testing.T) {
 		t.Errorf("omitted start: %+v, calls %d, start %d", clip3, len(calls), calls[len(calls)-1].startMS)
 	}
 
-	// The fourth upload is rejected by the clip limit before the body is transcoded.
+	// Alice's second upload is rejected by the clip limit before the body is transcoded.
 	resp, text = clipRequest(t, http.MethodPost, base+"/api/clips", alice.Token,
-		clipVideoJSONPayload(t, "Fourth video", "", 10, demo, nil, avi, 0))
+		clipVideoJSONPayload(t, "Second video", "", 10, demo, nil, avi, 0))
 	if resp.StatusCode != http.StatusConflict {
-		t.Errorf("fourth upload with video: status %d, want 409: %s", resp.StatusCode, text)
+		t.Errorf("second upload with video: status %d, want 409: %s", resp.StatusCode, text)
 	}
 	if len(calls) != 3 {
-		t.Errorf("transcoder ran for a rejected fourth upload: %d calls", len(calls))
+		t.Errorf("transcoder ran for a rejected second upload: %d calls", len(calls))
 	}
 
-	// --- 4) boundary video_start_ms=120000 is accepted, and bob can upload without video ---
-	resp, text = clipRequest(t, http.MethodPost, base+"/api/clips", bob.Token,
+	// --- 4) boundary video_start_ms=120000 is accepted, and erin can upload without video ---
+	resp, text = clipRequest(t, http.MethodPost, base+"/api/clips", dave.Token,
 		clipVideoJSONPayload(t, "Max start", "ctf_Mint", 120, demo, nil, avi, 120000))
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("upload with video_start_ms=120000: status %d: %s", resp.StatusCode, text)
@@ -1475,7 +1522,7 @@ func TestClipVideoUploadTranscodeAndRange(t *testing.T) {
 		!clip4.HasSource || clip4.SourceSize != len(avi) || clip4.HasGameAudio || clip4.GameAudioSize != 0 {
 		t.Errorf("max start clip = %+v, calls %d", clip4, len(calls))
 	}
-	clip5 := clipUploadOK(t, base, bob.Token, "Old clip", "ctf_Mint", 10, []byte("old demo"), nil)
+	clip5 := clipUploadOK(t, base, erin.Token, "Old clip", "ctf_Mint", 10, []byte("old demo"), nil)
 	if clip5.HasVideo || clip5.VideoSize != 0 || clip5.HasSource || clip5.SourceSize != 0 || clip5.HasGameAudio || clip5.GameAudioSize != 0 {
 		t.Errorf("old clip reports video: %+v", clip5)
 	}
@@ -1574,6 +1621,8 @@ func TestClipVideoValidationAndFallback(t *testing.T) {
 	ts, srv, st := newTestServer(t)
 	base := ts.URL
 	alice := registerAccount(t, ts, "Alice", "correct horse battery")
+	bob := registerAccount(t, ts, "Bob", "correct horse battery")
+	carol := registerAccount(t, ts, "Carol", "correct horse battery")
 
 	original := clipVideoTranscoder
 	defer func() { clipVideoTranscoder = original }()
@@ -1724,7 +1773,7 @@ func TestClipVideoValidationAndFallback(t *testing.T) {
 		calls++
 		return nil, nil
 	}
-	resp, text = clipRequest(t, http.MethodPost, base+"/api/clips", alice.Token,
+	resp, text = clipRequest(t, http.MethodPost, base+"/api/clips", bob.Token,
 		clipVideoJSONPayload(t, "Empty transcode", "", 10, validDemo, nil, avi, 0))
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("upload with empty transcode: status %d: %s", resp.StatusCode, text)
@@ -1744,7 +1793,7 @@ func TestClipVideoValidationAndFallback(t *testing.T) {
 	// --- missing ffmpeg binary: the real transcoder fails; the upload still succeeds ---
 	clipVideoTranscoder = transcodeClipVideo
 	srv.cfg.FFmpegPath = filepath.Join(t.TempDir(), "no-such-ffmpeg")
-	resp, text = clipRequest(t, http.MethodPost, base+"/api/clips", alice.Token,
+	resp, text = clipRequest(t, http.MethodPost, base+"/api/clips", carol.Token,
 		clipVideoJSONPayload(t, "No ffmpeg", "", 10, validDemo, nil, avi, 0))
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("upload with missing ffmpeg: status %d: %s", resp.StatusCode, text)
@@ -1760,8 +1809,14 @@ func TestClipVideoValidationAndFallback(t *testing.T) {
 	if n := clipSourceLengthInDB(t, st, noFFmpeg.Clip.ID); n != len(avi) {
 		t.Errorf("missing-ffmpeg clip stored %d source bytes, want %d", n, len(avi))
 	}
-	if got := clipList(t, base, alice.Token, ""); got.Uploaded != 3 || len(got.Clips) != 3 {
-		t.Errorf("uploaded count after fallbacks = %d clips %d, want 3", got.Uploaded, len(got.Clips))
+	if got := clipList(t, base, alice.Token, ""); got.Uploaded != 1 || len(got.Clips) != 3 {
+		t.Errorf("list after fallbacks: alice uploaded %d, clips %d, want 1 and 3", got.Uploaded, len(got.Clips))
+	}
+	if got := clipList(t, base, bob.Token, ""); got.Uploaded != 1 {
+		t.Errorf("bob uploaded %d after fallbacks, want 1", got.Uploaded)
+	}
+	if got := clipList(t, base, carol.Token, ""); got.Uploaded != 1 {
+		t.Errorf("carol uploaded %d after fallbacks, want 1", got.Uploaded)
 	}
 }
 
@@ -1770,6 +1825,9 @@ func TestClipSourceAndGameAudioEndpoints(t *testing.T) {
 	base := ts.URL
 	alice := registerAccount(t, ts, "Alice", "correct horse battery")
 	bob := registerAccount(t, ts, "Bob", "correct horse battery")
+	carol := registerAccount(t, ts, "Carol", "correct horse battery")
+	dave := registerAccount(t, ts, "Dave", "correct horse battery")
+	erin := registerAccount(t, ts, "Erin", "correct horse battery")
 
 	original := clipVideoTranscoder
 	defer func() { clipVideoTranscoder = original }()
@@ -1888,7 +1946,7 @@ func TestClipSourceAndGameAudioEndpoints(t *testing.T) {
 	checkMedia(t, clip1.ID, "game", "audio/wav", "wav", game)
 
 	// --- 2) Video without voice or game audio: source is served, /game is 404 ---
-	clip2 := upload(t, alice.Token, clipVideoJSONPayload(t, "Video only", "ctf_Mint", 20, demo, nil, avi, 0))
+	clip2 := upload(t, bob.Token, clipVideoJSONPayload(t, "Video only", "ctf_Mint", 20, demo, nil, avi, 0))
 	if !clip2.HasVideo || !clip2.HasSource || clip2.SourceSize != len(avi) || clip2.HasGameAudio || clip2.GameAudioSize != 0 {
 		t.Errorf("video-only upload = %+v", clip2)
 	}
@@ -1901,7 +1959,7 @@ func TestClipSourceAndGameAudioEndpoints(t *testing.T) {
 	}
 
 	// --- 3) Legacy-style clip with no video upload: neither source nor game audio exists ---
-	clip3 := clipUploadOK(t, base, alice.Token, "No video upload", "ctf_Mint", 10, demo, wav)
+	clip3 := clipUploadOK(t, base, carol.Token, "No video upload", "ctf_Mint", 10, demo, wav)
 	if clip3.HasVideo || clip3.HasSource || clip3.SourceSize != 0 || clip3.HasGameAudio || clip3.GameAudioSize != 0 {
 		t.Errorf("clip uploaded without video = %+v", clip3)
 	}
@@ -1916,7 +1974,7 @@ func TestClipSourceAndGameAudioEndpoints(t *testing.T) {
 
 	// --- 4) Failed transcode: 201, no MP4, but the source AVI and game audio are kept and served ---
 	transcodeErr = errors.New("simulated ffmpeg failure")
-	clip4 := upload(t, bob.Token, clipVideoJSONPayloadWithGame(t, "Failed transcode", "ctf_Mint", 25, demo, wav, game, avi, 0))
+	clip4 := upload(t, dave.Token, clipVideoJSONPayloadWithGame(t, "Failed transcode", "ctf_Mint", 25, demo, wav, game, avi, 0))
 	if clip4.HasVideo || clip4.VideoSize != 0 || !clip4.HasSource || clip4.SourceSize != len(avi) ||
 		!clip4.HasGameAudio || clip4.GameAudioSize != len(game) {
 		t.Fatalf("failed-transcode upload = %+v", clip4)
@@ -1938,7 +1996,7 @@ func TestClipSourceAndGameAudioEndpoints(t *testing.T) {
 
 	// --- 5) Game audio on its own, without a video: /game works, /source is 404 ---
 	transcodeErr = nil
-	clip5 := upload(t, bob.Token, clipVideoJSONPayloadWithGame(t, "Game audio only", "ctf_Mint", 15, demo, nil, game, nil, 0))
+	clip5 := upload(t, erin.Token, clipVideoJSONPayloadWithGame(t, "Game audio only", "ctf_Mint", 15, demo, nil, game, nil, 0))
 	if clip5.HasVideo || clip5.HasSource || clip5.SourceSize != 0 || !clip5.HasGameAudio || clip5.GameAudioSize != len(game) {
 		t.Errorf("game-audio-only upload = %+v", clip5)
 	}

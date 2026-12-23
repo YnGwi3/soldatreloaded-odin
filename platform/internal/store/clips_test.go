@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -22,6 +23,10 @@ func TestClipCreateListDownloadAndViewerState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	carol, err := st.CreateAccount(ctx, "Carol", "hash", now)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	demo1 := []byte("SRDM demo bytes one")
 	voice1 := append([]byte("RIFF"), []byte("0000WAVEfmt voice bytes")...)
@@ -36,14 +41,14 @@ func TestClipCreateListDownloadAndViewerState(t *testing.T) {
 		t.Fatalf("unexpected created clip: %+v", clip1)
 	}
 
-	clip2, err := st.CreateClip(ctx, alice.ID, alice.Username, "Second clip", "", 5, []byte("second demo"), nil, nil, nil, nil, now+20)
+	clip2, err := st.CreateClip(ctx, bob.ID, bob.Username, "Second clip", "", 5, []byte("second demo"), nil, nil, nil, nil, now+20)
 	if err != nil {
 		t.Fatalf("create clip 2: %v", err)
 	}
 	if clip2.HasVoice || clip2.VoiceSize != 0 || !clip2.Mine || clip2.Map != "" {
 		t.Fatalf("unexpected voice-less clip: %+v", clip2)
 	}
-	clip3, err := st.CreateClip(ctx, bob.ID, bob.Username, "Bob's clip", "ctf_Guardian", 30, []byte("bob demo"), nil, nil, nil, nil, now+30)
+	clip3, err := st.CreateClip(ctx, carol.ID, carol.Username, "Carol's clip", "ctf_Guardian", 30, []byte("carol demo"), nil, nil, nil, nil, now+30)
 	if err != nil {
 		t.Fatalf("create clip 3: %v", err)
 	}
@@ -65,7 +70,7 @@ func TestClipCreateListDownloadAndViewerState(t *testing.T) {
 		}
 	}
 
-	// Alice sees her own clips as Mine and Bob's as not.
+	// Alice sees her own clip as Mine and the others as not.
 	aliceClips, err := st.Clips(ctx, 50, alice.ID, ClipReporterAccount(alice.ID))
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +96,7 @@ func TestClipCreateListDownloadAndViewerState(t *testing.T) {
 	if err != nil || byID.ID != clip1.ID || byID.Mine || byID.Reported || byID.DemoSize != len(demo1) {
 		t.Fatalf("ClipByID: %+v, %v", byID, err)
 	}
-	withViewer, err := st.ClipWithViewer(ctx, clip3.ID, bob.ID, ClipReporterAccount(bob.ID))
+	withViewer, err := st.ClipWithViewer(ctx, clip2.ID, bob.ID, ClipReporterAccount(bob.ID))
 	if err != nil || !withViewer.Mine || withViewer.Reported {
 		t.Fatalf("ClipWithViewer for bob: %+v, %v", withViewer, err)
 	}
@@ -121,12 +126,15 @@ func TestClipCreateListDownloadAndViewerState(t *testing.T) {
 		t.Fatalf("missing ClipVoice: %v", err)
 	}
 
-	// Counts per account.
-	if n, err := st.CountClipsByAccount(ctx, alice.ID); err != nil || n != 2 {
+	// Counts per account: one clip each, since every clip comes from a different account.
+	if n, err := st.CountClipsByAccount(ctx, alice.ID); err != nil || n != 1 {
 		t.Fatalf("alice count: %d, %v", n, err)
 	}
 	if n, err := st.CountClipsByAccount(ctx, bob.ID); err != nil || n != 1 {
 		t.Fatalf("bob count: %d, %v", n, err)
+	}
+	if n, err := st.CountClipsByAccount(ctx, carol.ID); err != nil || n != 1 {
+		t.Fatalf("carol count: %d, %v", n, err)
 	}
 	if n, err := st.CountClipsByAccount(ctx, 99999); err != nil || n != 0 {
 		t.Fatalf("unknown account count: %d, %v", n, err)
@@ -142,6 +150,12 @@ func TestClipLimitPerAccount(t *testing.T) {
 	st := openTest(t)
 	ctx := context.Background()
 	now := int64(1_800_000_000)
+	if MaxClipsPerAccount != 1 {
+		t.Fatalf("MaxClipsPerAccount = %d, want 1", MaxClipsPerAccount)
+	}
+	if msg := ErrClipLimit.Error(); !strings.Contains(msg, "at most 1 clip") || strings.Contains(msg, "clips") {
+		t.Fatalf("ErrClipLimit text = %q, want singular \"at most 1 clip\"", msg)
+	}
 	alice, err := st.CreateAccount(ctx, "Alice", "hash", now)
 	if err != nil {
 		t.Fatal(err)
@@ -160,7 +174,7 @@ func TestClipLimitPerAccount(t *testing.T) {
 		ids = append(ids, c.ID)
 	}
 	if _, err := st.CreateClip(ctx, alice.ID, alice.Username, "One too many", "ctf_Mint", 10, []byte("demo"), nil, nil, nil, nil, now+10); !errors.Is(err, ErrClipLimit) {
-		t.Fatalf("fourth clip: got %v, want ErrClipLimit", err)
+		t.Fatalf("second clip: got %v, want ErrClipLimit", err)
 	}
 	if n, err := st.CountClipsByAccount(ctx, alice.ID); err != nil || n != MaxClipsPerAccount {
 		t.Fatalf("count after rejected upload: %d, %v", n, err)
@@ -169,11 +183,14 @@ func TestClipLimitPerAccount(t *testing.T) {
 		t.Fatalf("alice's uploads counted for bob: %d", n)
 	}
 
-	// Another account still has its own three slots.
+	// Another account still has its own slot.
 	for i := 0; i < MaxClipsPerAccount; i++ {
 		if _, err := st.CreateClip(ctx, bob.ID, bob.Username, fmt.Sprintf("Bob %d", i+1), "", 10, []byte("demo"), nil, nil, nil, nil, now+20+int64(i)); err != nil {
 			t.Fatalf("bob clip %d: %v", i+1, err)
 		}
+	}
+	if _, err := st.CreateClip(ctx, bob.ID, bob.Username, "Bob too many", "", 10, []byte("demo"), nil, nil, nil, nil, now+25); !errors.Is(err, ErrClipLimit) {
+		t.Fatalf("bob second clip: got %v, want ErrClipLimit", err)
 	}
 
 	// Deleting one clip frees a slot again.
@@ -185,6 +202,74 @@ func TestClipLimitPerAccount(t *testing.T) {
 	}
 	if n, _ := st.CountClipsByAccount(ctx, alice.ID); n != MaxClipsPerAccount {
 		t.Fatalf("count after refill: %d", n)
+	}
+}
+
+// TestClipLegacyOverLimitAccountKeepsClips covers accounts that already held more clips
+// than the current limit before it was lowered: their existing clips stay and still list
+// and count, but every new upload is rejected until they delete down to none.
+func TestClipLegacyOverLimitAccountKeepsClips(t *testing.T) {
+	st := openTest(t)
+	ctx := context.Background()
+	now := int64(1_800_000_000)
+	dave, err := st.CreateAccount(ctx, "Dave", "hash", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate two clips uploaded under the old three-clip limit by inserting them
+	// directly, bypassing CreateClip's enforcement.
+	var ids []int64
+	for i := 0; i < 2; i++ {
+		res, err := st.DB().ExecContext(ctx, `INSERT INTO clips (account_id, username, title, map_name, duration_seconds, demo, created_at, week)
+			VALUES (?, ?, ?, 'ctf_Mint', 10, ?, ?, ?)`,
+			dave.ID, dave.Username, fmt.Sprintf("Legacy %d", i+1), []byte("legacy demo"), now+int64(i), ISOWeek(now+int64(i)))
+		if err != nil {
+			t.Fatalf("insert legacy clip %d: %v", i+1, err)
+		}
+		id, err := res.LastInsertId()
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+
+	if n, err := st.CountClipsByAccount(ctx, dave.ID); err != nil || n != 2 {
+		t.Fatalf("legacy count: %d, %v, want 2", n, err)
+	}
+	listed, err := st.Clips(ctx, 50, dave.ID, ClipReporterAccount(dave.ID))
+	if err != nil || len(listed) != 2 || !listed[0].Mine || !listed[1].Mine {
+		t.Fatalf("legacy clips listed: %+v, %v", listed, err)
+	}
+	if listed[0].ID != ids[1] || listed[1].ID != ids[0] {
+		t.Fatalf("legacy clips order = %v, want newest first %d, %d", clipIDs(listed), ids[1], ids[0])
+	}
+
+	// The limit is still one: an account already at or over it cannot upload.
+	if _, err := st.CreateClip(ctx, dave.ID, dave.Username, "Blocked", "ctf_Mint", 10, []byte("demo"), nil, nil, nil, nil, now+10); !errors.Is(err, ErrClipLimit) {
+		t.Fatalf("upload over legacy clips: got %v, want ErrClipLimit", err)
+	}
+
+	// Deleting one clip leaves one, which still fills the single slot.
+	if err := st.DeleteClip(ctx, ids[0], dave.ID); err != nil {
+		t.Fatalf("delete first legacy clip: %v", err)
+	}
+	if n, _ := st.CountClipsByAccount(ctx, dave.ID); n != 1 {
+		t.Fatalf("count after one delete: %d, want 1", n)
+	}
+	if _, err := st.CreateClip(ctx, dave.ID, dave.Username, "Still blocked", "ctf_Mint", 10, []byte("demo"), nil, nil, nil, nil, now+20); !errors.Is(err, ErrClipLimit) {
+		t.Fatalf("upload with one legacy clip left: got %v, want ErrClipLimit", err)
+	}
+
+	// Deleting the last one frees the slot again.
+	if err := st.DeleteClip(ctx, ids[1], dave.ID); err != nil {
+		t.Fatalf("delete second legacy clip: %v", err)
+	}
+	if _, err := st.CreateClip(ctx, dave.ID, dave.Username, "Finally free", "ctf_Mint", 10, []byte("demo"), nil, nil, nil, nil, now+30); err != nil {
+		t.Fatalf("upload after deleting all legacy clips: %v", err)
+	}
+	if n, _ := st.CountClipsByAccount(ctx, dave.ID); n != 1 {
+		t.Fatalf("count after refill: %d, want 1", n)
 	}
 }
 
@@ -220,6 +305,9 @@ func TestClipLimitConcurrentUploads(t *testing.T) {
 	}
 	if created != MaxClipsPerAccount || limited != attempts-MaxClipsPerAccount {
 		t.Fatalf("concurrent uploads: created %d, limited %d", created, limited)
+	}
+	if created != 1 || limited != attempts-1 {
+		t.Fatalf("concurrent uploads with the one-clip limit: created %d, limited %d", created, limited)
 	}
 	if n, err := st.CountClipsByAccount(ctx, carol.ID); err != nil || n != MaxClipsPerAccount {
 		t.Fatalf("count after race: %d, %v", n, err)
@@ -430,6 +518,22 @@ func TestClipOfTheWeekDeterministic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	carol, err := st.CreateAccount(ctx, "Carol", "hash", base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dave, err := st.CreateAccount(ctx, "Dave", "hash", base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	erin, err := st.CreateAccount(ctx, "Erin", "hash", base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frank, err := st.CreateAccount(ctx, "Frank", "hash", base)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	// One clip from last week and one from next week must not take part in this week's pick.
 	oldClip, err := st.CreateClip(ctx, alice.ID, alice.Username, "Last week", "ctf_Mint", 10, []byte("old"), nil, nil, nil, nil, start-3600)
@@ -440,9 +544,9 @@ func TestClipOfTheWeekDeterministic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Four clips created this week (two per account, staying under the three-clip limit).
+	// Four clips created this week, one from each of four accounts (the one-clip limit).
 	weekClips := make([]Clip, 0, 4)
-	for i, owner := range []Account{alice, alice, bob, bob} {
+	for i, owner := range []Account{carol, dave, erin, frank} {
 		c, err := st.CreateClip(ctx, owner.ID, owner.Username, fmt.Sprintf("Week clip %d", i+1), "ctf_Mint", 10,
 			[]byte("week demo"), nil, nil, nil, nil, start+int64(1000+i*1000))
 		if err != nil {
@@ -562,6 +666,10 @@ func TestClipOfTheWeekDeterministic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	fbBob, err := fb.CreateAccount(ctx, "Bob", "hash", base)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if clip, week, err := fb.ClipOfTheWeek(ctx, now, 0, ""); err != nil || clip != nil || week != wantWeek {
 		t.Fatalf("empty store featured: %+v %q, %v", clip, week, err)
 	}
@@ -569,7 +677,7 @@ func TestClipOfTheWeekDeterministic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	newer, err := fb.CreateClip(ctx, fbAlice.ID, fbAlice.Username, "Newer", "ctf_Mint", 10, []byte("newer"), nil, nil, nil, nil, start-3600)
+	newer, err := fb.CreateClip(ctx, fbBob.ID, fbBob.Username, "Newer", "ctf_Mint", 10, []byte("newer"), nil, nil, nil, nil, start-3600)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -596,6 +704,14 @@ func TestClipVideoStoredBesideDemoAndVoice(t *testing.T) {
 		t.Fatal(err)
 	}
 	bob, err := st.CreateAccount(ctx, "Bob", "hash", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	carol, err := st.CreateAccount(ctx, "Carol", "hash", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dave, err := st.CreateAccount(ctx, "Dave", "hash", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -666,7 +782,7 @@ func TestClipVideoStoredBesideDemoAndVoice(t *testing.T) {
 	}
 
 	// A silent clip can still carry a video and its source AVI, with no game audio.
-	silent, err := st.CreateClip(ctx, alice.ID, alice.Username, "Silent video", "ctf_Mint", 10, []byte("demo 2"), nil, mp4, avi, nil, now+20)
+	silent, err := st.CreateClip(ctx, bob.ID, bob.Username, "Silent video", "ctf_Mint", 10, []byte("demo 2"), nil, mp4, avi, nil, now+20)
 	if err != nil {
 		t.Fatalf("create silent video clip: %v", err)
 	}
@@ -689,7 +805,7 @@ func TestClipVideoStoredBesideDemoAndVoice(t *testing.T) {
 
 	// A clip uploaded without a video (and so also without a source or game audio) has
 	// those flags false and no bytes.
-	plain, err := st.CreateClip(ctx, alice.ID, alice.Username, "No video", "ctf_Mint", 10, []byte("demo 3"), voice, nil, nil, nil, now+30)
+	plain, err := st.CreateClip(ctx, carol.ID, carol.Username, "No video", "ctf_Mint", 10, []byte("demo 3"), voice, nil, nil, nil, now+30)
 	if err != nil {
 		t.Fatalf("create clip without video: %v", err)
 	}
@@ -707,7 +823,7 @@ func TestClipVideoStoredBesideDemoAndVoice(t *testing.T) {
 	}
 
 	// Game audio can be stored on its own, without a video or source.
-	gameOnly, err := st.CreateClip(ctx, bob.ID, bob.Username, "Game audio only", "ctf_Mint", 10, []byte("demo 4"), nil, nil, nil, game, now+40)
+	gameOnly, err := st.CreateClip(ctx, dave.ID, dave.Username, "Game audio only", "ctf_Mint", 10, []byte("demo 4"), nil, nil, nil, game, now+40)
 	if err != nil {
 		t.Fatalf("create game-audio-only clip: %v", err)
 	}
@@ -756,6 +872,12 @@ func TestClipSourceAndGameAudioMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	alice, err := st.CreateAccount(ctx, "Alice", "hash", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Bob is the account that uploads after the migration: alice's legacy clip already
+	// fills her single slot.
+	bob, err := st.CreateAccount(ctx, "Bob", "hash", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -828,7 +950,7 @@ func TestClipSourceAndGameAudioMigration(t *testing.T) {
 	// New uploads on the migrated table store and serve source and game audio.
 	avi := []byte("RIFF\x10\x00\x00\x00AVI migrated source")
 	game := []byte("RIFF\x10\x00\x00\x00WAVEfmt migrated game")
-	clip, err := st.CreateClip(ctx, alice.ID, alice.Username, "New clip", "ctf_Mint", 20, []byte("new demo"), nil, []byte("mp4"), avi, game, now+10)
+	clip, err := st.CreateClip(ctx, bob.ID, bob.Username, "New clip", "ctf_Mint", 20, []byte("new demo"), nil, []byte("mp4"), avi, game, now+10)
 	if err != nil {
 		t.Fatalf("create clip on migrated table: %v", err)
 	}
