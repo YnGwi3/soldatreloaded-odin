@@ -154,14 +154,14 @@ voice_channel_notice_transitions :: proc(t: ^testing.T) {
 	state: net.Msg_Gather_State
 	state.phase = .Idle
 	testing.expect(t, !match.voice_channel_team_only(&state), "the idle gather is all-chat")
-	testing.expect_value(t, match.voice_channel_of_gather(&state), .Waiting)
+	testing.expect_value(t, match.voice_channel_of_gather(&state), hud.Voice_Channel.Waiting)
 	state.phase = .Accept
 	testing.expect(t, !match.voice_channel_team_only(&state), "the acceptance popup is before the gather starts: all-chat")
-	testing.expect_value(t, match.voice_channel_of_gather(&state), .Waiting)
+	testing.expect_value(t, match.voice_channel_of_gather(&state), hud.Voice_Channel.Waiting)
 	for phase in ([5]net.Gather_Phase{.Vote, .Playing, .Between, .Honour, .Results}) {
 		state.phase = phase
 		testing.expect(t, match.voice_channel_team_only(&state), "an active gather is team-only")
-		testing.expect_value(t, match.voice_channel_of_gather(&state), .Team)
+		testing.expect_value(t, match.voice_channel_of_gather(&state), hud.Voice_Channel.Team)
 	}
 
 	// Joining a gather server: the first channel seen is announced, whichever it is.
