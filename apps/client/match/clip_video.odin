@@ -5,8 +5,6 @@ import cc "core:c"
 import "core:log"
 import "core:os"
 import "core:path/filepath"
-import "core:sync"
-import "core:thread"
 
 import rl "vendor:raylib"
 import stbi "vendor:stb/image"
@@ -53,21 +51,6 @@ Clip_Video_Frame :: struct {
 	data: []u8, // JPEG bytes, owned
 }
 
-// A captured full-resolution screen image on its way to a frame: resizing it to the
-// clip size and JPEG encoding it happen on a worker thread, so the game's frame is not
-// held up by the encoder (and the full-resolution readback is not followed by CPU work
-// on the main thread).
-Clip_Video_Encode :: struct {
-	img:         rl.Image, // the screen image, owned by the worker once started
-	tick:        u32,
-	out_w:       int,
-	out_h:       int,
-	jpeg:        []u8, // the encoded frame, owned; the main thread takes it
-	ok:          bool,
-	done:        bool, // atomic
-	thread:      ^thread.Thread,
-}
-
 Clip_Video :: struct {
 	frames:    [dynamic]Clip_Video_Frame,
 	bytes:     int, // sum of the frames' JPEG sizes
@@ -76,7 +59,6 @@ Clip_Video :: struct {
 	next_tick: u32, // Clips.ticks at which the next frame is due
 	armed:     bool, // next_tick is set
 	failed:    bool, // capture failed: video stays off for the match
-	encode:    Clip_Video_Encode, // the frame being encoded, if one is
 }
 
 // The size a captured window is resized to: at most CLIP_VIDEO_WIDTH_MAX wide, the
@@ -116,33 +98,10 @@ clip_video_clear_frames :: proc(v: ^Clip_Video) {
 	v.bytes = 0
 }
 
-// The worker's image is freed and its thread joined: on a failure, a round end or the
-// match's end. A finished frame not yet taken is let go of too.
-@(private = "file")
-clip_video_stop_worker :: proc(v: ^Clip_Video) {
-	job := &v.encode
-	if job.thread != nil {
-		thread.join(job.thread)
-		thread.destroy(job.thread)
-		job.thread = nil
-	}
-	if job.jpeg != nil {
-		delete(job.jpeg)
-		job.jpeg = nil
-	}
-	if job.img.data != nil {
-		rl.UnloadImage(job.img)
-		job.img = {}
-	}
-	job.ok = false
-	job.done = false
-}
-
 // The frames let go of: the round over, the line lost, the match ended. A capture
 // failure stays remembered (and logged once) for the match; the size the window was
 // captured at is kept for the same size next round.
 clip_video_drop :: proc(v: ^Clip_Video) {
-	clip_video_stop_worker(v)
 	clip_video_clear_frames(v)
 	delete(v.frames)
 	v.frames = nil
@@ -173,78 +132,16 @@ clip_video_trim :: proc(c: ^Clips, cutoff_tick: u32) {
 clip_video_fail :: proc(v: ^Clip_Video, why: string) {
 	if v.failed do return
 	v.failed = true
-	clip_video_stop_worker(v)
 	clip_video_clear_frames(v)
 	log.warnf("clip video capture is off for this match: %s", why)
 }
 
-// The worker: resize the full-resolution screen image to the clip's size, make it RGBA
-// and JPEG encode it. raylib's image functions and stb are CPU-only, so this can run
-// away from the game's thread; the image is unloaded here, the JPEG goes back to the
-// main thread. Only the one job at a time is started by clip_video_capture.
-@(private = "file")
-clip_video_encode_worker :: proc(data: rawptr) {
-	job := (^Clip_Video_Encode)(data)
-	img := job.img
-	ok := false
-	if img.data != nil && img.width > 0 && img.height > 0 {
-		if img.width != cc.int(job.out_w) || img.height != cc.int(job.out_h) {
-			rl.ImageResize(&img, cc.int(job.out_w), cc.int(job.out_h))
-		}
-		if img.data != nil && img.format != .UNCOMPRESSED_R8G8B8A8 {
-			rl.ImageFormat(&img, .UNCOMPRESSED_R8G8B8A8)
-		}
-		if img.data != nil && img.width == cc.int(job.out_w) && img.height == cc.int(job.out_h) && img.format == .UNCOMPRESSED_R8G8B8A8 {
-			job.jpeg = clip_jpeg_encode_rgba(img.data, int(img.width), int(img.height), CLIP_VIDEO_QUALITY, context.allocator)
-			ok = len(job.jpeg) > 0
-		}
-	}
-	if img.data != nil do rl.UnloadImage(img)
-	job.img = {}
-	job.ok = ok
-	sync.atomic_store(&job.done, true)
-}
-
-// Takes a finished encode, if there is one: joins its thread, appends the frame (or
-// records the capture failure). Called at the start of every capture pass, so a frame
-// whose encode finished while the window was paused is still taken.
-@(private = "file")
-clip_video_take_encoded :: proc(match: ^Match, v: ^Clip_Video) {
-	job := &v.encode
-	if job.thread == nil || !sync.atomic_load(&job.done) do return
-	c := &match.clips
-	thread.join(job.thread)
-	thread.destroy(job.thread)
-	job.thread = nil
-	ok := job.ok
-	if !ok {
-		clip_video_fail(v, "JPEG encoding failed")
-		return
-	}
-	if v.width != 0 && (v.width != job.out_w || v.height != job.out_h) do clip_video_clear_frames(v)
-	v.width, v.height = job.out_w, job.out_h
-	append(&v.frames, Clip_Video_Frame{tick = job.tick, data = job.jpeg})
-	v.bytes += len(job.jpeg)
-	job.jpeg = nil
-	job.ok = false
-	job.done = false
-	window := clip_video_window_ticks(match)
-	if window > 0 {
-		cutoff := u32(0) if c.ticks <= window else c.ticks - window
-		clip_video_trim(c, cutoff)
-	}
-}
-
-// After the frame is drawn, each frame: when online in a round with clips on, and not
-// held up by the settings, the Escape menu, the SSM overlay or a minimized window, a
-// frame is taken every CLIP_VIDEO_STEP ticks. The screen readback itself must be on the
-// game's thread; the resize and JPEG encode run on a worker thread, and at most one
-// encode is in flight, so a slow encoder skips a slot (the AVI then repeats the frame
-// before) instead of holding up the game.
+// After EndDrawing, each frame: when online in a round with clips on, and not held up by
+// the settings, the Escape menu, the SSM overlay or a minimized window, a frame is taken
+// every CLIP_VIDEO_STEP ticks.
 clip_video_capture :: proc(match: ^Match) {
 	c := &match.clips
 	v := &c.video
-	if v.encode.thread != nil && sync.atomic_load(&v.encode.done) do clip_video_take_encoded(match, v)
 	if v.failed do return
 	if !clip_video_on(match) do return
 	if match.in_settings || match.settings do return
@@ -257,33 +154,46 @@ clip_video_capture :: proc(match: ^Match) {
 		v.next_tick = c.ticks
 	}
 	if c.ticks < v.next_tick do return
-	if v.encode.thread != nil do return // the last frame is still being encoded: skip this slot
 
 	img := rl.LoadImageFromScreen()
 	if img.data == nil || img.width <= 0 || img.height <= 0 {
-		if img.data != nil do rl.UnloadImage(img)
 		clip_video_fail(v, "the window's pixels couldn't be read")
 		return
 	}
+	defer rl.UnloadImage(img)
 	width, height := clip_video_dims(int(img.width), int(img.height))
 	if width <= 0 || height <= 0 {
-		rl.UnloadImage(img)
 		clip_video_fail(v, "the window has no usable size")
 		return
 	}
-	job := &v.encode
-	job^ = {}
-	job.img = img
-	job.tick = c.ticks
-	job.out_w, job.out_h = width, height
-	job.thread = thread.create_and_start_with_data(job, clip_video_encode_worker)
-	if job.thread == nil {
-		rl.UnloadImage(img)
-		job.img = {}
-		clip_video_fail(v, "the frame encoder couldn't be started")
+	// A resized window: the frames of the old shape are let go and the shape follows.
+	if v.width != 0 && (v.width != width || v.height != height) do clip_video_clear_frames(v)
+	v.width, v.height = width, height
+	if img.width != cc.int(width) || img.height != cc.int(height) {
+		rl.ImageResize(&img, cc.int(width), cc.int(height))
+		if img.data == nil || img.width != cc.int(width) || img.height != cc.int(height) {
+			clip_video_fail(v, "the frame couldn't be resized")
+			return
+		}
+	}
+	if img.format != .UNCOMPRESSED_R8G8B8A8 {
+		rl.ImageFormat(&img, .UNCOMPRESSED_R8G8B8A8)
+		if img.format != .UNCOMPRESSED_R8G8B8A8 || img.data == nil {
+			clip_video_fail(v, "the frame isn't 32-bit RGBA")
+			return
+		}
+	}
+	jpeg := clip_jpeg_encode_rgba(img.data, int(img.width), int(img.height), CLIP_VIDEO_QUALITY, context.allocator)
+	if len(jpeg) == 0 {
+		clip_video_fail(v, "JPEG encoding failed")
 		return
 	}
+	append(&v.frames, Clip_Video_Frame{tick = c.ticks, data = jpeg})
+	v.bytes += len(jpeg)
 	v.next_tick = c.ticks + CLIP_VIDEO_STEP
+	window := clip_video_window_ticks(match)
+	cutoff := u32(0) if c.ticks <= window else c.ticks - window
+	clip_video_trim(c, cutoff)
 }
 
 // ---------------------------------------------------------------------------------

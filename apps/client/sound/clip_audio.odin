@@ -29,35 +29,31 @@ Clip_Audio :: struct {
 	tick_base: u32, // the tick of timeline sample 0
 }
 
-// Mixes one playing voice into the timeline's frames [first, last): loops wrap round and
-// a one-shot stops when its sample ends. The voice's gain and pan are constant over the
-// advance, so the pan is worked out once here rather than per frame.
-@(private = "file")
-clip_audio_mix_voice :: proc(a: ^Clip_Audio, voice: ^Voice, first, last: int) {
+// One output frame of a playing voice, and its cursor moved on; false when it has no
+// more frames (a one-shot that ended, or one not being recorded). Loops wrap round.
+@(private = "package")
+clip_audio_voice_frame :: proc(voice: ^Voice) -> (left, right: f32, ok: bool) {
+	if !voice.rec_active || len(voice.sample.frames) == 0 || voice.sample.rate <= 0 do return 0, 0, false
 	n := len(voice.sample.frames)
-	if !voice.rec_active || n == 0 || voice.sample.rate <= 0 do return
-	angle := (clamp(voice.rec_pan, -1, 1) + 1) * math.PI * 0.25
-	lg := voice.rec_gain * math.cos(angle)
-	rg := voice.rec_gain * math.sin(angle)
-	step := f64(voice.sample.rate) / f64(CLIP_AUDIO_RATE)
 	pos := voice.rec_pos
-	for i in first ..< last {
-		at := int(pos)
-		if !voice.loop && at >= n {
-			voice.rec_active = false
-			break
-		}
-		frac := f32(pos - math.floor(pos))
-		at %= n
-		next := at + 1
-		if next >= n do next = 0 if voice.loop else at
-		frame := voice.sample.frames[at] + (voice.sample.frames[next] - voice.sample.frames[at]) * frac
-		a.frames[i].x += frame.x * lg
-		a.frames[i].y += frame.y * rg
-		pos += step
+	at := int(pos)
+	if !voice.loop && at >= n {
+		voice.rec_active = false
+		return 0, 0, false
 	}
-	voice.rec_pos = pos
-	if !voice.loop && pos >= f64(n) do voice.rec_active = false
+	frac := f32(pos - math.floor(pos))
+	at %= n
+	next := at + 1
+	if next >= n do next = 0 if voice.loop else at
+	a, b := voice.sample.frames[at], voice.sample.frames[next]
+	sample := a + (b - a) * frac
+	angle := (clamp(voice.rec_pan, -1, 1) + 1) * math.PI * 0.25
+	gain := voice.rec_gain
+	left = sample.x * gain * math.cos(angle)
+	right = sample.y * gain * math.sin(angle)
+	voice.rec_pos += f64(voice.sample.rate) / f64(CLIP_AUDIO_RATE)
+	if !voice.loop && voice.rec_pos >= f64(n) do voice.rec_active = false
+	return left, right, true
 }
 
 // The timeline starts over at `tick` (a new round, or clips turned on): no earlier sound
@@ -92,11 +88,16 @@ clip_audio_advance :: proc(s: ^Sound, tick: u32) {
 	}
 	old := len(a.frames)
 	resize(&a.frames, int(target - a.base))
-	for i in old ..< len(a.frames) do a.frames[i] = {}
-	// Only the voices that are actually sounding are mixed: the old per-frame walk over
-	// all 256 voices cost ~1.7 ms a tick even in silence, every tick of every online round.
-	for &voice in s.voices {
-		if voice.rec_active do clip_audio_mix_voice(a, &voice, old, len(a.frames))
+	for i in old ..< len(a.frames) {
+		l, r: f32
+		for &voice in s.voices {
+			vl, vr, ok := clip_audio_voice_frame(&voice)
+			if ok {
+				l += vl
+				r += vr
+			}
+		}
+		a.frames[i] = {l, r}
 	}
 }
 
