@@ -71,9 +71,14 @@ runs:
         echo "$(brew --prefix)/opt/findutils/libexec/gnubin" >> "$GITHUB_PATH"
 
     # raylib at the version Odin's bindings are for (raylib.odin's VERSION), linked
-    # against the same C runtime as the library it replaces (/MD).
+    # against the same C runtime as the library it replaces (/MD). JPEG is off by default
+    # in raylib 6.0 (SUPPORT_FILEFORMAT_JPG 0), so a static raylib's stb_image can't
+    # decode the clip video player's and editor's MJPEG frames; and since the static
+    # raylib is linked ahead of Odin's stb_image.a, its copy of stbi_load_from_memory
+    # wins. All three platforms build raylib here with JPEG on: Linux's Odin release
+    # ships a static libraylib.a built the default way, with JPEG off.
     - name: raylib version
-      if: runner.os == 'Windows' || runner.os == 'macOS'
+      if: runner.os != 'Linux' || runner.arch != 'ARM64'
       shell: bash
       run: |
         {
@@ -84,14 +89,21 @@ runs:
 
     - name: raylib cache
       id: raylib-cache
-      if: runner.os == 'Windows' || runner.os == 'macOS'
+      if: runner.os != 'Linux' || runner.arch != 'ARM64'
       uses: actions/cache@v5
       with:
         path: ~/raylib-lib
-        key: raylib-${{ runner.os }}-${{ env.RAYLIB_COMMIT }}-stbstatic
+        key: raylib-${{ runner.os }}-${{ env.RAYLIB_COMMIT }}-stbstatic-jpg
+
+    - name: raylib deps (Linux)
+      if: runner.os == 'Linux' && runner.arch != 'ARM64' && steps.raylib-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq libgl1-mesa-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev
 
     - name: build raylib
-      if: (runner.os == 'Windows' || runner.os == 'macOS') && steps.raylib-cache.outputs.cache-hit != 'true'
+      if: (runner.os != 'Linux' || runner.arch != 'ARM64') && steps.raylib-cache.outputs.cache-hit != 'true'
       shell: bash
       run: |
         set -euo pipefail
@@ -99,24 +111,33 @@ runs:
         git clone -q --depth 1 --branch "$RAYLIB_TAG" https://github.com/raysan5/raylib.git
         test "$(git -C raylib rev-parse HEAD)" = "$RAYLIB_COMMIT"
         if [ "$RUNNER_OS" = Windows ]; then
-          cmake -S raylib -B raylib-build -A x64 -DBUILD_EXAMPLES=OFF -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL
+          cmake -S raylib -B raylib-build -A x64 -DBUILD_EXAMPLES=OFF \
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL -DCMAKE_C_FLAGS="/DSUPPORT_FILEFORMAT_JPG=1"
           cmake --build raylib-build --config Release --target raylib -j
           cp raylib-build/raylib/Release/raylib.lib "$RAYLIB_LIB/"
         else
           stb_static="-DSTB_IMAGE_STATIC -DSTB_IMAGE_WRITE_STATIC -DSTB_IMAGE_RESIZE_STATIC -DSTBTT_STATIC -DSTBRP_STATIC"
-          cmake -S raylib -B raylib-build -DBUILD_EXAMPLES=OFF -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_C_FLAGS="$stb_static"
+          if [ "$RUNNER_OS" = macOS ]; then
+            cmake -S raylib -B raylib-build -DBUILD_EXAMPLES=OFF -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
+              -DCMAKE_C_FLAGS="$stb_static -DSUPPORT_FILEFORMAT_JPG=1"
+          else
+            cmake -S raylib -B raylib-build -DBUILD_EXAMPLES=OFF -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+              -DCMAKE_C_FLAGS="$stb_static -DSUPPORT_FILEFORMAT_JPG=1"
+          fi
           cmake --build raylib-build --target raylib -j
           cp raylib-build/raylib/libraylib.a "$RAYLIB_LIB/"
-          lipo -info "$RAYLIB_LIB/libraylib.a"
+          if [ "$RUNNER_OS" = macOS ]; then lipo -info "$RAYLIB_LIB/libraylib.a"; fi
         fi
 
     - name: link raylib
-      if: runner.os == 'Windows' || runner.os == 'macOS'
+      if: runner.os != 'Linux' || runner.arch != 'ARM64'
       shell: bash
       run: |
         if [ "$RUNNER_OS" = Windows ]; then cp "$RAYLIB_LIB/raylib.lib" "$(odin root)/vendor/raylib/windows/raylib.lib"
-        else cp "$RAYLIB_LIB/libraylib.a" "$(odin root)/vendor/raylib/macos/libraylib.a"; fi
+        elif [ "$RUNNER_OS" = macOS ]; then cp "$RAYLIB_LIB/libraylib.a" "$(odin root)/vendor/raylib/macos/libraylib.a"
+        else cp "$RAYLIB_LIB/libraylib.a" "$(odin root)/vendor/raylib/linux/libraylib.a"; fi
 
     # SQLite's amalgamation, one C file, at a pinned version checked against its hash.
     - name: sqlite version

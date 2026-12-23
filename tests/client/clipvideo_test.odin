@@ -10,6 +10,8 @@ import "core:math"
 import "core:os"
 import "core:testing"
 
+import stb "vendor:stb/image"
+
 import clipvideo "../../apps/client/clipvideo"
 import "../../apps/client/match"
 
@@ -533,4 +535,40 @@ clipvideo_tail_aligns_longer_audio_to_the_video :: proc(t: ^testing.T) {
 	defer delete(mixed)
 	testing.expect_value(t, len(mixed), 30 * 48000)
 	testing.expect_value(t, mixed[0], i16(6)) // game 7 at 0.9, the voice is silence
+}
+
+// The windowed player and the clip editor open a clip by decoding its MJPEG frames with
+// stb_image. A release whose static raylib carries a JPEG-less stb_image shadows Odin's
+// own copy of stbi_load_from_memory and fails here, even though the rest of the game
+// runs (raylib 6.0 ships with SUPPORT_FILEFORMAT_JPG off, so CI builds raylib with JPEG
+// on). Encode a real clip frame with the game's encoder and decode it back.
+@(test)
+clipvideo_decodes_clip_jpeg_frames :: proc(t: ^testing.T) {
+	W, H :: 48, 32
+	rgba := make([]u8, W * H * 4, context.allocator)
+	defer delete(rgba)
+	for y in 0 ..< H {
+		for x in 0 ..< W {
+			i := (y * W + x) * 4
+			rgba[i] = u8(x * 5)
+			rgba[i + 1] = u8(y * 7)
+			rgba[i + 2] = 128
+			rgba[i + 3] = 255
+		}
+	}
+	jpeg := match.clip_jpeg_encode_rgba(raw_data(rgba), W, H, 85, context.allocator)
+	defer delete(jpeg)
+	testing.expect(t, len(jpeg) > 0, "the clip's JPEG encoder wrote a frame")
+
+	pixels, w, h, ok := clipvideo.decode_jpeg(jpeg)
+	testing.expect(t, ok, "a clip's JPEG frame decodes (the linked stb_image must include JPEG)")
+	if !ok do return
+	defer stb.image_free(raw_data(pixels))
+	testing.expect_value(t, w, W)
+	testing.expect_value(t, h, H)
+	testing.expect_value(t, len(pixels), W * H * 4)
+	testing.expect_value(t, pixels[3], u8(255)) // straight RGBA: opaque
+	center := ((H / 2) * W + W / 2) * 4
+	testing.expect(t, math.abs(f32(pixels[center]) - f32(rgba[center])) <= 32, "decoded red is near the encoded red")
+	testing.expect(t, math.abs(f32(pixels[center + 1]) - f32(rgba[center + 1])) <= 32, "decoded green is near the encoded green")
 }

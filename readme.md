@@ -493,6 +493,12 @@ your distribution has one, or build Odin's vendor source statically
 `-extra-linker-flags:-L<folder>`; add the duplicate-definition flag above when linking
 a static raylib.
 
+Raylib 6.0 ships JPEG support off by default, and the clip video player and editor decode
+their MJPEG frames with stb_image. A static raylib built that way carries a JPEG-less
+stb_image that shadows Odin's own `stb_image.a`; CI builds raylib on every platform with
+`SUPPORT_FILEFORMAT_JPG=1` (see `.github/actions/setup/action.yml`), and a system raylib
+such as Arch's has JPEG on for local builds.
+
 Every program runs from the install's root, which is `assets/` in this repository:
 
 ```bash

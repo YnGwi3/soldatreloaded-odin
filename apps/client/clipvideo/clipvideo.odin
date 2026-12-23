@@ -113,6 +113,7 @@ player_open :: proc(p: ^Player, avi_path, voice_wav_path, game_wav_path: string)
 	}
 	pixels, frame_w, frame_h, decoded := decode_jpeg(info.frames[0])
 	if !decoded {
+		log.warnf("clipvideo: couldn't decode the first frame of %s (is stb_image built with JPEG support?)", avi_path)
 		avi_info_destroy(&info)
 		delete(data)
 		return false
@@ -356,7 +357,6 @@ end_playback :: proc(p: ^Player) {
 // The pixels are stb's allocation (the game's texture loader decodes its images the
 // same way): free them with stbi.image_free(raw_data(pixels)). An empty or undecodable
 // JPEG is false with no pixels.
-@(private = "file")
 decode_jpeg :: proc(jpeg: []u8) -> (pixels: []u8, width, height: int, ok: bool) {
 	if len(jpeg) == 0 do return nil, 0, 0, false
 	w, h, channels: c.int
