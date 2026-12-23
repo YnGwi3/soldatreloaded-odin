@@ -787,33 +787,34 @@ derives:
 - **Damage ratio** = damage dealt ÷ damage taken.
 - **Caps per map** = captures ÷ maps played.
 - **Headshot rate (HS%)** = headshot hits ÷ all damaging hits.
-- **Accuracy** = damaging hits ÷ shots fired, capped at 100%. This is an indicator, not
-  a precision percentage: a single shotgun blast can register several hits, and an
-  explosion can hit several players, so the raw count can exceed the shots fired.
+- **Accuracy** = damaging hits ÷ shots fired, capped at 100%; the stored value is kept
+  for the API but is no longer shown, because shots-fired tracking was unreliable.
 
 Zero denominators show the numerator for kills and captures and 0 for the others, so a
 profile never divides by zero. The profile and pages show **averages per counted map**
 (round) rather than career totals, plus the player's score below, gather and map records
 and the last eight gathers with per-map lines.
 
-### Player score (soldat-stats-web)
+### Player score (adapted soldat-stats-web)
 
-The gather leaderboard is ordered by the two-lane player score ported from
+The gather leaderboard is ordered by the two-lane player score adapted from
 tin0ob/soldat-stats-web, and the same score appears on profiles, gather pages and the
 in-game post-gather screen. Every counted map is one round; a player's score for a span
 is the mean of their rounds' 1–10 scores, never the rating of merged totals.
 
 - **Damage lane:** the player's share of the round's damage and kills (half each) × 25 ×
   √(effective damage dealt ÷ taken); with nothing taken, damage itself is the ratio.
-- **Objective lane:** weights captures 0.22, clean caps 0.08, flag carry time 0.16,
-  grabs 0.08, throws 0.05, covering kills 0.16, carrier kills 0.13 and return value 0.12.
-  Each share is shrunk toward the all-time mean (k = 0.25) and scaled by the round's
-  availability of that action (its total ÷ the median round total); the weights
-  re-normalise on the available actions.
-- **Calibration and blend:** across every counted player-round in the database, the
-  objective lane is equalised to the damage lane's mean and spread; the lanes are
-  blended with a weak-λ penalty (below the mean counts half), re-centred and shown on
-  the 1–10 scale (mean 5.5, one sample standard deviation 1.5 points, soft tanh ends).
+- **Objective lane:** weights captures 0.23, clean caps 0.035, flag carry time 0.055,
+  grabs 0.16, throws 0.115, covering kills 0.13, carrier kills 0.09, flag returns 0.16
+  and return value 0.025. Unlike the reference's within-round share, each action is
+  measured as absolute per-round impact relative to the league's per-player mean
+  (shrunk by k = 0.25 so small samples do not dominate). Availability still scales an
+  action by the round's total ÷ its median round total, so a round that never offered
+  an action gives it no credit; the weights re-normalise on available actions.
+- **Calibration and blend:** across every counted player-round, the objective lane is
+  equalised to the damage lane's mean and spread; the lanes are blended 70% objective
+  and 30% damage, re-centred and shown on the 1–10 scale (mean 5.5, one sample standard
+  deviation 1.8 points, soft tanh ends).
 
 The calibration runs over all completed maps (Go's `platform/internal/store/rating.go`
 for the website/API, and the same algorithm in `apps/server/gather_rating.odin` for the

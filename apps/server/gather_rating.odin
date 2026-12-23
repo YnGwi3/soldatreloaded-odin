@@ -4,14 +4,18 @@ import "core:log"
 import "core:math"
 import "core:slice"
 
-// The gather screen's rating, the same two-lane soldat-stats-web score the platform
+// The gather screen's rating, the same adapted soldat-stats-web score the platform
 // computes (platform/internal/store/rating.go): every counted map is one round, the
-// damage and objective lanes are calibrated over every completed player-round in the
-// database, blended and presented on the 1-10 scale. The server runs it when a gather
-// finishes so the in-game stats screen and MVP use the same score as the website.
+// damage and absolute flag-impact lanes are calibrated over every completed player-round
+// in the database, blended (70% objective, 30% damage) and presented on the 1-10 scale.
+// The server runs it when a gather finishes so the in-game stats screen and MVP use the
+// same score as the website.
 
 @(private = "file", rodata)
-gather_rating_weights := [8]f64{0.22, 0.08, 0.16, 0.08, 0.05, 0.16, 0.13, 0.12}
+gather_rating_weights := [9]f64{0.23, 0.035, 0.055, 0.16, 0.115, 0.13, 0.09, 0.16, 0.025}
+
+GATHER_RATING_OBJECTIVE_WEIGHT :: 0.70
+GATHER_RATING_DAMAGE_WEIGHT :: 0.30
 
 @(private = "file")
 Rating_Input :: struct {
@@ -21,7 +25,7 @@ Rating_Input :: struct {
 	damage:     f64,
 	taken:      f64,
 	kills:      f64,
-	obj:        [8]f64,
+	obj:        [9]f64,
 }
 
 @(private = "file")
@@ -30,7 +34,7 @@ Rating_Round :: struct {
 	map_number: i32,
 	damage:     f64,
 	kills:      f64,
-	obj:        [8]f64,
+	obj:        [9]f64,
 }
 
 @(private = "file")
@@ -91,17 +95,11 @@ gather_rating_to10 :: proc(value, mean, sd: f64) -> f64 {
 	mid := (10.0 + 1.0) / 2
 	half := (10.0 - 1.0) / 2
 	knee := 0.8 * half
-	x := 5.5 + 1.5 * (value - mean) / sd
+	x := 5.5 + 1.8 * (value - mean) / sd
 	d := x - mid
 	ad := math.abs(d)
 	if ad <= knee do return mid + d
 	return mid + math.copy_sign(knee + (half - knee) * math.tanh((ad - knee) / (half - knee)), d)
-}
-
-@(private = "file")
-gather_rating_weak :: proc(x: f64) -> f64 {
-	if x > 0 do return x
-	return 0.5 * x
 }
 
 // Compute every roster player's mean 1-10 rating over this gather's maps and store it in
@@ -117,7 +115,7 @@ gather_compute_series_ratings :: proc(sv: ^Server) -> bool {
 		       pms.damage_dealt, pms.damage_taken, pms.kills,
 		       pms.captures, pms.clean_caps, pms.flag_carry_seconds,
 		       pms.flag_grabs, pms.flag_throws, pms.covering_kills,
-		       pms.carrier_kills, pms.return_value
+		       pms.carrier_kills, pms.flag_returns, pms.return_value
 		FROM player_map_stats pms
 		JOIN matches m ON m.id = pms.match_id AND m.status = 'completed'
 		JOIN match_maps mm ON mm.match_id = pms.match_id AND mm.map_number = pms.map_number
@@ -161,23 +159,24 @@ gather_compute_series_ratings :: proc(sv: ^Server) -> bool {
 				gdb_col_f64(stmt, 11),
 				gdb_col_f64(stmt, 12),
 				gdb_col_f64(stmt, 13),
+				gdb_col_f64(stmt, 14),
 			},
 		}
 		append(&inputs, input)
 		rnd := &rounds[round_index]
 		rnd.damage += input.damage
 		rnd.kills += input.kills
-		for c in 0 ..< 8 do rnd.obj[c] += input.obj[c]
+		for c in 0 ..< 9 do rnd.obj[c] += input.obj[c]
 	}
 	if len(inputs) == 0 || len(rounds) == 0 do return false
 
-	mu: [8]f64
+	mu: [9]f64
 	for input in inputs {
-		for c in 0 ..< 8 do mu[c] += input.obj[c]
+		for c in 0 ..< 9 do mu[c] += input.obj[c]
 	}
-	for c in 0 ..< 8 do mu[c] /= f64(len(inputs))
-	refs: [8]f64
-	for c in 0 ..< 8 {
+	for c in 0 ..< 9 do mu[c] /= f64(len(inputs))
+	refs: [9]f64
+	for c in 0 ..< 9 {
 		values := make([]f64, len(rounds))
 		for i in 0 ..< len(rounds) do values[i] = rounds[i].obj[c]
 		refs[c] = max(gather_rating_median(values), 1e-6)
@@ -201,12 +200,11 @@ gather_compute_series_ratings :: proc(sv: ^Server) -> bool {
 		share := (1 - 0.5) * damage_share + 0.5 * kills_share
 		d := share * 25 * math.sqrt(max(dtd, 0))
 		num, den := 0.0, 0.0
-		for c in 0 ..< 8 {
+		for c in 0 ..< 9 {
 			availability := 0.0
 			if refs[c] > 0 do availability = min(1.0, rnd.obj[c] / refs[c])
-			denominator := rnd.obj[c] + 6 * 0.25 * mu[c]
 			obj_share := 0.0
-			if denominator > 0 do obj_share = (input.obj[c] + 0.25 * mu[c]) / denominator
+			if mu[c] > 0 do obj_share = (input.obj[c] + 0.25 * mu[c]) / (6 * mu[c] * 1.25)
 			num += gather_rating_weights[c] * availability * obj_share
 			den += gather_rating_weights[c] * availability
 		}
@@ -229,7 +227,8 @@ gather_compute_series_ratings :: proc(sv: ^Server) -> bool {
 	defer delete(raws)
 	for &result in results {
 		result.ol = m + (result.o - om) * scale
-		result.raw = m + 0.5 * (gather_rating_weak(result.d - m) + gather_rating_weak(result.ol - m))
+		result.raw = m + GATHER_RATING_DAMAGE_WEIGHT * (result.d - m) +
+			GATHER_RATING_OBJECTIVE_WEIGHT * (result.ol - m)
 		append(&raws, result.raw)
 	}
 	rmean := gather_rating_mean(raws[:])

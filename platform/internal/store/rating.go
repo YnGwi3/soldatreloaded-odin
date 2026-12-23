@@ -7,30 +7,37 @@ import (
 	"strings"
 )
 
-// The per-round player rating, ported from tin0ob/soldat-stats-web (assets/ctf_score.py
+// The per-round player rating, adapted from tin0ob/soldat-stats-web (assets/ctf_score.py
 // and its docs/score.md). Every counted gather map is one round; a player's score for a
-// span is the mean of their rounds' scores, never the rating of merged totals. The two
-// lanes, the calibration across every counted round and the 1-10 presentation are kept
-// exactly as that pipeline computes them.
+// span is the mean of their rounds' scores, never the rating of merged totals.
 //
-// Objective columns, in the reference's order and weights:
+// The reference's objective lane measures a player's share of the actions inside each
+// round. That flattening under-rewarded players whose main value is flag work (returning,
+// carrying, stopping carriers and covering runs), so this version measures the absolute
+// per-round flag impact against the league's per-player mean, with returns counted
+// directly (return distance is not available in the database). The objective lane carries
+// 70% of the blended score against 30% for damage, and the 1-10 presentation keeps the
+// reference's mean 5.5 with a slightly wider 1.8-point standard deviation.
 //
-//	captures 0.22, clean_caps 0.08, walk_flag 0.16, grabs 0.08, throws 0.05,
-//	covering_kills 0.16, carrier_kills 0.13, return_value 0.12.
+// Objective columns and weights:
+//
+//	captures 0.23, clean_caps 0.035, flag_carry_time 0.055, grabs 0.16, throws 0.115,
+//	covering_kills 0.13, carrier_kills 0.09, returns 0.16, return_value 0.025.
 const (
-	ratingObjScale   = 25.0
-	ratingDmgScale   = 25.0
-	ratingShrinkK    = 0.25
-	ratingLambdaWeak = 0.5
-	ratingKillsMix   = 0.5
-	ratingScaleLo    = 1.0
-	ratingScaleHi    = 10.0
-	ratingScaleMid   = 5.5
-	ratingScaleSD    = 1.5
-	ratingSoftStart  = 0.8
+	ratingObjScale        = 25.0
+	ratingDmgScale        = 25.0
+	ratingShrinkK         = 0.25
+	ratingKillsMix        = 0.5
+	ratingObjectiveWeight = 0.70
+	ratingDamageWeight    = 1.0 - ratingObjectiveWeight
+	ratingScaleLo         = 1.0
+	ratingScaleHi         = 10.0
+	ratingScaleMid        = 5.5
+	ratingScaleSD         = 1.8
+	ratingSoftStart       = 0.8
 )
 
-var ratingObjWeights = [8]float64{0.22, 0.08, 0.16, 0.08, 0.05, 0.16, 0.13, 0.12}
+var ratingObjWeights = [9]float64{0.23, 0.035, 0.055, 0.16, 0.115, 0.13, 0.09, 0.16, 0.025}
 
 // Rating is a player's soldat-stats-web score averaged over their counted rounds.
 type Rating struct {
@@ -82,7 +89,7 @@ type ratingInput struct {
 	kills     float64
 	deaths    float64
 	assists   float64
-	obj       [8]float64
+	obj       [9]float64
 }
 
 type ratingRound struct {
@@ -91,7 +98,7 @@ type ratingRound struct {
 	rows      []ratingInput
 	damage    float64
 	kills     float64
-	obj       [8]float64
+	obj       [9]float64
 }
 
 type ratingRowResult struct {
@@ -120,8 +127,8 @@ type roundAccountKey struct {
 
 type ratingTable struct {
 	calibration struct {
-		mu    [8]float64
-		refs  [8]float64
+		mu    [9]float64
+		refs  [9]float64
 		m     float64
 		zsd   float64
 		ssd   float64
@@ -136,9 +143,9 @@ type ratingTable struct {
 	matchMVP    map[int64]int64
 }
 
-// ratingObjective extracts the eight objective figures from a player's map stats row.
-func ratingObjective(captures, cleanCaps, carrySeconds, grabs, throws, coveringKills, carrierKills int64, returnValue float64) [8]float64 {
-	return [8]float64{
+// ratingObjective extracts the nine objective figures from a player's map stats row.
+func ratingObjective(captures, cleanCaps, carrySeconds, grabs, throws, coveringKills, carrierKills, returns int64, returnValue float64) [9]float64 {
+	return [9]float64{
 		float64(captures),
 		float64(cleanCaps),
 		float64(carrySeconds),
@@ -146,6 +153,7 @@ func ratingObjective(captures, cleanCaps, carrySeconds, grabs, throws, coveringK
 		float64(throws),
 		float64(coveringKills),
 		float64(carrierKills),
+		float64(returns),
 		returnValue,
 	}
 }
@@ -246,7 +254,7 @@ func (s *Store) loadRatingTable(ctx context.Context) (*ratingTable, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT pms.account_id, pms.damage_dealt, pms.damage_taken, pms.kills, pms.deaths, pms.assists,
 		       pms.captures, pms.clean_caps, pms.flag_carry_seconds, pms.flag_grabs,
-		       pms.flag_throws, pms.covering_kills, pms.carrier_kills, pms.return_value,
+		       pms.flag_throws, pms.covering_kills, pms.carrier_kills, pms.flag_returns, pms.return_value,
 		       pms.match_id, pms.map_number
 		FROM player_map_stats pms
 		JOIN matches m ON m.id = pms.match_id AND m.status = 'completed'
@@ -261,10 +269,10 @@ func (s *Store) loadRatingTable(ctx context.Context) (*ratingTable, error) {
 	var lastMatch, lastMap int64
 	for rows.Next() {
 		var accountID, matchID, mapNumber int64
-		var damage, taken, kills, deaths, assists, captures, cleanCaps, carrySeconds, grabs, throws, covering, carrier int64
+		var damage, taken, kills, deaths, assists, captures, cleanCaps, carrySeconds, grabs, throws, covering, carrier, returns int64
 		var returnValue float64
 		if err := rows.Scan(&accountID, &damage, &taken, &kills, &deaths, &assists,
-			&captures, &cleanCaps, &carrySeconds, &grabs, &throws, &covering, &carrier, &returnValue,
+			&captures, &cleanCaps, &carrySeconds, &grabs, &throws, &covering, &carrier, &returns, &returnValue,
 			&matchID, &mapNumber); err != nil {
 			return nil, err
 		}
@@ -280,7 +288,7 @@ func (s *Store) loadRatingTable(ctx context.Context) (*ratingTable, error) {
 			kills:     float64(kills),
 			deaths:    float64(deaths),
 			assists:   float64(assists),
-			obj:       ratingObjective(captures, cleanCaps, carrySeconds, grabs, throws, covering, carrier, returnValue),
+			obj:       ratingObjective(captures, cleanCaps, carrySeconds, grabs, throws, covering, carrier, returns, returnValue),
 		}
 		current.rows = append(current.rows, row)
 		current.damage += row.damage
@@ -300,7 +308,7 @@ func (s *Store) loadRatingTable(ctx context.Context) (*ratingTable, error) {
 	if totalRows == 0 {
 		return table, nil
 	}
-	var mu [8]float64
+	var mu [9]float64
 	for i := range rounds {
 		for _, row := range rounds[i].rows {
 			for c := range row.obj {
@@ -311,7 +319,7 @@ func (s *Store) loadRatingTable(ctx context.Context) (*ratingTable, error) {
 	for c := range mu {
 		mu[c] /= float64(totalRows)
 	}
-	var refs [8]float64
+	var refs [9]float64
 	for c := range refs {
 		totals := make([]float64, len(rounds))
 		for i := range rounds {
@@ -348,10 +356,9 @@ func (s *Store) loadRatingTable(ctx context.Context) (*ratingTable, error) {
 				if refs[c] > 0 {
 					availability = math.Min(1, round.obj[c]/refs[c])
 				}
-				denominator := round.obj[c] + 6*ratingShrinkK*mu[c]
 				objShare := 0.0
-				if denominator > 0 {
-					objShare = (row.obj[c] + ratingShrinkK*mu[c]) / denominator
+				if mu[c] > 0 {
+					objShare = (row.obj[c] + ratingShrinkK*mu[c]) / (6 * mu[c] * (1 + ratingShrinkK))
 				}
 				num += ratingObjWeights[c] * availability * objShare
 				den += ratingObjWeights[c] * availability
@@ -392,17 +399,11 @@ func (s *Store) loadRatingTable(ctx context.Context) (*ratingTable, error) {
 	if osd > 0 {
 		scale = sd / osd
 	}
-	weak := func(x float64) float64 {
-		if x > 0 {
-			return x
-		}
-		return ratingLambdaWeak * x
-	}
 	raws := make([]float64, len(results))
 	for i := range results {
 		r := &results[i]
 		r.ol = m + (r.o-om)*scale
-		r.raw = m + 0.5*(weak(r.d-m)+weak(r.ol-m))
+		r.raw = m + ratingDamageWeight*(r.d-m) + ratingObjectiveWeight*(r.ol-m)
 		raws[i] = r.raw
 	}
 	rmean := ratingMean(raws)
