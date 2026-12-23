@@ -590,18 +590,23 @@ clips_build_upload :: proc(lc: ^Clips_Local, title: string) -> (body: string, ok
 	if len(data) == 0 do return "", false, "That clip's demo file is empty."
 	if len(data) > CLIP_DEMO_MAX_BYTES do return "", false, fmt.tprintf("That clip is too large to upload: the demo is %d KiB, the limit is %d KiB.", len(data) / 1024, CLIP_DEMO_MAX_BYTES / 1024)
 	voice_b64 := ""
+	// Odin's defer runs at the end of its block, not its procedure: these two strings
+	// must outlive the if blocks and the json.marshal below, so their deletes belong to
+	// the procedure's scope (a block-scoped delete let the JSON builder reuse the video
+	// string's memory and wrote raw bytes into the request).
+	defer if len(voice_b64) > 0 do delete(voice_b64)
 	if wav_data, werr := os.read_entire_file(demo.wav_path(lc.listing.name), context.allocator); werr == nil {
 		defer delete(wav_data)
 		if len(wav_data) > 0 {
 			if len(wav_data) > CLIP_VOICE_MAX_BYTES do return "", false, fmt.tprintf("That clip's voice track is too large to upload: %d KiB, the limit is %d KiB.", len(wav_data) / 1024, CLIP_VOICE_MAX_BYTES / 1024)
 			voice_b64 = base64.encode(wav_data, allocator = context.allocator)
 			if voice_b64 == "" do return "", false, "The client couldn't encode the clip's voice track."
-			defer delete(voice_b64)
 		}
 	}
 	// the clip's video, when it has one: the MJPEG AVI beside the demo, and where in the
 	// demo it starts (0 for a clip no longer than the video)
 	video_b64 := ""
+	defer if len(video_b64) > 0 do delete(video_b64)
 	video_start: i32 = 0
 	if avi_data, aerr := os.read_entire_file(demo.avi_path(lc.listing.name), context.allocator); aerr == nil {
 		defer delete(avi_data)
@@ -611,7 +616,6 @@ clips_build_upload :: proc(lc: ^Clips_Local, title: string) -> (body: string, ok
 			if !avi_ok do return "", false, "That clip's .avi video couldn't be read; the clip needs its demo and voice only, or record it again."
 			video_b64 = base64.encode(avi_data, allocator = context.allocator)
 			if video_b64 == "" do return "", false, "The client couldn't encode the clip's video."
-			defer delete(video_b64)
 			video_start = clips_video_start_ms(lc.listing.header.ticks, frames, rate, scale)
 		}
 	}

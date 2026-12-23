@@ -30,6 +30,11 @@ import "../ui"
 // How wide a space there is between cards and the card's inner padding, in units.
 NEWS_CARD_PAD :: f32(12)
 NEWS_CARD_GAP :: f32(8)
+// The in-game cards show a shortened post; the full text is on the website's /news.
+// Keeping a card under the page's viewport height lets every post be scrolled into view
+// (rows outside the body are not drawn), and keeps the first item visible when the page
+// opens.
+NEWS_BODY_MAX_RUNES :: 700
 
 // The composer's fields, in bytes as the ui's text fields take them (ui.EDIT_MAX is 256),
 // and the lengths the platform validates, in runes. The field caps keep every draft
@@ -684,6 +689,24 @@ news_item_date :: proc(item: ^News_Item) -> string {
 	return ""
 }
 
+// A news item's body as the in-game card shows it: the full text for ordinary posts,
+// or its first NEWS_BODY_MAX_RUNES runes and an ellipsis for a very long community post
+// (which the website's /news page has in full). The shortened text is in temp memory.
+@(private = "file")
+news_body_short :: proc(body: string) -> (text: string, cut: bool) {
+	if utf8.rune_count_in_string(body) <= NEWS_BODY_MAX_RUNES do return body, false
+	b: strings.Builder
+	strings.builder_init(&b, context.temp_allocator)
+	count := 0
+	for r in body {
+		if count >= NEWS_BODY_MAX_RUNES do break
+		strings.write_rune(&b, r)
+		count += 1
+	}
+	strings.write_string(&b, "…")
+	return strings.to_string(b), true
+}
+
 // The featured clip's card: its title, author, map, date and an OPEN CLIPS button; when
 // there is no clip, a graceful line saying so instead. True when OPEN CLIPS was pressed
 // (the page has changed: the caller stops drawing the News page this pass).
@@ -827,9 +850,11 @@ news_items :: proc(menu: ^Menu) {
 	for &item in n.items {
 		title_h := site_text_height(k, ui.BOLD, item.title, inner)
 		if title_h <= 0 do title_h = ui.height_of(k.ui, ui.BOLD)
-		body_h := site_text_height(k, ui.BODY, item.body, inner)
+		body_text, body_cut := news_body_short(item.body)
+		body_h := site_text_height(k, ui.BODY, body_text, inner)
 		can_delete := item.mine && !item.official && signed_in
-		card_h := pad + line_h + 6 + title_h + 4 + line_h + 4 + body_h + pad
+		body_note_h := (line_h + 4) if body_cut else 0
+		card_h := pad + line_h + 6 + title_h + 4 + line_h + 4 + body_h + body_note_h + pad
 		if can_delete do card_h += del_row_h
 		r := ui.row(k, card_h + NEWS_CARD_GAP, false)
 		if !r.shown do continue
@@ -854,7 +879,12 @@ news_items :: proc(menu: ^Menu) {
 		y += 4
 		ui.text_fit(k, ui.TINY, news_byline(&item), x, y + line_h / 2, inner, ui.MUTED)
 		y += line_h + 4
-		y += site_draw_text(k, ui.BODY, item.body, x, y, inner, ui.TEXT)
+		y += site_draw_text(k, ui.BODY, body_text, x, y, inner, ui.TEXT)
+		if body_cut {
+			y += 4
+			ui.text_fit(k, ui.TINY, "Read the full post on the website's News page.", x, y + line_h / 2, inner, ui.MUTED)
+			y += line_h
+		}
 
 		if !can_delete do continue
 		y += 8
@@ -925,8 +955,10 @@ page_news :: proc(menu: ^Menu) {
 		if n.action_status.length > 0 {
 			news_note(menu, utils.short_string_text(&n.action_status), ui.WARN if n.action_error else ui.GOOD)
 		}
-		if news_featured_card(menu) do return
+		// The news first: the page opens with readable posts, and the clip of the week
+		// card follows them (its popup still shows the clip on boot).
 		news_items(menu)
+		if news_featured_card(menu) do return
 		news_composer(menu)
 		// WRITE NEWS in the top row brings the composer (the last thing on the page) into view.
 		if jump_to_composer do k.scroll = max(k.extent - k.bottom, 0)
