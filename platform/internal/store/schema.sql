@@ -382,7 +382,10 @@ CREATE INDEX IF NOT EXISTS gather_assignments_expiry ON gather_assignments(state
 -- Community clips: short in-game recordings uploaded from the client, with an optional
 -- match voice track. week is the ISO week of created_at (UTC, Monday start) and decides
 -- the clip of the week; demo and voice are the raw file bytes (the demo is the .srdm
--- file, voice is a PCM WAV). Clips are removed automatically after 3 distinct reports.
+-- file, voice is a PCM WAV). source is the original uploaded MJPEG AVI and game_audio
+-- the uploaded game-sounds WAV, kept so the game client can replay the clip in a window;
+-- video is the transcoded MP4 the website plays. Clips are removed automatically after
+-- 3 distinct reports.
 CREATE TABLE IF NOT EXISTS clips (
 	id               INTEGER PRIMARY KEY AUTOINCREMENT,
 	account_id       INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
@@ -393,6 +396,8 @@ CREATE TABLE IF NOT EXISTS clips (
 	demo             BLOB NOT NULL,
 	voice            BLOB,
 	video            BLOB,
+	source           BLOB,
+	game_audio       BLOB,
 	created_at       INTEGER NOT NULL,
 	week             TEXT NOT NULL
 );

@@ -45,7 +45,10 @@ clean shutdown.
 ## Database size and growth
 
 All competitive history and social chat share one SQLite file; the website, lobby and
-both gather workers write it. The heaviest rows are the match heatmap points
+both gather workers write it. Video clips also keep their original MJPEG AVI (`source`)
+and game-audio WAV (`game_audio`) so the game can play them in a window: up to about
+32 MiB + 10 MiB per clip (3 clips per account), on top of the small transcoded MP4.
+`scripts/db-report.py` reports the clips table among the rest. The heaviest rows are the match heatmap points
 (`match_map_events`) on the gather side and weapon rows (`deathmatch_weapon_stats`,
 whose indexes roughly double their stored bytes) on the public lobby's continuous
 deathmatch side. A synthetic snapshot of 200 two-map gathers, 2,000 ten-player

@@ -8,12 +8,26 @@ package menu
 // first, the official Soldat Reloaded items after. The clip is featured in a card on the
 // page, with a button to the Clips tab; and, once per run, a modal popup about it opens
 // over the main menu at boot unless the player turned popups off or dismissed this
-// week's. A signed-in player also has the WRITE NEWS composer at the end of the page
-// (POST /api/news through the same request helper); a guest is pointed to the Gather
-// page to sign in. Requests run on threads of their own (menu/web_client.odin), so an
-// unreachable website never holds a frame; their errors are shown on the page.
+// week's.
 //
-//   menu/news.odin  this: the page, the composer, the delete action, the popup, and their state
+// The popup has two forms, by what the website stored for the featured clip:
+//   - a clip with its source video (`has_source`): the popup plays it as a 16:9 windowed
+//     video embedded in the popup, autoplaying with its voice and game audio, and its
+//     buttons are CLOSE, DON'T SHOW AGAIN THIS WEEK and TURN OFF POPUPS. The source AVI,
+//     game WAV and voice WAV are fetched into demos/ (reusing any already cached) in the
+//     background; the popup says it is loading, and an error offers RETRY. It never
+//     starts the full-screen demo;
+//   - an older clip without a source: the metadata popup with PLAY CLIP, as before; PLAY
+//     CLIP opens the Clips tab and plays the clip there (its cached demo full screen, or
+//     a windowed player when the clip has a source by then).
+//
+// A signed-in player also has the WRITE NEWS composer at the end of the page (POST
+// /api/news through the same request helper); a guest is pointed to the Gather page to
+// sign in. Requests run on threads of their own (menu/web_client.odin), so an unreachable
+// website never holds a frame; their errors are shown on the page.
+//
+//   menu/news.odin           this: the page, the composer, the delete action, the popup
+//   menu/clip_playback.odin  the shared windowed Player and the cached downloads
 
 import "core:encoding/json"
 import "core:fmt"
@@ -89,6 +103,10 @@ News_Clip :: struct {
 	duration_seconds: i64,
 	created_at:       i64,
 	week:             string,
+	has_voice:        bool,
+	has_video:        bool, // the website's transcoded MP4 (not played in game)
+	has_source:       bool, // the original MJPEG AVI the popup's windowed player plays
+	has_game_audio:   bool, // the game-sounds WAV the player mixes under the voice
 }
 
 News_UI :: struct {
@@ -104,6 +122,12 @@ News_UI :: struct {
 	error:            utils.Short_String(240),
 	popup_open:       bool,
 	popup_considered: bool, // this menu's boot popup has been decided: never twice
+	// The popup's embedded video player (the featured clip has a source AVI).
+	popup_video:       bool,
+	popup_state:       Clip_Play_State,
+	popup_open_failed: bool, // the cached/downloaded AVI couldn't be opened; RETRY fetches it again
+	popup_error:       utils.Short_String(240),
+	popup_warning:     utils.Short_String(160),
 	fetch:            Site_Fetch, // GET /api/news
 	// The composer and the delete action. The draft has an arena of its own, so a news
 	// fetch replacing the list never frees what is being typed.
@@ -136,6 +160,7 @@ news_init :: proc(menu: ^Menu) {
 
 news_destroy :: proc(menu: ^Menu) {
 	n := &news_ui
+	clip_player_close_owner(.Popup) // the popup's windowed player stops its audio with the menu
 	site_fetch_cancel(&n.fetch)
 	site_fetch_cancel(&n.mutate)
 	virtual.arena_destroy(&n.arena)
@@ -388,7 +413,10 @@ news_update :: proc(menu: ^Menu) {
 		news_popup_consume(menu)
 		return
 	}
-	if n.popup_open do news_popup_input(menu)
+	if n.popup_open {
+		if n.popup_video do news_popup_video_update(menu)
+		news_popup_input(menu)
+	}
 }
 
 // Takes the news reply into the arena. False, with `error` set, when it can't be read.
@@ -433,12 +461,93 @@ news_apply_reply :: proc(menu: ^Menu, reply: []u8) -> bool {
 			duration_seconds = clip.duration_seconds,
 			created_at       = clip.created_at,
 			week             = strings.clone(clip.week, alloc),
+			has_voice        = clip.has_voice,
+			has_video        = clip.has_video,
+			has_source       = clip.has_source,
+			has_game_audio   = clip.has_game_audio,
 		}
 	}
 	utils.short_string_set(&n.week, week)
 	n.loaded = true
 	n.error = {}
 	return true
+}
+
+// The popup's embedded video, started as the popup opens: an already cached clip opens
+// the player at once; otherwise its missing source AVI, game WAV and voice WAV are
+// fetched into demos/ in the background and the popup shows its loading note until they
+// are ready.
+@(private = "file")
+news_popup_video_begin :: proc(menu: ^Menu) {
+	n := &news_ui
+	name := clip_community_name(n.featured.id)
+	if clip_media_missing(name, .Source, n.featured.has_voice, n.featured.has_game_audio) == {} {
+		if clip_player_open(.Popup, name, false, n.featured.has_voice, n.featured.has_game_audio) {
+			n.popup_state = .Playing
+		} else {
+			n.popup_state = .Error
+			n.popup_open_failed = true
+			utils.short_string_set(&n.popup_error, "The clip's video couldn't be opened.")
+		}
+		return
+	}
+	if !clip_media_start(menu, name, .Source, n.featured.has_voice, n.featured.has_game_audio, n.featured.id, n.featured.title) {
+		n.popup_state = .Error
+		utils.short_string_set(&n.popup_error, "The clip's video download couldn't be started. Check the account website on the Gather page.")
+	}
+}
+
+// Each frame while the popup is open: the download's progress, and the player opened
+// when the files are ready. A failed voice or game WAV only warns; the video plays.
+@(private = "file")
+news_popup_video_update :: proc(menu: ^Menu) {
+	n := &news_ui
+	if n.popup_state != .Loading do return
+	name := clip_community_name(n.featured.id)
+	res := clip_media_poll(name, .Source, n.featured.has_voice, n.featured.has_game_audio)
+	switch res.state {
+	case .Loading:
+	case .Ready:
+		if clip_player_open(.Popup, name, false, n.featured.has_voice, n.featured.has_game_audio) {
+			n.popup_state = .Playing
+			n.popup_open_failed = false
+			n.popup_error = {}
+			n.popup_warning = res.warning
+		} else {
+			n.popup_state = .Error
+			n.popup_open_failed = true
+			utils.short_string_set(&n.popup_error, "The clip's video couldn't be opened.")
+		}
+	case .Failed:
+		n.popup_state = .Error
+		n.popup_open_failed = false
+		n.popup_error = res.error
+	case .None:
+		// The download went away without producing the files: ask for them once more.
+		if !clip_media_start(menu, name, .Source, n.featured.has_voice, n.featured.has_game_audio, n.featured.id, n.featured.title) {
+			n.popup_state = .Error
+			utils.short_string_set(&n.popup_error, "The clip's video download couldn't be started.")
+		}
+	}
+}
+
+// RETRY on the video popup: a cached file the player couldn't open is removed so it is
+// fetched afresh; otherwise the missing files are asked for again.
+@(private = "file")
+news_popup_video_retry :: proc(menu: ^Menu) {
+	n := &news_ui
+	name := clip_community_name(n.featured.id)
+	if n.popup_open_failed {
+		clip_media_forget_source(name)
+		n.popup_open_failed = false
+	}
+	n.popup_state = .Loading
+	n.popup_error = {}
+	n.popup_warning = {}
+	if !clip_media_start(menu, name, .Source, n.featured.has_voice, n.featured.has_game_audio, n.featured.id, n.featured.title) {
+		n.popup_state = .Error
+		utils.short_string_set(&n.popup_error, "The clip's video download couldn't be started. Check the account website on the Gather page.")
+	}
 }
 
 // The boot popup's one decision, made on the first news that arrives: true when it was
@@ -451,13 +560,28 @@ news_popup_decide :: proc(menu: ^Menu) -> bool {
 	week := utils.short_string_text(&n.week)
 	if !news_popup_should_show(n.has_featured, menu.config.interface.clip_popup, menu.config.interface.dismissed_clip_week, week, news_popup_shown_this_run) do return false
 	n.popup_open = true
+	n.popup_video = n.featured.has_source
+	n.popup_state = .Loading
+	n.popup_open_failed = false
+	n.popup_error = {}
+	n.popup_warning = {}
 	news_popup_shown_this_run = true
+	if n.popup_video do news_popup_video_begin(menu)
 	return true
 }
 
 @(private = "file")
 news_popup_close :: proc(menu: ^Menu) {
-	news_ui.popup_open = false
+	_ = menu
+	n := &news_ui
+	if n.popup_video do clip_player_close_owner(.Popup) // stops the audio; the download, if any, keeps caching
+	n.popup_open = false
+}
+
+// The menu left the News page: the popup and its player go with it (the download, if any,
+// keeps fetching into demos/ for the next play).
+news_page_leave :: proc(menu: ^Menu) {
+	if news_ui.popup_open do news_popup_close(menu)
 }
 
 // While the popup is open, nothing under it takes this frame's input: the kit's gathered
@@ -465,12 +589,7 @@ news_popup_close :: proc(menu: ^Menu) {
 // keyboard too, and a drag ends).
 @(private = "file")
 news_popup_consume :: proc(menu: ^Menu) {
-	k := &menu.kit
-	k.gathered = {}
-	k.mouse_down = false
-	ui.edit_stop(k)
-	k.edit.dirty = nil
-	k.edit.entered = nil
+	clip_modal_consume(menu)
 }
 
 // The featured clip's one-line summary: "by author · map · date · m:ss".
@@ -510,6 +629,8 @@ NEWS_POPUP_DESC :: "The community's favourite clip this week. Watch it, and uplo
 News_Popup_Action :: enum {
 	None,
 	Play,
+	Toggle, // pause/resume the embedded video (or start it again once ended)
+	Retry,  // the video download or open failed: ask for it again
 	Dismiss_Week,
 	Disable,
 	Close,
@@ -523,16 +644,37 @@ News_Popup_Layout :: struct {
 	title_y:     f32,
 	meta_y:      f32,
 	desc_y:      f32,
+	note_y:      f32, // the warning line, when the video plays without a track
+	video:       rl.Rectangle, // the embedded 16:9 player, zero in the metadata popup
 	play:        rl.Rectangle,
 	close:       rl.Rectangle,
 	dismiss:     rl.Rectangle,
 	disable:     rl.Rectangle,
+	retry:       rl.Rectangle, // left of the close button in the video popup's error state
+}
+
+// The embedded video's 16:9 rectangle, `inner_w` wide from `inner_x`, its top at `top`.
+news_popup_video_rect :: proc(inner_x, top, inner_w: f32) -> rl.Rectangle {
+	return {inner_x, top, inner_w, inner_w * 9 / 16}
+}
+
+// Whether the boot popup is open (and the menu's modal block and video drawing go by it).
+news_popup_is_open :: proc() -> bool {
+	return news_ui.popup_open
+}
+
+// Where the open video popup's player draws, in view units, for menu_draw's last pass.
+news_popup_video_rect_now :: proc(k: ^ui.Kit) -> (rect: rl.Rectangle, ok: bool) {
+	n := &news_ui
+	if !n.popup_open || !n.popup_video do return
+	note := utils.short_string_text(&n.popup_warning)
+	lay := news_popup_layout(k, n.featured.title, true, note)
+	return lay.video, true
 }
 
 // The popup centred over the view: its box and every button's. Shared by the input and
 // the drawing, so what is seen and what is clicked are the same.
-@(private = "file")
-news_popup_layout :: proc(k: ^ui.Kit, title: string) -> (lay: News_Popup_Layout) {
+news_popup_layout :: proc(k: ^ui.Kit, title: string, video: bool, note: string) -> (lay: News_Popup_Layout) {
 	u := k.ui
 	lay.w = clamp(u.width * 0.68, 320, 460)
 	lay.x = (u.width - lay.w) / 2
@@ -543,23 +685,58 @@ news_popup_layout :: proc(k: ^ui.Kit, title: string) -> (lay: News_Popup_Layout)
 	title_h := site_text_height(k, ui.BOLD, title, lay.inner_w)
 	if title_h <= 0 do title_h = ui.height_of(u, ui.BOLD)
 	meta_h := ui.height_of(u, ui.TINY)
-	desc_h := site_text_height(k, ui.TINY, NEWS_POPUP_DESC, lay.inner_w)
 
 	top := f32(16)
 	heading_rel := top
 	title_rel := heading_rel + heading_h + 6
 	meta_rel := title_rel + title_h + 4
-	desc_rel := meta_rel + meta_h + 4
-	btn_rel := desc_rel + desc_h + 12
 
-	play_caption :: "PLAY CLIP"
 	close_caption :: "CLOSE"
 	dismiss_caption :: "DON'T SHOW AGAIN THIS WEEK"
 	disable_caption :: "TURN OFF POPUPS"
-	play_w := ui.width_of(u, ui.BUTTON, play_caption) + 36
 	close_w := ui.width_of(u, ui.BUTTON, close_caption) + 36
 	dismiss_w := ui.width_of(u, ui.BUTTON, dismiss_caption) + 32
 	disable_w := ui.width_of(u, ui.BUTTON, disable_caption) + 32
+
+	if video {
+		// The embedded player's popup: title and meta above the 16:9 video, then RETRY
+		// (in an error) and CLOSE on one row, and the two preference buttons on the next.
+		note_h := ui.height_of(u, ui.TINY) if note != "" else 0
+		note_rel := meta_rel + meta_h + 4
+		video_rel := note_rel + note_h + (8 if note_h > 0 else 6)
+		video_rect := news_popup_video_rect(lay.inner_x, 0, lay.inner_w)
+		btn_rel := video_rel + video_rect.height + 12
+		retry_w := ui.width_of(u, ui.BUTTON, "RETRY") + 36
+		row2_rel := btn_rel + NEWS_POPUP_BTN_H + 8
+		stack := dismiss_w + 8 + disable_w > lay.inner_w
+		h := row2_rel + NEWS_POPUP_BTN_H + 16
+		if stack do h += NEWS_POPUP_BTN_H + 8
+
+		lay.h = h
+		lay.y = (ui.VIEW_HEIGHT - h) / 2
+		if lay.y < 8 do lay.y = 8
+		lay.heading_y = lay.y + heading_rel
+		lay.title_y = lay.y + title_rel
+		lay.meta_y = lay.y + meta_rel
+		lay.note_y = lay.y + note_rel
+		lay.video = {lay.inner_x, lay.y + video_rel, video_rect.width, video_rect.height}
+		lay.retry = {lay.inner_x, lay.y + btn_rel, retry_w, NEWS_POPUP_BTN_H}
+		lay.close = {lay.inner_x + lay.inner_w - close_w, lay.y + btn_rel, close_w, NEWS_POPUP_BTN_H}
+		lay.dismiss = {lay.inner_x, lay.y + row2_rel, dismiss_w, NEWS_POPUP_BTN_H}
+		lay.disable = {lay.inner_x + dismiss_w + 8, lay.y + row2_rel, disable_w, NEWS_POPUP_BTN_H}
+		if stack {
+			lay.disable = {lay.inner_x, lay.y + row2_rel + NEWS_POPUP_BTN_H + 8, disable_w, NEWS_POPUP_BTN_H}
+		}
+		return
+	}
+
+	// The older clip's metadata popup, unchanged: PLAY CLIP and CLOSE, then the two
+	// preference buttons.
+	desc_h := site_text_height(k, ui.TINY, NEWS_POPUP_DESC, lay.inner_w)
+	desc_rel := meta_rel + meta_h + 4
+	btn_rel := desc_rel + desc_h + 12
+	play_caption :: "PLAY CLIP"
+	play_w := ui.width_of(u, ui.BUTTON, play_caption) + 36
 
 	row2_rel := btn_rel + NEWS_POPUP_BTN_H + 8
 	stack := dismiss_w + 8 + disable_w > lay.inner_w
@@ -582,27 +759,47 @@ news_popup_layout :: proc(k: ^ui.Kit, title: string) -> (lay: News_Popup_Layout)
 	return
 }
 
-// The popup's keys and clicks: Escape (or a click outside it) closes, Enter plays, and
-// the buttons do what they say. Everything is consumed either way, so the page under
-// the popup, its rail and its footer take nothing this frame.
+// The popup's keys and clicks: Escape (or a click outside it) closes, and the buttons do
+// what they say. In the metadata popup Enter plays; in the video popup Enter and a click
+// on the video pause/resume it (or start it again once ended), and an error's RETRY asks
+// for the video again. Everything is consumed either way, so the page under the popup,
+// its rail and its footer take nothing this frame.
 @(private = "file")
 news_popup_input :: proc(menu: ^Menu) {
 	n, k := &news_ui, &menu.kit
 	g := &k.gathered
 	action := News_Popup_Action.None
+	note := utils.short_string_text(&n.popup_warning) if n.popup_video else ""
+	lay := news_popup_layout(k, n.featured.title, n.popup_video, note)
 	if g.back || rl.IsKeyPressed(.ESCAPE) {
 		action = .Close
 	} else if g.enter {
-		action = .Play
+		if n.popup_video {
+			switch n.popup_state {
+			case .Playing: action = .Toggle
+			case .Error:   action = .Retry
+			case .Loading:
+			}
+		} else {
+			action = .Play
+		}
 	} else if g.click && k.ui != nil {
 		mouse := k.ui.mouse
-		lay := news_popup_layout(k, n.featured.title)
 		switch {
-		case ui.inside(mouse, lay.play.x, lay.play.y, lay.play.width, lay.play.height):          action = .Play
-		case ui.inside(mouse, lay.dismiss.x, lay.dismiss.y, lay.dismiss.width, lay.dismiss.height): action = .Dismiss_Week
-		case ui.inside(mouse, lay.disable.x, lay.disable.y, lay.disable.width, lay.disable.height): action = .Disable
-		case ui.inside(mouse, lay.close.x, lay.close.y, lay.close.width, lay.close.height):       action = .Close
-		case !ui.inside(mouse, lay.x, lay.y, lay.w, lay.h):                                      action = .Close
+		case n.popup_video && n.popup_state == .Error && ui.inside(mouse, lay.retry.x, lay.retry.y, lay.retry.width, lay.retry.height):
+			action = .Retry
+		case n.popup_video && n.popup_state == .Playing && ui.inside(mouse, lay.video.x, lay.video.y, lay.video.width, lay.video.height):
+			action = .Toggle
+		case ui.inside(mouse, lay.dismiss.x, lay.dismiss.y, lay.dismiss.width, lay.dismiss.height):
+			action = .Dismiss_Week
+		case ui.inside(mouse, lay.disable.x, lay.disable.y, lay.disable.width, lay.disable.height):
+			action = .Disable
+		case ui.inside(mouse, lay.close.x, lay.close.y, lay.close.width, lay.close.height):
+			action = .Close
+		case !n.popup_video && ui.inside(mouse, lay.play.x, lay.play.y, lay.play.width, lay.play.height):
+			action = .Play
+		case !ui.inside(mouse, lay.x, lay.y, lay.w, lay.h):
+			action = .Close
 		}
 	}
 	news_popup_consume(menu)
@@ -612,6 +809,10 @@ news_popup_input :: proc(menu: ^Menu) {
 		news_popup_close(menu)
 		clips_play_featured()
 		go_page(menu, .Clips)
+	case .Toggle:
+		clip_player_toggle()
+	case .Retry:
+		news_popup_video_retry(menu)
 	case .Dismiss_Week:
 		if week := utils.short_string_text(&n.week); week != "" {
 			menu.config.interface.dismissed_clip_week = strings.clone(week, config_allocator(menu))
@@ -625,20 +826,14 @@ news_popup_input :: proc(menu: ^Menu) {
 	}
 }
 
-@(private = "file")
-news_popup_button :: proc(k: ^ui.Kit, rect: rl.Rectangle, caption: string, primary: bool) {
-	hot := k.ui != nil && ui.inside(k.ui.mouse, rect.x, rect.y, rect.width, rect.height)
-	ui.button_ground(k, rect.x, rect.y, rect.width, rect.height, primary, false, hot)
-	tw := ui.width_of(k.ui, ui.BUTTON, caption)
-	ui.text_mid(k, ui.BUTTON, caption, rect.x + (rect.width - tw) / 2, rect.y + rect.height / 2, ui.TEXT)
-}
-
 // Draws the popup over the page: called after the page, in menu_draw. Its input was
-// taken in news_update.
+// taken in news_update; the embedded video itself is drawn last by menu_draw (through
+// clip_modal_draw_video), over the well drawn here, so it lands in the menu's batch.
 news_popup_draw :: proc(menu: ^Menu, u: ^ui.Ui) {
 	n, k := &news_ui, &menu.kit
 	if !n.popup_open do return
-	lay := news_popup_layout(k, n.featured.title)
+	note := utils.short_string_text(&n.popup_warning) if n.popup_video else ""
+	lay := news_popup_layout(k, n.featured.title, n.popup_video, note)
 
 	ui.rect(u, 0, 0, u.width, ui.VIEW_HEIGHT, {0, 0, 0, 150}) // the menu, dimmed
 	ui.rrect(u, lay.x + 3, lay.y + 5, lay.w, lay.h, ui.RADIUS + 3, ui.SHADE)
@@ -648,12 +843,38 @@ news_popup_draw :: proc(menu: ^Menu, u: ^ui.Ui) {
 	ui.text_at(k, ui.SECTION, "CLIP OF THE WEEK", lay.inner_x, lay.heading_y, ui.ACCENT)
 	site_draw_text(k, ui.BOLD, n.featured.title, lay.inner_x, lay.title_y, lay.inner_w, ui.TEXT)
 	ui.text_fit(k, ui.TINY, news_clip_meta(&n.featured), lay.inner_x, lay.meta_y + ui.height_of(u, ui.TINY) / 2, lay.inner_w, ui.MUTED)
-	site_draw_text(k, ui.TINY, NEWS_POPUP_DESC, lay.inner_x, lay.desc_y, lay.inner_w, ui.MUTED)
 
-	news_popup_button(k, lay.play, "PLAY CLIP", true)
-	news_popup_button(k, lay.close, "CLOSE", false)
-	news_popup_button(k, lay.dismiss, "DON'T SHOW AGAIN THIS WEEK", false)
-	news_popup_button(k, lay.disable, "TURN OFF POPUPS", false)
+	if !n.popup_video {
+		// The older clip's metadata popup: PLAY CLIP opens the Clips tab and replays the
+		// cached demo full screen.
+		site_draw_text(k, ui.TINY, NEWS_POPUP_DESC, lay.inner_x, lay.desc_y, lay.inner_w, ui.MUTED)
+		clip_modal_draw_button(k, lay.play, "PLAY CLIP", true)
+		clip_modal_draw_button(k, lay.close, "CLOSE", false)
+		clip_modal_draw_button(k, lay.dismiss, "DON'T SHOW AGAIN THIS WEEK", false)
+		clip_modal_draw_button(k, lay.disable, "TURN OFF POPUPS", false)
+		return
+	}
+
+	if note != "" do ui.text_fit(k, ui.TINY, note, lay.inner_x, lay.note_y + ui.height_of(u, ui.TINY) / 2, lay.inner_w, ui.WARN)
+	// The video's placeholder: a well with the loading or error note in it. While it
+	// plays, the player draws over it (clip_modal_draw_video).
+	ui.box(u, lay.video.x, lay.video.y, lay.video.width, lay.video.height, {0, 0, 0, 235}, ui.LINE)
+	switch n.popup_state {
+	case .Loading:
+		clip_note_center(k, lay.video, "Loading the clip...", ui.BODY, ui.MUTED)
+	case .Error:
+		clip_note_center(k, lay.video, utils.short_string_text(&n.popup_error), ui.BODY, ui.WARN)
+	case .Playing:
+	}
+
+	if n.popup_state == .Error {
+		clip_modal_draw_button(k, lay.retry, "RETRY", true)
+		clip_modal_draw_button(k, lay.close, "CLOSE", false)
+	} else {
+		clip_modal_draw_button(k, lay.close, "CLOSE", true)
+	}
+	clip_modal_draw_button(k, lay.dismiss, "DON'T SHOW AGAIN THIS WEEK", false)
+	clip_modal_draw_button(k, lay.disable, "TURN OFF POPUPS", false)
 }
 
 // ---------------------------------------------------------------------------------

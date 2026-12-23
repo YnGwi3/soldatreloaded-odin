@@ -25,7 +25,7 @@ func TestClipCreateListDownloadAndViewerState(t *testing.T) {
 
 	demo1 := []byte("SRDM demo bytes one")
 	voice1 := append([]byte("RIFF"), []byte("0000WAVEfmt voice bytes")...)
-	clip1, err := st.CreateClip(ctx, alice.ID, alice.Username, "First clip", "ctf_Mint", 12, demo1, voice1, nil, now+10)
+	clip1, err := st.CreateClip(ctx, alice.ID, alice.Username, "First clip", "ctf_Mint", 12, demo1, voice1, nil, nil, nil, now+10)
 	if err != nil {
 		t.Fatalf("create clip 1: %v", err)
 	}
@@ -36,14 +36,14 @@ func TestClipCreateListDownloadAndViewerState(t *testing.T) {
 		t.Fatalf("unexpected created clip: %+v", clip1)
 	}
 
-	clip2, err := st.CreateClip(ctx, alice.ID, alice.Username, "Second clip", "", 5, []byte("second demo"), nil, nil, now+20)
+	clip2, err := st.CreateClip(ctx, alice.ID, alice.Username, "Second clip", "", 5, []byte("second demo"), nil, nil, nil, nil, now+20)
 	if err != nil {
 		t.Fatalf("create clip 2: %v", err)
 	}
 	if clip2.HasVoice || clip2.VoiceSize != 0 || !clip2.Mine || clip2.Map != "" {
 		t.Fatalf("unexpected voice-less clip: %+v", clip2)
 	}
-	clip3, err := st.CreateClip(ctx, bob.ID, bob.Username, "Bob's clip", "ctf_Guardian", 30, []byte("bob demo"), nil, nil, now+30)
+	clip3, err := st.CreateClip(ctx, bob.ID, bob.Username, "Bob's clip", "ctf_Guardian", 30, []byte("bob demo"), nil, nil, nil, nil, now+30)
 	if err != nil {
 		t.Fatalf("create clip 3: %v", err)
 	}
@@ -133,7 +133,7 @@ func TestClipCreateListDownloadAndViewerState(t *testing.T) {
 	}
 
 	// A clip needs demo bytes.
-	if _, err := st.CreateClip(ctx, alice.ID, alice.Username, "No demo", "", 5, nil, nil, nil, now+40); !errors.Is(err, ErrClipDemoEmpty) {
+	if _, err := st.CreateClip(ctx, alice.ID, alice.Username, "No demo", "", 5, nil, nil, nil, nil, nil, now+40); !errors.Is(err, ErrClipDemoEmpty) {
 		t.Fatalf("empty demo: %v", err)
 	}
 }
@@ -153,13 +153,13 @@ func TestClipLimitPerAccount(t *testing.T) {
 
 	var ids []int64
 	for i := 0; i < MaxClipsPerAccount; i++ {
-		c, err := st.CreateClip(ctx, alice.ID, alice.Username, fmt.Sprintf("Clip %d", i+1), "ctf_Mint", 10, []byte("demo"), nil, nil, now+int64(i))
+		c, err := st.CreateClip(ctx, alice.ID, alice.Username, fmt.Sprintf("Clip %d", i+1), "ctf_Mint", 10, []byte("demo"), nil, nil, nil, nil, now+int64(i))
 		if err != nil {
 			t.Fatalf("create clip %d: %v", i+1, err)
 		}
 		ids = append(ids, c.ID)
 	}
-	if _, err := st.CreateClip(ctx, alice.ID, alice.Username, "One too many", "ctf_Mint", 10, []byte("demo"), nil, nil, now+10); !errors.Is(err, ErrClipLimit) {
+	if _, err := st.CreateClip(ctx, alice.ID, alice.Username, "One too many", "ctf_Mint", 10, []byte("demo"), nil, nil, nil, nil, now+10); !errors.Is(err, ErrClipLimit) {
 		t.Fatalf("fourth clip: got %v, want ErrClipLimit", err)
 	}
 	if n, err := st.CountClipsByAccount(ctx, alice.ID); err != nil || n != MaxClipsPerAccount {
@@ -171,7 +171,7 @@ func TestClipLimitPerAccount(t *testing.T) {
 
 	// Another account still has its own three slots.
 	for i := 0; i < MaxClipsPerAccount; i++ {
-		if _, err := st.CreateClip(ctx, bob.ID, bob.Username, fmt.Sprintf("Bob %d", i+1), "", 10, []byte("demo"), nil, nil, now+20+int64(i)); err != nil {
+		if _, err := st.CreateClip(ctx, bob.ID, bob.Username, fmt.Sprintf("Bob %d", i+1), "", 10, []byte("demo"), nil, nil, nil, nil, now+20+int64(i)); err != nil {
 			t.Fatalf("bob clip %d: %v", i+1, err)
 		}
 	}
@@ -180,7 +180,7 @@ func TestClipLimitPerAccount(t *testing.T) {
 	if err := st.DeleteClip(ctx, ids[0], alice.ID); err != nil {
 		t.Fatalf("delete: %v", err)
 	}
-	if _, err := st.CreateClip(ctx, alice.ID, alice.Username, "Replacement", "ctf_Mint", 10, []byte("demo"), nil, nil, now+30); err != nil {
+	if _, err := st.CreateClip(ctx, alice.ID, alice.Username, "Replacement", "ctf_Mint", 10, []byte("demo"), nil, nil, nil, nil, now+30); err != nil {
 		t.Fatalf("create after delete: %v", err)
 	}
 	if n, _ := st.CountClipsByAccount(ctx, alice.ID); n != MaxClipsPerAccount {
@@ -203,7 +203,7 @@ func TestClipLimitConcurrentUploads(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			_, errs[i] = st.CreateClip(ctx, carol.ID, carol.Username, fmt.Sprintf("Rush %d", i), "ctf_Mint", 10, []byte("demo"), nil, nil, now+int64(i))
+			_, errs[i] = st.CreateClip(ctx, carol.ID, carol.Username, fmt.Sprintf("Rush %d", i), "ctf_Mint", 10, []byte("demo"), nil, nil, nil, nil, now+int64(i))
 		}(i)
 	}
 	wg.Wait()
@@ -238,7 +238,7 @@ func TestClipDeleteOwnerAndReportsCascade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	clip, err := st.CreateClip(ctx, alice.ID, alice.Username, "Mine", "ctf_Mint", 10, []byte("demo"), nil, nil, now)
+	clip, err := st.CreateClip(ctx, alice.ID, alice.Username, "Mine", "ctf_Mint", 10, []byte("demo"), nil, nil, nil, nil, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +300,7 @@ func TestClipReportAutoDeleteAndReportedFlag(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	clip, err := st.CreateClip(ctx, alice.ID, alice.Username, "Controversial", "ctf_Mint", 10, []byte("demo"), nil, nil, now)
+	clip, err := st.CreateClip(ctx, alice.ID, alice.Username, "Controversial", "ctf_Mint", 10, []byte("demo"), nil, nil, nil, nil, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -432,11 +432,11 @@ func TestClipOfTheWeekDeterministic(t *testing.T) {
 	}
 
 	// One clip from last week and one from next week must not take part in this week's pick.
-	oldClip, err := st.CreateClip(ctx, alice.ID, alice.Username, "Last week", "ctf_Mint", 10, []byte("old"), nil, nil, start-3600)
+	oldClip, err := st.CreateClip(ctx, alice.ID, alice.Username, "Last week", "ctf_Mint", 10, []byte("old"), nil, nil, nil, nil, start-3600)
 	if err != nil {
 		t.Fatal(err)
 	}
-	nextClip, err := st.CreateClip(ctx, bob.ID, bob.Username, "Next week", "ctf_Mint", 10, []byte("next"), nil, nil, end+3600)
+	nextClip, err := st.CreateClip(ctx, bob.ID, bob.Username, "Next week", "ctf_Mint", 10, []byte("next"), nil, nil, nil, nil, end+3600)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -444,7 +444,7 @@ func TestClipOfTheWeekDeterministic(t *testing.T) {
 	weekClips := make([]Clip, 0, 4)
 	for i, owner := range []Account{alice, alice, bob, bob} {
 		c, err := st.CreateClip(ctx, owner.ID, owner.Username, fmt.Sprintf("Week clip %d", i+1), "ctf_Mint", 10,
-			[]byte("week demo"), nil, nil, start+int64(1000+i*1000))
+			[]byte("week demo"), nil, nil, nil, nil, start+int64(1000+i*1000))
 		if err != nil {
 			t.Fatalf("create week clip %d: %v", i+1, err)
 		}
@@ -565,11 +565,11 @@ func TestClipOfTheWeekDeterministic(t *testing.T) {
 	if clip, week, err := fb.ClipOfTheWeek(ctx, now, 0, ""); err != nil || clip != nil || week != wantWeek {
 		t.Fatalf("empty store featured: %+v %q, %v", clip, week, err)
 	}
-	older, err := fb.CreateClip(ctx, fbAlice.ID, fbAlice.Username, "Older", "ctf_Mint", 10, []byte("older"), nil, nil, start-2*3600)
+	older, err := fb.CreateClip(ctx, fbAlice.ID, fbAlice.Username, "Older", "ctf_Mint", 10, []byte("older"), nil, nil, nil, nil, start-2*3600)
 	if err != nil {
 		t.Fatal(err)
 	}
-	newer, err := fb.CreateClip(ctx, fbAlice.ID, fbAlice.Username, "Newer", "ctf_Mint", 10, []byte("newer"), nil, nil, start-3600)
+	newer, err := fb.CreateClip(ctx, fbAlice.ID, fbAlice.Username, "Newer", "ctf_Mint", 10, []byte("newer"), nil, nil, nil, nil, start-3600)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -595,18 +595,26 @@ func TestClipVideoStoredBesideDemoAndVoice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	bob, err := st.CreateAccount(ctx, "Bob", "hash", now)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	demo := []byte("SRDM demo bytes")
 	voice := []byte("RIFF0000WAVEfmt voice")
 	mp4 := []byte("\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom fake mp4 payload")
+	avi := []byte("RIFF\x1c\x00\x00\x00AVI LIST source avi payload")
+	game := []byte("RIFF\x20\x00\x00\x00WAVEfmt game audio payload")
 
 	// A clip uploaded with a transcoded video reports has_video/video_size and serves the
-	// MP4 bytes through ClipVideo without disturbing demo and voice.
-	clip, err := st.CreateClip(ctx, alice.ID, alice.Username, "With video", "ctf_Mint", 20, demo, voice, mp4, now+10)
+	// MP4 bytes through ClipVideo without disturbing demo and voice. The original AVI and
+	// game-audio WAV are stored beside it.
+	clip, err := st.CreateClip(ctx, alice.ID, alice.Username, "With video", "ctf_Mint", 20, demo, voice, mp4, avi, game, now+10)
 	if err != nil {
 		t.Fatalf("create clip with video: %v", err)
 	}
-	if !clip.HasVideo || clip.VideoSize != len(mp4) || clip.HasVoice != true || clip.VoiceSize != len(voice) || clip.DemoSize != len(demo) {
+	if !clip.HasVideo || clip.VideoSize != len(mp4) || clip.HasVoice != true || clip.VoiceSize != len(voice) || clip.DemoSize != len(demo) ||
+		!clip.HasSource || clip.SourceSize != len(avi) || !clip.HasGameAudio || clip.GameAudioSize != len(game) {
 		t.Fatalf("created clip sizes/flags: %+v", clip)
 	}
 	if clip.Mine != true || clip.Reported {
@@ -614,15 +622,18 @@ func TestClipVideoStoredBesideDemoAndVoice(t *testing.T) {
 	}
 
 	byID, err := st.ClipByID(ctx, clip.ID)
-	if err != nil || !byID.HasVideo || byID.VideoSize != len(mp4) || byID.Mine {
+	if err != nil || !byID.HasVideo || byID.VideoSize != len(mp4) || !byID.HasSource || byID.SourceSize != len(avi) ||
+		!byID.HasGameAudio || byID.GameAudioSize != len(game) || byID.Mine {
 		t.Fatalf("ClipByID with video: %+v, %v", byID, err)
 	}
 	listed, err := st.Clips(ctx, 50, alice.ID, ClipReporterAccount(alice.ID))
-	if err != nil || len(listed) != 1 || !listed[0].HasVideo || listed[0].VideoSize != len(mp4) || !listed[0].Mine {
+	if err != nil || len(listed) != 1 || !listed[0].HasVideo || listed[0].VideoSize != len(mp4) ||
+		!listed[0].HasSource || listed[0].SourceSize != len(avi) || !listed[0].HasGameAudio || listed[0].GameAudioSize != len(game) || !listed[0].Mine {
 		t.Fatalf("listed clip with video: %+v, %v", listed, err)
 	}
 	featured, _, err := st.ClipOfTheWeek(ctx, now+10, 0, "")
-	if err != nil || featured == nil || !featured.HasVideo || featured.VideoSize != len(mp4) {
+	if err != nil || featured == nil || !featured.HasVideo || featured.VideoSize != len(mp4) ||
+		!featured.HasSource || featured.SourceSize != len(avi) || !featured.HasGameAudio || featured.GameAudioSize != len(game) {
 		t.Fatalf("featured clip with video: %+v, %v", featured, err)
 	}
 
@@ -639,41 +650,231 @@ func TestClipVideoStoredBesideDemoAndVoice(t *testing.T) {
 	if got, err := st.ClipVoice(ctx, clip.ID); err != nil || string(got) != string(voice) {
 		t.Fatalf("ClipVoice beside video: %q, %v", got, err)
 	}
+	source, err := st.ClipSource(ctx, clip.ID)
+	if err != nil {
+		t.Fatalf("ClipSource: %v", err)
+	}
+	if string(source) != string(avi) {
+		t.Fatalf("ClipSource bytes = %q, want %q", source, avi)
+	}
+	gameAudio, err := st.ClipGameAudio(ctx, clip.ID)
+	if err != nil {
+		t.Fatalf("ClipGameAudio: %v", err)
+	}
+	if string(gameAudio) != string(game) {
+		t.Fatalf("ClipGameAudio bytes = %q, want %q", gameAudio, game)
+	}
 
-	// A silent clip can still carry a video.
-	silent, err := st.CreateClip(ctx, alice.ID, alice.Username, "Silent video", "ctf_Mint", 10, []byte("demo 2"), nil, mp4, now+20)
+	// A silent clip can still carry a video and its source AVI, with no game audio.
+	silent, err := st.CreateClip(ctx, alice.ID, alice.Username, "Silent video", "ctf_Mint", 10, []byte("demo 2"), nil, mp4, avi, nil, now+20)
 	if err != nil {
 		t.Fatalf("create silent video clip: %v", err)
 	}
-	if !silent.HasVideo || silent.HasVoice || silent.VideoSize != len(mp4) || silent.VoiceSize != 0 {
+	if !silent.HasVideo || silent.HasVoice || silent.VideoSize != len(mp4) || silent.VoiceSize != 0 ||
+		!silent.HasSource || silent.SourceSize != len(avi) || silent.HasGameAudio || silent.GameAudioSize != 0 {
 		t.Fatalf("silent video clip: %+v", silent)
 	}
 	if _, err := st.ClipVoice(ctx, silent.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("voice of silent clip: %v", err)
 	}
+	if _, err := st.ClipGameAudio(ctx, silent.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("game audio of silent clip: %v", err)
+	}
 	if got, err := st.ClipVideo(ctx, silent.ID); err != nil || string(got) != string(mp4) {
 		t.Fatalf("ClipVideo of silent clip: %q, %v", got, err)
 	}
+	if got, err := st.ClipSource(ctx, silent.ID); err != nil || string(got) != string(avi) {
+		t.Fatalf("ClipSource of silent clip: %q, %v", got, err)
+	}
 
-	// A clip without a video (old clip or failed transcode) has HasVideo false and no
-	// video bytes.
-	plain, err := st.CreateClip(ctx, alice.ID, alice.Username, "No video", "ctf_Mint", 10, []byte("demo 3"), voice, nil, now+30)
+	// A clip uploaded without a video (and so also without a source or game audio) has
+	// those flags false and no bytes.
+	plain, err := st.CreateClip(ctx, alice.ID, alice.Username, "No video", "ctf_Mint", 10, []byte("demo 3"), voice, nil, nil, nil, now+30)
 	if err != nil {
 		t.Fatalf("create clip without video: %v", err)
 	}
-	if plain.HasVideo || plain.VideoSize != 0 {
+	if plain.HasVideo || plain.VideoSize != 0 || plain.HasSource || plain.SourceSize != 0 || plain.HasGameAudio || plain.GameAudioSize != 0 {
 		t.Fatalf("clip without video reports video: %+v", plain)
 	}
 	if _, err := st.ClipVideo(ctx, plain.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("ClipVideo without video: %v", err)
 	}
+	if _, err := st.ClipSource(ctx, plain.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("ClipSource without video: %v", err)
+	}
+	if _, err := st.ClipGameAudio(ctx, plain.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("ClipGameAudio without game audio: %v", err)
+	}
+
+	// Game audio can be stored on its own, without a video or source.
+	gameOnly, err := st.CreateClip(ctx, bob.ID, bob.Username, "Game audio only", "ctf_Mint", 10, []byte("demo 4"), nil, nil, nil, game, now+40)
+	if err != nil {
+		t.Fatalf("create game-audio-only clip: %v", err)
+	}
+	if gameOnly.HasVideo || gameOnly.HasSource || !gameOnly.HasGameAudio || gameOnly.GameAudioSize != len(game) {
+		t.Fatalf("game-audio-only clip: %+v", gameOnly)
+	}
+	if _, err := st.ClipSource(ctx, gameOnly.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("ClipSource of game-audio-only clip: %v", err)
+	}
+	if got, err := st.ClipGameAudio(ctx, gameOnly.ID); err != nil || string(got) != string(game) {
+		t.Fatalf("ClipGameAudio of game-audio-only clip: %q, %v", got, err)
+	}
+
 	if _, err := st.ClipVideo(ctx, 99999); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("ClipVideo missing clip: %v", err)
+	}
+	if _, err := st.ClipSource(ctx, 99999); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("ClipSource missing clip: %v", err)
+	}
+	if _, err := st.ClipGameAudio(ctx, 99999); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("ClipGameAudio missing clip: %v", err)
 	}
 	if err := st.DeleteClip(ctx, clip.ID, alice.ID); err != nil {
 		t.Fatalf("delete clip with video: %v", err)
 	}
 	if _, err := st.ClipVideo(ctx, clip.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("ClipVideo after delete: %v", err)
+	}
+	if _, err := st.ClipSource(ctx, clip.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("ClipSource after delete: %v", err)
+	}
+	if _, err := st.ClipGameAudio(ctx, clip.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("ClipGameAudio after delete: %v", err)
+	}
+}
+
+func TestClipSourceAndGameAudioMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "gather.db")
+	ctx := context.Background()
+	now := int64(1_800_000_000)
+
+	// Build a database whose clips table predates the source and game_audio columns, the
+	// way it looked when only demo, voice and the transcoded video existed.
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alice, err := st.CreateAccount(ctx, "Alice", "hash", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{
+		`DROP TABLE clip_reports`,
+		`DROP TABLE clips`,
+		`CREATE TABLE clips (
+			id               INTEGER PRIMARY KEY AUTOINCREMENT,
+			account_id       INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+			username         TEXT NOT NULL,
+			title            TEXT NOT NULL,
+			map_name         TEXT NOT NULL DEFAULT '',
+			duration_seconds INTEGER NOT NULL DEFAULT 0,
+			demo             BLOB NOT NULL,
+			voice            BLOB,
+			video            BLOB,
+			created_at       INTEGER NOT NULL,
+			week             TEXT NOT NULL
+		)`,
+		`CREATE INDEX clips_created ON clips(created_at DESC)`,
+		`CREATE INDEX clips_account ON clips(account_id)`,
+	} {
+		if _, err := st.DB().ExecContext(ctx, stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+	res, err := st.DB().ExecContext(ctx, `INSERT INTO clips (account_id, username, title, map_name, duration_seconds, demo, voice, video, created_at, week)
+		VALUES (?, 'Alice', 'Old clip', 'ctf_Mint', 10, ?, NULL, ?, ?, ?)`,
+		alice.ID, []byte("old demo"), []byte("old mp4"), now, ISOWeek(now))
+	if err != nil {
+		t.Fatalf("insert old clip: %v", err)
+	}
+	oldID, err := res.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Reopening migrates the table and keeps the old clip, whose new columns are NULL.
+	st, err = Open(path)
+	if err != nil {
+		t.Fatalf("reopen old database: %v", err)
+	}
+	t.Cleanup(func() { st.Close() })
+	for _, col := range []string{"source", "game_audio"} {
+		has, err := columnExists(st.DB(), "clips", col)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !has {
+			t.Fatalf("migrated clips table is missing column %s", col)
+		}
+	}
+	old, err := st.ClipByID(ctx, oldID)
+	if err != nil {
+		t.Fatalf("old clip after migration: %v", err)
+	}
+	if old.HasSource || old.SourceSize != 0 || old.HasGameAudio || old.GameAudioSize != 0 || !old.HasVideo {
+		t.Fatalf("old clip flags after migration: %+v", old)
+	}
+	if _, err := st.ClipSource(ctx, old.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("old clip source: %v", err)
+	}
+	if _, err := st.ClipGameAudio(ctx, old.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("old clip game audio: %v", err)
+	}
+
+	// New uploads on the migrated table store and serve source and game audio.
+	avi := []byte("RIFF\x10\x00\x00\x00AVI migrated source")
+	game := []byte("RIFF\x10\x00\x00\x00WAVEfmt migrated game")
+	clip, err := st.CreateClip(ctx, alice.ID, alice.Username, "New clip", "ctf_Mint", 20, []byte("new demo"), nil, []byte("mp4"), avi, game, now+10)
+	if err != nil {
+		t.Fatalf("create clip on migrated table: %v", err)
+	}
+	if !clip.HasSource || clip.SourceSize != len(avi) || !clip.HasGameAudio || clip.GameAudioSize != len(game) {
+		t.Fatalf("new clip on migrated table: %+v", clip)
+	}
+	if got, err := st.ClipSource(ctx, clip.ID); err != nil || string(got) != string(avi) {
+		t.Fatalf("ClipSource after migration: %q, %v", got, err)
+	}
+	if got, err := st.ClipGameAudio(ctx, clip.ID); err != nil || string(got) != string(game) {
+		t.Fatalf("ClipGameAudio after migration: %q, %v", got, err)
+	}
+
+	// Listing and featured carry the migrated flags and sizes too.
+	listed, err := st.Clips(ctx, 50, 0, "")
+	if err != nil || len(listed) != 2 {
+		t.Fatalf("list after migration: %d, %v", len(listed), err)
+	}
+	for _, c := range listed {
+		switch c.ID {
+		case old.ID:
+			if c.HasSource || c.HasGameAudio || !c.HasVideo {
+				t.Errorf("listed old clip after migration: %+v", c)
+			}
+		case clip.ID:
+			if !c.HasSource || c.SourceSize != len(avi) || !c.HasGameAudio || c.GameAudioSize != len(game) {
+				t.Errorf("listed new clip after migration: %+v", c)
+			}
+		default:
+			t.Errorf("unexpected clip %d", c.ID)
+		}
+	}
+	featured, _, err := st.ClipOfTheWeek(ctx, now+10, 0, "")
+	if err != nil || featured == nil {
+		t.Fatalf("featured after migration: %+v, %v", featured, err)
+	}
+	switch featured.ID {
+	case clip.ID:
+		if !featured.HasSource || featured.SourceSize != len(avi) || !featured.HasGameAudio || featured.GameAudioSize != len(game) {
+			t.Errorf("featured new clip after migration: %+v", featured)
+		}
+	case old.ID:
+		if featured.HasSource || featured.HasGameAudio {
+			t.Errorf("featured old clip after migration: %+v", featured)
+		}
+	default:
+		t.Errorf("unexpected featured clip %d", featured.ID)
 	}
 }

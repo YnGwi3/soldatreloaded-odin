@@ -329,12 +329,18 @@ clips_follow :: proc(match: ^Match) {
 		if demo.recording(&s.recorder) && s.began < keep_tick do keep_tick = s.began
 	}
 	clips_voice_trim(c, keep_tick)
-	// the game audio timeline only has to reach back as far too
-	if match.sounds != nil do sound.clip_audio_trim(match.sounds, keep_tick)
-	// the rolling video only has to reach back min(clip_seconds, 30) seconds
-	if window := clip_video_window_ticks(match); window > 0 {
-		cutoff := u32(0) if c.ticks <= window else c.ticks - window
-		clip_video_trim(c, cutoff)
+	// the clip video's preset, as the config has it now: a changed choice starts the
+	// rolling video and its game audio over, and Off keeps neither
+	changed, video_on := clip_video_configure(&c.video, match.config.demos.clip_video_quality)
+	if changed && match.sounds != nil do sound.clip_audio_begin(match.sounds, c.ticks)
+	if video_on {
+		// the game audio timeline only has to reach back as far too (for the clip's video)
+		if match.sounds != nil do sound.clip_audio_trim(match.sounds, keep_tick)
+		// the rolling video only has to reach back min(clip_seconds, 30) seconds
+		if window := clip_video_window_ticks(match); window > 0 {
+			cutoff := u32(0) if c.ticks <= window else c.ticks - window
+			clip_video_trim(c, cutoff)
+		}
 	}
 }
 
@@ -366,8 +372,14 @@ clips_tick :: proc(match: ^Match, view: u32, command: sim.Command) {
 clips_drop :: proc(match: ^Match) {
 	for &s in match.clips.segments do demo.recorder_close(&s.recorder)
 	clips_voice_begin(&match.clips, match.clips.ticks) // the next recordings start a new timeline
-	if match.sounds != nil do sound.clip_audio_begin(match.sounds, match.clips.ticks) // and the game audio one
-	clip_video_drop(&match.clips.video) // and the next frames a new rolling video
+	video_on := clip_video_quality_on(match)
+	// the game's own sounds are only kept for the clip's video; Off keeps none, and
+	// whatever an earlier choice kept is let go
+	v := &match.clips.video
+	if video_on || len(v.frames) > 0 || v.armed {
+		if match.sounds != nil do sound.clip_audio_begin(match.sounds, match.clips.ticks)
+		clip_video_drop(v) // and the next frames a new rolling video
+	}
 }
 
 // Whether the voice timeline is being kept now: online on a live line, in a round with
@@ -422,17 +434,26 @@ clip_save :: proc(match: ^Match) {
 		_ = os.remove(voice_path) // no stale voice from an earlier clip of the same name
 		hud_warn(match, "Could not write the clip's voice track %s", voice_path)
 	}
-	// the video beside it too, the last seconds on screen for the website's player
+	// the video beside it too, the last seconds on screen for the website's player. Off
+	// keeps the demo and voice alone, with no web video and no game audio, and lets go of
+	// any stale files of an earlier clip of the same name
+	video_on := clip_video_quality_on(match)
 	video_path := demo.avi_path(path)
-	_, video_ok := clip_write_video(c, video_path, picked.began, duration, clip_video_window_ticks(match))
-	if !video_ok do _ = os.remove(video_path) // no stale video from an earlier clip of the same name
-	// the game's own sounds beside it, for the website's video only (in-game replay plays
-	// the demo's live sounds and only the voice WAV)
 	game_path := demo.game_audio_path(path)
-	game_ok := sound.clip_audio_save(match.sounds, game_path, picked.began, duration)
-	if !game_ok do _ = os.remove(game_path)
+	video_ok, game_ok := false, false
+	if video_on {
+		_, video_ok = clip_write_video(c, video_path, picked.began, duration, clip_video_window_ticks(match))
+		if !video_ok do _ = os.remove(video_path) // no stale video from an earlier clip of the same name
+		// the game's own sounds beside it, for the website's video only (in-game replay
+		// plays the demo's live sounds and only the voice WAV)
+		game_ok = sound.clip_audio_save(match.sounds, game_path, picked.began, duration)
+		if !game_ok do _ = os.remove(game_path)
+	} else {
+		_ = os.remove(video_path)
+		_ = os.remove(game_path)
+	}
 	voice_text := "voice" if voice_ok else "no voice"
 	if game_ok do voice_text = "voice+game" if voice_ok else "game audio"
-	video_text := "video" if video_ok else "no video"
+	video_text := "clip video off" if !video_on else "video" if video_ok else "no video"
 	client_say(match, "Clip saved: %s (%s, %s, %s)", path, demo.ticks_text(duration), voice_text, video_text)
 }

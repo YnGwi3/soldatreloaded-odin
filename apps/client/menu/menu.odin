@@ -228,6 +228,7 @@ menu_destroy :: proc(menu: ^Menu) {
 	hud.art_destroy(&menu.art)
 	news_destroy(menu)
 	clips_destroy(menu)
+	clip_playback_destroy(menu) // the shared Player stopped and its finished downloads let go
 	ladder_destroy(menu)
 	voice_page_leave()
 	menu^ = {}
@@ -251,6 +252,8 @@ menu_update :: proc(menu: ^Menu) -> Request {
 	news_update(menu)
 	clips_update(menu)
 	ladder_update(menu)
+	clip_playback_update(menu) // the windowed player advances once per menu frame (audio included)
+	clip_media_end_frame()     // finished downloads nobody is waiting for are let go
 	request := menu.request
 	menu.request = nil
 	if redirect, redirected := account_take_redirect(menu); redirected {
@@ -279,6 +282,12 @@ menu_draw :: proc(menu: ^Menu, u: ^ui.Ui) {
 		background(u, rl.GetTime())
 	}
 	ui.rect(u, 0, 0, u.width, VIEW_H, ui.SURFACE) // one ground for the rail and the page, the embers (or the game) faint through it
+	// The clip popup and the Clips player overlay are modal: nothing under them is hovered
+	// or clicked this pass (their own input was taken in the update).
+	if clip_modal_active() {
+		k.blocked = true
+		k.block = {0, 0, u.width, VIEW_H}
+	}
 
 	// the page beside the rail: as wide as the window allows, up to a width the rows
 	// read well at
@@ -317,8 +326,13 @@ menu_draw :: proc(menu: ^Menu, u: ^ui.Ui) {
 	ui.kit_page_scroll(k, {PANEL_X, BODY_TOP, panel_w, BODY_BOTTOM - BODY_TOP}, menu.bar_x.? or_else x + w + 8)
 	ui.popup_draw(k)
 	news_popup_draw(menu, u)
+	clips_overlay_draw(menu, u)
 	ui.kit_end(k)
 
+	// The windowed player's video, after the UI pass: it joins the menu's render batch
+	// (flushed just below, before the pointer switches the blend mode) and draws over its
+	// modal's placeholder well.
+	clip_modal_draw_video(menu, u)
 	rlgl.DrawRenderBatchActive()
 	rlgl.EnableBackfaceCulling()
 	graphics := &menu.config.graphics
@@ -453,6 +467,10 @@ go_page :: proc(menu: ^Menu, page: Page) {
 	if page != .Gather do menu.account.subview = .None
 	if page == .Demos && menu.page != .Demos do menu.demos.listed = false // demos/ as it is now
 	if page == .Mods && menu.page != .Mods do menu.mods.listed = false // mods/ as it is now
+	// The clip-of-the-week popup and the Clips player overlay belong to their pages: the
+	// player is stopped and its audio silenced when the menu leaves either page.
+	if page != .News do news_page_leave(menu)
+	if page != .Clips do clips_page_leave(menu)
 	menu.page = page
 	menu.side = rail_index(menu, page)
 	ui.kit_reset_page(&menu.kit)

@@ -435,6 +435,51 @@ classic_mouse_setting :: proc(t: ^testing.T) {
 	testing.expect(t, !kept.controls.classic_mouse, "classic mouse off reads back off")
 }
 
+// The clip's screen video preset: High by default, written and read by name; a config
+// without it keeps High, and a value it doesn't take keeps High and is reported.
+@(test)
+clip_video_quality_setting :: proc(t: ^testing.T) {
+	dir := scratch(t, "clipvideo")
+	defer os.remove_all(dir)
+	path := utils.temp_path(dir, "client.config.mjson")
+
+	fresh := res.client_config_load(path)
+	defer res.client_config_destroy(fresh)
+	testing.expect_value(t, fresh.demos.clip_video_quality, res.Clip_Video_Quality.High)
+	text := read(path)
+	testing.expect(t, strings.contains(text, "  // the clip's screen video: off saves only the demo and voice, with no screen capture or web video"), "the file explains what Off keeps")
+	testing.expect(t, strings.contains(text, "  clip_video_quality: \"high\"\n"), "High is the default, written by name")
+	fresh.demos.clip_video_quality = .Medium
+	testing.expect(t, res.client_config_save(fresh, path), "saved")
+	testing.expect(t, strings.contains(read(path), "  clip_video_quality: \"medium\"\n"), "a preset is written by its name")
+	kept := res.client_config_load(path)
+	defer res.client_config_destroy(kept)
+	testing.expect_value(t, kept.demos.clip_video_quality, res.Clip_Video_Quality.Medium)
+
+	// every preset reads and writes as its lower-case name
+	names := [4]string{"off", "low", "medium", "high"}
+	qualities := [4]res.Clip_Video_Quality{.Off, .Low, .Medium, .High}
+	for name, i in names {
+		write(path, strings.concatenate({"demos: {clip_video_quality: \"", name, "\"}\n"}, context.temp_allocator))
+		config := res.client_config_load(path)
+		testing.expectf(t, !config.broken && config.demos.clip_video_quality == qualities[i], "%s reads as that preset", name)
+		res.client_config_destroy(config)
+	}
+
+	// a config without the field keeps High
+	write(path, "demos: {clip_seconds: 30}\n")
+	missing := res.client_config_load(path)
+	defer res.client_config_destroy(missing)
+	testing.expect(t, !missing.broken && missing.demos.clip_seconds == 30 && missing.demos.clip_video_quality == .High, "a config without the field keeps High")
+
+	// a value this version doesn't know keeps High and is reported
+	write(path, "demos: {clip_video_quality: \"ultra\"}\n")
+	bad := res.client_config_load(path)
+	defer res.client_config_destroy(bad)
+	testing.expect(t, !bad.broken && bad.demos.clip_video_quality == .High, "a value it doesn't take keeps High")
+	testing.expect(t, strings.has_prefix(bad.problem, "1 setting"), "and the menu is told")
+}
+
 // Each kind of sound's own volume: a config without them has every sound as the game has
 // it; one that sets some keeps the rest at 100, and writes them all. The levels are read by
 // group in the struct's order, so its fields are Sound_Group's, one each, in order.

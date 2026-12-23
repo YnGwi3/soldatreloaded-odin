@@ -202,6 +202,11 @@ Site_SSM_Stats :: struct {
 }
 
 // A clip as the clips API gives it (/api/news's featured_clip and the clips list).
+// `has_source` is the original MJPEG AVI the in-game windowed player streams (cached as
+// the clip's .avi), `has_game_audio` its game-sounds WAV (cached as .game.wav) and
+// `has_voice` its voice WAV (cached as .wav); `has_video` is the website's transcoded
+// MP4, which the game client doesn't play. The fields are additive: an older answer
+// without them reads as false.
 Site_Clip :: struct {
 	id:               i64    `json:"id"`,
 	title:            string `json:"title"`,
@@ -214,6 +219,9 @@ Site_Clip :: struct {
 	demo_size:        i64    `json:"demo_size"`,
 	voice_size:       i64    `json:"voice_size"`,
 	has_voice:        bool   `json:"has_voice"`,
+	has_video:        bool   `json:"has_video"`,
+	has_source:       bool   `json:"has_source"`,
+	has_game_audio:   bool   `json:"has_game_audio"`,
 	mine:             bool   `json:"mine"`,
 	reported:         bool   `json:"reported"`,
 }

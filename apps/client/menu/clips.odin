@@ -2,13 +2,26 @@ package menu
 
 // The Clips page: the clips saved here in demos/ (the clip key's `clip_*.srdm` with the
 // voice track beside them), their upload to the website, and the community's clips with
-// the clip of the week. A local clip plays through the same Play_Demo request the Demos
-// page uses (its .wav is played in step by match.clip_playback); a community clip is
-// fetched into demos/ as community_<id>.srdm (and .wav) and then played. Uploads,
-// reports, deletes and the clip list itself go to the platform's /api/clips endpoints on
-// a thread of their own, so a frame never waits on the website.
+// the clip of the week.
 //
-//   menu/clips.odin   this: the page, its state, and the platform's requests
+// Playing a clip:
+//   - a local clip with its .avi beside the demo, or a community clip whose source AVI
+//     the website stored, opens in the windowed player overlay (menu/clip_playback.odin
+//     owns the Player; this page draws and drives the overlay), using the .avi and the
+//     .wav / .game.wav tracks beside it;
+//   - a community clip's missing source video, game audio and voice are downloaded into
+//     demos/ as community_<id>.avi / .game.wav / .wav in the background and reused from
+//     there next time (never downloaded again while the file exists);
+//   - an older clip with no video source, and a local clip with no .avi, keep the
+//     full-screen replay through the Play_Demo request the Demos page uses; an older
+//     community clip's .srdm and .wav are cached in demos/ as community_<id>.srdm /
+//     .wav and reused when already there.
+//
+// Uploads, reports, deletes and the clip list itself go to the platform's /api/clips
+// endpoints on a thread of their own, so a frame never waits on the website.
+//
+//   menu/clips.odin          this: the page, its state, its requests and the overlay
+//   menu/clip_playback.odin  the shared windowed Player and the cached downloads
 //
 // The page is drawn as rows of the menu's scrolling column; one request runs at a time,
 // started by opening the page or by an action, and its answer is taken in clips_update.
@@ -23,6 +36,8 @@ import "core:sync"
 import "core:thread"
 import "core:time"
 import "core:time/timezone"
+
+import rl "vendor:raylib"
 
 import "../../../core/http"
 import sim "../../../core/game"
@@ -78,18 +93,69 @@ Clips_Info :: struct {
 	demo_size:        i64,
 	voice_size:       i64,
 	video_size:       i64,
+	source_size:      i64,
+	game_audio_size:  i64,
 	has_voice:        bool,
-	has_video:        bool,
+	has_video:        bool, // the website's transcoded MP4
+	has_source:       bool, // the original MJPEG AVI the in-game player plays
+	has_game_audio:   bool, // the game-sounds WAV the in-game player mixes under the voice
 	mine:             bool,
 	reported:         bool,
 }
 
-// One clip saved in demos/: its listing, and whether its voice track and video are
-// beside it.
+// One clip saved in demos/: its listing, and whether its voice track, video and game
+// audio are beside it.
 Clips_Local :: struct {
-	listing:   demo.Listing,
-	has_voice: bool,
-	has_video: bool,
+	listing:        demo.Listing,
+	has_voice:      bool,
+	has_video:      bool,
+	has_game_audio: bool,
+}
+
+// What a click on a PLAY button asks for, taken by the next clips_update (the page acts
+// during the draw pass, and opening the Player has to be on the update side).
+Clips_Play_Kind :: enum {
+	None,
+	Community,
+	Local,
+}
+
+Clips_Play_Request :: struct {
+	kind:        Clips_Play_Kind,
+	clip:        Clips_Info, // the community clip to play
+	local_name:  utils.Short_String(96),
+	local_title: utils.Short_String(240),
+	local_meta:  utils.Short_String(240),
+}
+
+// Which way a clip is played: in the windowed overlay when it has a video source (a
+// community clip's has_source, or a local clip's .avi beside the demo), else through the
+// full-screen replay of its demo.
+Clips_Play_Mode :: enum {
+	Replay,
+	Overlay,
+}
+
+clips_play_mode :: proc(has_source: bool) -> Clips_Play_Mode {
+	return .Overlay if has_source else .Replay
+}
+
+// The Clips tab's windowed player overlay: a community clip with a source video, or a
+// local clip whose .avi is beside its demo. Modal over the page: the page's input is
+// swallowed while it is open, and Escape or CLOSE puts it away (stopping its audio).
+Clip_Overlay :: struct {
+	open:        bool,
+	state:       Clip_Play_State,
+	is_local:    bool,
+	clip_id:     i64,
+	has_voice:   bool,
+	has_game:    bool,
+	open_failed: bool, // the AVI couldn't be opened: RETRY fetches it again (or PLAY DEMO)
+	title:       utils.Short_String(240),
+	meta:        utils.Short_String(240),
+	name:        utils.Short_String(96), // the demo stem in demos/
+	error:       utils.Short_String(240),
+	warning:     utils.Short_String(160),
 }
 
 Clips_Page :: struct {
@@ -128,6 +194,17 @@ Clips_Page :: struct {
 	play_name:   utils.Short_String(96),
 	// the boot popup's PLAY CLIP: play the featured clip as soon as the list is in
 	play_featured_wanted: bool,
+	// a PLAY button pressed this pass, taken at the start of the next clips_update
+	play_request: Clips_Play_Request,
+	// the windowed player overlay: a community clip with a source video, or a local
+	// clip with its .avi
+	overlay: Clip_Overlay,
+	// an older community clip's demo download (the full-screen replay) on its way
+	demo_pending:    bool,
+	demo_name:       utils.Short_String(96),
+	demo_title:      utils.Short_String(240),
+	demo_has_voice:  bool,
+	demo_clip_id:    i64,
 }
 
 @(private = "file")
@@ -148,8 +225,12 @@ Clips_Wire_Clip :: struct {
 	demo_size:        i64    `json:"demo_size"`,
 	voice_size:       i64    `json:"voice_size"`,
 	video_size:       i64    `json:"video_size"`,
+	source_size:      i64    `json:"source_size"`,
+	game_audio_size:  i64    `json:"game_audio_size"`,
 	has_voice:        bool   `json:"has_voice"`,
 	has_video:        bool   `json:"has_video"`,
+	has_source:       bool   `json:"has_source"`,
+	has_game_audio:   bool   `json:"has_game_audio"`,
 	mine:             bool   `json:"mine"`,
 	reported:         bool   `json:"reported"`,
 }
@@ -198,30 +279,21 @@ Clips_Fetch_Kind :: enum {
 	Upload,
 	Report,
 	Delete,
-	Download,
 }
 
 @(private = "file")
 Clips_Fetch :: struct {
-	thread:  ^thread.Thread,
-	done:    bool, // atomic: the thread's work is over, and what follows may be read
-	kind:    Clips_Fetch_Kind,
+	thread: ^thread.Thread,
+	done:   bool, // atomic: the thread's work is over, and what follows may be read
+	kind:   Clips_Fetch_Kind,
 	// JSON requests
-	method:    string, // a literal, not freed
-	url:       string,
-	body:      string,
-	token:     string,
-	reply:     []u8,
-	status:    int,
-	ok:        bool,
-	// binary downloads
-	demo_url:  string,
-	voice_url: string,
-	has_voice: bool,
-	demo:      []u8,
-	voice:     []u8,
-	demo_ok:   bool,
-	voice_ok:  bool,
+	method: string, // a literal, not freed
+	url:    string,
+	body:   string,
+	token:  string,
+	reply:  []u8,
+	status: int,
+	ok:     bool,
 	// what the request was for, for its answer's message
 	clip_id:       i64,
 	clip_title:    utils.Short_String(240),
@@ -233,11 +305,6 @@ Clips_Fetch :: struct {
 clips_fetch_thread :: proc(data: rawptr) {
 	f := (^Clips_Fetch)(data)
 	#partial switch f.kind {
-	case .Download:
-		f.demo, f.demo_ok = http.get(f.demo_url, AGENT, context.allocator)
-		if f.has_voice && f.voice_url != "" {
-			f.voice, f.voice_ok = http.get(f.voice_url, AGENT, context.allocator)
-		}
 	case .List, .Upload, .Report, .Delete:
 		f.reply, f.status, f.ok = http.request_json(f.method, f.url, f.body, f.token, AGENT, context.allocator)
 	}
@@ -254,10 +321,6 @@ clips_fetch_free :: proc(f: ^Clips_Fetch) {
 	if len(f.body) > 0 do delete(f.body)
 	if len(f.token) > 0 do delete(f.token)
 	if len(f.reply) > 0 do delete(f.reply)
-	if len(f.demo_url) > 0 do delete(f.demo_url)
-	if len(f.voice_url) > 0 do delete(f.voice_url)
-	if len(f.demo) > 0 do delete(f.demo)
-	if len(f.voice) > 0 do delete(f.voice)
 	free(f)
 }
 
@@ -304,7 +367,6 @@ clips_signed_in :: proc(menu: ^Menu) -> bool {
 	return menu.config.account.token != ""
 }
 
-@(private = "file")
 clips_platform_url :: proc(menu: ^Menu) -> string {
 	return strings.trim_right(strings.trim_space(menu.config.network.platform), "/")
 }
@@ -433,7 +495,6 @@ clips_reply_error :: proc(reply: []u8, status: int) -> string {
 	return fmt.tprintf("The website answered %d. Try again.", status)
 }
 
-@(private = "file")
 clips_info_from_wire :: proc(info: ^Clips_Info, wire: Clips_Wire_Clip) {
 	info^ = {
 		id               = wire.id,
@@ -443,8 +504,12 @@ clips_info_from_wire :: proc(info: ^Clips_Info, wire: Clips_Wire_Clip) {
 		demo_size        = wire.demo_size,
 		voice_size       = wire.voice_size,
 		video_size       = wire.video_size,
+		source_size      = wire.source_size,
+		game_audio_size  = wire.game_audio_size,
 		has_voice        = wire.has_voice,
 		has_video        = wire.has_video,
+		has_source       = wire.has_source,
+		has_game_audio   = wire.has_game_audio,
 		mine             = wire.mine,
 		reported         = wire.reported,
 	}
@@ -452,6 +517,23 @@ clips_info_from_wire :: proc(info: ^Clips_Info, wire: Clips_Wire_Clip) {
 	utils.short_string_set(&info.author, wire.author)
 	utils.short_string_set(&info.map_name, wire.map_name)
 	utils.short_string_set(&info.week, wire.week)
+}
+
+// What a clip's media adds up to, as the rows show it: "voice · video · game audio" for
+// whichever it has, "" for none. The video is the original MJPEG AVI the in-game player
+// plays (a local clip's .avi, or a community clip's has_source).
+clips_media_text :: proc(has_voice, has_video, has_game_audio: bool) -> string {
+	b := strings.builder_make(context.temp_allocator)
+	if has_voice do strings.write_string(&b, "voice")
+	if has_video {
+		if strings.builder_len(b) > 0 do strings.write_string(&b, " · ")
+		strings.write_string(&b, "video")
+	}
+	if has_game_audio {
+		if strings.builder_len(b) > 0 do strings.write_string(&b, " · ")
+		strings.write_string(&b, "game audio")
+	}
+	return strings.to_string(b)
 }
 
 // ---------------------------------------------------------------------------------
@@ -507,9 +589,10 @@ clips_local_reload :: proc(k: ^ui.Kit, c: ^Clips_Page) {
 			continue
 		}
 		append(&c.local, Clips_Local{
-			listing = l,
-			has_voice = utils.file_exists(demo.wav_path(l.name)),
-			has_video = utils.file_exists(demo.avi_path(l.name)),
+			listing        = l,
+			has_voice      = utils.file_exists(demo.wav_path(l.name)),
+			has_video      = utils.file_exists(demo.avi_path(l.name)),
+			has_game_audio = utils.file_exists(demo.game_audio_path(l.name)),
 		})
 	}
 	delete(all)
@@ -712,32 +795,10 @@ clips_start_upload :: proc(menu: ^Menu, c: ^Clips_Page) {
 	clips_set_status(c, fmt.tprintf("Uploading \"%s\"...", title), false)
 }
 
-@(private = "file")
+// Where one of a clip's files lives on the website: /api/clips/{id}/{leaf} ("demo",
+// "voice", "source" for the original AVI, "game" for the game-sounds WAV).
 clips_download_url :: proc(base: string, id: i64, leaf: string) -> string {
 	return strings.concatenate({base, fmt.tprintf("/api/clips/%d/%s", id, leaf)}, context.temp_allocator)
-}
-
-@(private = "file")
-clips_start_download :: proc(menu: ^Menu, c: ^Clips_Page, clip: ^Clips_Info) {
-	base := clips_platform_url(menu)
-	if base == "" {
-		clips_set_error(c, "Set the account website on the Gather page first.")
-		return
-	}
-	f := clips_fetch_new(.Download, "", "", "", "")
-	f.clip_id = clip.id
-	utils.short_string_set(&f.clip_title, utils.short_string_text(&clip.title))
-	utils.short_string_set(&f.clip_author, utils.short_string_text(&clip.author))
-	f.has_voice = clip.has_voice
-	f.demo_url = strings.clone(clips_download_url(base, clip.id, "demo"))
-	if clip.has_voice do f.voice_url = strings.clone(clips_download_url(base, clip.id, "voice"))
-	if !clips_fetch_go(c, f) {
-		clips_set_error(c, "The download couldn't be started.")
-		return
-	}
-	c.busy = .Download
-	c.busy_id = clip.id
-	clips_set_status(c, fmt.tprintf("Downloading \"%s\"...", utils.short_string_text(&clip.title)), false)
 }
 
 @(private = "file")
@@ -890,45 +951,13 @@ clips_take_delete :: proc(c: ^Clips_Page, f: ^Clips_Fetch) {
 }
 
 @(private = "file")
-clips_take_download :: proc(c: ^Clips_Page, f: ^Clips_Fetch) {
-	title := utils.short_string_text(&f.clip_title)
-	if !f.demo_ok || len(f.demo) == 0 {
-		clips_set_error(c, fmt.tprintf("Could not download \"%s\" from the website.", title))
-		return
-	}
-	_ = os.make_directory_all(demo.DEMOS_DIR)
-	if !utils.write_file(demo.demo_path(fmt.tprintf("community_%d", f.clip_id)), f.demo) {
-		clips_set_error(c, "The clip downloaded, but the client couldn't save it into demos/.")
-		return
-	}
-	name := fmt.tprintf("community_%d", f.clip_id)
-	voice_failed := false
-	if f.has_voice && f.voice_ok && len(f.voice) > 0 {
-		if !utils.write_file(demo.wav_path(name), f.voice) {
-			voice_failed = true
-		}
-	} else if f.has_voice {
-		voice_failed = true
-	}
-	if voice_failed {
-		// don't let an older download's voice play under this one
-		_ = os.remove(demo.wav_path(name))
-		clips_set_error(c, fmt.tprintf("The voice track of \"%s\" couldn't be downloaded; playing the demo silent.", title))
-	}
-	utils.short_string_set(&c.play_name, name)
-	c.play_wanted = true
-	if !voice_failed do clips_set_status(c, fmt.tprintf("Playing \"%s\".", title), false)
-}
-
-@(private = "file")
 clips_take :: proc(k: ^ui.Kit, c: ^Clips_Page, f: ^Clips_Fetch) {
 	_ = k
 	switch f.kind {
-	case .List:     clips_take_list(c, f)
-	case .Upload:   clips_take_upload(c, f)
-	case .Report:   clips_take_report(c, f)
-	case .Delete:   clips_take_delete(c, f)
-	case .Download: clips_take_download(c, f)
+	case .List:   clips_take_list(c, f)
+	case .Upload: clips_take_upload(c, f)
+	case .Report: clips_take_report(c, f)
+	case .Delete: clips_take_delete(c, f)
 	}
 }
 
@@ -951,6 +980,7 @@ clips_destroy :: proc(menu: ^Menu) {
 	_ = menu
 	c := &clips_page
 	if !c.initialized do return
+	clip_player_close_owner(.Overlay) // the overlay's player stops its audio with the page
 	if c.fetch != nil {
 		clips_fetch_free(c.fetch)
 		c.fetch = nil
@@ -963,14 +993,15 @@ clips_destroy :: proc(menu: ^Menu) {
 }
 
 // The boot popup's PLAY CLIP: once the Clips tab is open and its list (with the featured
-// clip) has come, the featured clip is downloaded and played at once.
+// clip) has come, the featured clip is played at once (windowed when it has a source,
+// full screen when it is an older clip).
 clips_play_featured :: proc() {
 	clips_page.play_featured_wanted = true
 }
 
-// Each frame: a finished request taken, a requested demo played, and on the page the
-// local list read and the community's list asked for. No request is made off the page or
-// without a reason.
+// Each frame: a finished request taken, a requested demo played, the overlay's download
+// and input handled, and on the page the local list read and the community's list asked
+// for. No request is made off the page or without a reason.
 clips_update :: proc(menu: ^Menu) {
 	k := &menu.kit
 	c := &clips_page
@@ -992,6 +1023,14 @@ clips_update :: proc(menu: ^Menu) {
 	if !on {
 		c.on_page = false
 		c.play_featured_wanted = false
+		c.play_request = {}
+		if c.demo_pending {
+			// the download keeps caching into demos/; the replay is not started off the page
+			c.demo_pending = false
+			c.busy = .None
+			c.busy_id = 0
+		}
+		clips_overlay_close(menu)
 		return
 	}
 	if !c.on_page {
@@ -1004,14 +1043,484 @@ clips_update :: proc(menu: ^Menu) {
 		clips_local_reload(k, c)
 		c.local_listed = true
 	}
-	if c.fetch == nil && c.list_wanted {
+	if c.fetch == nil && c.list_wanted && !c.demo_pending {
 		c.list_wanted = false
 		clips_start_list(menu, c)
 	}
 	if c.play_featured_wanted && c.fetch == nil && c.busy == .None && c.featured_set {
 		c.play_featured_wanted = false
-		clips_start_download(menu, c, &c.featured)
+		c.play_request = {kind = .Community, clip = c.featured}
 	}
+	if c.overlay.open do clips_overlay_update(menu, c)
+	if c.demo_pending do clips_demo_pending_update(menu, c)
+	if c.play_request.kind != .None {
+		req := c.play_request
+		c.play_request = {}
+		switch req.kind {
+		case .None:
+		case .Community:
+			clip := req.clip
+			clips_start_play_community(menu, c, &clip)
+		case .Local:
+			clips_start_play_local(menu, c, utils.short_string_text(&req.local_name), utils.short_string_text(&req.local_title), utils.short_string_text(&req.local_meta))
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------------
+// Playing a clip: the windowed overlay, and the older full-screen replay
+
+CLIP_OVERLAY_PAD :: f32(18)
+CLIP_OVERLAY_BTN_H :: f32(28)
+
+Clip_Overlay_Layout :: struct {
+	x, y, w, h:     f32,
+	inner_x:        f32,
+	inner_w:        f32,
+	heading_y:      f32,
+	title_y:        f32,
+	meta_y:         f32,
+	note_y:         f32,
+	video:          rl.Rectangle,
+	controls_y:     f32,
+	close:          rl.Rectangle,
+	toggle:         rl.Rectangle,
+	retry:          rl.Rectangle,
+	demo:           rl.Rectangle,
+	toggle_caption: string,
+	has_toggle:     bool,
+	has_retry:      bool,
+	has_demo:       bool,
+}
+
+// The overlay's video: 16:9, as large as the view allows while leaving room for the
+// title above and the controls below. The same size for every state, so the panel does
+// not jump as a download finishes or fails.
+clip_overlay_video_size :: proc(view_w: f32) -> (w, h: f32) {
+	max_w := min(view_w - 120, 820)
+	if max_w < 160 do max_w = 160
+	max_h := min(f32(ui.VIEW_HEIGHT) - 180, max_w * 9 / 16)
+	if max_h < 90 do max_h = 90
+	w = min(max_w, max_h * 16 / 9)
+	h = w * 9 / 16
+	return
+}
+
+// The overlay's box, video and buttons. Shared by the input and the drawing, so what is
+// seen and what is clicked are the same.
+clips_overlay_layout :: proc(k: ^ui.Kit, o: ^Clip_Overlay) -> (lay: Clip_Overlay_Layout) {
+	u := k.ui
+	video_w, video_h := clip_overlay_video_size(u.width)
+	lay.inner_w = video_w
+	lay.w = video_w + 2 * CLIP_OVERLAY_PAD
+	lay.x = (u.width - lay.w) / 2
+	lay.inner_x = lay.x + CLIP_OVERLAY_PAD
+
+	heading_h := ui.height_of(u, ui.SECTION)
+	title_h := site_text_height(k, ui.BOLD, utils.short_string_text(&o.title), lay.inner_w)
+	if title_h <= 0 do title_h = ui.height_of(u, ui.BOLD)
+	meta_h := ui.height_of(u, ui.TINY)
+	warning := utils.short_string_text(&o.warning) if o.state == .Playing else ""
+	note_h := ui.height_of(u, ui.TINY) if warning != "" else 0
+
+	top := f32(16)
+	heading_rel := top
+	title_rel := heading_rel + heading_h + 6
+	meta_rel := title_rel + title_h + 4
+	note_rel := meta_rel + meta_h + 4
+	video_rel := note_rel + note_h + (8 if note_h > 0 else 6)
+	controls_rel := video_rel + video_h + 12
+	h := controls_rel + CLIP_OVERLAY_BTN_H + 16
+
+	lay.h = h
+	lay.y = (ui.VIEW_HEIGHT - h) / 2
+	if lay.y < 8 do lay.y = 8
+	lay.heading_y = lay.y + heading_rel
+	lay.title_y = lay.y + title_rel
+	lay.meta_y = lay.y + meta_rel
+	lay.note_y = lay.y + note_rel
+	lay.video = {lay.inner_x, lay.y + video_rel, video_w, video_h}
+	lay.controls_y = lay.y + controls_rel
+
+	close_w := max(ui.width_of(u, ui.BUTTON, "CLOSE") + 28, 76)
+	retry_w := max(ui.width_of(u, ui.BUTTON, "RETRY") + 28, 76)
+	demo_w := max(ui.width_of(u, ui.BUTTON, "PLAY DEMO") + 28, 96)
+	toggle_caption := "PLAY"
+	if clip_player_ended() do toggle_caption = "PLAY AGAIN"
+	else if clip_player_playing() do toggle_caption = "PAUSE"
+	lay.toggle_caption = toggle_caption
+	toggle_w := max(ui.width_of(u, ui.BUTTON, toggle_caption) + 28, 76)
+
+	lay.close = {lay.inner_x + lay.inner_w - close_w, lay.controls_y, close_w, CLIP_OVERLAY_BTN_H}
+	switch o.state {
+	case .Loading:
+	case .Playing:
+		lay.has_toggle = true
+		lay.toggle = {lay.inner_x, lay.controls_y, toggle_w, CLIP_OVERLAY_BTN_H}
+	case .Error:
+		if o.open_failed && o.is_local {
+			lay.has_demo = true
+			lay.demo = {lay.inner_x, lay.controls_y, demo_w, CLIP_OVERLAY_BTN_H}
+		} else {
+			lay.has_retry = true
+			lay.retry = {lay.inner_x, lay.controls_y, retry_w, CLIP_OVERLAY_BTN_H}
+		}
+	}
+	return
+}
+
+// The featured clip's line in the overlay: "by author · map · m:ss · date".
+@(private = "file")
+clips_community_meta :: proc(clip: ^Clips_Info) -> string {
+	return fmt.tprintf("by %s  ·  %s  ·  %s  ·  %s",
+		utils.short_string_text(&clip.author), utils.short_string_text(&clip.map_name),
+		clips_duration_text(clip.duration_seconds), clips_date_text(clip.created_at))
+}
+
+// A local clip's meta line, as its row shows it: map · length · recorded · media.
+@(private = "file")
+clips_local_meta :: proc(lc: ^Clips_Local) -> string {
+	media := clips_media_text(lc.has_voice, lc.has_video, lc.has_game_audio)
+	if media == "" do media = "none"
+	return fmt.tprintf("%s  ·  %s  ·  %s  ·  %s",
+		utils.short_string_text(&lc.listing.header.map_name), demo.ticks_text(lc.listing.header.ticks),
+		lc.listing.recorded, media)
+}
+
+// A community clip pressed PLAY: one with a source AVI opens in the windowed overlay
+// (its source, game audio and voice cached in demos/ first); an older clip without one
+// keeps the full-screen demo replay.
+clips_start_play_community :: proc(menu: ^Menu, c: ^Clips_Page, clip: ^Clips_Info) {
+	switch clips_play_mode(clip.has_source) {
+	case .Overlay:
+		clips_overlay_open_community(menu, c, clip)
+	case .Replay:
+		clips_start_demo_play(menu, c, clip)
+	}
+}
+
+// A local clip pressed PLAY: with its .avi beside the demo it opens in the windowed
+// overlay (with the .wav and .game.wav beside it, each optional); without one it keeps
+// the full-screen replay.
+clips_start_play_local :: proc(menu: ^Menu, c: ^Clips_Page, name, title, meta: string) {
+	switch clips_play_mode(utils.file_exists(demo.avi_path(name))) {
+	case .Overlay:
+		clips_overlay_open_local(menu, c, name, title, meta)
+	case .Replay:
+		utils.short_string_set(&c.play_name, name)
+		c.play_wanted = true
+	}
+}
+
+// Opens the overlay on a community clip with a source video: the cached files are used
+// when already in demos/, and whatever is missing is fetched into demos/ in the
+// background while the overlay shows its loading note.
+@(private = "file")
+clips_overlay_open_community :: proc(menu: ^Menu, c: ^Clips_Page, clip: ^Clips_Info) {
+	name := clip_community_name(clip.id)
+	title := utils.short_string_text(&clip.title)
+	clip_player_close()
+	c.overlay = {
+		open      = true,
+		state     = .Loading,
+		is_local  = false,
+		clip_id   = clip.id,
+		has_voice = clip.has_voice,
+		has_game  = clip.has_game_audio,
+	}
+	utils.short_string_set(&c.overlay.name, name)
+	utils.short_string_set(&c.overlay.title, title)
+	utils.short_string_set(&c.overlay.meta, clips_community_meta(clip))
+	if clip_media_missing(name, .Source, clip.has_voice, clip.has_game_audio) == {} {
+		if clip_player_open(.Overlay, name, false, clip.has_voice, clip.has_game_audio) {
+			c.overlay.state = .Playing
+		} else {
+			c.overlay.state = .Error
+			c.overlay.open_failed = true
+			utils.short_string_set(&c.overlay.error, "The clip's video couldn't be opened. RETRY downloads it again.")
+		}
+		return
+	}
+	if !clip_media_start(menu, name, .Source, clip.has_voice, clip.has_game_audio, clip.id, title) {
+		c.overlay.state = .Error
+		utils.short_string_set(&c.overlay.error, "The clip's video download couldn't be started. Check the account website on the Gather page.")
+	}
+}
+
+// Opens the overlay on a local clip whose .avi is beside its demo.
+@(private = "file")
+clips_overlay_open_local :: proc(menu: ^Menu, c: ^Clips_Page, name, title, meta: string) {
+	_ = menu
+	clip_player_close()
+	c.overlay = {open = true, state = .Loading, is_local = true}
+	utils.short_string_set(&c.overlay.name, name)
+	utils.short_string_set(&c.overlay.title, title)
+	utils.short_string_set(&c.overlay.meta, meta)
+	if clip_player_open(.Overlay, name, true, false, false) {
+		c.overlay.state = .Playing
+		return
+	}
+	c.overlay.state = .Error
+	c.overlay.open_failed = true
+	utils.short_string_set(&c.overlay.error, "The clip's video couldn't be opened. PLAY DEMO replays it full screen.")
+}
+
+// The older clip's replay: the demo (and its voice) cached in demos/ as
+// community_<id>.srdm / .wav, and the Play_Demo request once it is there.
+@(private = "file")
+clips_start_demo_play :: proc(menu: ^Menu, c: ^Clips_Page, clip: ^Clips_Info) {
+	name := clip_community_name(clip.id)
+	title := utils.short_string_text(&clip.title)
+	if clip_media_missing(name, .Demo, clip.has_voice, false) == {} {
+		utils.short_string_set(&c.play_name, name)
+		c.play_wanted = true
+		clips_set_status(c, fmt.tprintf("Playing \"%s\".", title), false)
+		return
+	}
+	c.demo_pending = true
+	c.demo_has_voice = clip.has_voice
+	c.demo_clip_id = clip.id
+	utils.short_string_set(&c.demo_name, name)
+	utils.short_string_set(&c.demo_title, title)
+	if !clip_media_start(menu, name, .Demo, clip.has_voice, false, clip.id, title) {
+		c.demo_pending = false
+		clips_set_error(c, "The clip download couldn't be started. Check the account website on the Gather page.")
+		return
+	}
+	c.busy = .Download
+	c.busy_id = clip.id
+	clips_set_status(c, fmt.tprintf("Downloading \"%s\"...", title), false)
+}
+
+// Each frame while an older clip's demo is downloading: the replay is asked for when the
+// demo and voice are cached, or the error is shown.
+@(private = "file")
+clips_demo_pending_update :: proc(menu: ^Menu, c: ^Clips_Page) {
+	if !c.demo_pending do return
+	name := utils.short_string_text(&c.demo_name)
+	title := utils.short_string_text(&c.demo_title)
+	res := clip_media_poll(name, .Demo, c.demo_has_voice, false)
+	switch res.state {
+	case .Loading:
+	case .Ready:
+		c.demo_pending = false
+		c.busy = .None
+		c.busy_id = 0
+		utils.short_string_set(&c.play_name, name)
+		c.play_wanted = true
+		if res.warning.length > 0 {
+			clips_set_status(c, utils.short_string_text(&res.warning), true)
+		} else {
+			clips_set_status(c, fmt.tprintf("Playing \"%s\".", title), false)
+		}
+	case .Failed:
+		c.demo_pending = false
+		c.busy = .None
+		c.busy_id = 0
+		clips_set_error(c, utils.short_string_text(&res.error))
+	case .None:
+		// The job went away without producing the demo: ask for it once more.
+		if !clip_media_start(menu, name, .Demo, c.demo_has_voice, false, c.demo_clip_id, title) {
+			c.demo_pending = false
+			c.busy = .None
+			c.busy_id = 0
+			clips_set_error(c, "The clip download couldn't be started.")
+		}
+	}
+}
+
+// Each frame while the overlay is open: its download's progress and player opened when
+// ready, then its input (Escape/CLOSE, pause/resume, RETRY, PLAY DEMO). While it is open
+// it swallows the frame's input, so the page under it takes nothing.
+@(private = "file")
+clips_overlay_update :: proc(menu: ^Menu, c: ^Clips_Page) {
+	o := &c.overlay
+	if !o.open do return
+	if o.state == .Loading {
+		name := utils.short_string_text(&o.name)
+		res := clip_media_poll(name, .Source, o.has_voice, o.has_game)
+		switch res.state {
+		case .Loading:
+		case .Ready:
+			if clip_player_open(.Overlay, name, false, o.has_voice, o.has_game) {
+				o.state = .Playing
+				o.open_failed = false
+				o.error = {}
+				o.warning = res.warning
+			} else {
+				o.state = .Error
+				o.open_failed = true
+				utils.short_string_set(&o.error, "The clip's video couldn't be opened. RETRY downloads it again.")
+			}
+		case .Failed:
+			o.state = .Error
+			o.open_failed = false
+			o.error = res.error
+		case .None:
+			// The download went away without producing the files: ask for them once more.
+			if !clip_media_start(menu, name, .Source, o.has_voice, o.has_game, o.clip_id, utils.short_string_text(&o.title)) {
+				o.state = .Error
+				utils.short_string_set(&o.error, "The clip's video download couldn't be started.")
+			}
+		}
+	}
+	clips_overlay_input(menu, c)
+}
+
+@(private = "file")
+Clips_Overlay_Action :: enum {
+	None,
+	Close,
+	Toggle,
+	Retry,
+	Play_Demo,
+}
+
+@(private = "file")
+clips_overlay_input :: proc(menu: ^Menu, c: ^Clips_Page) {
+	k := &menu.kit
+	o := &c.overlay
+	g := &k.gathered
+	lay := clips_overlay_layout(k, o)
+	action := Clips_Overlay_Action.None
+	if g.back || rl.IsKeyPressed(.ESCAPE) {
+		action = .Close
+	} else if g.enter {
+		switch o.state {
+		case .Playing: action = .Toggle
+		case .Error:
+			if lay.has_retry do action = .Retry
+			else if lay.has_demo do action = .Play_Demo
+		case .Loading:
+		}
+	} else if g.click && k.ui != nil {
+		mouse := k.ui.mouse
+		switch {
+		case ui.inside(mouse, lay.close.x, lay.close.y, lay.close.width, lay.close.height):
+			action = .Close
+		case lay.has_toggle && ui.inside(mouse, lay.toggle.x, lay.toggle.y, lay.toggle.width, lay.toggle.height):
+			action = .Toggle
+		case lay.has_retry && ui.inside(mouse, lay.retry.x, lay.retry.y, lay.retry.width, lay.retry.height):
+			action = .Retry
+		case lay.has_demo && ui.inside(mouse, lay.demo.x, lay.demo.y, lay.demo.width, lay.demo.height):
+			action = .Play_Demo
+		case o.state == .Playing && ui.inside(mouse, lay.video.x, lay.video.y, lay.video.width, lay.video.height):
+			action = .Toggle
+		}
+	}
+	clip_modal_consume(menu)
+	switch action {
+	case .None:
+	case .Close:
+		if o.state == .Loading && clip_media_busy(utils.short_string_text(&o.name), .Source) {
+			clips_set_status(c, "Closed the player. The clip keeps downloading in the background; press PLAY again when it is ready.", false)
+		}
+		clips_overlay_close(menu)
+	case .Toggle:
+		clip_player_toggle()
+	case .Retry:
+		clips_overlay_retry(menu, c)
+	case .Play_Demo:
+		// A local clip whose .avi the player couldn't open still has its demo: replay that
+		// full screen as before.
+		if o.is_local {
+			utils.short_string_set(&c.play_name, utils.short_string_text(&o.name))
+			clips_overlay_close(menu)
+			c.play_wanted = true
+		}
+	}
+}
+
+// RETRY in the overlay: a cached file the player couldn't open is removed so it is
+// fetched afresh; otherwise the missing files are asked for again.
+@(private = "file")
+clips_overlay_retry :: proc(menu: ^Menu, c: ^Clips_Page) {
+	o := &c.overlay
+	if o.is_local do return // a local clip's files are never fetched again or forgotten here
+	name := utils.short_string_text(&o.name)
+	title := utils.short_string_text(&o.title)
+	if o.open_failed {
+		clip_media_forget_source(name)
+		o.open_failed = false
+	}
+	clip_player_close_owner(.Overlay)
+	o.state = .Loading
+	o.error = {}
+	o.warning = {}
+	if !clip_media_start(menu, name, .Source, o.has_voice, o.has_game, o.clip_id, title) {
+		o.state = .Error
+		utils.short_string_set(&o.error, "The clip's video download couldn't be started.")
+	}
+}
+
+// Closes the overlay and stops its player's audio. A download still going keeps caching
+// into demos/ in the background.
+clips_overlay_close :: proc(menu: ^Menu) {
+	_ = menu
+	clip_player_close_owner(.Overlay)
+	clips_page.overlay = {}
+}
+
+clips_overlay_is_open :: proc() -> bool {
+	return clips_page.overlay.open
+}
+
+// Where the open overlay's player draws, in view units, for menu_draw's last pass.
+clips_overlay_video_rect_now :: proc(k: ^ui.Kit) -> (rect: rl.Rectangle, ok: bool) {
+	c := &clips_page
+	if !c.overlay.open do return
+	lay := clips_overlay_layout(k, &c.overlay)
+	return lay.video, true
+}
+
+// The menu left the Clips page: the overlay (and its player) goes with it.
+clips_page_leave :: proc(menu: ^Menu) {
+	clips_overlay_close(menu)
+	clips_page.play_request = {}
+}
+
+// Draws the overlay over the page: the dimmed menu, the panel, the title and meta, the
+// video's well with the loading/error note (the playing video is drawn last by
+// menu_draw, through clip_modal_draw_video) and the controls. Its input was taken in
+// clips_overlay_update.
+clips_overlay_draw :: proc(menu: ^Menu, u: ^ui.Ui) {
+	c := &clips_page
+	o := &c.overlay
+	if !o.open do return
+	k := &menu.kit
+	lay := clips_overlay_layout(k, o)
+
+	ui.rect(u, 0, 0, u.width, ui.VIEW_HEIGHT, {0, 0, 0, 178}) // the menu, dimmed
+	ui.rrect(u, lay.x + 3, lay.y + 5, lay.w, lay.h, ui.RADIUS + 3, ui.SHADE)
+	ui.box(u, lay.x, lay.y, lay.w, lay.h, ui.POPUP, ui.POPUP_EDGE)
+	ui.rrect(u, lay.inner_x, lay.y, 34, 2, 1, ui.ACCENT) // an accent mark at its top
+
+	ui.text_at(k, ui.SECTION, "CLIP", lay.inner_x, lay.heading_y, ui.ACCENT)
+	site_draw_text(k, ui.BOLD, utils.short_string_text(&o.title), lay.inner_x, lay.title_y, lay.inner_w, ui.TEXT)
+	ui.text_fit(k, ui.TINY, utils.short_string_text(&o.meta), lay.inner_x, lay.meta_y + ui.height_of(u, ui.TINY) / 2, lay.inner_w, ui.MUTED)
+	if warning := utils.short_string_text(&o.warning); warning != "" && o.state == .Playing {
+		ui.text_fit(k, ui.TINY, warning, lay.inner_x, lay.note_y + ui.height_of(u, ui.TINY) / 2, lay.inner_w, ui.WARN)
+	}
+
+	// The player fills this well with black and the frame; while loading or failing it
+	// carries the note instead.
+	ui.box(u, lay.video.x, lay.video.y, lay.video.width, lay.video.height, {0, 0, 0, 235}, ui.LINE)
+	switch o.state {
+	case .Loading:
+		clip_note_center(k, lay.video, "Loading the clip...", ui.BODY, ui.MUTED)
+	case .Error:
+		clip_note_center(k, lay.video, utils.short_string_text(&o.error), ui.BODY, ui.WARN)
+	case .Playing:
+	}
+
+	if lay.has_toggle {
+		clip_modal_draw_button(k, lay.toggle, lay.toggle_caption, false)
+		clock := fmt.tprintf("%s / %s", clip_clock_text(clip_player_position()), clip_clock_text(clip_player_duration()))
+		ui.text_mid(k, ui.TINY, clock, lay.toggle.x + lay.toggle.width + 10, lay.controls_y + CLIP_OVERLAY_BTN_H / 2, ui.MUTED)
+	}
+	if lay.has_retry do clip_modal_draw_button(k, lay.retry, "RETRY", true)
+	if lay.has_demo do clip_modal_draw_button(k, lay.demo, "PLAY DEMO", true)
+	clip_modal_draw_button(k, lay.close, "CLOSE", false)
 }
 
 // ---------------------------------------------------------------------------------
@@ -1069,7 +1578,10 @@ clips_clip_buttons :: proc(menu: ^Menu, c: ^Clips_Page, clip: ^Clips_Info, right
 @(private = "file")
 clips_do_action :: proc(menu: ^Menu, c: ^Clips_Page, clip: ^Clips_Info, action: Clips_Action) {
 	switch action {
-	case .Play:   clips_start_download(menu, c, clip)
+	case .Play:
+		// Handed to the next clips_update, which opens the overlay (or starts the older
+		// clip's demo download) on the update side of the frame.
+		if clip != nil do c.play_request = {kind = .Community, clip = clip^}
 	case .Report: clips_start_report(menu, c, clip)
 	case .Delete: clips_start_delete(menu, c, clip)
 	case .None:
@@ -1092,11 +1604,12 @@ clips_featured_draw :: proc(menu: ^Menu, c: ^Clips_Page) {
 		ui.text_at(k, ui.TINY, week, r.x + 14 + hw + 12, r.y + 13, ui.FAINT)
 	}
 	ui.text_fit(k, ui.BOLD, utils.short_string_text(&clip.title), r.x + 14, r.y + 36, r.w - 28, ui.TEXT)
-	meta := fmt.tprintf("by %s  ·  %s  ·  %s  ·  %s%s%s",
+	meta := fmt.tprintf("by %s  ·  %s  ·  %s  ·  %s",
 		utils.short_string_text(&clip.author), utils.short_string_text(&clip.map_name),
-		clips_duration_text(clip.duration_seconds), clips_date_text(clip.created_at),
-		"  ·  voice" if clip.has_voice else "",
-		"  ·  video" if clip.has_video else "")
+		clips_duration_text(clip.duration_seconds), clips_date_text(clip.created_at))
+	if media := clips_media_text(clip.has_voice, clip.has_source, clip.has_game_audio); media != "" {
+		meta = fmt.tprintf("%s  ·  %s", meta, media)
+	}
 	ui.text_fit(k, ui.BODY, meta, r.x + 14, r.y + 56, r.w - 28, ui.MUTED)
 	action := clips_clip_buttons(menu, c, clip, r.x + r.w - 14, r.y + 68, primary_play = true)
 	clips_do_action(menu, c, clip, action)
@@ -1148,13 +1661,7 @@ clips_local_row :: proc(menu: ^Menu, c: ^Clips_Page, index: int) {
 	}
 
 	ui.text_fit(k, ui.BODY, lc.listing.name, r.x + 12, r.y + 14, text_w, ui.ACCENT if selected else ui.TEXT)
-	media := "none"
-	if lc.has_voice && lc.has_video do media = "voice · video"
-	else if lc.has_voice do media = "voice"
-	else if lc.has_video do media = "video"
-	meta := fmt.tprintf("%s  ·  %s  ·  %s  ·  %s",
-		utils.short_string_text(&lc.listing.header.map_name), demo.ticks_text(lc.listing.header.ticks),
-		lc.listing.recorded, media)
+	meta := clips_local_meta(lc)
 	ui.text_fit(k, ui.TINY, meta, r.x + 12, r.y + 32, r.w - 24, ui.MUTED)
 
 	action_play := ui.button_at(k, x, r.y + 4, widths[0], 20, play_caption, selected, busy)
@@ -1162,8 +1669,15 @@ clips_local_row :: proc(menu: ^Menu, c: ^Clips_Page, index: int) {
 	action_delete := ui.button_at(k, x, r.y + 4, widths[1], 20, delete_caption, false, busy)
 
 	if action_play {
-		utils.short_string_set(&c.play_name, lc.listing.name)
-		c.play_wanted = true
+		// Taken by the next clips_update: a clip with its .avi opens the windowed overlay,
+		// one without keeps the full-screen replay.
+		req := Clips_Play_Request{kind = .Local}
+		utils.short_string_set(&req.local_name, lc.listing.name)
+		title := clips_default_title(&lc.listing)
+		if selected && c.title != "" do title = c.title
+		utils.short_string_set(&req.local_title, title)
+		utils.short_string_set(&req.local_meta, meta)
+		c.play_request = req
 	}
 	if action_delete {
 		if confirming {
@@ -1245,12 +1759,13 @@ clips_community_row :: proc(menu: ^Menu, c: ^Clips_Page, clip: ^Clips_Info) {
 	_, buttons_w := clips_action_widths(k, captions[:count])
 	action := clips_clip_buttons(menu, c, clip, r.x + r.w - 8, r.y + 4)
 	ui.text_fit(k, ui.BOLD, utils.short_string_text(&clip.title), r.x + 12, r.y + 14, r.w - 24 - buttons_w - 8, ui.TEXT)
-	meta := fmt.tprintf("by %s  ·  %s  ·  %s  ·  %s%s%s%s",
+	meta := fmt.tprintf("by %s  ·  %s  ·  %s  ·  %s",
 		utils.short_string_text(&clip.author), utils.short_string_text(&clip.map_name),
-		clips_duration_text(clip.duration_seconds), clips_date_text(clip.created_at),
-		"  ·  voice" if clip.has_voice else "",
-		"  ·  video" if clip.has_video else "",
-		"  ·  reported" if clip.reported else "")
+		clips_duration_text(clip.duration_seconds), clips_date_text(clip.created_at))
+	if media := clips_media_text(clip.has_voice, clip.has_source, clip.has_game_audio); media != "" {
+		meta = fmt.tprintf("%s  ·  %s", meta, media)
+	}
+	if clip.reported do meta = fmt.tprintf("%s  ·  reported", meta)
 	ui.text_fit(k, ui.TINY, meta, r.x + 12, r.y + 32, r.w - 24, ui.MUTED)
 	clips_do_action(menu, c, clip, action)
 }
@@ -1262,9 +1777,10 @@ clips_community_draw :: proc(menu: ^Menu, c: ^Clips_Page) {
 	r := ui.row(k, 24, false)
 	if r.shown {
 		refreshing := c.busy == .Refresh
+		busy := clips_busy(c)
 		caption := "REFRESHING..." if refreshing else "REFRESH"
 		bw := max(ui.width_of(k.ui, ui.BUTTON, caption) + 24, 92)
-		if ui.button_at(k, r.x + r.w - bw, r.y + 1, bw, ui.CTRL_H, caption, false, refreshing) && !refreshing {
+		if ui.button_at(k, r.x + r.w - bw, r.y + 1, bw, ui.CTRL_H, caption, false, busy) && !busy {
 			c.list_wanted = true
 			clips_set_status(c, "Refreshing the community's clips...", false)
 		}

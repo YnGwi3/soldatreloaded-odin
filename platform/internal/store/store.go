@@ -233,12 +233,26 @@ func migrateSchema(db *sql.DB) error {
 			return err
 		}
 	}
-	// Clips gained a web-playable video beside their demo and voice. Existing clips keep
-	// NULL (and so no video) until a new clip is uploaded with one.
-	if has, err := columnExists(db, "clips", "video"); err != nil {
-		return err
-	} else if !has {
-		if _, err := db.Exec(`ALTER TABLE clips ADD COLUMN video BLOB`); err != nil {
+	// Clips gained a web-playable MP4 (video) and, later, the original uploaded MJPEG AVI
+	// (source) and game-sounds WAV (game_audio) beside their demo and voice. Existing clips
+	// keep NULL (and so their has_* flags stay false) until a new clip is uploaded with them.
+	clipAddedColumns := []struct {
+		name string
+		sql  string
+	}{
+		{"video", `ALTER TABLE clips ADD COLUMN video BLOB`},
+		{"source", `ALTER TABLE clips ADD COLUMN source BLOB`},
+		{"game_audio", `ALTER TABLE clips ADD COLUMN game_audio BLOB`},
+	}
+	for _, col := range clipAddedColumns {
+		has, err := columnExists(db, "clips", col.name)
+		if err != nil {
+			return err
+		}
+		if has {
+			continue
+		}
+		if _, err := db.Exec(col.sql); err != nil {
 			return err
 		}
 	}

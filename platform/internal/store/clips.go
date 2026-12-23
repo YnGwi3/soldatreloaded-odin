@@ -33,10 +33,12 @@ var (
 )
 
 // Clip is one uploaded recording and the metadata the website and the game client list.
-// Demo, voice and web video (MP4) bytes are never loaded for listings; only their sizes
-// are. Mine and Reported are filled for the viewer of a query, not stored in the clips
-// row. HasVideo is true once a transcoded MP4 is stored in the video column; older clips
-// and clips whose transcode failed have none.
+// Demo, voice, web video (MP4), uploaded source (MJPEG AVI) and game-audio (WAV) bytes are
+// never loaded for listings; only their sizes are. Mine and Reported are filled for the
+// viewer of a query, not stored in the clips row. HasVideo is true once a transcoded MP4
+// is stored in the video column; HasSource and HasGameAudio are true when the original
+// AVI and the game-sounds WAV were uploaded. Older clips and clips whose transcode failed
+// may have none of them.
 type Clip struct {
 	ID              int64  `json:"id"`
 	Title           string `json:"title"`
@@ -49,8 +51,12 @@ type Clip struct {
 	DemoSize        int    `json:"demo_size"`
 	VoiceSize       int    `json:"voice_size"`
 	VideoSize       int    `json:"video_size"`
+	SourceSize      int    `json:"source_size"`
+	GameAudioSize   int    `json:"game_audio_size"`
 	HasVoice        bool   `json:"has_voice"`
 	HasVideo        bool   `json:"has_video"`
+	HasSource       bool   `json:"has_source"`
+	HasGameAudio    bool   `json:"has_game_audio"`
 	Mine            bool   `json:"mine"`
 	Reported        bool   `json:"reported"`
 }
@@ -59,6 +65,7 @@ type Clip struct {
 // reporter key used to fill Reported; queries must pass it before any other arguments.
 const clipColumns = `c.id, c.title, c.username, c.account_id, c.map_name, c.duration_seconds,
 	c.created_at, c.week, length(c.demo), COALESCE(length(c.voice), 0), COALESCE(length(c.video), 0),
+	COALESCE(length(c.source), 0), COALESCE(length(c.game_audio), 0),
 	EXISTS(SELECT 1 FROM clip_reports r WHERE r.clip_id = c.id AND r.reporter = ?)`
 
 // ClipReporterAccount is the opaque reporter key for a signed-in account. Keys are never
@@ -109,17 +116,21 @@ func NormalizeClipLimit(limit int) int {
 
 func scanClip(row interface{ Scan(...any) error }, viewerAccountID int64) (Clip, error) {
 	var c Clip
-	var demoSize, voiceSize, videoSize int64
+	var demoSize, voiceSize, videoSize, sourceSize, gameAudioSize int64
 	var reported int
 	if err := row.Scan(&c.ID, &c.Title, &c.Author, &c.AccountID, &c.Map, &c.DurationSeconds,
-		&c.CreatedAt, &c.Week, &demoSize, &voiceSize, &videoSize, &reported); err != nil {
+		&c.CreatedAt, &c.Week, &demoSize, &voiceSize, &videoSize, &sourceSize, &gameAudioSize, &reported); err != nil {
 		return Clip{}, err
 	}
 	c.DemoSize = int(demoSize)
 	c.VoiceSize = int(voiceSize)
 	c.VideoSize = int(videoSize)
+	c.SourceSize = int(sourceSize)
+	c.GameAudioSize = int(gameAudioSize)
 	c.HasVoice = voiceSize > 0
 	c.HasVideo = videoSize > 0
+	c.HasSource = sourceSize > 0
+	c.HasGameAudio = gameAudioSize > 0
 	c.Mine = viewerAccountID > 0 && c.AccountID == viewerAccountID
 	c.Reported = reported != 0
 	return c, nil
@@ -159,29 +170,36 @@ func (s *Store) CountClipsByAccount(ctx context.Context, accountID int64) (int, 
 // CreateClip stores a new clip for accountID and returns it with Mine set. The per-account
 // limit is enforced inside the INSERT itself, so concurrent uploads cannot exceed it;
 // ErrClipLimit is returned when the account already holds MaxClipsPerAccount clips. The
-// caller validates title, map and duration; the demo must be non-empty. voice and video
-// may be nil: voice is the raw WAV, video is the web-playable MP4 (not the uploaded AVI).
-// week is derived from now in UTC.
-func (s *Store) CreateClip(ctx context.Context, accountID int64, username, title, mapName string, durationSeconds int, demo, voice, video []byte, now int64) (Clip, error) {
+// caller validates title, map and duration; the demo must be non-empty. voice, video,
+// source and gameAudio may be nil: voice is the raw WAV, video is the web-playable MP4,
+// source is the original uploaded MJPEG AVI and gameAudio is the game-sounds WAV. source
+// and gameAudio are stored as uploaded, so they survive a failed MP4 transcode and the game
+// client can still replay the clip. week is derived from now in UTC.
+func (s *Store) CreateClip(ctx context.Context, accountID int64, username, title, mapName string, durationSeconds int, demo, voice, video, source, gameAudio []byte, now int64) (Clip, error) {
 	if len(demo) == 0 {
 		return Clip{}, ErrClipDemoEmpty
 	}
 	// A nil []byte would bind as an empty blob with some drivers; pass an untyped nil so an
-	// absent voice or video is stored as NULL and HasVoice/HasVideo derive from the stored
-	// length.
-	var voiceArg, videoArg any
+	// absent payload is stored as NULL and the Has* flags derive from the stored length.
+	var voiceArg, videoArg, sourceArg, gameAudioArg any
 	if len(voice) > 0 {
 		voiceArg = voice
 	}
 	if len(video) > 0 {
 		videoArg = video
 	}
+	if len(source) > 0 {
+		sourceArg = source
+	}
+	if len(gameAudio) > 0 {
+		gameAudioArg = gameAudio
+	}
 	week := ISOWeek(now)
 	res, err := s.db.ExecContext(ctx, `
-		INSERT INTO clips (account_id, username, title, map_name, duration_seconds, demo, voice, video, created_at, week)
-		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+		INSERT INTO clips (account_id, username, title, map_name, duration_seconds, demo, voice, video, source, game_audio, created_at, week)
+		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 		WHERE (SELECT COUNT(*) FROM clips WHERE account_id = ?) < ?`,
-		accountID, username, title, mapName, durationSeconds, demo, voiceArg, videoArg, now, week,
+		accountID, username, title, mapName, durationSeconds, demo, voiceArg, videoArg, sourceArg, gameAudioArg, now, week,
 		accountID, MaxClipsPerAccount)
 	if err != nil {
 		return Clip{}, err
@@ -273,6 +291,41 @@ func (s *Store) ClipVideo(ctx context.Context, id int64) ([]byte, error) {
 		return nil, ErrNotFound
 	}
 	return video, nil
+}
+
+// ClipSource returns the original uploaded MJPEG AVI bytes stored for a clip. It returns
+// ErrNotFound when the clip is gone or has no source video (old clips and clips uploaded
+// without a video).
+func (s *Store) ClipSource(ctx context.Context, id int64) ([]byte, error) {
+	var source []byte
+	err := s.db.QueryRowContext(ctx, `SELECT source FROM clips WHERE id = ?`, id).Scan(&source)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(source) == 0 {
+		return nil, ErrNotFound
+	}
+	return source, nil
+}
+
+// ClipGameAudio returns the uploaded game-sounds WAV (48 kHz stereo) stored for a clip. It
+// returns ErrNotFound when the clip is gone or was uploaded without game audio.
+func (s *Store) ClipGameAudio(ctx context.Context, id int64) ([]byte, error) {
+	var gameAudio []byte
+	err := s.db.QueryRowContext(ctx, `SELECT game_audio FROM clips WHERE id = ?`, id).Scan(&gameAudio)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(gameAudio) == 0 {
+		return nil, ErrNotFound
+	}
+	return gameAudio, nil
 }
 
 // DeleteClip removes a clip when accountID is its author. It returns ErrNotFound when the

@@ -30,6 +30,9 @@ DEMO_ROW :: 20
 CLIP_CHOICES := [?]i32{0, 15, 30, 60, 120}
 @(rodata)
 CLIP_CHOICE_NAMES := [?]string{"Off", "15s", "30s", "1m", "2m"}
+// The clip video presets, in res.Clip_Video_Quality's order.
+@(private = "file", rodata)
+CLIP_VIDEO_NAMES := [4]string{"Off", "Low (480p, 15 fps)", "Medium (720p, 20 fps)", "High (960p, 30 fps)"}
 SCROLL_DEMOS :: ui.SCROLL_PAGE + 3
 
 demos_destroy :: proc(demos: ^Demos) {
@@ -89,7 +92,14 @@ page_demos :: proc(menu: ^Menu) {
 	}
 	counted := "1 demo" if n == 1 else fmt.tprintf("%d demos", n)
 	if cw := ui.width_of(u, ui.BODY, counted); x + w - cw > cx + 10 do ui.text_mid(k, ui.BODY, counted, x + w - cw, y + ui.CTRL_H / 2, ui.FAINT)
-	y += ui.CTRL_H + 12
+	y += ui.CTRL_H + 6
+
+	// the clip's screen video: its preset, and what each choice keeps
+	k.y = y
+	ui.enum_select(k, "Clip video", &menu.config.demos.clip_video_quality, CLIP_VIDEO_NAMES[:])
+	y = k.y
+	note := "Off keeps demo+voice clips without screen capture or web video; lower settings capture less."
+	y += ui.text_wrap(k, ui.BODY, note, x + 2, y, w - 4, ui.FAINT) + 8
 
 	// the columns, from the right: date, length, player, map; the name has the rest
 	date_x := x + w - 108

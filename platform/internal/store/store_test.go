@@ -524,6 +524,16 @@ func TestOdinSchemaCopyMatchesSQL(t *testing.T) {
 			t.Fatalf("schema.sql is missing %q", want)
 		}
 	}
+	// The clips table keeps the original uploaded MJPEG AVI (source) and game-audio WAV
+	// beside the transcoded video, in both copies of the schema.
+	for _, col := range []string{
+		"\tsource           BLOB,",
+		"\tgame_audio       BLOB,",
+	} {
+		if !containsSchemaLine(col) {
+			t.Fatalf("schema.sql is missing clips column %q", col)
+		}
+	}
 }
 
 // containsSchemaLine reports whether want is a line of the normalized Go schema.

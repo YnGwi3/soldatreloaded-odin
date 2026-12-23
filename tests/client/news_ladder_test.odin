@@ -22,6 +22,26 @@ clip_popup_gating :: proc(t: ^testing.T) {
 	testing.expect(t, !menu.news_popup_should_show(true, true, "", "", false), "no week to compare")
 }
 
+// The clip popup's embedded player is 16:9 inside the popup: its rectangle keeps that
+// shape at every popup width, and the gating (once a week, once a run, popups on) is the
+// same whether the featured clip has a source video or is an older one.
+@(test)
+clip_popup_video_layout :: proc(t: ^testing.T) {
+	for inner_w in ([]f32{280, 320, 395, 420}) {
+		rect := menu.news_popup_video_rect(20, 100, inner_w)
+		testing.expect_value(t, rect.x, f32(20))
+		testing.expect_value(t, rect.y, f32(100))
+		testing.expect_value(t, rect.width, inner_w)
+		testing.expectf(t, abs(rect.height - inner_w * 9 / 16) < 0.001, "16:9 for width %v: height %v", inner_w, rect.height)
+		testing.expectf(t, abs(rect.height * 16 - rect.width * 9) < 0.01, "16:9 ratio for width %v", inner_w)
+	}
+	// The popup still comes up once a week and once a run, and never when turned off.
+	testing.expect(t, menu.news_popup_should_show(true, true, "", "2026-W03", false), "a source clip opens the popup like any other")
+	testing.expect(t, !menu.news_popup_should_show(true, false, "", "2026-W03", false), "popups off still suppress the video popup")
+	testing.expect(t, !menu.news_popup_should_show(true, true, "2026-W03", "2026-W03", false), "dismissed this week still suppresses the video popup")
+	testing.expect(t, !menu.news_popup_should_show(true, true, "", "2026-W03", true), "once per run still holds for the video popup")
+}
+
 // The ISO week the popup's dismissal is keyed by, as the platform reports it in
 // "YYYY-Www": UTC, Monday first, the week of its Thursday.
 @(test)
@@ -73,7 +93,7 @@ website_api_shapes :: proc(t: ^testing.T) {
 			{"id": 12, "title": "My first gather", "tag": "Community", "body": "First line.\n\nSecond line.", "date": "23 Dec 2026", "author": "Alice", "account_id": 3, "created_at": 1767225600, "official": false, "mine": true},
 			{"id": 1000001, "title": "In memory of Nico", "tag": "Memorial", "body": "A memorial.", "date": "23 Dec 2026", "author": "Soldat Reloaded", "account_id": 0, "created_at": 0, "official": true, "mine": false}
 		],
-		"featured_clip": {"id": 7, "title": "Mint run", "author": "Alice", "account_id": 3, "map": "ctf_Mint", "duration_seconds": 42, "created_at": 1767225600, "week": "2026-W01", "demo_size": 1000, "voice_size": 200, "has_voice": true, "mine": false, "reported": false},
+		"featured_clip": {"id": 7, "title": "Mint run", "author": "Alice", "account_id": 3, "map": "ctf_Mint", "duration_seconds": 42, "created_at": 1767225600, "week": "2026-W01", "demo_size": 1000, "voice_size": 200, "has_voice": true, "has_video": true, "has_source": true, "has_game_audio": true, "mine": false, "reported": false},
 		"week": "2026-W01"
 	}`
 	nr: menu.Site_News_Reply
@@ -106,6 +126,21 @@ website_api_shapes :: proc(t: ^testing.T) {
 	testing.expect_value(t, clip.author, "Alice")
 	testing.expect_value(t, clip.duration_seconds, i64(42))
 	testing.expect_value(t, clip.has_voice, true)
+	testing.expect_value(t, clip.has_video, true)
+	testing.expect_value(t, clip.has_source, true)
+	testing.expect_value(t, clip.has_game_audio, true)
+
+	// An older featured clip without the source/game-audio fields still reads: the new
+	// fields default to false, so the popup keeps its metadata + PLAY CLIP behaviour.
+	old_clip_news := `{"items": [], "featured_clip": {"id": 2, "title": "Old clip", "author": "Bob", "account_id": 1, "map": "ctf_Ash", "duration_seconds": 10, "created_at": 1767225600, "week": "2026-W01", "demo_size": 10, "voice_size": 0, "has_voice": false, "mine": false, "reported": false}, "week": "2026-W01"}`
+	ocnr: menu.Site_News_Reply
+	testing.expect_value(t, json.unmarshal(transmute([]u8)old_clip_news, &ocnr, allocator = context.temp_allocator), nil)
+	old_clip, has_old_clip := ocnr.featured_clip.?
+	testing.expect(t, has_old_clip)
+	testing.expect_value(t, old_clip.has_voice, false)
+	testing.expect_value(t, old_clip.has_video, false)
+	testing.expect_value(t, old_clip.has_source, false)
+	testing.expect_value(t, old_clip.has_game_audio, false)
 
 	empty_news := `{"items": [], "featured_clip": null, "week": "2026-W02"}`
 	enr: menu.Site_News_Reply

@@ -177,6 +177,12 @@ gather_db_migrate_schema :: proc(conn: ^Sqlite) -> bool {
 	if !gather_db_table_has_column(conn, "PRAGMA table_info(clips)", "video") {
 		if !gdb_exec(conn, "ALTER TABLE clips ADD COLUMN video BLOB;") do return false
 	}
+	if !gather_db_table_has_column(conn, "PRAGMA table_info(clips)", "source") {
+		if !gdb_exec(conn, "ALTER TABLE clips ADD COLUMN source BLOB;") do return false
+	}
+	if !gather_db_table_has_column(conn, "PRAGMA table_info(clips)", "game_audio") {
+		if !gdb_exec(conn, "ALTER TABLE clips ADD COLUMN game_audio BLOB;") do return false
+	}
 	return true
 }
 

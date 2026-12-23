@@ -207,21 +207,27 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   pause overlay notes the 45-second auto-unpause. A **Social** page above Customize shows friends
   (with direct messages), your clan and roster, and faction chat. The game opens on
   **News** (the week's news and the clip of the week); **Clips** lists your saved clips
-  and the community's (play with the recorded voice, upload up to 3 per player, report or
-  delete), and **Leaderboards** shows the website's ladders — Gather sortable by
-  **MMR**, **Score** or **Honour**, Deathmatch, Super Soldat Mates — and player profile
-  statistics; it is also available in-game under Esc → Settings → Leaderboards. The clip
+  and the community's (play, upload up to 3 per player, report or delete), and
+  **Leaderboards** shows the website's ladders — Gather sortable by **MMR**, **Score** or
+  **Honour**, Deathmatch, Super Soldat Mates — and player profile statistics; it is also
+  available in-game under Esc → Settings → Leaderboards. The clip
   key saves the last `demos.clip_seconds` of a match as a demo with its **voice track**
-  (your microphone and the voice you hear) as a WAV beside it, plus a **960x540, 30 fps
-  MJPEG video** of the last min(clip length, 30) seconds on screen and the **game's own
-  sounds** as a separate WAV; the platform mixes the game audio under the voice and
+  (your microphone and the voice you hear) as a WAV beside it, plus a **MJPEG video** of
+  the last min(clip length, 30) seconds on screen and the **game's own sounds** as a
+  separate WAV. Settings → Demos → **Clip video** chooses **High** (960p, 30 fps,
+  default), **Medium** (720p, 20 fps), **Low** (480p, 15 fps) or **Off**; Off skips the
+  screen capture and game-audio capture entirely, saving and uploading only the demo and
+  voice (for weak computers). The platform mixes the game audio under the voice and
   transcodes the video to H.264/AAC MP4, so the website plays clips in a normal web video
-  player with game sound and voice (the demo and voice remain downloadable, and in-game
-  playback is the full-screen demo replay with synced voice only, so nothing is heard
-  twice). Clips from before the video/game-audio capture still upload and download as
-  demos.
-  The clip of the week is picked from the uploaded clips each ISO week and shown in a boot
-  popup that can be dismissed for the week or turned off permanently. The **News** page
+  player with game sound and voice. In the game, a clip with video plays in a **windowed
+  video player** — the clip-of-the-week boot popup shows its video with CLOSE / DON'T SHOW
+  AGAIN THIS WEEK / TURN OFF POPUPS, and Play on the Clips tab opens the same player (local
+  clips from their own .avi, community clips downloaded once and cached in `demos/` as
+  `community_<id>.avi`, `.game.wav` and `.wav`, so they are not fetched again). Clips
+  without a video (older clips, or recorded with Clip video Off) fall back to the
+  full-screen demo replay with synced voice. Clips from before the video/game-audio
+  capture still upload and download as demos. The clip of the week is picked from the
+  uploaded clips each ISO week and shown in the boot popup. The **News** page
   shows the official news and, for registered players, community posts; signed-in players
   can write news from the website's `/news` form or directly from the in-game News page
   (**WRITE NEWS**), and delete their own posts. Games are recorded as demos and played
@@ -242,12 +248,18 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   gather and deathmatch maps and weapons as averages per round, downloads and the
   server-list lobby. The `/news` and `/clips` pages show the game's news and the
   community clips; the API (`/api/news`, `/api/clips`, `/api/clips/featured`, upload,
-  demo/voice/video download, report and delete) stores each clip's demo, voice and
-  transcoded MP4 video in the shared database, lets a player keep at most 3 clips, and
-  removes a clip automatically once 3 distinct players report it. Uploading a clip runs
-  **ffmpeg** to turn the client's 960x540/30 fps MJPEG AVI, game-audio WAV and voice WAV
-  into a web-playable H.264/AAC MP4 (`FFMPEG_PATH`, default `ffmpeg`; a missing/failing
-  ffmpeg still keeps the clip, just without web video). Registered accounts can write news (`POST /api/news`,
+  demo/voice/video/source/game-audio download, report and delete) stores each clip's
+  demo, voice, transcoded MP4 video, original MJPEG AVI (`source`) and game-audio WAV
+  (`game_audio`) in the shared database, lets a player keep at most 3 clips, and removes a
+  clip automatically once 3 distinct players report it. The website uses the MP4; the game
+  downloads `/api/clips/{id}/source`, `/game` and `/voice` to play the windowed video, and
+  caches them in `demos/`. Uploading a clip runs **ffmpeg** to turn the client's MJPEG AVI
+  (High 960p/30 fps, Medium 720p/20 fps or Low 480p/15 fps — the file records which),
+  game-audio WAV and voice WAV into a web-playable H.264/AAC MP4 (`FFMPEG_PATH`, default
+  `ffmpeg`; a missing/failing ffmpeg still keeps the clip and its source, just without web
+  video). Because source and game audio are kept, the database grows with video clips
+  (roughly the AVI size plus audio, up to ~40 MB a clip); see `docs/deploy.md`.
+  Registered accounts can write news (`POST /api/news`,
   `DELETE /api/news/{id}`, and the CSRF-protected website form); community news appears
   first, newest first, ahead of the five official items. The clip of the week is chosen
   deterministically from the current ISO week's clips (newest overall when the week has

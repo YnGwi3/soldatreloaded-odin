@@ -33,6 +33,9 @@ const (
 	// transcoded. It replaces the server's default 10 s read / 30 s write deadlines for
 	// POST /api/clips only, so a multi-megabyte video and a slow ffmpeg run still finish.
 	clipUploadDeadline = 3 * time.Minute
+	// clipMediaCacheControl marks the raw source AVI and game-audio WAV immutable: a clip's
+	// bytes never change once uploaded, so clients and proxies may cache them for a year.
+	clipMediaCacheControl = "public, max-age=31536000, immutable"
 )
 
 type clipUploadRequest struct {
@@ -245,8 +248,8 @@ func validateClipUpload(w http.ResponseWriter, req clipUploadRequest) (clipUploa
 	in.Voice = voice
 	in.Video = video
 	in.VideoStartMS = req.VideoStartMS
-	// The game's own sounds (48 kHz stereo WAV), optional and only used behind a video;
-	// it is mixed under the voice in the transcoded MP4 and not stored on its own.
+	// The game's own sounds (48 kHz stereo WAV), optional: it is mixed under the voice in
+	// the transcoded MP4 and also stored so the game client can replay the clip's audio.
 	var gameAudio []byte
 	if strings.TrimSpace(req.GameAudioBase64) != "" {
 		decoded, message := decodeClipBase64("game_audio_base64", req.GameAudioBase64, maxClipGameAudioBytes)
@@ -358,7 +361,8 @@ func (s *Server) apiClipUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A video is optional and transcoding is best-effort: if ffmpeg is missing or fails,
-	// the upload still succeeds and the clip is stored without a web video.
+	// the upload still succeeds and the clip is stored without a web video. The original
+	// MJPEG AVI and game audio are stored either way, so the game client can still play it.
 	video := input.Video
 	if len(video) > 0 {
 		mp4, transcodeErr := clipVideoTranscoder(ctx, s.cfg.FFmpegPath, video, input.Voice, input.GameAudio, input.VideoStartMS)
@@ -374,7 +378,8 @@ func (s *Server) apiClipUpload(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	now := time.Now().Unix()
-	clip, err := s.store.CreateClip(ctx, account.ID, account.Username, input.Title, input.Map, input.Duration, input.Demo, input.Voice, video, now)
+	clip, err := s.store.CreateClip(ctx, account.ID, account.Username, input.Title, input.Map, input.Duration,
+		input.Demo, input.Voice, video, input.Video, input.GameAudio, now)
 	if errors.Is(err, store.ErrClipLimit) {
 		writeError(w, http.StatusConflict, clipLimitMessage())
 		return
@@ -463,6 +468,61 @@ func (s *Server) apiClipVideo(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`inline; filename="%s"`, name))
 	w.Header().Set("Cache-Control", "no-store")
 	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(video))
+}
+
+// apiClipSource is GET /api/clips/{id}/source: the original uploaded MJPEG AVI, served
+// inline so the game client can download it and play the clip in a window.
+// http.ServeContent handles Range requests and HEAD. Clips are immutable, so the response
+// is cached for a year. It returns 404 when the clip is gone or has no source (old clips
+// and clips uploaded without a video).
+func (s *Server) apiClipSource(w http.ResponseWriter, r *http.Request) {
+	id, ok := clipIDFromRequest(r)
+	if !ok {
+		writeError(w, http.StatusNotFound, "no such clip")
+		return
+	}
+	source, err := s.store.ClipSource(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "no such clip or no source video")
+		return
+	}
+	if err != nil {
+		s.log.Error("clip source download", "err", err)
+		writeError(w, http.StatusInternalServerError, "could not read the clip source")
+		return
+	}
+	name := fmt.Sprintf("clip-%d.avi", id)
+	w.Header().Set("Content-Type", "video/x-msvideo")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`inline; filename="%s"`, name))
+	w.Header().Set("Cache-Control", clipMediaCacheControl)
+	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(source))
+}
+
+// apiClipGameAudio is GET /api/clips/{id}/game: the uploaded game-sounds WAV, served
+// inline beside the source AVI so the game client can play the clip's audio. Like source,
+// it supports Range/HEAD and is cached as immutable. It returns 404 when the clip is gone
+// or was uploaded without game audio.
+func (s *Server) apiClipGameAudio(w http.ResponseWriter, r *http.Request) {
+	id, ok := clipIDFromRequest(r)
+	if !ok {
+		writeError(w, http.StatusNotFound, "no such clip")
+		return
+	}
+	gameAudio, err := s.store.ClipGameAudio(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "no such clip or no game audio")
+		return
+	}
+	if err != nil {
+		s.log.Error("clip game audio download", "err", err)
+		writeError(w, http.StatusInternalServerError, "could not read the clip game audio")
+		return
+	}
+	name := fmt.Sprintf("clip-%d.wav", id)
+	w.Header().Set("Content-Type", "audio/wav")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`inline; filename="%s"`, name))
+	w.Header().Set("Cache-Control", clipMediaCacheControl)
+	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(gameAudio))
 }
 
 // apiClipReport is POST /api/clips/{id}/report. A signed-in bearer reports as the account;

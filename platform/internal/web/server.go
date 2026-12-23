@@ -230,6 +230,8 @@ func (s *Server) routes(static http.Handler) {
 	s.mux.HandleFunc("GET /api/clips/{id}/demo", s.apiClipDemo)
 	s.mux.HandleFunc("GET /api/clips/{id}/voice", s.apiClipVoice)
 	s.mux.HandleFunc("GET /api/clips/{id}/video", s.apiClipVideo)
+	s.mux.HandleFunc("GET /api/clips/{id}/source", s.apiClipSource)
+	s.mux.HandleFunc("GET /api/clips/{id}/game", s.apiClipGameAudio)
 	s.mux.HandleFunc("POST /api/clips/{id}/report", s.apiClipReport)
 	s.mux.HandleFunc("DELETE /api/clips/{id}", s.apiClipDelete)
 

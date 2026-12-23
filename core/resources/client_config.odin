@@ -387,9 +387,19 @@ Account_Settings :: struct {
 	token:    string `jsoncomment:"the session token from signing in on the Gather page; empty for signed out or a guest"`,
 }
 
+// The clip's screen video, for the website's player. Off saves only the demo and the
+// voice track; Low, Medium and High capture the screen too, at 480, 720 or 960 wide.
+Clip_Video_Quality :: enum {
+	Off,
+	Low,
+	Medium,
+	High,
+}
+
 Demo_Settings :: struct {
 	record_rounds: bool `jsoncomment:"a demo of every round joined, into demos/"`,
 	clip_seconds:  i32 `jsoncomment:"the clip key (clip) saves about this many seconds of the game just played as a demo, into demos/: 10 to 120; 0 keeps none, and no clip is taken"`,
+	clip_video_quality: Clip_Video_Quality `jsoncomment:"the clip's screen video: off saves only the demo and voice, with no screen capture or web video; low, medium or high capture at 480, 720 or 960 wide, 15, 20 or 30 fps (JPEG 80, 82 or 85); lower settings do less work"`,
 }
 
 CLIP_SECONDS_MAX :: 120
@@ -508,7 +518,7 @@ DEFAULT_CLIENT_CONFIG := Client_Config {
 	},
 	sound = {volume = 50, levels = SOUND_LEVELS_DEFAULT},
 	voice = {mode = .Push_To_Talk, input_gain = 100, input_sensitivity = 75, output_volume = 80},
-	demos = {clip_seconds = 15},
+	demos = {clip_seconds = 15, clip_video_quality = .High},
 	network = {server = "127.0.0.1:23073", lobby = LOBBY_URL, platform = PLATFORM_URL, gather = GATHER_URL, gather_backup = GATHER_BACKUP_URL, mods_index = MODS_INDEX_URL, smooth = 100},
 	offline = {time_limit = 15, capture_limit = 10, respawn_time = 2, max_grenades = 2, shuriken = true, aimbot_miss_chance = 5, bots = {difficulty = 100, chat = true}},
 	radio = {

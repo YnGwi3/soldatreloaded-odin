@@ -178,7 +178,8 @@ func clipReportAPI(t *testing.T, base, bearer string, id int64) (int, clipReport
 
 var clipJSONKeys = []string{
 	"id", "title", "author", "account_id", "map", "duration_seconds", "created_at", "week",
-	"demo_size", "voice_size", "video_size", "has_voice", "has_video", "mine", "reported",
+	"demo_size", "voice_size", "video_size", "source_size", "game_audio_size",
+	"has_voice", "has_video", "has_source", "has_game_audio", "mine", "reported",
 }
 
 func assertClipJSONKeys(t *testing.T, raw json.RawMessage, where string) {
@@ -219,6 +220,24 @@ func clipVideoLengthInDB(t *testing.T, st *store.Store, id int64) int {
 	t.Helper()
 	var n int
 	if err := st.DB().QueryRow(`SELECT COALESCE(length(video), 0) FROM clips WHERE id = ?`, id).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func clipSourceLengthInDB(t *testing.T, st *store.Store, id int64) int {
+	t.Helper()
+	var n int
+	if err := st.DB().QueryRow(`SELECT COALESCE(length(source), 0) FROM clips WHERE id = ?`, id).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func clipGameAudioLengthInDB(t *testing.T, st *store.Store, id int64) int {
+	t.Helper()
+	var n int
+	if err := st.DB().QueryRow(`SELECT COALESCE(length(game_audio), 0) FROM clips WHERE id = ?`, id).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n
@@ -377,6 +396,9 @@ func TestNewsAPIAndPage(t *testing.T) {
 		news.FeaturedClip.HasVoice != true || news.FeaturedClip.Mine || news.FeaturedClip.Reported {
 		t.Errorf("guest featured_clip = %+v", news.FeaturedClip)
 	}
+	if news.FeaturedClip.HasSource || news.FeaturedClip.SourceSize != 0 || news.FeaturedClip.HasGameAudio || news.FeaturedClip.GameAudioSize != 0 {
+		t.Errorf("plain featured_clip reports source/game audio: %+v", news.FeaturedClip)
+	}
 	if news.Week != wantWeek {
 		t.Errorf("news week with clip = %q, want %q", news.Week, wantWeek)
 	}
@@ -533,7 +555,8 @@ func TestClipAPIUploadListAndDownload(t *testing.T) {
 	if clip1.Week != store.ISOWeek(clip1.CreatedAt) || clip1.Week != wantWeek {
 		t.Errorf("upload 1 week = %q, want %q", clip1.Week, wantWeek)
 	}
-	if clip1.DemoSize != len(demo1) || clip1.VoiceSize != len(wav) || !clip1.HasVoice || !clip1.Mine || clip1.Reported {
+	if clip1.DemoSize != len(demo1) || clip1.VoiceSize != len(wav) || !clip1.HasVoice || !clip1.Mine || clip1.Reported ||
+		clip1.HasSource || clip1.SourceSize != 0 || clip1.HasGameAudio || clip1.GameAudioSize != 0 {
 		t.Errorf("upload 1 sizes/flags = %+v", clip1)
 	}
 
@@ -541,7 +564,8 @@ func TestClipAPIUploadListAndDownload(t *testing.T) {
 	unicodeTitle := strings.Repeat("é", 80)
 	clip2 := clipUploadOK(t, base, aliceAuth.Token, unicodeTitle, "", 1, []byte("SRDM-ALICE-TWO"), nil)
 	if clip2.Title != unicodeTitle || clip2.Map != "" || clip2.DurationSeconds != 1 ||
-		clip2.HasVoice || clip2.VoiceSize != 0 || clip2.DemoSize != len("SRDM-ALICE-TWO") || !clip2.Mine {
+		clip2.HasVoice || clip2.VoiceSize != 0 || clip2.DemoSize != len("SRDM-ALICE-TWO") || !clip2.Mine ||
+		clip2.HasSource || clip2.SourceSize != 0 || clip2.HasGameAudio || clip2.GameAudioSize != 0 {
 		t.Errorf("upload 2 clip = %+v", clip2)
 	}
 
@@ -695,11 +719,26 @@ func TestClipAPIUploadListAndDownload(t *testing.T) {
 	if resp, text := clipRequest(t, http.MethodGet, fmt.Sprintf("%s/api/clips/%d/voice", base, clip2.ID), "", nil); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("voice for voice-less clip: %d %s", resp.StatusCode, text)
 	}
+	// Clips uploaded without a video have no source AVI or game-audio WAV to serve.
+	for _, target := range []string{
+		fmt.Sprintf("%s/api/clips/%d/source", base, clip1.ID),
+		fmt.Sprintf("%s/api/clips/%d/game", base, clip1.ID),
+		fmt.Sprintf("%s/api/clips/%d/source", base, clip2.ID),
+		fmt.Sprintf("%s/api/clips/%d/game", base, clip2.ID),
+	} {
+		if resp, text := clipRequest(t, http.MethodGet, target, "", nil); resp.StatusCode != http.StatusNotFound {
+			t.Errorf("GET %s: %d %s", target, resp.StatusCode, text)
+		}
+	}
 	for _, target := range []string{
 		fmt.Sprintf("%s/api/clips/%d/demo", base, 99999),
 		fmt.Sprintf("%s/api/clips/%d/voice", base, 99999),
+		fmt.Sprintf("%s/api/clips/%d/source", base, 99999),
+		fmt.Sprintf("%s/api/clips/%d/game", base, 99999),
 		base + "/api/clips/abc/demo",
 		base + "/api/clips/abc/voice",
+		base + "/api/clips/abc/source",
+		base + "/api/clips/abc/game",
 	} {
 		if resp, text := clipRequest(t, http.MethodGet, target, "", nil); resp.StatusCode != http.StatusNotFound {
 			t.Errorf("GET %s: %d %s", target, resp.StatusCode, text)
@@ -1262,7 +1301,8 @@ func TestClipVideoUploadTranscodeAndRange(t *testing.T) {
 		t.Fatalf("decode upload: %v: %s", err, text)
 	}
 	clip1 := upload.Clip
-	if !clip1.HasVideo || clip1.VideoSize != len(fakeMP4) || !clip1.HasVoice || clip1.VoiceSize != len(wav) || clip1.DemoSize != len(demo) {
+	if !clip1.HasVideo || clip1.VideoSize != len(fakeMP4) || !clip1.HasVoice || clip1.VoiceSize != len(wav) || clip1.DemoSize != len(demo) ||
+		!clip1.HasSource || clip1.SourceSize != len(avi) || !clip1.HasGameAudio || clip1.GameAudioSize != len(game) {
 		t.Fatalf("uploaded video clip sizes/flags = %+v", clip1)
 	}
 	if !clip1.Mine || clip1.Reported {
@@ -1279,6 +1319,12 @@ func TestClipVideoUploadTranscodeAndRange(t *testing.T) {
 	}
 	if got := clipVideoLengthInDB(t, st, clip1.ID); got != len(fakeMP4) {
 		t.Errorf("stored video column length = %d, want %d (the transcoded MP4, not the AVI)", got, len(fakeMP4))
+	}
+	if got := clipSourceLengthInDB(t, st, clip1.ID); got != len(avi) {
+		t.Errorf("stored source column length = %d, want %d (the original MJPEG AVI)", got, len(avi))
+	}
+	if got := clipGameAudioLengthInDB(t, st, clip1.ID); got != len(game) {
+		t.Errorf("stored game_audio column length = %d, want %d (the uploaded game WAV)", got, len(game))
 	}
 
 	// --- GET /api/clips/{id}/video: inline MP4 with Range support ---
@@ -1356,8 +1402,12 @@ func TestClipVideoUploadTranscodeAndRange(t *testing.T) {
 		t.Fatal(err)
 	}
 	clip2 := upload2.Clip
-	if !clip2.HasVideo || clip2.VideoSize != len(fakeMP4) || clip2.HasVoice || clip2.VoiceSize != 0 {
+	if !clip2.HasVideo || clip2.VideoSize != len(fakeMP4) || clip2.HasVoice || clip2.VoiceSize != 0 ||
+		!clip2.HasSource || clip2.SourceSize != len(avi) || clip2.HasGameAudio || clip2.GameAudioSize != 0 {
 		t.Errorf("silent video clip = %+v", clip2)
+	}
+	if got := clipGameAudioLengthInDB(t, st, clip2.ID); got != 0 {
+		t.Errorf("silent video clip stored %d game audio bytes, want none", got)
 	}
 	if len(calls) != 2 || len(calls[1].voice) != 0 || calls[1].startMS != 30000 {
 		t.Errorf("transcoder call for silent video = %+v (calls %d)", calls, len(calls))
@@ -1367,6 +1417,12 @@ func TestClipVideoUploadTranscodeAndRange(t *testing.T) {
 	}
 	if resp, text := clipRequest(t, http.MethodGet, fmt.Sprintf("%s/api/clips/%d/voice", base, clip2.ID), "", nil); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("voice of silent video clip: status %d %s", resp.StatusCode, text)
+	}
+	if resp, text := clipRequest(t, http.MethodGet, fmt.Sprintf("%s/api/clips/%d/game", base, clip2.ID), "", nil); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("game audio of silent video clip: status %d %s", resp.StatusCode, text)
+	}
+	if resp, raw := clipVideoRequest(t, http.MethodGet, fmt.Sprintf("%s/api/clips/%d/source", base, clip2.ID), nil); resp.StatusCode != http.StatusOK || !bytes.Equal(raw, avi) {
+		t.Errorf("source of video without voice: status %d, %d bytes", resp.StatusCode, len(raw))
 	}
 
 	// --- 3) video_start_ms omitted: the decoder defaults it to 0 ---
@@ -1389,7 +1445,8 @@ func TestClipVideoUploadTranscodeAndRange(t *testing.T) {
 		t.Fatal(err)
 	}
 	clip3 := upload3.Clip
-	if !clip3.HasVideo || len(calls) != 3 || calls[2].startMS != 0 {
+	if !clip3.HasVideo || len(calls) != 3 || calls[2].startMS != 0 ||
+		!clip3.HasSource || clip3.SourceSize != len(avi) || clip3.HasGameAudio || clip3.GameAudioSize != 0 {
 		t.Errorf("omitted start: %+v, calls %d, start %d", clip3, len(calls), calls[len(calls)-1].startMS)
 	}
 
@@ -1414,38 +1471,51 @@ func TestClipVideoUploadTranscodeAndRange(t *testing.T) {
 		t.Fatal(err)
 	}
 	clip4 := upload4.Clip
-	if !clip4.HasVideo || len(calls) != 4 || calls[3].startMS != 120000 {
+	if !clip4.HasVideo || len(calls) != 4 || calls[3].startMS != 120000 ||
+		!clip4.HasSource || clip4.SourceSize != len(avi) || clip4.HasGameAudio || clip4.GameAudioSize != 0 {
 		t.Errorf("max start clip = %+v, calls %d", clip4, len(calls))
 	}
 	clip5 := clipUploadOK(t, base, bob.Token, "Old clip", "ctf_Mint", 10, []byte("old demo"), nil)
-	if clip5.HasVideo || clip5.VideoSize != 0 {
+	if clip5.HasVideo || clip5.VideoSize != 0 || clip5.HasSource || clip5.SourceSize != 0 || clip5.HasGameAudio || clip5.GameAudioSize != 0 {
 		t.Errorf("old clip reports video: %+v", clip5)
 	}
 	if len(calls) != 4 {
 		t.Errorf("transcoder ran for a clip uploaded without video: %d calls", len(calls))
 	}
-	if resp, text := clipRequest(t, http.MethodGet, fmt.Sprintf("%s/api/clips/%d/video", base, clip5.ID), "", nil); resp.StatusCode != http.StatusNotFound {
-		t.Errorf("video of a clip without video: status %d %s", resp.StatusCode, text)
+	for _, suffix := range []string{"video", "source", "game"} {
+		if resp, text := clipRequest(t, http.MethodGet, fmt.Sprintf("%s/api/clips/%d/%s", base, clip5.ID, suffix), "", nil); resp.StatusCode != http.StatusNotFound {
+			t.Errorf("%s of a clip without video: status %d %s", suffix, resp.StatusCode, text)
+		}
 	}
-	for _, target := range []string{base + "/api/clips/99999/video", base + "/api/clips/abc/video"} {
+	for _, target := range []string{
+		base + "/api/clips/99999/video", base + "/api/clips/abc/video",
+		base + "/api/clips/99999/source", base + "/api/clips/abc/source",
+		base + "/api/clips/99999/game", base + "/api/clips/abc/game",
+	} {
 		if resp, text := clipRequest(t, http.MethodGet, target, "", nil); resp.StatusCode != http.StatusNotFound {
 			t.Errorf("GET %s: status %d %s", target, resp.StatusCode, text)
 		}
 	}
 
-	// --- Listing carries has_video/video_size for each clip ---
+	// --- Listing carries has_video/video_size and the source/game-audio flags and sizes ---
 	list := clipList(t, base, bob.Token, "")
 	if len(list.Clips) != 5 {
 		t.Fatalf("list clips = %d, want 5", len(list.Clips))
 	}
 	for _, c := range list.Clips {
 		switch c.ID {
-		case clip1.ID, clip2.ID, clip3.ID, clip4.ID:
-			if !c.HasVideo || c.VideoSize != len(fakeMP4) {
-				t.Errorf("listed clip %d: has_video=%v video_size=%d", c.ID, c.HasVideo, c.VideoSize)
+		case clip1.ID:
+			if !c.HasVideo || c.VideoSize != len(fakeMP4) || !c.HasSource || c.SourceSize != len(avi) ||
+				!c.HasGameAudio || c.GameAudioSize != len(game) {
+				t.Errorf("listed full clip %d: %+v", c.ID, c)
+			}
+		case clip2.ID, clip3.ID, clip4.ID:
+			if !c.HasVideo || c.VideoSize != len(fakeMP4) || !c.HasSource || c.SourceSize != len(avi) ||
+				c.HasGameAudio || c.GameAudioSize != 0 {
+				t.Errorf("listed video-only clip %d: %+v", c.ID, c)
 			}
 		case clip5.ID:
-			if c.HasVideo || c.VideoSize != 0 {
+			if c.HasVideo || c.VideoSize != 0 || c.HasSource || c.SourceSize != 0 || c.HasGameAudio || c.GameAudioSize != 0 {
 				t.Errorf("listed clip without video: %+v", c)
 			}
 		default:
@@ -1591,14 +1661,16 @@ func TestClipVideoValidationAndFallback(t *testing.T) {
 		t.Fatalf("rejected video uploads created clips: %+v", got)
 	}
 
-	// --- transcode failure: the upload still succeeds, stored without video ---
+	// --- transcode failure: the upload still succeeds, stored without video but with its
+	// original AVI and game audio intact ---
 	clipVideoTranscoder = func(ctx context.Context, ffmpegPath string, avi, voice, game []byte, startMS int) ([]byte, error) {
 		calls++
 		return nil, errors.New("simulated ffmpeg failure")
 	}
 	wav := []byte("RIFF\x24\x00\x00\x00WAVEfmt data")
+	game := []byte("RIFF\x24\x00\x00\x00WAVEfmt fallback game audio")
 	resp, text = clipRequest(t, http.MethodPost, base+"/api/clips", alice.Token,
-		clipVideoJSONPayload(t, "Fallback clip", "ctf_Mint", 20, validDemo, wav, avi, 0))
+		clipVideoJSONPayloadWithGame(t, "Fallback clip", "ctf_Mint", 20, validDemo, wav, game, avi, 0))
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("upload with failing transcode: status %d: %s", resp.StatusCode, text)
 	}
@@ -1607,8 +1679,9 @@ func TestClipVideoValidationAndFallback(t *testing.T) {
 		t.Fatalf("decode fallback upload: %v: %s", err, text)
 	}
 	clip := upload.Clip
-	if clip.HasVideo || clip.VideoSize != 0 || !clip.HasVoice || clip.VoiceSize != len(wav) || clip.DemoSize != len(validDemo) {
-		t.Errorf("fallback clip = %+v, want no video but intact demo/voice", clip)
+	if clip.HasVideo || clip.VideoSize != 0 || !clip.HasVoice || clip.VoiceSize != len(wav) || clip.DemoSize != len(validDemo) ||
+		!clip.HasSource || clip.SourceSize != len(avi) || !clip.HasGameAudio || clip.GameAudioSize != len(game) {
+		t.Errorf("fallback clip = %+v, want no video but intact demo/voice/source/game audio", clip)
 	}
 	if calls != 1 {
 		t.Errorf("transcoder calls after fallback upload = %d, want 1", calls)
@@ -1616,11 +1689,26 @@ func TestClipVideoValidationAndFallback(t *testing.T) {
 	if n := clipVideoLengthInDB(t, st, clip.ID); n != 0 {
 		t.Errorf("fallback clip stored %d video bytes, want none", n)
 	}
+	if n := clipSourceLengthInDB(t, st, clip.ID); n != len(avi) {
+		t.Errorf("fallback clip stored %d source bytes, want %d", n, len(avi))
+	}
+	if n := clipGameAudioLengthInDB(t, st, clip.ID); n != len(game) {
+		t.Errorf("fallback clip stored %d game audio bytes, want %d", n, len(game))
+	}
 	if resp, text := clipRequest(t, http.MethodGet, fmt.Sprintf("%s/api/clips/%d/video", base, clip.ID), "", nil); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("video of a failed transcode: status %d %s", resp.StatusCode, text)
 	}
+	// The original AVI and game audio are still downloadable when the MP4 failed.
+	if resp, raw := clipVideoRequest(t, http.MethodGet, fmt.Sprintf("%s/api/clips/%d/source", base, clip.ID), nil); resp.StatusCode != http.StatusOK || !bytes.Equal(raw, avi) {
+		t.Errorf("source of a failed transcode: status %d, %d bytes", resp.StatusCode, len(raw))
+	}
+	if resp, raw := clipVideoRequest(t, http.MethodGet, fmt.Sprintf("%s/api/clips/%d/game", base, clip.ID), nil); resp.StatusCode != http.StatusOK || !bytes.Equal(raw, game) {
+		t.Errorf("game audio of a failed transcode: status %d, %d bytes", resp.StatusCode, len(raw))
+	}
 	listed := clipList(t, base, alice.Token, "")
-	if len(listed.Clips) != 1 || listed.Clips[0].HasVideo || listed.Clips[0].VideoSize != 0 {
+	if len(listed.Clips) != 1 || listed.Clips[0].HasVideo || listed.Clips[0].VideoSize != 0 ||
+		!listed.Clips[0].HasSource || listed.Clips[0].SourceSize != len(avi) ||
+		!listed.Clips[0].HasGameAudio || listed.Clips[0].GameAudioSize != len(game) {
 		t.Errorf("listed fallback clip = %+v", listed.Clips)
 	}
 	clipsHTML := body(t, get(t, newWebClient(t), base+"/clips"))
@@ -1645,8 +1733,12 @@ func TestClipVideoValidationAndFallback(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &emptyUpload); err != nil {
 		t.Fatal(err)
 	}
-	if emptyUpload.Clip.HasVideo || emptyUpload.Clip.VideoSize != 0 {
-		t.Errorf("empty transcode clip = %+v, want no video", emptyUpload.Clip)
+	if emptyUpload.Clip.HasVideo || emptyUpload.Clip.VideoSize != 0 ||
+		!emptyUpload.Clip.HasSource || emptyUpload.Clip.SourceSize != len(avi) || emptyUpload.Clip.HasGameAudio {
+		t.Errorf("empty transcode clip = %+v, want no video but the source AVI", emptyUpload.Clip)
+	}
+	if n := clipSourceLengthInDB(t, st, emptyUpload.Clip.ID); n != len(avi) {
+		t.Errorf("empty transcode clip stored %d source bytes, want %d", n, len(avi))
 	}
 
 	// --- missing ffmpeg binary: the real transcoder fails; the upload still succeeds ---
@@ -1661,10 +1753,326 @@ func TestClipVideoValidationAndFallback(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &noFFmpeg); err != nil {
 		t.Fatal(err)
 	}
-	if noFFmpeg.Clip.HasVideo || noFFmpeg.Clip.VideoSize != 0 {
-		t.Errorf("clip uploaded while ffmpeg is missing = %+v, want no video", noFFmpeg.Clip)
+	if noFFmpeg.Clip.HasVideo || noFFmpeg.Clip.VideoSize != 0 ||
+		!noFFmpeg.Clip.HasSource || noFFmpeg.Clip.SourceSize != len(avi) || noFFmpeg.Clip.HasGameAudio {
+		t.Errorf("clip uploaded while ffmpeg is missing = %+v, want no video but the source AVI", noFFmpeg.Clip)
+	}
+	if n := clipSourceLengthInDB(t, st, noFFmpeg.Clip.ID); n != len(avi) {
+		t.Errorf("missing-ffmpeg clip stored %d source bytes, want %d", n, len(avi))
 	}
 	if got := clipList(t, base, alice.Token, ""); got.Uploaded != 3 || len(got.Clips) != 3 {
 		t.Errorf("uploaded count after fallbacks = %d clips %d, want 3", got.Uploaded, len(got.Clips))
+	}
+}
+
+func TestClipSourceAndGameAudioEndpoints(t *testing.T) {
+	ts, _, st := newTestServer(t)
+	base := ts.URL
+	alice := registerAccount(t, ts, "Alice", "correct horse battery")
+	bob := registerAccount(t, ts, "Bob", "correct horse battery")
+
+	original := clipVideoTranscoder
+	defer func() { clipVideoTranscoder = original }()
+
+	fakeMP4 := []byte("\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom fake mp4 for source/game")
+	var transcodeErr error
+	clipVideoTranscoder = func(ctx context.Context, ffmpegPath string, avi, voice, game []byte, startMS int) ([]byte, error) {
+		if transcodeErr != nil {
+			return nil, transcodeErr
+		}
+		return append([]byte(nil), fakeMP4...), nil
+	}
+
+	demo := []byte("SRDM-source-demo")
+	wav := []byte("RIFF\x24\x00\x00\x00WAVEfmt voice-data")
+	game := []byte("RIFF\x24\x00\x00\x00WAVEfmt game-audio-data")
+	avi := clipTestAVI("frame-one", "frame-two")
+	const cacheControl = "public, max-age=31536000, immutable"
+
+	upload := func(t *testing.T, token string, payload []byte) store.Clip {
+		t.Helper()
+		resp, text := clipRequest(t, http.MethodPost, base+"/api/clips", token, payload)
+		if resp.StatusCode != http.StatusCreated {
+			t.Fatalf("upload: status %d: %s", resp.StatusCode, text)
+		}
+		var envelope map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(text), &envelope); err != nil {
+			t.Fatalf("decode upload envelope: %v: %s", err, text)
+		}
+		assertClipJSONKeys(t, envelope["clip"], "source/game upload clip")
+		var out clipUploadResponse
+		if err := json.Unmarshal([]byte(text), &out); err != nil {
+			t.Fatalf("decode upload: %v: %s", err, text)
+		}
+		return out.Clip
+	}
+
+	// checkMedia exercises one raw media endpoint: full GET, headers, Range (partial
+	// content), unsatisfiable Range and HEAD.
+	checkMedia := func(t *testing.T, id int64, kind, wantType, wantExt string, wantBody []byte) {
+		t.Helper()
+		target := fmt.Sprintf("%s/api/clips/%d/%s", base, id, kind)
+		resp, raw := clipVideoRequest(t, http.MethodGet, target, nil)
+		if resp.StatusCode != http.StatusOK || !bytes.Equal(raw, wantBody) {
+			t.Fatalf("%s GET: status %d, %d bytes, want %d", kind, resp.StatusCode, len(raw), len(wantBody))
+		}
+		if ct := resp.Header.Get("Content-Type"); ct != wantType {
+			t.Errorf("%s Content-Type = %q, want %q", kind, ct, wantType)
+		}
+		if cd := resp.Header.Get("Content-Disposition"); cd != fmt.Sprintf(`inline; filename="clip-%d.%s"`, id, wantExt) {
+			t.Errorf("%s Content-Disposition = %q", kind, cd)
+		}
+		if cc := resp.Header.Get("Cache-Control"); cc != cacheControl {
+			t.Errorf("%s Cache-Control = %q, want %q", kind, cc, cacheControl)
+		}
+		if ar := resp.Header.Get("Accept-Ranges"); ar != "bytes" {
+			t.Errorf("%s Accept-Ranges = %q, want bytes", kind, ar)
+		}
+		if cl := resp.Header.Get("Content-Length"); cl != strconv.Itoa(len(wantBody)) {
+			t.Errorf("%s Content-Length = %q, want %d", kind, cl, len(wantBody))
+		}
+		// A player can seek: first bytes, an open-ended range and a suffix range.
+		resp, raw = clipVideoRequest(t, http.MethodGet, target, map[string]string{"Range": "bytes=0-3"})
+		if resp.StatusCode != http.StatusPartialContent || !bytes.Equal(raw, wantBody[:4]) {
+			t.Errorf("%s Range 0-3: status %d body %q", kind, resp.StatusCode, raw)
+		}
+		if cr := resp.Header.Get("Content-Range"); cr != fmt.Sprintf("bytes 0-3/%d", len(wantBody)) {
+			t.Errorf("%s Range 0-3 Content-Range = %q", kind, cr)
+		}
+		if ct := resp.Header.Get("Content-Type"); ct != wantType {
+			t.Errorf("%s Range 0-3 Content-Type = %q", kind, ct)
+		}
+		resp, raw = clipVideoRequest(t, http.MethodGet, target, map[string]string{"Range": "bytes=4-"})
+		if resp.StatusCode != http.StatusPartialContent || !bytes.Equal(raw, wantBody[4:]) {
+			t.Errorf("%s Range 4-: status %d body %q", kind, resp.StatusCode, raw)
+		}
+		resp, raw = clipVideoRequest(t, http.MethodGet, target, map[string]string{"Range": "bytes=-5"})
+		if resp.StatusCode != http.StatusPartialContent || !bytes.Equal(raw, wantBody[len(wantBody)-5:]) {
+			t.Errorf("%s Range -5: status %d body %q", kind, resp.StatusCode, raw)
+		}
+		resp, _ = clipVideoRequest(t, http.MethodGet, target, map[string]string{"Range": "bytes=999999-"})
+		if resp.StatusCode != http.StatusRequestedRangeNotSatisfiable {
+			t.Errorf("%s unsatisfiable Range: status %d, want 416", kind, resp.StatusCode)
+		}
+		// HEAD advertises the size and type without a body.
+		resp, raw = clipVideoRequest(t, http.MethodHead, target, nil)
+		if resp.StatusCode != http.StatusOK || len(raw) != 0 || resp.Header.Get("Content-Length") != strconv.Itoa(len(wantBody)) {
+			t.Errorf("%s HEAD: status %d body %d Content-Length %q", kind, resp.StatusCode, len(raw), resp.Header.Get("Content-Length"))
+		}
+		if ct := resp.Header.Get("Content-Type"); ct != wantType {
+			t.Errorf("%s HEAD Content-Type = %q", kind, ct)
+		}
+	}
+
+	// --- 1) Full upload: the original AVI and game-audio WAV are stored beside the MP4 ---
+	clip1 := upload(t, alice.Token, clipVideoJSONPayloadWithGame(t, "Full media", "ctf_Mint", 30, demo, wav, game, avi, 1500))
+	if !clip1.HasVideo || clip1.VideoSize != len(fakeMP4) || !clip1.HasVoice || clip1.VoiceSize != len(wav) ||
+		!clip1.HasSource || clip1.SourceSize != len(avi) || !clip1.HasGameAudio || clip1.GameAudioSize != len(game) {
+		t.Fatalf("full upload flags/sizes = %+v", clip1)
+	}
+	if got := clipVideoLengthInDB(t, st, clip1.ID); got != len(fakeMP4) {
+		t.Errorf("stored video length = %d, want the MP4 length %d", got, len(fakeMP4))
+	}
+	if got := clipSourceLengthInDB(t, st, clip1.ID); got != len(avi) {
+		t.Errorf("stored source length = %d, want the AVI length %d", got, len(avi))
+	}
+	if got := clipGameAudioLengthInDB(t, st, clip1.ID); got != len(game) {
+		t.Errorf("stored game_audio length = %d, want the WAV length %d", got, len(game))
+	}
+	// The website still gets the transcoded MP4 from /video.
+	if resp, raw := clipVideoRequest(t, http.MethodGet, fmt.Sprintf("%s/api/clips/%d/video", base, clip1.ID), nil); resp.StatusCode != http.StatusOK || !bytes.Equal(raw, fakeMP4) {
+		t.Errorf("video GET = status %d, %d bytes; want the transcoded MP4", resp.StatusCode, len(raw))
+	}
+	// The game client gets the exact original AVI and game WAV, with Range/HEAD support.
+	checkMedia(t, clip1.ID, "source", "video/x-msvideo", "avi", avi)
+	checkMedia(t, clip1.ID, "game", "audio/wav", "wav", game)
+
+	// --- 2) Video without voice or game audio: source is served, /game is 404 ---
+	clip2 := upload(t, alice.Token, clipVideoJSONPayload(t, "Video only", "ctf_Mint", 20, demo, nil, avi, 0))
+	if !clip2.HasVideo || !clip2.HasSource || clip2.SourceSize != len(avi) || clip2.HasGameAudio || clip2.GameAudioSize != 0 {
+		t.Errorf("video-only upload = %+v", clip2)
+	}
+	if got := clipGameAudioLengthInDB(t, st, clip2.ID); got != 0 {
+		t.Errorf("video-only clip stored %d game audio bytes, want none", got)
+	}
+	checkMedia(t, clip2.ID, "source", "video/x-msvideo", "avi", avi)
+	if resp, text := clipRequest(t, http.MethodGet, fmt.Sprintf("%s/api/clips/%d/game", base, clip2.ID), "", nil); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("game of a video-only clip: status %d %s", resp.StatusCode, text)
+	}
+
+	// --- 3) Legacy-style clip with no video upload: neither source nor game audio exists ---
+	clip3 := clipUploadOK(t, base, alice.Token, "No video upload", "ctf_Mint", 10, demo, wav)
+	if clip3.HasVideo || clip3.HasSource || clip3.SourceSize != 0 || clip3.HasGameAudio || clip3.GameAudioSize != 0 {
+		t.Errorf("clip uploaded without video = %+v", clip3)
+	}
+	if got := clipSourceLengthInDB(t, st, clip3.ID); got != 0 {
+		t.Errorf("clip without video stored %d source bytes, want none", got)
+	}
+	for _, kind := range []string{"source", "game"} {
+		if resp, text := clipRequest(t, http.MethodGet, fmt.Sprintf("%s/api/clips/%d/%s", base, clip3.ID, kind), "", nil); resp.StatusCode != http.StatusNotFound {
+			t.Errorf("%s of a clip without video: status %d %s", kind, resp.StatusCode, text)
+		}
+	}
+
+	// --- 4) Failed transcode: 201, no MP4, but the source AVI and game audio are kept and served ---
+	transcodeErr = errors.New("simulated ffmpeg failure")
+	clip4 := upload(t, bob.Token, clipVideoJSONPayloadWithGame(t, "Failed transcode", "ctf_Mint", 25, demo, wav, game, avi, 0))
+	if clip4.HasVideo || clip4.VideoSize != 0 || !clip4.HasSource || clip4.SourceSize != len(avi) ||
+		!clip4.HasGameAudio || clip4.GameAudioSize != len(game) {
+		t.Fatalf("failed-transcode upload = %+v", clip4)
+	}
+	if got := clipVideoLengthInDB(t, st, clip4.ID); got != 0 {
+		t.Errorf("failed-transcode clip stored %d video bytes, want none", got)
+	}
+	if got := clipSourceLengthInDB(t, st, clip4.ID); got != len(avi) {
+		t.Errorf("failed-transcode clip stored %d source bytes, want %d", got, len(avi))
+	}
+	if got := clipGameAudioLengthInDB(t, st, clip4.ID); got != len(game) {
+		t.Errorf("failed-transcode clip stored %d game audio bytes, want %d", got, len(game))
+	}
+	if resp, text := clipRequest(t, http.MethodGet, fmt.Sprintf("%s/api/clips/%d/video", base, clip4.ID), "", nil); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("video of a failed transcode: status %d %s", resp.StatusCode, text)
+	}
+	checkMedia(t, clip4.ID, "source", "video/x-msvideo", "avi", avi)
+	checkMedia(t, clip4.ID, "game", "audio/wav", "wav", game)
+
+	// --- 5) Game audio on its own, without a video: /game works, /source is 404 ---
+	transcodeErr = nil
+	clip5 := upload(t, bob.Token, clipVideoJSONPayloadWithGame(t, "Game audio only", "ctf_Mint", 15, demo, nil, game, nil, 0))
+	if clip5.HasVideo || clip5.HasSource || clip5.SourceSize != 0 || !clip5.HasGameAudio || clip5.GameAudioSize != len(game) {
+		t.Errorf("game-audio-only upload = %+v", clip5)
+	}
+	checkMedia(t, clip5.ID, "game", "audio/wav", "wav", game)
+	if resp, text := clipRequest(t, http.MethodGet, fmt.Sprintf("%s/api/clips/%d/source", base, clip5.ID), "", nil); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("source of a game-audio-only clip: status %d %s", resp.StatusCode, text)
+	}
+
+	// Missing and non-numeric ids are 404 on both endpoints.
+	for _, target := range []string{
+		base + "/api/clips/99999/source", base + "/api/clips/abc/source",
+		base + "/api/clips/99999/game", base + "/api/clips/abc/game",
+	} {
+		if resp, text := clipRequest(t, http.MethodGet, target, "", nil); resp.StatusCode != http.StatusNotFound {
+			t.Errorf("GET %s: status %d %s", target, resp.StatusCode, text)
+		}
+	}
+
+	// --- Listing exposes has_source/source_size and has_game_audio/game_audio_size ---
+	resp, listText := clipRequest(t, http.MethodGet, base+"/api/clips", "", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("list: status %d: %s", resp.StatusCode, listText)
+	}
+	var rawList struct {
+		Clips    []json.RawMessage `json:"clips"`
+		Featured json.RawMessage   `json:"featured"`
+	}
+	if err := json.Unmarshal([]byte(listText), &rawList); err != nil {
+		t.Fatalf("decode raw list: %v: %s", err, listText)
+	}
+	if len(rawList.Clips) != 5 {
+		t.Fatalf("list clips = %d, want 5", len(rawList.Clips))
+	}
+	for i, rawClip := range rawList.Clips {
+		assertClipJSONKeys(t, rawClip, fmt.Sprintf("list clip %d", i))
+	}
+	assertClipJSONKeys(t, rawList.Featured, "list featured")
+	type mediaExpect struct {
+		hasSource  bool
+		sourceSize int
+		hasGame    bool
+		gameSize   int
+	}
+	expected := map[int64]mediaExpect{
+		clip1.ID: {true, len(avi), true, len(game)},
+		clip2.ID: {true, len(avi), false, 0},
+		clip3.ID: {false, 0, false, 0},
+		clip4.ID: {true, len(avi), true, len(game)},
+		clip5.ID: {false, 0, true, len(game)},
+	}
+	list := clipList(t, base, "", "")
+	for _, c := range list.Clips {
+		want, ok := expected[c.ID]
+		if !ok {
+			t.Errorf("unexpected clip %d in list", c.ID)
+			continue
+		}
+		if c.HasSource != want.hasSource || c.SourceSize != want.sourceSize ||
+			c.HasGameAudio != want.hasGame || c.GameAudioSize != want.gameSize {
+			t.Errorf("listed clip %d: has_source=%v source_size=%d has_game_audio=%v game_audio_size=%d, want %+v",
+				c.ID, c.HasSource, c.SourceSize, c.HasGameAudio, c.GameAudioSize, want)
+		}
+	}
+}
+
+func TestClipFeaturedAndNewsExposeSourceGameAudio(t *testing.T) {
+	ts, _, _ := newTestServer(t)
+	base := ts.URL
+	alice := registerAccount(t, ts, "Alice", "correct horse battery")
+
+	original := clipVideoTranscoder
+	defer func() { clipVideoTranscoder = original }()
+	fakeMP4 := []byte("\x00\x00\x00\x18ftypmp42 fake mp4 for featured media")
+	clipVideoTranscoder = func(ctx context.Context, ffmpegPath string, avi, voice, game []byte, startMS int) ([]byte, error) {
+		return append([]byte(nil), fakeMP4...), nil
+	}
+
+	demo := []byte("SRDM-featured-demo")
+	game := []byte("RIFF\x24\x00\x00\x00WAVEfmt featured game audio")
+	avi := clipTestAVI("featured-frame")
+	resp, text := clipRequest(t, http.MethodPost, base+"/api/clips", alice.Token,
+		clipVideoJSONPayloadWithGame(t, "Featured media", "ctf_Mint", 20, demo, nil, game, avi, 0))
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("upload featured clip: status %d: %s", resp.StatusCode, text)
+	}
+	var upload clipUploadResponse
+	if err := json.Unmarshal([]byte(text), &upload); err != nil {
+		t.Fatal(err)
+	}
+	clip := upload.Clip
+
+	// GET /api/clips/featured carries the source/game-audio flags and sizes.
+	resp, text = clipRequest(t, http.MethodGet, base+"/api/clips/featured", "", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("featured: status %d: %s", resp.StatusCode, text)
+	}
+	var rawFeatured struct {
+		Clip json.RawMessage `json:"clip"`
+	}
+	if err := json.Unmarshal([]byte(text), &rawFeatured); err != nil {
+		t.Fatalf("decode raw featured: %v: %s", err, text)
+	}
+	assertClipJSONKeys(t, rawFeatured.Clip, "featured clip")
+	featured := clipFeatured(t, base, "")
+	if featured.Clip == nil || featured.Clip.ID != clip.ID {
+		t.Fatalf("featured clip = %+v, want %d", featured.Clip, clip.ID)
+	}
+	if !featured.Clip.HasSource || featured.Clip.SourceSize != len(avi) ||
+		!featured.Clip.HasGameAudio || featured.Clip.GameAudioSize != len(game) ||
+		!featured.Clip.HasVideo || featured.Clip.VideoSize != len(fakeMP4) {
+		t.Errorf("featured clip fields = %+v", featured.Clip)
+	}
+
+	// GET /api/news featured_clip carries the same fields.
+	resp, text = clipRequest(t, http.MethodGet, base+"/api/news", "", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("news: status %d: %s", resp.StatusCode, text)
+	}
+	var rawNews struct {
+		FeaturedClip json.RawMessage `json:"featured_clip"`
+	}
+	if err := json.Unmarshal([]byte(text), &rawNews); err != nil {
+		t.Fatalf("decode raw news: %v: %s", err, text)
+	}
+	assertClipJSONKeys(t, rawNews.FeaturedClip, "news featured_clip")
+	var news newsResponse
+	if err := json.Unmarshal([]byte(text), &news); err != nil {
+		t.Fatal(err)
+	}
+	if news.FeaturedClip == nil || news.FeaturedClip.ID != clip.ID {
+		t.Fatalf("news featured_clip = %+v, want %d", news.FeaturedClip, clip.ID)
+	}
+	if !news.FeaturedClip.HasSource || news.FeaturedClip.SourceSize != len(avi) ||
+		!news.FeaturedClip.HasGameAudio || news.FeaturedClip.GameAudioSize != len(game) {
+		t.Errorf("news featured_clip fields = %+v", news.FeaturedClip)
 	}
 }
