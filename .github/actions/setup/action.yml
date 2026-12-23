@@ -110,9 +110,13 @@ runs:
         mkdir -p "$RAYLIB_LIB" && cd "$RUNNER_TEMP"
         git clone -q --depth 1 --branch "$RAYLIB_TAG" https://github.com/raysan5/raylib.git
         test "$(git -C raylib rev-parse HEAD)" = "$RAYLIB_COMMIT"
+        # raylib 6.0 ships JPEG support off (SUPPORT_FILEFORMAT_JPG 0 in src/config.h), and
+        # the clip player/editor need it. Flip the source default rather than pass a
+        # compiler flag: Git Bash on Windows mangles a /D... argument in CMAKE_C_FLAGS.
+        sed -i.bak -E 's/^([[:space:]]*)#define SUPPORT_FILEFORMAT_JPG[[:space:]]+0/\1#define SUPPORT_FILEFORMAT_JPG      1/' raylib/src/config.h
+        grep -qE '^[[:space:]]*#define SUPPORT_FILEFORMAT_JPG[[:space:]]+1' raylib/src/config.h
         if [ "$RUNNER_OS" = Windows ]; then
-          cmake -S raylib -B raylib-build -A x64 -DBUILD_EXAMPLES=OFF \
-            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL -DCMAKE_C_FLAGS="/DSUPPORT_FILEFORMAT_JPG=1"
+          cmake -S raylib -B raylib-build -A x64 -DBUILD_EXAMPLES=OFF -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL
           cmake --build raylib-build --config Release --target raylib -j
           cp raylib-build/raylib/Release/raylib.lib "$RAYLIB_LIB/"
         else
@@ -120,11 +124,11 @@ runs:
           if [ "$RUNNER_OS" = macOS ]; then
             cmake -S raylib -B raylib-build -DBUILD_EXAMPLES=OFF -DCMAKE_BUILD_TYPE=Release \
               -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
-              -DCMAKE_C_FLAGS="$stb_static -DSUPPORT_FILEFORMAT_JPG=1"
+              -DCMAKE_C_FLAGS="$stb_static"
           else
             cmake -S raylib -B raylib-build -DBUILD_EXAMPLES=OFF -DCMAKE_BUILD_TYPE=Release \
               -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
-              -DCMAKE_C_FLAGS="$stb_static -DSUPPORT_FILEFORMAT_JPG=1"
+              -DCMAKE_C_FLAGS="$stb_static"
           fi
           cmake --build raylib-build --target raylib -j
           cp raylib-build/raylib/libraylib.a "$RAYLIB_LIB/"
