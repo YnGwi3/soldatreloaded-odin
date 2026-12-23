@@ -29,6 +29,7 @@ package sound
 // no longer present falls back to it with a warning.
 
 import "core:log"
+import "core:math"
 import "core:sync"
 import "core:time"
 
@@ -68,8 +69,11 @@ VOICE_MONITOR_MASK :: VOICE_MONITOR_RING - 1
 VOICE_TEST_KEEPALIVE :: time.Second
 
 // The sensitivity gate's ceiling, in i16 sample units: at sensitivity 0 only peaks this
-// loud pass. At 100 the threshold is 0 and every frame is sent.
-VOICE_GATE_MAX_PEAK :: 30000
+// loud pass. At 100 the threshold is 0 and every frame is sent. Kept inside normal speech
+// range (the old 30000 was beyond almost any microphone's speech peaks, so 0 muted
+// everyone); the default 75 sits at 1250, letting ordinary speech through and cutting
+// quiet background.
+VOICE_GATE_MAX_PEAK :: 10000
 
 // How often devices that were missing are tried again (only while voice chat is on).
 VOICE_RETRY :: 5 * time.Second
@@ -884,14 +888,15 @@ voice_drain_capture :: proc(v: ^Voice_Engine) {
 }
 
 // The send gate's threshold for `sensitivity` (0..100), in i16 sample units: 0 at 100
-// (everything is sent). As sensitivity falls the threshold rises steeply, reaching
-// VOICE_GATE_MAX_PEAK at 0 (only the loudest speech passes). The default 75 sits low
-// enough for normal speech and high enough to cut quiet background.
+// (everything is sent). As sensitivity falls the threshold rises, reaching
+// VOICE_GATE_MAX_PEAK at 0 (only the loudest speech passes). The curve is quiet^1.5 so
+// the default 75 (1250) cuts quiet background while normal speech (a few thousand) gets
+// through, and 0 (10000) still lets loud speech pass instead of being an effective mute.
 voice_gate_threshold :: proc(sensitivity: i32) -> i32 {
 	s := clamp(sensitivity, 0, 100)
 	if s >= 100 do return 0
 	quiet := f32(100 - s) / 100
-	return i32(quiet * quiet * f32(VOICE_GATE_MAX_PEAK))
+	return i32(quiet * math.sqrt(quiet) * f32(VOICE_GATE_MAX_PEAK))
 }
 
 // Whether a frame whose loudest sample (after the gain) is `peak` is sent at

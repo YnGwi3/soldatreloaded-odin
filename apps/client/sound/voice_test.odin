@@ -27,8 +27,8 @@ voice_sensitivity_gate :: proc(t: ^testing.T) {
 	testing.expect(t, voice_gate_threshold(25) > voice_gate_threshold(50), "25 is stricter than 50")
 	testing.expect(t, voice_gate_threshold(50) > voice_gate_threshold(75), "50 is stricter than 75")
 	testing.expect(t, voice_gate_threshold(75) > voice_gate_threshold(100), "75 is stricter than 100")
-	testing.expect(t, !voice_gate_open(0, 20000), "ordinary speech is cut at 0")
-	testing.expect(t, voice_gate_open(0, 32000), "the loudest passes at 0")
+	testing.expect(t, !voice_gate_open(0, 6000), "ordinary speech is cut at 0")
+	testing.expect(t, voice_gate_open(0, 12000), "loud speech passes at 0")
 
 	// Out of range is held to the range.
 	testing.expect_value(t, voice_gate_threshold(-20), voice_gate_threshold(0))
@@ -94,12 +94,12 @@ voice_send_gate :: proc(t: ^testing.T) {
 	testing.expect_value(t, gate_frame_peak(&frame), i32(50))
 
 	// 0 cuts ordinary speech and passes only the loudest.
-	gate_engine(&v, 20000, 0, 100)
+	gate_engine(&v, 6000, 0, 100)
 	testing.expect(t, voice_engine_take(&v, &frame), "0 still takes the frame")
 	testing.expect(t, gate_frame_silent(&frame), "0 cuts ordinary speech")
-	gate_engine(&v, 31000, 0, 100)
+	gate_engine(&v, 12000, 0, 100)
 	testing.expect(t, voice_engine_take(&v, &frame), "0 takes the loud frame")
-	testing.expect_value(t, gate_frame_peak(&frame), i32(31000))
+	testing.expect_value(t, gate_frame_peak(&frame), i32(12000))
 }
 
 @(test)
