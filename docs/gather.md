@@ -1169,7 +1169,7 @@ the website's tutorial for the full default key list.
 | `platform/internal/web/clips.go` | `/api/clips` (list, featured, upload of a JSON request up to 128 MiB carrying an MJPEG AVI of at most 64 MiB, demo/voice/video/source/game-audio download, report, delete) and the website `/clips` page and its forms |
 | `platform/internal/web/transcode.go` | ffmpeg transcoding of an uploaded MJPEG AVI (at most 30 s, up to 1920 px wide at 30 fps), game-audio WAV and voice WAV into a web-playable H.264/AAC MP4 (both audio tracks mixed and trimmed by `video_start_ms`; 120 s timeout; best-effort) |
 | `platform/internal/store/news.go` | community news rows: create, list (newest first), owner-aware delete |
-| `platform/internal/web/news.go` | the five official news items, community news merge, `/api/news` create/delete and the website `/news` page and form |
+| `platform/internal/web/news.go` | the six official news items, community news merge, `/api/news` create/delete and the website `/news` page and form |
 | `platform/internal/store/social.go` | profile, avatar, clan and friend data and queries |
 | `platform/internal/store/chat.go` | social chat messages and validation |
 | `platform/internal/store/clanstats.go` | clan and faction stats aggregates |

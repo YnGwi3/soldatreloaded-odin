@@ -14,7 +14,7 @@ import (
 	"soldatreloaded/platform/internal/store"
 )
 
-// Community news rules. The five official news items live in newsList below; registered
+// Community news rules. The six official news items live in newsList below; registered
 // players write rows in the news table. The web layer owns validation so the API and the
 // website form enforce the same limits.
 const (
@@ -55,11 +55,26 @@ type newsItem struct {
 // the blank line to render one <p> per paragraph; the client wraps the plain text itself.
 func newsBody(paragraphs ...string) string { return strings.Join(paragraphs, "\n\n") }
 
-// newsList returns the five official news items in their fixed order. Their wording is
+// newsList returns the six official news items in their fixed order. Their wording is
 // plain text only: both the API and the html/template-rendered page treat it as text, never
 // as markup.
 func newsList() []newsItem {
 	return []newsItem{
+		{
+			ID:       officialNewsIDBase + 5,
+			Tag:      "Legends",
+			Title:    "Aveh is back: Soldat legend returns after 25 years to test the new game",
+			Date:     "23 Dec 2026",
+			Author:   "Soldat Reloaded",
+			Official: true,
+			Body: newsBody(
+				"Stop everything and check the calendar. After 25 years away, Aveh — one of Soldat's original legends, a name whispered in old clan channels and carved into the ancient leaderboards — has returned to the game. Twenty-five years! That is not a comeback, that is an archaeological event.",
+				"Witnesses report that the servers briefly lagged from the sheer aura of a player who predates the modern meta. Aveh didn't just log in to look around: he installed the new Soldat, jumped into a game, and gave feedback. No warm-up, no tutorial, no fear. Just a legend, a mouse, and a quarter-century of muscle memory.",
+				"And the verdict from the ancient one? The new Soldat is worthy. The rope is smooth, the shurikens are spicy, and the old guard approves. That's the official story and we're sticking to it — you don't argue with someone who has been winning fights since before the map pool was young.",
+				"Welcome back, Aveh. You have been away longer than some of our players have been alive, and the lobby is better with you in it. If you see him in a game, say hello — and if you have feedback too, the servers are open and the news box is right here. The legend's seat is always saved.",
+				"This report was produced with maximum AI slop and the journalistic rigour of a 2004 clan forum post. Aveh, we salute you.",
+			),
+		},
 		{
 			ID:       officialNewsIDBase,
 			Tag:      "Memorial",
@@ -145,7 +160,7 @@ func communityNewsItem(row store.NewsItem) newsItem {
 }
 
 // newsItems returns the merged list: community items first (newest first, as ListNews
-// orders them) followed by the five official items in their fixed order. Mine is filled
+// orders them) followed by the six official items in their fixed order. Mine is filled
 // for the viewer (the bearer account on the API, the session account on the website).
 func (s *Server) newsItems(ctx context.Context, account *store.Account) ([]newsItem, error) {
 	viewerID := int64(0)
@@ -206,7 +221,7 @@ type newsPageData struct {
 	Error    string
 }
 
-// apiNews is GET /api/news: community news (newest first) then the five official items,
+// apiNews is GET /api/news: community news (newest first) then the six official items,
 // plus the featured clip of the week and the current ISO week. The bearer token is
 // optional; when present, community items' mine and the featured clip's mine/reported
 // fields reflect that account.
@@ -233,7 +248,7 @@ func (s *Server) apiNews(w http.ResponseWriter, r *http.Request) {
 }
 
 // pageNews is GET /news: community news (with author links and the owner's delete form),
-// the five official items, the featured clip card and the write-news form or sign-in link.
+// the six official items, the featured clip card and the write-news form or sign-in link.
 // It is open to guests.
 func (s *Server) pageNews(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().Unix()

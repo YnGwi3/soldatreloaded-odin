@@ -283,7 +283,7 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   `docs/deploy.md`.
   Registered accounts can write news (`POST /api/news`,
   `DELETE /api/news/{id}`, and the CSRF-protected website form); community news appears
-  first, newest first, ahead of the five official items. The clip of the week is chosen
+  first, newest first, ahead of the six official items. The clip of the week is chosen
   deterministically from the current ISO week's clips (newest overall when the week has
   none). It also
   has profile settings (faction, gender, hobbies and a picture), a `/social` page for

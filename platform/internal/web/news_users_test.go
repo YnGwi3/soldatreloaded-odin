@@ -86,7 +86,7 @@ func TestNewsCommunityAPIAndPage(t *testing.T) {
 	bobClient, bob := webRegister(t, ts, "Bob")
 	guestClient := newWebClient(t)
 
-	// The empty database still serves the five official items with the extended shape.
+	// The empty database still serves the six official items with the extended shape.
 	resp, text := newsRequest(t, ts.Client(), http.MethodGet, base+"/api/news", "", nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET /api/news empty: %d %s", resp.StatusCode, text)
@@ -95,11 +95,19 @@ func TestNewsCommunityAPIAndPage(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &empty); err != nil {
 		t.Fatalf("decode empty news: %v: %s", err, text)
 	}
-	if len(empty.Items) != 5 {
-		t.Fatalf("empty database has %d news items, want the 5 official items", len(empty.Items))
+	officialIDs := []int64{
+		officialNewsIDBase + 5, // Aveh's return, first (the newest official story)
+		officialNewsIDBase,
+		officialNewsIDBase + 1,
+		officialNewsIDBase + 2,
+		officialNewsIDBase + 3,
+		officialNewsIDBase + 4,
+	}
+	if len(empty.Items) != len(officialIDs) {
+		t.Fatalf("empty database has %d news items, want the %d official items", len(empty.Items), len(officialIDs))
 	}
 	for i, item := range empty.Items {
-		if item.ID != int64(officialNewsIDBase+i) || !item.Official || item.Author != "Soldat Reloaded" ||
+		if item.ID != officialIDs[i] || !item.Official || item.Author != "Soldat Reloaded" ||
 			item.AccountID != 0 || item.CreatedAt != 0 || item.Mine {
 			t.Errorf("empty official item %d = %+v", i, item)
 		}
@@ -136,6 +144,7 @@ func TestNewsCommunityAPIAndPage(t *testing.T) {
 	guest, guestText := fetch("")
 	wantTitles := []string{
 		"Alice newest story", "Bob big news", "Alice first story",
+		"Aveh is back: Soldat legend returns after 25 years to test the new game",
 		"In memory of Nico, best Mint player of all time",
 		"Players are loving the new Soldat, rope and shurikens",
 		"Cappy is back: SCTFL winner returns after 10 years away",
@@ -176,7 +185,7 @@ func TestNewsCommunityAPIAndPage(t *testing.T) {
 	}
 	// Official items follow the community ones with their fixed ids and static metadata.
 	for i, it := range guest.Items[3:] {
-		if it.ID != int64(officialNewsIDBase+i) || !it.Official || it.Author != "Soldat Reloaded" ||
+		if it.ID != officialIDs[i] || !it.Official || it.Author != "Soldat Reloaded" ||
 			it.AccountID != 0 || it.CreatedAt != 0 || it.Mine || it.Date == "" || it.Tag == "" {
 			t.Errorf("official item %d = %+v", i, it)
 		}
@@ -219,8 +228,8 @@ func TestNewsCommunityAPIAndPage(t *testing.T) {
 	aliceView, _ := fetch(alice.Token)
 	bobView, _ := fetch(bob.Token)
 	invalidView, _ := fetch("not-a-real-token")
-	wantAliceMine := []bool{true, false, true, false, false, false, false, false}
-	wantBobMine := []bool{false, true, false, false, false, false, false, false}
+	wantAliceMine := []bool{true, false, true, false, false, false, false, false, false}
+	wantBobMine := []bool{false, true, false, false, false, false, false, false, false}
 	for i := range wantTitles {
 		if aliceView.Items[i].Mine != wantAliceMine[i] {
 			t.Errorf("Alice news item %d mine = %v, want %v", i, aliceView.Items[i].Mine, wantAliceMine[i])
@@ -248,6 +257,7 @@ func TestNewsCommunityAPIAndPage(t *testing.T) {
 		"23 Dec 2026", "22 Dec 2026",
 		"Soldat Reloaded",
 		"<p>First paragraph.</p>", "<p>Second paragraph.</p>", "<p>Newest body.</p>",
+		"Aveh is back: Soldat legend returns after 25 years to test the new game",
 		"In memory of Nico, best Mint player of all time",
 		"Clip of the week",
 	} {
@@ -268,6 +278,7 @@ func TestNewsCommunityAPIAndPage(t *testing.T) {
 	last := -1
 	for _, title := range []string{
 		"Alice newest story", "Bob big news", "Alice first story",
+		"Aveh is back: Soldat legend returns after 25 years to test the new game",
 		"In memory of Nico, best Mint player of all time",
 		"Players are loving the new Soldat, rope and shurikens",
 	} {
@@ -452,8 +463,8 @@ func TestNewsAPICreateValidationAndAuth(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &board); err != nil {
 		t.Fatalf("decode news after creates: %v: %s", err, text)
 	}
-	if len(board.Items) != 8 {
-		t.Fatalf("news after creates = %d items, want 8", len(board.Items))
+	if len(board.Items) != 9 {
+		t.Fatalf("news after creates = %d items, want 9", len(board.Items))
 	}
 	if board.Items[0].Title != title100 || board.Items[1].Title != "abc" || board.Items[2].Title != "Hello world" {
 		t.Errorf("news order after creates = %q, %q, %q", board.Items[0].Title, board.Items[1].Title, board.Items[2].Title)

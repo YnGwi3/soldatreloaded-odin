@@ -264,8 +264,8 @@ func TestNewsAPIAndPage(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &news); err != nil {
 		t.Fatalf("decode news: %v: %s", err, text)
 	}
-	if len(news.Items) != 5 {
-		t.Fatalf("news items = %d, want 5", len(news.Items))
+	if len(news.Items) != 6 {
+		t.Fatalf("news items = %d, want 6", len(news.Items))
 	}
 	if news.FeaturedClip != nil {
 		t.Errorf("empty database: featured_clip = %+v, want null", news.FeaturedClip)
@@ -287,7 +287,7 @@ func TestNewsAPIAndPage(t *testing.T) {
 	if string(rawNews.FeaturedClip) != "null" {
 		t.Errorf("featured_clip raw = %s, want null", rawNews.FeaturedClip)
 	}
-	if len(rawNews.Items) != 5 {
+	if len(rawNews.Items) != 6 {
 		t.Fatalf("raw news items = %d", len(rawNews.Items))
 	}
 	for i, item := range rawNews.Items {
@@ -301,7 +301,7 @@ func TestNewsAPIAndPage(t *testing.T) {
 		}
 	}
 
-	// The five supplied stories, including the warm Nico memorial and the ctf_Mint.zip fix.
+	// The six supplied stories, including Aveh's return, the warm Nico memorial and the ctf_Mint.zip fix.
 	combined := strings.ToLower(func() string {
 		var b strings.Builder
 		for _, item := range news.Items {
@@ -310,6 +310,7 @@ func TestNewsAPIAndPage(t *testing.T) {
 		return b.String()
 	}())
 	for _, want := range []string{
+		"aveh", "25 years", "feedback", "ai slop",
 		"nico", "passed away", "in memory of nico, best mint player of all time",
 		"reuploaded ctf_mint", "rope", "shuriken", "cappy", "sctfl", "10 years",
 		"inactivity", "level is untouched", "peak player", "never seen before",
@@ -319,15 +320,15 @@ func TestNewsAPIAndPage(t *testing.T) {
 			t.Errorf("news content is missing %q", want)
 		}
 	}
-	if news.Items[0].Title != "In memory of Nico, best Mint player of all time" {
+	if news.Items[0].Title != "Aveh is back: Soldat legend returns after 25 years to test the new game" {
 		t.Errorf("first news title = %q", news.Items[0].Title)
 	}
+	// The official ids keep the older stories' numbers; Aveh's new item is 1000006.
+	officialIDs := []int64{1000006, 1000001, 1000002, 1000003, 1000004, 1000005}
 	seenIDs := make(map[int64]bool, len(news.Items))
 	for i, item := range news.Items {
-		// Official items now use the 1000001+ id range; older builds used 1..5. Accept
-		// either form here because the id range is covered by the news tests.
-		if id := item.ID; id != 1000001+int64(i) && id != int64(i+1) {
-			t.Errorf("news item %d has id %d, want %d (or legacy %d)", i+1, item.ID, 1000001+int64(i), i+1)
+		if item.ID != officialIDs[i] {
+			t.Errorf("news item %d has id %d, want %d", i+1, item.ID, officialIDs[i])
 		}
 		if seenIDs[item.ID] {
 			t.Errorf("news item %d repeats id %d", i+1, item.ID)
