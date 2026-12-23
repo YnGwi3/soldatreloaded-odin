@@ -46,8 +46,11 @@ clean shutdown.
 
 All competitive history and social chat share one SQLite file; the website, lobby and
 both gather workers write it. Video clips also keep their original MJPEG AVI (`source`)
-and game-audio WAV (`game_audio`) so the game can play them in a window: up to about
-32 MiB + 10 MiB per clip (1 clip per account), on top of the small transcoded MP4.
+and game-audio WAV (`game_audio`) so the game can play them in a window: the source AVI
+is capped at 64 MiB and the game-audio WAV at 10 MiB per clip, and a player keeps one
+clip, so up to about 75 MiB per player on top of the small transcoded MP4 and the
+demo/voice. Uploads are capped by the platform itself (an AVI of at most 64 MiB in a JSON
+request of at most 128 MiB), so Caddy needs no extra request-body limit.
 `scripts/db-report.py` reports the clips table among the rest. The heaviest rows are the match heatmap points
 (`match_map_events`) on the gather side and weapon rows (`deathmatch_weapon_stats`,
 whose indexes roughly double their stored bytes) on the public lobby's continuous

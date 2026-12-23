@@ -17,22 +17,24 @@ import (
 )
 
 // Upload limits for clips. The request cap covers the JSON envelope (base64 expands the
-// binary payloads); the decoded caps apply to the actual demo, voice and video bytes.
+// binary payloads): the worst case is a 64 MiB video, 10 MiB of game audio, 8 MiB of voice
+// and a 6 MiB demo, about 117 MiB once base64-encoded. The decoded caps apply to the
+// actual demo, voice, audio and video bytes.
 const (
-	maxClipUploadBody     = 64 << 20 // JSON request body at most 64 MiB
-	maxClipDemoBytes      = 6 << 20  // decoded demo (.srdm) at most 6 MiB
-	maxClipVoiceBytes     = 8 << 20  // decoded voice (WAV) at most 8 MiB
-	maxClipGameAudioBytes = 10 << 20 // decoded game audio (WAV) at most 10 MiB
-	maxClipVideoBytes     = 32 << 20 // decoded uploaded video (MJPEG AVI) at most 32 MiB
-	maxClipVideoStartMS   = 120000   // video_start_ms: where in the clip the video starts
+	maxClipUploadBody     = 128 << 20 // JSON request body at most 128 MiB
+	maxClipDemoBytes      = 6 << 20   // decoded demo (.srdm) at most 6 MiB
+	maxClipVoiceBytes     = 8 << 20   // decoded voice (WAV) at most 8 MiB
+	maxClipGameAudioBytes = 10 << 20  // decoded game audio (WAV) at most 10 MiB
+	maxClipVideoBytes     = 64 << 20  // decoded uploaded video (MJPEG AVI) at most 64 MiB
+	maxClipVideoStartMS   = 120000    // video_start_ms: where in the clip the video starts
 	maxClipTitleRunes     = 80
 	maxClipMapRunes       = 64
 	minClipDuration       = 1
 	maxClipDuration       = 120
 	// clipUploadDeadline is how long a clip upload request may take to arrive and be
 	// transcoded. It replaces the server's default 10 s read / 30 s write deadlines for
-	// POST /api/clips only, so a multi-megabyte video and a slow ffmpeg run still finish.
-	clipUploadDeadline = 3 * time.Minute
+	// POST /api/clips only, so a 128 MiB body and up to 120 s of ffmpeg still finish.
+	clipUploadDeadline = 5 * time.Minute
 	// clipMediaCacheControl marks the raw source AVI and game-audio WAV immutable: a clip's
 	// bytes never change once uploaded, so clients and proxies may cache them for a year.
 	clipMediaCacheControl = "public, max-age=31536000, immutable"
@@ -142,11 +144,12 @@ func clipLimitMessage() string {
 }
 
 // writeClipJSONError reports a body that could not be decoded as JSON, distinguishing the
-// 64 MiB body cap from malformed input.
+// maxClipUploadBody request cap from malformed input.
 func writeClipJSONError(w http.ResponseWriter, err error, fallback string) {
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) {
-		writeError(w, http.StatusRequestEntityTooLarge, "clip upload is too large: the request may be at most 64 MiB")
+		writeError(w, http.StatusRequestEntityTooLarge,
+			fmt.Sprintf("clip upload is too large: the request may be at most %d MiB", maxClipUploadBody>>20))
 		return
 	}
 	writeError(w, http.StatusBadRequest, fallback)
@@ -326,7 +329,7 @@ func (s *Server) apiClipUpload(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "sign in first")
 		return
 	}
-	// A 64 MiB body plus up to a minute of ffmpeg can outlast the server's default
+	// A 128 MiB body plus up to two minutes of ffmpeg can outlast the server's default
 	// per-connection deadlines; extend them for this request only. ResponseController
 	// reports ErrNotSupported on writers that cannot set deadlines (e.g. tests), which is
 	// harmless here.

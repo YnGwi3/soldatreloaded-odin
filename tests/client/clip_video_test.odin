@@ -62,6 +62,20 @@ clip_video_presets_by_quality :: proc(t: ^testing.T) {
 	testing.expect_value(t, low.quality, 80)
 	testing.expect_value(t, low.step, u32(4))
 
+	very_high := match.clip_video_preset(.Very_High)
+	testing.expect(t, very_high.enabled, "Very high captures")
+	testing.expect_value(t, very_high.max_width, 1280)
+	testing.expect_value(t, very_high.fps, 30)
+	testing.expect_value(t, very_high.quality, 82)
+	testing.expect_value(t, very_high.step, u32(2))
+
+	ultra := match.clip_video_preset(.Ultra)
+	testing.expect(t, ultra.enabled, "Ultra captures")
+	testing.expect_value(t, ultra.max_width, 1920)
+	testing.expect_value(t, ultra.fps, 30)
+	testing.expect_value(t, ultra.quality, 80)
+	testing.expect_value(t, ultra.step, u32(2))
+
 	off := match.clip_video_preset(.Off)
 	testing.expect(t, !off.enabled, "Off captures nothing")
 	testing.expect_value(t, off.max_width, 0)
@@ -70,7 +84,7 @@ clip_video_presets_by_quality :: proc(t: ^testing.T) {
 	testing.expect_value(t, off.step, u32(0))
 
 	// each fps divides TICK_RATE 60, and the step is the ticks between two frames
-	for quality in ([?]res.Clip_Video_Quality{.Low, .Medium, .High}) {
+	for quality in ([?]res.Clip_Video_Quality{.Low, .Medium, .High, .Very_High, .Ultra}) {
 		p := match.clip_video_preset(quality)
 		testing.expect_value(t, p.step, u32(60 / p.fps))
 		testing.expect_value(t, p.fps * int(p.step), 60)
@@ -110,6 +124,14 @@ clip_video_configure_takes_the_preset_and_resets_on_change :: proc(t: ^testing.T
 	testing.expect_value(t, v.bytes, 0)
 	testing.expect(t, !v.armed, "the rolling video starts over")
 
+	changed, enabled = match.clip_video_configure(&v, .Ultra)
+	testing.expect(t, changed && enabled, "Ultra is a different choice")
+	testing.expect(t, v.max_width == 1920 && v.fps == 30 && v.quality == 80 && v.step == 2, "Ultra's values are on the clip")
+
+	changed, enabled = match.clip_video_configure(&v, .Very_High)
+	testing.expect(t, changed && enabled, "Very high is a different choice")
+	testing.expect(t, v.max_width == 1280 && v.fps == 30 && v.quality == 82 && v.step == 2, "Very high's values are on the clip")
+
 	// Off is a change too: every frame is let go and no preset is left on the clip
 	append(&v.frames, match.Clip_Video_Frame{tick = 12, data = make([]u8, 2, context.allocator)})
 	v.bytes = 2
@@ -126,9 +148,13 @@ clip_video_dims_fit_the_preset :: proc(t: ^testing.T) {
 	high := match.clip_video_preset(.High).max_width
 	medium := match.clip_video_preset(.Medium).max_width
 	low := match.clip_video_preset(.Low).max_width
+	very_high := match.clip_video_preset(.Very_High).max_width
+	ultra := match.clip_video_preset(.Ultra).max_width
 	testing.expect_value(t, high, 960)
 	testing.expect_value(t, medium, 720)
 	testing.expect_value(t, low, 480)
+	testing.expect_value(t, very_high, 1280)
+	testing.expect_value(t, ultra, 1920)
 
 	// High: at most 960 wide
 	w, h := match.clip_video_dims(1920, 1080, high)
@@ -190,6 +216,31 @@ clip_video_dims_fit_the_preset :: proc(t: ^testing.T) {
 	testing.expect_value(t, w, 50)
 	testing.expect_value(t, h, 30)
 
+	// Very high: at most 1280 wide (720p at 16:9)
+	w, h = match.clip_video_dims(1920, 1080, very_high)
+	testing.expect_value(t, w, 1280)
+	testing.expect_value(t, h, 720)
+	w, h = match.clip_video_dims(3840, 2160, very_high)
+	testing.expect_value(t, w, 1280)
+	testing.expect_value(t, h, 720)
+	w, h = match.clip_video_dims(1000, 1000, very_high) // narrower than 1280: unchanged
+	testing.expect_value(t, w, 1000)
+	testing.expect_value(t, h, 1000)
+
+	// Ultra: at most 1920 wide (1080p at 16:9)
+	w, h = match.clip_video_dims(1920, 1080, ultra)
+	testing.expect_value(t, w, 1920)
+	testing.expect_value(t, h, 1080)
+	w, h = match.clip_video_dims(3840, 2160, ultra)
+	testing.expect_value(t, w, 1920)
+	testing.expect_value(t, h, 1080)
+	w, h = match.clip_video_dims(2560, 1440, ultra)
+	testing.expect_value(t, w, 1920)
+	testing.expect_value(t, h, 1080)
+	w, h = match.clip_video_dims(1280, 720, ultra) // narrower than 1920: unchanged
+	testing.expect_value(t, w, 1280)
+	testing.expect_value(t, h, 720)
+
 	// an odd width is made even; no width (Off) has no size
 	w, h = match.clip_video_dims(1920, 1080, 721)
 	testing.expect_value(t, w, 720)
@@ -197,6 +248,92 @@ clip_video_dims_fit_the_preset :: proc(t: ^testing.T) {
 	w, h = match.clip_video_dims(1920, 1080, 0)
 	testing.expect_value(t, w, 0)
 	testing.expect_value(t, h, 0)
+}
+
+@(test)
+clip_video_resize_downscales_fast_and_keeps_rows :: proc(t: ^testing.T) {
+	// 4x4 -> 2x2 is one 2x2 box halving: each output pixel is its block's average.
+	// R: 10 10 30 30 / 10 10 30 30 / 50 50 70 70 / 50 50 70 70
+	src := make([]u8, 4 * 4 * 4, context.allocator)
+	defer delete(src)
+	quadrant := [4]u8{10, 30, 50, 70}
+	for y in 0 ..< 4 {
+		for x in 0 ..< 4 {
+			i := (y * 4 + x) * 4
+			src[i] = quadrant[(y / 2) * 2 + x / 2]
+			src[i + 1] = 40 + u8(y)
+			src[i + 2] = 90 + u8(x)
+			src[i + 3] = 255
+		}
+	}
+	out := match.clip_resize_rgba(src, 4, 4, 2, 2, context.allocator)
+	defer delete(out)
+	testing.expect_value(t, len(out), 2 * 2 * 4)
+	want_r := [4]u8{10, 30, 50, 70}
+	for y in 0 ..< 2 {
+		for x in 0 ..< 2 {
+			i := (y * 2 + x) * 4
+			testing.expect_value(t, out[i], want_r[y * 2 + x]) // top-left, top-right, bottom-left, bottom-right
+			testing.expect_value(t, out[i + 3], u8(255))
+		}
+	}
+
+	// 8x8 -> 2x2 takes two box halvings, still averaging each 4x4 block; rows stay top-down.
+	big := make([]u8, 8 * 8 * 4, context.allocator)
+	defer delete(big)
+	for y in 0 ..< 8 {
+		for x in 0 ..< 8 {
+			i := (y * 8 + x) * 4
+			if y < 4 {
+				big[i] = 200 if x < 4 else 40 // top-left red-ish, top-right green-ish
+				big[i + 1] = 40 if x < 4 else 200
+			} else {
+				big[i] = 20 if x < 4 else 240 // bottom-left dark, bottom-right bright
+				big[i + 1] = 60
+			}
+			big[i + 2] = 80
+			big[i + 3] = 255
+		}
+	}
+	small := match.clip_resize_rgba(big, 8, 8, 2, 2, context.allocator)
+	defer delete(small)
+	testing.expect_value(t, len(small), 2 * 2 * 4)
+	testing.expect(t, small[0] == 200 && small[1] == 40, "top-left block keeps its colour")
+	testing.expect(t, small[4] == 40 && small[5] == 200, "top-right block keeps its colour")
+	testing.expect(t, small[8] == 20 && small[9] == 60, "bottom-left block is on the second row")
+	testing.expect(t, small[12] == 240 && small[13] == 60, "bottom-right block is on the second row")
+
+	// A fractional reduction (6x6 -> 4x4) uses the bilinear path: top half red, bottom half
+	// blue must stay that way with the first row at the top.
+	mixed := make([]u8, 6 * 6 * 4, context.allocator)
+	defer delete(mixed)
+	for y in 0 ..< 6 {
+		for x in 0 ..< 6 {
+			i := (y * 6 + x) * 4
+			if y < 3 {
+				mixed[i] = 240
+				mixed[i + 2] = 20
+			} else {
+				mixed[i] = 20
+				mixed[i + 2] = 240
+			}
+			mixed[i + 3] = 255
+		}
+	}
+	frac := match.clip_resize_rgba(mixed, 6, 6, 4, 4, context.allocator)
+	defer delete(frac)
+	testing.expect_value(t, len(frac), 4 * 4 * 4)
+	testing.expect(t, frac[0] > 200 && frac[2] < 60, "the first output row comes from the red top")
+	testing.expect(t, frac[(3 * 4) * 4] < 60 && frac[(3 * 4) * 4 + 2] > 200, "the last output row comes from the blue bottom")
+
+	// Same size is a copy; bad inputs return nil.
+	same := match.clip_resize_rgba(src, 4, 4, 4, 4, context.allocator)
+	defer delete(same)
+	testing.expect_value(t, len(same), len(src))
+	for b, i in src do testing.expect_value(t, same[i], b)
+	testing.expect(t, match.clip_resize_rgba(src[:10], 4, 4, 2, 2) == nil, "a short source is refused")
+	testing.expect(t, match.clip_resize_rgba(src, 0, 4, 2, 2) == nil, "a zero source width is refused")
+	testing.expect(t, match.clip_resize_rgba(src, 4, 4, 0, 2) == nil, "a zero target width is refused")
 }
 
 @(test)
@@ -220,6 +357,10 @@ clip_video_off_keeps_clips_without_capture :: proc(t: ^testing.T) {
 	testing.expect(t, match.clip_video_on(m), "Medium captures too")
 	config.demos.clip_video_quality = .Low
 	testing.expect(t, match.clip_video_on(m), "and Low")
+	config.demos.clip_video_quality = .Very_High
+	testing.expect(t, match.clip_video_on(m), "Very high captures too")
+	config.demos.clip_video_quality = .Ultra
+	testing.expect(t, match.clip_video_on(m), "and Ultra")
 	config.demos.clip_video_quality = .Off
 	testing.expect(t, !match.clip_video_on(m), "Off captures nothing")
 	testing.expect(t, !match.clip_video_quality_on(m), "the quality is Off")
@@ -342,7 +483,7 @@ clip_video_avi_has_riff_hdrl_and_movi :: proc(t: ^testing.T) {
 	testing.expect_value(t, scale, 1)
 
 	// each preset's frame rate is written into the main header and the stream header
-	for quality in ([?]res.Clip_Video_Quality{.Low, .Medium, .High}) {
+	for quality in ([?]res.Clip_Video_Quality{.Low, .Medium, .High, .Very_High, .Ultra}) {
 		p := match.clip_video_preset(quality)
 		encoded := match.clip_avi_encode(frames, W, H, p.fps, context.allocator)
 		defer delete(encoded)

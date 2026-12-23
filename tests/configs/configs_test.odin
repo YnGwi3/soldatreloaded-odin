@@ -457,8 +457,8 @@ clip_video_quality_setting :: proc(t: ^testing.T) {
 	testing.expect_value(t, kept.demos.clip_video_quality, res.Clip_Video_Quality.Medium)
 
 	// every preset reads and writes as its lower-case name
-	names := [4]string{"off", "low", "medium", "high"}
-	qualities := [4]res.Clip_Video_Quality{.Off, .Low, .Medium, .High}
+	names := [6]string{"off", "low", "medium", "high", "very_high", "ultra"}
+	qualities := [6]res.Clip_Video_Quality{.Off, .Low, .Medium, .High, .Very_High, .Ultra}
 	for name, i in names {
 		write(path, strings.concatenate({"demos: {clip_video_quality: \"", name, "\"}\n"}, context.temp_allocator))
 		config := res.client_config_load(path)
@@ -473,7 +473,7 @@ clip_video_quality_setting :: proc(t: ^testing.T) {
 	testing.expect(t, !missing.broken && missing.demos.clip_seconds == 30 && missing.demos.clip_video_quality == .High, "a config without the field keeps High")
 
 	// a value this version doesn't know keeps High and is reported
-	write(path, "demos: {clip_video_quality: \"ultra\"}\n")
+	write(path, "demos: {clip_video_quality: \"extreme\"}\n")
 	bad := res.client_config_load(path)
 	defer res.client_config_destroy(bad)
 	testing.expect(t, !bad.broken && bad.demos.clip_video_quality == .High, "a value it doesn't take keeps High")

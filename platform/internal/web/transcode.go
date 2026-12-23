@@ -13,19 +13,21 @@ import (
 	"time"
 )
 
-// Clip video transcoding. The game client records an MJPEG AVI (at most 30 s, 30 fps,
-// 960 px wide) and uploads it beside the demo, the match voice and the game's own sounds;
-// the website cannot play AVI, so the platform turns it into an H.264/AAC MP4 with
-// ffmpeg. A transcode is best-effort: a missing ffmpeg or a failed encode never fails the
-// upload, the clip is just stored without a web video (HasVideo false).
+// Clip video transcoding. The game client records an MJPEG AVI (at most 30 s, up to
+// 1920 px wide and 30 fps) and uploads it beside the demo, the match voice and the game's
+// own sounds; the website cannot play AVI, so the platform turns it into an H.264/AAC MP4
+// with ffmpeg. A transcode is best-effort: a missing ffmpeg or a failed encode never
+// fails the upload, the clip is just stored without a web video (HasVideo false).
 const (
-	// clipVideoTranscodeTimeout bounds one ffmpeg run; a 30 s clip encodes in a few
-	// seconds, and the timeout stops a bad input from holding a request open.
-	clipVideoTranscodeTimeout = 60 * time.Second
+	// clipVideoTranscodeTimeout bounds one ffmpeg run; a 30 s 1080p30 clip needs some
+	// room on a small server, and the timeout stops a bad input from holding a request
+	// open.
+	clipVideoTranscodeTimeout = 120 * time.Second
 	// clipAudioMixRate is the sample rate the voice and game tracks are mixed at.
 	clipAudioMixRate = 48000
-	// maxClipVideoMP4Bytes bounds the transcoded output; a 30 s 480p CRF 23 clip is well
-	// under a megabyte, so anything past 64 MiB means something went wrong.
+	// maxClipVideoMP4Bytes bounds the transcoded output; an H.264 CRF 20 encode of the
+	// MJPEG source is normally far smaller, so anything past 64 MiB means something went
+	// wrong.
 	maxClipVideoMP4Bytes = 64 << 20
 	// clipVideoStderrBytes is how much ffmpeg stderr is kept for the warning log.
 	clipVideoStderrBytes = 8 << 10

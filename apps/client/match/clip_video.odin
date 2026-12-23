@@ -5,6 +5,8 @@ import cc "core:c"
 import "core:log"
 import "core:os"
 import "core:path/filepath"
+import "core:sync"
+import "core:thread"
 
 import rl "vendor:raylib"
 import stbi "vendor:stb/image"
@@ -22,12 +24,17 @@ import "../online"
 // most the preset's width (the window's aspect, even sides), JPEG encoded at its quality,
 // and kept in a rolling timeline at its frame rate: a frame every TICK_RATE / fps ticks,
 // labelled with the clips.ticks tick it shows. The presets are demos.clip_video_quality's
-// (clip_video_preset): High 960 wide at 30 fps and JPEG 85, Medium 720 at 20 and 82, Low
-// 480 at 15 and 80; Off captures nothing, so clips keep only the demo and voice. Only
-// min(clips.clip_seconds, 30) seconds are kept, and at most ~32 MiB of frames; older
-// frames are let go as the round goes on. The round's end (clips_drop), a resize of the
-// window and a changed preset start the video over; a capture failure turns video off for
-// the match (with one warning) and clips are still saved and uploaded without it.
+// (clip_video_preset): Low 480 wide at 15 fps and JPEG 80, Medium 720 at 20 and 82, High
+// 960 at 30 and 85, Very high 1280 at 30 and 82, Ultra 1920 (1080p) at 30 and 80; Off
+// captures nothing, so clips keep only the demo and voice. Only min(clips.clip_seconds,
+// 30) seconds are kept, and at most ~64 MiB of frames; older frames are let go as the
+// round goes on. The round's end (clips_drop), a resize of the window and a changed
+// preset start the video over; a capture failure turns video off for the match (with one
+// warning) and clips are still saved and uploaded without it.
+//
+// The screen readback is on the game thread; resizing the frame (clip_resize_rgba) and
+// JPEG encoding run on a worker thread, at most one frame in flight. A slow encode skips
+// a frame slot (the AVI then repeats the frame before) instead of holding up play.
 //
 // At clip_save the selected demo segment is covered from its last min(segment, 30 s):
 // frames are sampled on the clip's grid (its preset's step), slots whose frame was
@@ -43,9 +50,9 @@ import "../online"
 // video_start_ms from the demo's length.
 
 CLIP_VIDEO_MAX_SECONDS :: 30
-CLIP_VIDEO_MAX_BYTES :: 32 << 20 // decoded AVI the platform takes
-CLIP_REQUEST_MAX_BYTES :: 64 << 20 // the platform's whole upload request cap
-CLIP_VIDEO_BUFFER_MAX_BYTES :: 32 << 20 // rolling frames kept in memory at most
+CLIP_VIDEO_MAX_BYTES :: 64 << 20 // decoded AVI the platform takes
+CLIP_REQUEST_MAX_BYTES :: 128 << 20 // the platform's whole upload request cap
+CLIP_VIDEO_BUFFER_MAX_BYTES :: 64 << 20 // rolling frames kept in memory at most
 
 // The High preset's values, and the JPEG encoder's default quality.
 CLIP_VIDEO_FPS :: 30
@@ -63,15 +70,18 @@ Clip_Video_Preset :: struct {
 	step:      u32,
 }
 
-// demos.clip_video_quality's presets: High 960 wide at 30 fps and JPEG 85; Medium 720 at
-// 20 and 82; Low 480 at 15 and 80; Off disabled. Each fps divides TICK_RATE 60: High
-// every 2 ticks, Medium 3, Low 4.
+// demos.clip_video_quality's presets: Low 480 wide at 15 fps and JPEG 80; Medium 720 at
+// 20 and 82; High 960 at 30 and 85; Very high 1280 at 30 and 82; Ultra 1920 at 30 and
+// 80; Off disabled. Each fps divides TICK_RATE 60: Very high, High and Ultra every 2
+// ticks, Medium 3, Low 4.
 @(rodata)
 CLIP_VIDEO_PRESETS := [res.Clip_Video_Quality]Clip_Video_Preset {
-	.Off    = {enabled = false},
-	.Low    = {enabled = true, max_width = 480, fps = 15, quality = 80, step = sim.TICK_RATE / 15},
-	.Medium = {enabled = true, max_width = 720, fps = 20, quality = 82, step = sim.TICK_RATE / 20},
-	.High   = {enabled = true, max_width = CLIP_VIDEO_WIDTH_MAX, fps = CLIP_VIDEO_FPS, quality = CLIP_VIDEO_QUALITY, step = CLIP_VIDEO_STEP},
+	.Off       = {enabled = false},
+	.Low       = {enabled = true, max_width = 480, fps = 15, quality = 80, step = sim.TICK_RATE / 15},
+	.Medium    = {enabled = true, max_width = 720, fps = 20, quality = 82, step = sim.TICK_RATE / 20},
+	.High      = {enabled = true, max_width = CLIP_VIDEO_WIDTH_MAX, fps = CLIP_VIDEO_FPS, quality = CLIP_VIDEO_QUALITY, step = CLIP_VIDEO_STEP},
+	.Very_High = {enabled = true, max_width = 1280, fps = 30, quality = 82, step = sim.TICK_RATE / 30},
+	.Ultra     = {enabled = true, max_width = 1920, fps = 30, quality = 80, step = sim.TICK_RATE / 30},
 }
 
 // The preset of a demos.clip_video_quality choice; High for a value that isn't one.
@@ -83,6 +93,22 @@ clip_video_preset :: proc(quality: res.Clip_Video_Quality) -> Clip_Video_Preset 
 Clip_Video_Frame :: struct {
 	tick: u32, // Clips.ticks when it was captured: the demo tick it shows
 	data: []u8, // JPEG bytes, owned
+}
+
+// A captured full-resolution screen image on its way to a frame: resizing it to the
+// clip's size (with the fast RGBA resampler) and JPEG encoding it happen on a worker
+// thread, so the game's frame is not held up by the encoder and the full-resolution
+// image is not followed by CPU work on the main thread.
+Clip_Video_Encode :: struct {
+	img:       rl.Image, // the screen image, owned by the worker once started
+	tick:      u32,
+	out_w:     int,
+	out_h:     int,
+	quality:   int,
+	jpeg:      []u8, // the encoded frame, owned; the main thread takes it
+	ok:        bool,
+	done:      bool, // atomic
+	thread:    ^thread.Thread,
 }
 
 Clip_Video :: struct {
@@ -97,6 +123,7 @@ Clip_Video :: struct {
 	fps:        int, // the preset's frames a second; 0 when Off or not yet set
 	quality:    int, // the preset's JPEG quality
 	step:       u32, // the preset's ticks a frame
+	encode:     Clip_Video_Encode, // the frame being encoded, if one is
 }
 
 // The size a captured window is resized to: at most `max_width` wide (the clip's preset),
@@ -127,6 +154,28 @@ clip_video_clear_frames :: proc(v: ^Clip_Video) {
 	v.bytes = 0
 }
 
+// The worker's image is freed and its thread joined: on a change of preset, a failure, a
+// round end or the match's end. A finished frame not yet taken is let go of too.
+@(private = "file")
+clip_video_stop_worker :: proc(v: ^Clip_Video) {
+	job := &v.encode
+	if job.thread != nil {
+		thread.join(job.thread)
+		thread.destroy(job.thread)
+		job.thread = nil
+	}
+	if job.jpeg != nil {
+		delete(job.jpeg)
+		job.jpeg = nil
+	}
+	if job.img.data != nil {
+		rl.UnloadImage(job.img)
+		job.img = {}
+	}
+	job.ok = false
+	job.done = false
+}
+
 // The preset's values on the clip: the choice capture starts from, and any change of it
 // while online. True when the choice differs from the one the clip had; the rolling
 // video then starts over (Off lets every frame go) and the clip's fields take the new
@@ -136,6 +185,7 @@ clip_video_configure :: proc(v: ^Clip_Video, quality: res.Clip_Video_Quality) ->
 	enabled = p.enabled
 	changed = v.max_width != p.max_width || v.fps != p.fps || v.quality != p.quality || v.step != p.step
 	if !changed do return
+	clip_video_stop_worker(v)
 	clip_video_clear_frames(v)
 	if !p.enabled { // Off keeps no rolling video at all: the frames' array is let go too
 		delete(v.frames)
@@ -169,6 +219,7 @@ clip_video_on :: proc(match: ^Match) -> bool {
 // failure stays remembered (and logged once) for the match; the size the window was
 // captured at is kept for the same size next round.
 clip_video_drop :: proc(v: ^Clip_Video) {
+	clip_video_stop_worker(v)
 	clip_video_clear_frames(v)
 	delete(v.frames)
 	v.frames = nil
@@ -195,22 +246,91 @@ clip_video_trim :: proc(c: ^Clips, cutoff_tick: u32) {
 	resize(&v.frames, n - drop)
 }
 
+// The worker: make the full-resolution screen image RGBA, resize it to the frame's size
+// with the fast resampler and JPEG encode it. raylib's image format, our resampler and
+// stb are CPU-only, so this can run away from the game's thread; the image is unloaded
+// here, the JPEG goes back to the main thread. Only the one job at a time is started by
+// clip_video_capture.
+@(private = "file")
+clip_video_encode_worker :: proc(data: rawptr) {
+	job := (^Clip_Video_Encode)(data)
+	img := job.img
+	ok := false
+	if img.data != nil && img.width > 0 && img.height > 0 {
+		if img.format != .UNCOMPRESSED_R8G8B8A8 {
+			rl.ImageFormat(&img, .UNCOMPRESSED_R8G8B8A8)
+		}
+		if img.data != nil && img.format == .UNCOMPRESSED_R8G8B8A8 {
+			sw, sh := int(img.width), int(img.height)
+			if sw == job.out_w && sh == job.out_h {
+				job.jpeg = clip_jpeg_encode_rgba(img.data, job.out_w, job.out_h, job.quality, context.allocator)
+			} else {
+				src := ([^]u8)(img.data)[:sw * sh * 4]
+				resized := clip_resize_rgba(src, sw, sh, job.out_w, job.out_h, context.allocator)
+				if resized != nil {
+					job.jpeg = clip_jpeg_encode_rgba(raw_data(resized), job.out_w, job.out_h, job.quality, context.allocator)
+					delete(resized)
+				}
+			}
+			ok = len(job.jpeg) > 0
+		}
+	}
+	if img.data != nil do rl.UnloadImage(img)
+	job.img = {}
+	job.ok = ok
+	sync.atomic_store(&job.done, true)
+}
+
+// Takes a finished encode, if there is one: joins its thread, appends the frame (or
+// records the capture failure). Called at the start of every capture pass, so a frame
+// whose encode finished while the window was paused is still taken.
+@(private = "file")
+clip_video_take_encoded :: proc(match: ^Match, v: ^Clip_Video) {
+	job := &v.encode
+	if job.thread == nil || !sync.atomic_load(&job.done) do return
+	c := &match.clips
+	thread.join(job.thread)
+	thread.destroy(job.thread)
+	job.thread = nil
+	ok := job.ok
+	if !ok {
+		clip_video_fail(v, "the frame couldn't be resized or JPEG encoded")
+		return
+	}
+	if v.width != 0 && (v.width != job.out_w || v.height != job.out_h) do clip_video_clear_frames(v)
+	v.width, v.height = job.out_w, job.out_h
+	append(&v.frames, Clip_Video_Frame{tick = job.tick, data = job.jpeg})
+	v.bytes += len(job.jpeg)
+	job.jpeg = nil
+	job.ok = false
+	job.done = false
+	window := clip_video_window_ticks(match)
+	if window > 0 {
+		cutoff := u32(0) if c.ticks <= window else c.ticks - window
+		clip_video_trim(c, cutoff)
+	}
+}
+
 @(private = "file")
 clip_video_fail :: proc(v: ^Clip_Video, why: string) {
 	if v.failed do return
 	v.failed = true
+	clip_video_stop_worker(v)
 	clip_video_clear_frames(v)
 	log.warnf("clip video capture is off for this match: %s", why)
 }
 
 // After EndDrawing, each frame: when online in a round with clips on, and not held up by
 // the settings, the Escape menu, the SSM overlay or a minimized window, a frame is taken
-// every step ticks of the clip's preset. The config's choice is read each frame, so a
-// change while online starts the video over, and Off stops capturing and lets the frames
-// go.
+// every step ticks of the clip's preset. The screen readback itself must be on the game's
+// thread; resizing and JPEG encoding run on a worker thread, and at most one encode is in
+// flight, so a slow encoder skips a slot (the AVI then repeats the frame before) instead
+// of holding up the game. The config's choice is read each frame, so a change while
+// online starts the video over, and Off stops capturing and lets the frames go.
 clip_video_capture :: proc(match: ^Match) {
 	c := &match.clips
 	v := &c.video
+	if v.encode.thread != nil && sync.atomic_load(&v.encode.done) do clip_video_take_encoded(match, v)
 	if v.failed || match.config == nil do return
 	clip_video_configure(v, match.config.demos.clip_video_quality)
 	if !clip_video_on(match) do return
@@ -224,46 +344,34 @@ clip_video_capture :: proc(match: ^Match) {
 		v.next_tick = c.ticks
 	}
 	if c.ticks < v.next_tick do return
+	if v.encode.thread != nil do return // the last frame is still being encoded: skip this slot
 
 	img := rl.LoadImageFromScreen()
 	if img.data == nil || img.width <= 0 || img.height <= 0 {
+		if img.data != nil do rl.UnloadImage(img)
 		clip_video_fail(v, "the window's pixels couldn't be read")
 		return
 	}
-	defer rl.UnloadImage(img)
 	width, height := clip_video_dims(int(img.width), int(img.height), v.max_width)
 	if width <= 0 || height <= 0 {
+		rl.UnloadImage(img)
 		clip_video_fail(v, "the window has no usable size")
 		return
 	}
-	// A resized window: the frames of the old shape are let go and the shape follows.
-	if v.width != 0 && (v.width != width || v.height != height) do clip_video_clear_frames(v)
-	v.width, v.height = width, height
-	if img.width != cc.int(width) || img.height != cc.int(height) {
-		rl.ImageResize(&img, cc.int(width), cc.int(height))
-		if img.data == nil || img.width != cc.int(width) || img.height != cc.int(height) {
-			clip_video_fail(v, "the frame couldn't be resized")
-			return
-		}
-	}
-	if img.format != .UNCOMPRESSED_R8G8B8A8 {
-		rl.ImageFormat(&img, .UNCOMPRESSED_R8G8B8A8)
-		if img.format != .UNCOMPRESSED_R8G8B8A8 || img.data == nil {
-			clip_video_fail(v, "the frame isn't 32-bit RGBA")
-			return
-		}
-	}
-	jpeg := clip_jpeg_encode_rgba(img.data, int(img.width), int(img.height), v.quality, context.allocator)
-	if len(jpeg) == 0 {
-		clip_video_fail(v, "JPEG encoding failed")
+	job := &v.encode
+	job^ = {}
+	job.img = img
+	job.tick = c.ticks
+	job.out_w, job.out_h = width, height
+	job.quality = v.quality
+	job.thread = thread.create_and_start_with_data(job, clip_video_encode_worker)
+	if job.thread == nil {
+		rl.UnloadImage(img)
+		job.img = {}
+		clip_video_fail(v, "the frame encoder couldn't be started")
 		return
 	}
-	append(&v.frames, Clip_Video_Frame{tick = c.ticks, data = jpeg})
-	v.bytes += len(jpeg)
 	v.next_tick = c.ticks + v.step
-	window := clip_video_window_ticks(match)
-	cutoff := u32(0) if c.ticks <= window else c.ticks - window
-	clip_video_trim(c, cutoff)
 }
 
 // ---------------------------------------------------------------------------------

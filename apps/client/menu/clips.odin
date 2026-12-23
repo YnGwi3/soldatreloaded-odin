@@ -51,8 +51,8 @@ CLIP_TITLE_MAX :: 80 // characters the website takes
 CLIP_DEMO_MAX_BYTES :: 6 << 20
 CLIP_VOICE_MAX_BYTES :: 8 << 20
 CLIP_GAME_AUDIO_MAX_BYTES :: 10 << 20 // the platform's game WAV cap
-CLIPS_VIDEO_MAX_BYTES :: 32 << 20 // the platform's decoded MJPEG AVI cap
-CLIPS_REQUEST_MAX_BYTES :: 64 << 20 // the platform's whole JSON request cap
+CLIPS_VIDEO_MAX_BYTES :: 64 << 20 // the platform's decoded MJPEG AVI cap
+CLIPS_REQUEST_MAX_BYTES :: 128 << 20 // the platform's whole JSON request cap
 CLIPS_WEEK_MAX :: 16
 LCLIP_ROW_H :: 44
 CLIP_CARD_H :: 96
@@ -748,7 +748,7 @@ clips_build_upload :: proc(lc: ^Clips_Local, title: string) -> (body: string, ok
 		raw, jerr = json.marshal(payload, allocator = context.allocator)
 	}
 	if jerr != nil do return "", false, "The client couldn't build the upload request."
-	if len(raw) > CLIPS_REQUEST_MAX_BYTES do return "", false, "The clip is too large to upload in one request (the website takes 64 MiB). Try a shorter clip length."
+	if len(raw) > CLIPS_REQUEST_MAX_BYTES do return "", false, "The clip is too large to upload in one request (the website takes 128 MiB). Try a lower clip video setting or a shorter clip length."
 	return string(raw), true, ""
 }
 

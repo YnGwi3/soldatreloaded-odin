@@ -214,15 +214,21 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   key saves the last `demos.clip_seconds` of a match as a demo with its **voice track**
   (your microphone and the voice you hear) as a WAV beside it, plus a **MJPEG video** of
   the last min(clip length, 30) seconds on screen and the **game's own sounds** as a
-  separate WAV. Settings → Demos → **Clip video** chooses **High** (960p, 30 fps,
-  default), **Medium** (720p, 20 fps), **Low** (480p, 15 fps) or **Off**; Off skips the
+  separate WAV. Settings → Demos → **Clip video** chooses **Off**, **Low** (480 px wide,
+  15 fps, JPEG 80), **Medium** (720 px, 20 fps, JPEG 82), **High** (960 px, 30 fps,
+  JPEG 85, default), **Very high** (1280 px, 30 fps, JPEG 82) or **Ultra** (1920 px /
+  1080p at 16:9, 30 fps, JPEG 80); height follows the window's shape. Off skips the
   screen capture and game-audio capture entirely, saving and uploading only the demo and
-  voice (for weak computers). The platform mixes the game audio under the voice and
-  transcodes the video to H.264/AAC MP4, so the website plays clips in a normal web video
-  player with game sound and voice. In the game, a clip with video plays in a **windowed
-  video player** — the clip-of-the-week boot popup shows its video with CLOSE / DON'T SHOW
-  AGAIN THIS WEEK / TURN OFF POPUPS, and Play on the Clips tab opens the same player (local
-  clips from their own .avi, community clips downloaded once and cached in `demos/` as
+  voice (for weak computers); higher settings capture sharper video and create larger
+  files, and the video is trimmed from the start if its AVI would exceed 64 MiB. The game
+  thread only reads the screen back; resizing and JPEG encoding run on a worker thread
+  with a fast box/bilinear resampler, so capture does not hold up play. The platform mixes
+  the game audio under the voice and transcodes the video to H.264/AAC MP4, so the website
+  plays clips in a normal web video player with game sound and voice. In the game, a clip
+  with video plays in a **windowed video player** — the clip-of-the-week boot popup shows
+  its video with CLOSE / DON'T SHOW AGAIN THIS WEEK / TURN OFF POPUPS, and Play on the
+  Clips tab opens the same player (local clips from their own .avi, community clips
+  downloaded once and cached in `demos/` as
   `community_<id>.avi`, `.game.wav` and `.wav`, so they are not fetched again). Clips
   without a video (older clips, or recorded with Clip video Off) fall back to the
   full-screen demo replay with synced voice. Clips from before the video/game-audio
@@ -254,11 +260,15 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   clip automatically once 3 distinct players report it. The website uses the MP4; the game
   downloads `/api/clips/{id}/source`, `/game` and `/voice` to play the windowed video, and
   caches them in `demos/`. Uploading a clip runs **ffmpeg** to turn the client's MJPEG AVI
-  (High 960p/30 fps, Medium 720p/20 fps or Low 480p/15 fps — the file records which),
+  (Low 480/15 fps, Medium 720/20 fps, High 960/30 fps, Very high 1280/30 fps or Ultra
+  1920/30 fps — the file records which, and the height follows the window's shape),
   game-audio WAV and voice WAV into a web-playable H.264/AAC MP4 (`FFMPEG_PATH`, default
   `ffmpeg`; a missing/failing ffmpeg still keeps the clip and its source, just without web
-  video). Because source and game audio are kept, the database grows with video clips
-  (roughly the AVI size plus audio, up to ~40 MB per player, who keeps one clip); see
+  video). A clip upload may be a JSON request of up to 128 MiB (base64 expands the
+  payloads) carrying an MJPEG AVI of up to 64 MiB; the client reports a clear error above
+  either limit. Because source and game audio are kept, the database grows with video
+  clips (up to 64 MiB of source AVI plus 10 MiB of game audio per clip, and a player keeps
+  one clip: up to about 75 MiB per player, plus the small MP4 and the demo/voice); see
   `docs/deploy.md`.
   Registered accounts can write news (`POST /api/news`,
   `DELETE /api/news/{id}`, and the CSRF-protected website form); community news appears

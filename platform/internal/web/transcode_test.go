@@ -15,6 +15,17 @@ import (
 	"time"
 )
 
+// TestClipTranscodeLimits pins the transcode timeout and output cap the upload handler
+// relies on: 1080p30 clips get two minutes and the MP4 may be at most 64 MiB.
+func TestClipTranscodeLimits(t *testing.T) {
+	if clipVideoTranscodeTimeout != 120*time.Second {
+		t.Errorf("clipVideoTranscodeTimeout = %s, want 120s", clipVideoTranscodeTimeout)
+	}
+	if maxClipVideoMP4Bytes != 64<<20 {
+		t.Errorf("maxClipVideoMP4Bytes = %d, want 64 MiB", maxClipVideoMP4Bytes)
+	}
+}
+
 func TestClipVideoFFmpegArgs(t *testing.T) {
 	const (
 		avi  = "/tmp/clip/video.avi"

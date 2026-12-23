@@ -387,19 +387,22 @@ Account_Settings :: struct {
 	token:    string `jsoncomment:"the session token from signing in on the Gather page; empty for signed out or a guest"`,
 }
 
-// The clip's screen video, for the website's player. Off saves only the demo and the
-// voice track; Low, Medium and High capture the screen too, at 480, 720 or 960 wide.
+// The clip's screen video, for the website's player and the game's own window. Off saves
+// only the demo and the voice track; Low, Medium, High, Very high and Ultra capture the
+// screen too, at 480, 720, 960, 1280 or 1920 wide.
 Clip_Video_Quality :: enum {
 	Off,
 	Low,
 	Medium,
 	High,
+	Very_High,
+	Ultra,
 }
 
 Demo_Settings :: struct {
 	record_rounds: bool `jsoncomment:"a demo of every round joined, into demos/"`,
 	clip_seconds:  i32 `jsoncomment:"the clip key (clip) saves about this many seconds of the game just played as a demo, into demos/: 10 to 120; 0 keeps none, and no clip is taken"`,
-	clip_video_quality: Clip_Video_Quality `jsoncomment:"the clip's screen video: off saves only the demo and voice, with no screen capture or web video; low, medium or high capture at 480, 720 or 960 wide, 15, 20 or 30 fps (JPEG 80, 82 or 85); lower settings do less work"`,
+	clip_video_quality: Clip_Video_Quality `jsoncomment:"the clip's screen video: off saves only the demo and voice, with no screen capture or web video; low/medium/high/very_high/ultra capture at 480/720/960/1280/1920 wide and 15/20/30/30/30 fps (JPEG 80/82/85/82/80); height follows the window's shape; lower settings do less work and make smaller files"`,
 }
 
 CLIP_SECONDS_MAX :: 120

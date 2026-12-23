@@ -32,7 +32,14 @@ CLIP_CHOICES := [?]i32{0, 15, 30, 60, 120}
 CLIP_CHOICE_NAMES := [?]string{"Off", "15s", "30s", "1m", "2m"}
 // The clip video presets, in res.Clip_Video_Quality's order.
 @(private = "file", rodata)
-CLIP_VIDEO_NAMES := [4]string{"Off", "Low (480p, 15 fps)", "Medium (720p, 20 fps)", "High (960p, 30 fps)"}
+CLIP_VIDEO_NAMES := [6]string{
+	"Off",
+	"Low (480 px, 15 fps)",
+	"Medium (720 px, 20 fps)",
+	"High (960 px, 30 fps)",
+	"Very high (1280 px, 30 fps)",
+	"Ultra (1920 px, 30 fps)",
+}
 SCROLL_DEMOS :: ui.SCROLL_PAGE + 3
 
 demos_destroy :: proc(demos: ^Demos) {
@@ -98,7 +105,7 @@ page_demos :: proc(menu: ^Menu) {
 	k.y = y
 	ui.enum_select(k, "Clip video", &menu.config.demos.clip_video_quality, CLIP_VIDEO_NAMES[:])
 	y = k.y
-	note := "Off keeps demo+voice clips without screen capture or web video; lower settings capture less."
+	note := "Off keeps demo+voice clips without screen capture or web video. Higher settings capture sharper video and bigger files; width in pixels, height follows the window's shape (1920 wide is 1080p at 16:9)."
 	y += ui.text_wrap(k, ui.BODY, note, x + 2, y, w - 4, ui.FAINT) + 8
 
 	// the columns, from the right: date, length, player, map; the name has the rest
