@@ -327,6 +327,7 @@ menu_draw :: proc(menu: ^Menu, u: ^ui.Ui) {
 	ui.popup_draw(k)
 	news_popup_draw(menu, u)
 	clips_overlay_draw(menu, u)
+	clips_editor_draw(menu, u)
 	ui.kit_end(k)
 
 	// The windowed player's video, after the UI pass: it joins the menu's render batch

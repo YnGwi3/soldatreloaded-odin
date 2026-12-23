@@ -399,7 +399,7 @@ clip_save :: proc(match: ^Match) {
 		return
 	}
 	if seconds == 0 {
-		client_say(match, "clip: clips are off (Demos, Clip length)")
+		client_say(match, "clip: clips are off (Clips, Clip length)")
 		return
 	}
 	c := &match.clips
@@ -422,6 +422,7 @@ clip_save :: proc(match: ^Match) {
 	}
 	name := strings.concatenate({"clip_", demo.default_name(utils.short_string_text(&match.line.map_name))}, context.temp_allocator)
 	path := demo.demo_path(name)
+	_ = os.remove(demo.edit_path(path)) // a new clip of this name is unedited
 	if !demo.recorder_save(&picked.recorder, path) {
 		hud_warn(match, "Could not write the clip %s", path)
 		return

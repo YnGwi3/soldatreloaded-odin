@@ -42,6 +42,14 @@ game_audio_path :: proc(name: string) -> string {
 	return sidecar_path(name, ".game.wav")
 }
 
+// The marker beside an edited clip's demo `name`: the stem with .edit. It is written
+// when the Clips editor replaces the clip's .avi / .wav / .game.wav with cut media, so
+// an upload knows the video and audio start together at the beginning and the demo is
+// the full original while the media are shorter.
+edit_path :: proc(name: string) -> string {
+	return sidecar_path(name, ".edit")
+}
+
 // A tick of mine, as recorded.
 Tick :: struct {
 	using head: Tick_Head,

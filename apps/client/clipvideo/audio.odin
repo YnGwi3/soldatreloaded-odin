@@ -143,3 +143,132 @@ audio_frame_count :: proc(duration: f64) -> int {
 	if seconds > f64(CLIPVIDEO_MAX_AUDIO_SECONDS) do seconds = f64(CLIPVIDEO_MAX_AUDIO_SECONDS)
 	return int(math.round(seconds * f64(CLIPVIDEO_RATE)))
 }
+
+// A span of the video's timeline, in seconds: [start, end).
+Time_Span :: struct {
+	start, end: f64,
+}
+
+// A PCM WAV cut to `spans` (seconds on the video's timeline) and joined in the order
+// given, as a standard PCM WAV with the same rate, channels and 16-bit samples as the
+// input: the clip editor keeps the voice and game tracks matching the cut video. A track
+// longer than `video_duration` is tail-aligned first (the same rule tail_align_track
+// uses for playback); a track shorter than the video is padded with silence over the
+// selected spans. False when the WAV isn't 16-bit PCM mono/stereo or nothing is selected.
+// The returned bytes are allocated with `allocator`; the caller owns them.
+wav_cut_segments :: proc(data: []u8, spans: []Time_Span, video_duration: f64, allocator := context.allocator) -> (out: []u8, ok: bool) {
+	if len(data) < 12 || string(data[0:4]) != "RIFF" || string(data[8:12]) != "WAVE" do return nil, false
+	format, channels, bits: u16
+	rate_u32: u32
+	fmt_found, data_found := false, false
+	data_at, data_size := 0, 0
+	for at := 12; at + 8 <= len(data); {
+		id := string(data[at:at + 4])
+		size := int(le_u32(data, at + 4))
+		body := at + 8
+		if size < 0 do break
+		if body + size > len(data) {
+			if id == "data" {
+				size = len(data) - body
+			} else {
+				break
+			}
+		}
+		switch id {
+		case "fmt ":
+			if size < 16 do return nil, false
+			format = le_u16(data, body)
+			channels = le_u16(data, body + 2)
+			rate_u32 = le_u32(data, body + 4)
+			bits = le_u16(data, body + 14)
+			fmt_found = true
+		case "data":
+			if !data_found {
+				data_at, data_size, data_found = body, size, true
+			}
+		}
+		next := body + size + (size & 1)
+		if next <= at do break
+		at = next
+	}
+	if !fmt_found || !data_found || format != 1 || bits != 16 do return nil, false
+	if channels < 1 || channels > 2 || rate_u32 == 0 || rate_u32 > 384000 do return nil, false
+	rate := int(rate_u32)
+	ch := int(channels)
+	frame_bytes := 2 * ch
+	total_frames := data_size / frame_bytes
+	if total_frames <= 0 do return nil, false
+
+	// The video's end and this track's end line up when the track is longer.
+	audio_duration := f64(total_frames) / f64(rate)
+	skip := 0
+	if video_duration > 0 && audio_duration > video_duration {
+		skip = int(math.round((audio_duration - video_duration) * f64(rate)))
+		if skip < 0 do skip = 0
+		if skip > total_frames do skip = total_frames
+	}
+	// Spans are clamped to the video's own length; samples past a shorter track's end
+	// become silence, so an edit never shortens the audio relative to the video.
+	max_frame := total_frames
+	if video_duration > 0 {
+		max_frame = int(math.round(video_duration * f64(rate)))
+	}
+	if max_frame < 0 do max_frame = 0
+
+	// The output frames each span takes, clamped to the video's length.
+	Span_Cut :: struct { start, count: int }
+	cuts := make([dynamic]Span_Cut, 0, len(spans), context.temp_allocator)
+	total_out := 0
+	for span in spans {
+		if span.end <= span.start do continue
+		s := int(math.round(max(span.start, 0) * f64(rate)))
+		e := int(math.round(max(span.end, 0) * f64(rate)))
+		s = clamp(s, 0, max_frame)
+		e = clamp(e, 0, max_frame)
+		if e <= s do continue
+		append(&cuts, Span_Cut{s, e - s})
+		total_out += e - s
+	}
+	if total_out <= 0 do return nil, false
+
+	out_size := 44 + total_out * frame_bytes
+	buf := make([]u8, out_size, allocator)
+	copy(buf[0:4], "RIFF")
+	put_le_u32(buf, 4, u32(36 + total_out * frame_bytes))
+	copy(buf[8:12], "WAVE")
+	copy(buf[12:16], "fmt ")
+	put_le_u32(buf, 16, 16)
+	put_le_u16(buf, 20, 1) // PCM
+	put_le_u16(buf, 22, channels)
+	put_le_u32(buf, 24, rate_u32)
+	put_le_u32(buf, 28, u32(rate * frame_bytes)) // byte rate
+	put_le_u16(buf, 32, u16(frame_bytes))        // block align
+	put_le_u16(buf, 34, 16)                      // bits per sample
+	copy(buf[36:40], "data")
+	put_le_u32(buf, 40, u32(total_out * frame_bytes))
+	// The data starts zeroed (make zeroes it): missing samples stay silence.
+	dst_frame := 0
+	for cut in cuts {
+		for i in 0 ..< cut.count {
+			src_frame := skip + cut.start + i
+			if src_frame >= 0 && src_frame < total_frames {
+				src := data_at + src_frame * frame_bytes
+				dst := 44 + (dst_frame + i) * frame_bytes
+				copy(buf[dst:dst + frame_bytes], data[src:src + frame_bytes])
+			}
+		}
+		dst_frame += cut.count
+	}
+	return buf, true
+}
+
+@(private = "file")
+put_le_u16 :: proc(out: []u8, at: int, v: u16) {
+	out[at] = u8(v)
+	out[at + 1] = u8(v >> 8)
+}
+
+@(private = "file")
+put_le_u32 :: proc(out: []u8, at: int, v: u32) {
+	for i in 0 ..< 4 do out[at + i] = u8(v >> (8 * u32(i)))
+}

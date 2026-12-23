@@ -14,12 +14,13 @@ import stbi "vendor:stb/image"
 import sim "../../../core/game"
 import res "../../../core/resources"
 import "../../../core/utils"
+import "../clipvideo"
 import "../online"
 
 // Clip video: the last seconds of what was on screen, as an MJPEG AVI beside the clip's
 // demo and voice, for the website to transcode to MP4.
 //
-// While online in a round with clips enabled, and while the Demos page's Clip video
+// While online in a round with clips enabled, and while the Clips page's Clip video
 // choice is not Off, the rendered window is read back after EndDrawing, resized to at
 // most the preset's width (the window's aspect, even sides), JPEG encoded at its quality,
 // and kept in a rolling timeline at its frame rate: a frame every TICK_RATE / fps ticks,
@@ -398,125 +399,17 @@ clip_jpeg_encode_rgba :: proc(rgba: rawptr, width, height: int, quality := CLIP_
 	return out[:]
 }
 
-@(private = "file")
-avi_u16 :: proc(out: []u8, at: int, value: u16) {
-	out[at] = u8(value)
-	out[at + 1] = u8(value >> 8)
-}
+CLIP_AVI_HDRL_BYTES :: clipvideo.AVI_HDRL_BYTES
 
-@(private = "file")
-avi_u32 :: proc(out: []u8, at: int, value: u32) {
-	for i in 0 ..< 4 do out[at + i] = u8(value >> (8 * u32(i)))
-}
-
-@(private = "file")
-avi_tag :: proc(out: []u8, at: int, tag: string) {
-	copy(out[at:], tag)
-}
-
-CLIP_AVI_HDRL_BYTES :: 4 + (8 + 56) + (8 + 4 + (8 + 56) + (8 + 40)) // "hdrl", avih, LIST strl
-
-// The bytes an AVI of `frames` takes: the two LISTs, the hdrl and each padded `00dc`.
+// The AVI writer lives in clipvideo, beside the parser the in-game player and the editor
+// use, so a clip's video has one format in one place. These wrappers keep the match's
+// API (and its tests) reading the same.
 clip_avi_size :: proc(frames: [][]u8) -> int {
-	movi := 4 // "movi"
-	for frame in frames do movi += 8 + len(frame) + (len(frame) & 1)
-	return 12 + (8 + CLIP_AVI_HDRL_BYTES) + (8 + movi)
+	return clipvideo.avi_size(frames)
 }
 
-// The MJPEG AVI of `frames`: one `00dc` chunk a frame, no idx1. False inputs make nil.
 clip_avi_encode :: proc(frames: [][]u8, width, height, fps: int, allocator := context.temp_allocator) -> []u8 {
-	if len(frames) == 0 || width <= 0 || height <= 0 || fps <= 0 do return nil
-	frame_count := len(frames)
-	max_frame := 0
-	movi := 4 // "movi"
-	for frame in frames {
-		if len(frame) == 0 do return nil
-		if len(frame) > max_frame do max_frame = len(frame)
-		movi += 8 + len(frame) + (len(frame) & 1)
-	}
-	total := 12 + (8 + CLIP_AVI_HDRL_BYTES) + (8 + movi)
-	out := make([]u8, total, allocator)
-	at := 0
-	// RIFF AVI
-	avi_tag(out, at, "RIFF"); at += 4
-	avi_u32(out, at, u32(total - 8)); at += 4
-	avi_tag(out, at, "AVI "); at += 4
-
-	// LIST hdrl
-	avi_tag(out, at, "LIST"); at += 4
-	avi_u32(out, at, u32(CLIP_AVI_HDRL_BYTES)); at += 4
-	avi_tag(out, at, "hdrl"); at += 4
-	//   avih: MainAVIHeader, 56 bytes
-	avi_tag(out, at, "avih"); at += 4
-	avi_u32(out, at, 56); at += 4
-	avi_u32(out, at, u32(1_000_000 / fps)); at += 4 // dwMicroSecPerFrame
-	avi_u32(out, at, u32(max_frame * fps)); at += 4 // dwMaxBytesPerSec
-	avi_u32(out, at, 0); at += 4 // dwPaddingGranularity
-	avi_u32(out, at, 0); at += 4 // dwFlags: no index
-	avi_u32(out, at, u32(frame_count)); at += 4 // dwTotalFrames
-	avi_u32(out, at, 0); at += 4 // dwInitialFrames
-	avi_u32(out, at, 1); at += 4 // dwStreams
-	avi_u32(out, at, u32(max_frame)); at += 4 // dwSuggestedBufferSize
-	avi_u32(out, at, u32(width)); at += 4 // dwWidth
-	avi_u32(out, at, u32(height)); at += 4 // dwHeight
-	for _ in 0 ..< 4 {
-		avi_u32(out, at, 0) // dwReserved[4]
-		at += 4
-	}
-	//   LIST strl
-	avi_tag(out, at, "LIST"); at += 4
-	avi_u32(out, at, u32(4 + (8 + 56) + (8 + 40))); at += 4
-	avi_tag(out, at, "strl"); at += 4
-	//     strh: AVIStreamHeader, 56 bytes: a `fps` MJPG video stream
-	avi_tag(out, at, "strh"); at += 4
-	avi_u32(out, at, 56); at += 4
-	avi_tag(out, at, "vids"); at += 4 // fccType
-	avi_tag(out, at, "MJPG"); at += 4 // fccHandler
-	avi_u32(out, at, 0); at += 4 // dwFlags
-	avi_u16(out, at, 0); at += 2 // wPriority
-	avi_u16(out, at, 0); at += 2 // wLanguage
-	avi_u32(out, at, 0); at += 4 // dwInitialFrames
-	avi_u32(out, at, 1); at += 4 // dwScale
-	avi_u32(out, at, u32(fps)); at += 4 // dwRate: rate / scale frames a second
-	avi_u32(out, at, 0); at += 4 // dwStart
-	avi_u32(out, at, u32(frame_count)); at += 4 // dwLength
-	avi_u32(out, at, u32(max_frame)); at += 4 // dwSuggestedBufferSize
-	avi_u32(out, at, 0xFFFFFFFF); at += 4 // dwQuality: default
-	avi_u32(out, at, 0); at += 4 // dwSampleSize
-	avi_u16(out, at, 0); at += 2 // rcFrame.left
-	avi_u16(out, at, 0); at += 2 // rcFrame.top
-	avi_u16(out, at, u16(width)); at += 2 // rcFrame.right
-	avi_u16(out, at, u16(height)); at += 2 // rcFrame.bottom
-	//     strf: BITMAPINFOHEADER, 40 bytes: 24-bit MJPG
-	avi_tag(out, at, "strf"); at += 4
-	avi_u32(out, at, 40); at += 4
-	avi_u32(out, at, 40); at += 4 // biSize
-	avi_u32(out, at, u32(i32(width))); at += 4 // biWidth
-	avi_u32(out, at, u32(i32(height))); at += 4 // biHeight
-	avi_u16(out, at, 1); at += 2 // biPlanes
-	avi_u16(out, at, 24); at += 2 // biBitCount
-	avi_tag(out, at, "MJPG"); at += 4 // biCompression
-	avi_u32(out, at, u32(width * height * 3)); at += 4 // biSizeImage
-	avi_u32(out, at, 0); at += 4 // biXPelsPerMeter
-	avi_u32(out, at, 0); at += 4 // biYPelsPerMeter
-	avi_u32(out, at, 0); at += 4 // biClrUsed
-	avi_u32(out, at, 0); at += 4 // biClrImportant
-
-	// LIST movi: 00dc chunks, each padded to an even length
-	avi_tag(out, at, "LIST"); at += 4
-	avi_u32(out, at, u32(movi)); at += 4
-	avi_tag(out, at, "movi"); at += 4
-	for frame in frames {
-		avi_tag(out, at, "00dc"); at += 4
-		avi_u32(out, at, u32(len(frame))); at += 4
-		copy(out[at:], frame)
-		at += len(frame)
-		if len(frame) & 1 != 0 {
-			out[at] = 0
-			at += 1
-		}
-	}
-	return out
+	return clipvideo.avi_encode(frames, width, height, fps, allocator)
 }
 
 // The frames an AVI for a segment of `segment_ticks` ending at `segment_end` covers:

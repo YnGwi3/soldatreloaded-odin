@@ -10,8 +10,8 @@ import "../ui"
 // The demos in demos/, newest first, a row each: its name, map, recorder, length and
 // date, as its header says. A click picks one, a second plays it, as Play does; the
 // wheel scrolls, and with the focus on the list the arrows pick and Enter plays. Above,
-// whether every game is recorded; below, the one picked, and Play, or why the last
-// couldn't be played.
+// whether every game is recorded (clip recording, quality and editing live on the Clips
+// tab); below, the one picked, and Play, or why the last couldn't be played.
 
 Demos :: struct {
 	listings:   []demo.Listing,
@@ -24,22 +24,6 @@ Demos :: struct {
 
 DEMO_ROW :: 20
 
-// The clip lengths offered, in seconds; 0 keeps no clips. A config's own between them
-// stays until one is picked.
-@(rodata)
-CLIP_CHOICES := [?]i32{0, 15, 30, 60, 120}
-@(rodata)
-CLIP_CHOICE_NAMES := [?]string{"Off", "15s", "30s", "1m", "2m"}
-// The clip video presets, in res.Clip_Video_Quality's order.
-@(private = "file", rodata)
-CLIP_VIDEO_NAMES := [6]string{
-	"Off",
-	"Low (480 px, 15 fps)",
-	"Medium (720 px, 20 fps)",
-	"High (960 px, 30 fps)",
-	"Very high (1280 px, 30 fps)",
-	"Ultra (1920 px, 30 fps)",
-}
 SCROLL_DEMOS :: ui.SCROLL_PAGE + 3
 
 demos_destroy :: proc(demos: ^Demos) {
@@ -88,25 +72,12 @@ page_demos :: proc(menu: ^Menu) {
 
 	record := &menu.config.demos.record_rounds
 	if ui.chip(k, x, y, "Record every game", record^) do record^ = !record^
-	// the clip key's length, as chips after it: how much of the game it saves
-	cx := x + ui.chip_w(k, "Record every game") + 20
-	ui.text_mid(k, ui.BODY, "Clip length", cx, y + ui.CTRL_H / 2, ui.MUTED)
-	cx += ui.width_of(u, ui.BODY, "Clip length") + 8
-	clip := &menu.config.demos.clip_seconds
-	for choice, i in CLIP_CHOICES {
-		if ui.chip(k, cx, y, CLIP_CHOICE_NAMES[i], clip^ == choice) do clip^ = choice
-		cx += ui.chip_w(k, CLIP_CHOICE_NAMES[i]) + 6
-	}
 	counted := "1 demo" if n == 1 else fmt.tprintf("%d demos", n)
-	if cw := ui.width_of(u, ui.BODY, counted); x + w - cw > cx + 10 do ui.text_mid(k, ui.BODY, counted, x + w - cw, y + ui.CTRL_H / 2, ui.FAINT)
+	if cw := ui.width_of(u, ui.BODY, counted); x + w - cw > x + ui.chip_w(k, "Record every game") + 10 do ui.text_mid(k, ui.BODY, counted, x + w - cw, y + ui.CTRL_H / 2, ui.FAINT)
 	y += ui.CTRL_H + 6
 
-	// the clip's screen video: its preset, and what each choice keeps
-	k.y = y
-	ui.enum_select(k, "Clip video", &menu.config.demos.clip_video_quality, CLIP_VIDEO_NAMES[:])
-	y = k.y
-	note := "Off keeps demo+voice clips without screen capture or web video. Higher settings capture sharper video and bigger files; width in pixels, height follows the window's shape (1920 wide is 1080p at 16:9)."
-	y += ui.text_wrap(k, ui.BODY, note, x + 2, y, w - 4, ui.FAINT) + 8
+	// the clip key's recording, quality and editing are on the Clips tab
+	y += ui.text_wrap(k, ui.BODY, "Clip recording, video quality and editing are on the Clips tab.", x + 2, y, w - 4, ui.FAINT) + 8
 
 	// the columns, from the right: date, length, player, map; the name has the rest
 	date_x := x + w - 108

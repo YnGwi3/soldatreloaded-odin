@@ -349,6 +349,7 @@ Clip_Player_Owner :: enum {
 	None,
 	Popup,
 	Overlay,
+	Editor,
 }
 
 @(private = "file")
@@ -437,11 +438,11 @@ clip_player_draw :: proc(rect_pixels: rl.Rectangle) {
 // ---------------------------------------------------------------------------------
 // The menu's side of the two modals
 
-// Whether either modal that can own the windowed player is open. While it is, the page
-// under it is neither hovered nor clicked (`menu_draw` blocks the kit) and its update
-// swallowed the frame's keys.
+// Whether either modal that can own the windowed player is open, or the Clips editor.
+// While it is, the page under it is neither hovered nor clicked (`menu_draw` blocks the
+// kit) and its update swallowed the frame's keys.
 clip_modal_active :: proc() -> bool {
-	return news_popup_is_open() || clips_overlay_is_open()
+	return news_popup_is_open() || clips_overlay_is_open() || clips_editor_is_open()
 }
 
 // Swallows this frame's input for a modal over the menu: the kit's gathered keys and
@@ -518,6 +519,8 @@ clip_modal_draw_video :: proc(menu: ^Menu, u: ^ui.Ui) {
 		rect, ok = news_popup_video_rect_now(&menu.kit)
 	case .Overlay:
 		rect, ok = clips_overlay_video_rect_now(&menu.kit)
+	case .Editor:
+		rect, ok = clips_editor_video_rect_now(&menu.kit)
 	case .None:
 		return
 	}

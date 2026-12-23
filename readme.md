@@ -207,18 +207,20 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   pause overlay notes the 45-second auto-unpause. A **Social** page above Customize shows friends
   (with direct messages), your clan and roster, and faction chat. The game opens on
   **News** (the week's news and the clip of the week); **Clips** lists your saved clips
-  and the community's (play, upload one clip per player, report or delete), and
+  and the community's (play, edit, upload one clip per player, report or delete), and
   **Leaderboards** shows the website's ladders — Gather sortable by **MMR**, **Score** or
   **Honour**, Deathmatch, Super Soldat Mates — and player profile statistics; it is also
   available in-game under Esc → Settings → Leaderboards. The clip
   key saves the last `demos.clip_seconds` of a match as a demo with its **voice track**
   (your microphone and the voice you hear) as a WAV beside it, plus a **MJPEG video** of
   the last min(clip length, 30) seconds on screen and the **game's own sounds** as a
-  separate WAV. Settings → Demos → **Clip video** chooses **Off**, **Low** (480 px wide,
-  15 fps, JPEG 80), **Medium** (720 px, 20 fps, JPEG 82), **High** (960 px, 30 fps,
+  separate WAV. The **Clips** tab's **Clip length** chips (Off / 15s / 30s / 1m / 2m)
+  and **Clip video** choice set how much is recorded and how: **Off**, **Low** (480 px
+  wide, 15 fps, JPEG 80), **Medium** (720 px, 20 fps, JPEG 82), **High** (960 px, 30 fps,
   JPEG 85, default), **Very high** (1280 px, 30 fps, JPEG 82) or **Ultra** (1920 px /
-  1080p at 16:9, 30 fps, JPEG 80); height follows the window's shape. Off skips the
-  screen capture and game-audio capture entirely, saving and uploading only the demo and
+  1080p at 16:9, 30 fps, JPEG 80); height follows the window's shape (the Demos tab keeps
+  demo playback and "Record every game"). Off skips the screen capture and game-audio
+  capture entirely, saving and uploading only the demo and
   voice (for weak computers); higher settings capture sharper video and create larger
   files, and the video is trimmed from the start if its AVI would exceed 64 MiB. The game
   thread only reads the screen back; resizing and JPEG encoding run on a worker thread
@@ -231,7 +233,16 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   downloaded once and cached in `demos/` as
   `community_<id>.avi`, `.game.wav` and `.wav`, so they are not fetched again). Clips
   without a video (older clips, or recorded with Clip video Off) fall back to the
-  full-screen demo replay with synced voice. Clips from before the video/game-audio
+  full-screen demo replay with synced voice. On the Clips tab, **EDIT** on a local clip
+  with a video opens an editor: the original plays as a preview above a timeline bar
+  where several ranges can be selected (drag empty space to add a segment, drag its
+  edges to trim, drag it to move, right-click or Delete to remove one, ALL resets to the
+  whole clip), and **SAVE** asks for confirmation before overwriting the current local
+  clip's `.avi`, voice `.wav` and game `.wav` with the selected ranges joined in order
+  (the gaps cut out; the original `.srdm` demo stays full, and a copy already uploaded
+  isn't changed). An edited clip is marked `edited` in the list, shows its edited length,
+  and uploads with video and audio starting together and the edited duration. Clips from
+  before the video/game-audio
   capture still upload and download as demos. The clip of the week is picked from the
   uploaded clips each ISO week and shown in the boot popup. The **News** page
   shows the official news and, for registered players, community posts; signed-in players
