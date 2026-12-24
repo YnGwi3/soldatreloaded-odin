@@ -67,7 +67,7 @@ While the major is 0:
 
 The wire decides the rest. A Hello carries the layout of the state and a build that
 does not match is refused, so any release that changes the protocol will not talk to
-the one before it. Say so in the tag's message, every time.
+the one before it. Say so in the release's notes, every time.
 
 A tag with a suffix (`v0.2.0-rc.1`) is a pre-release: built and published like any
 other, for testing, but the updater does not move to it and Discord is not told.
@@ -82,15 +82,19 @@ git tag -a v0.1.0
 git push origin v0.1.0
 ```
 
-The tag's message is the release's notes, so write it for players to read. Pushing the
-tag runs `.github/workflows/release.yml`, each step only if the one before succeeded:
+The tag's subject is the release's title, and its body is the release's notes, so write
+them for players to read; a tag whose subject is just its version keeps the version as
+the title. A release made by hand on GitHub, with a title and notes of its own, is kept:
+the workflow attaches the packages to it instead of making another. Pushing the tag runs
+`.github/workflows/release.yml`, each step only if the one before succeeded:
 
 1. **test**: `ci.yml`, the same as on every push to `main` and every pull request: the
    programs build and the tests pass on Windows and Linux.
 2. **package**: `.github/actions/package`, for the game and the server on Windows and
    Linux. There is no macOS package: Mac players run the Windows build under Wine.
-3. **publish**: a GitHub release named after the tag, its notes the tag's message,
-   with every package and manifest attached.
+3. **publish**: a GitHub release titled after the tag's subject, its notes the tag's
+   body, with every package and manifest attached; or the packages attached to a
+   hand-made release for the tag, keeping that release's title and notes.
 4. **discord**: `discord-notify.yml` posts the release to the channel behind the
    `DISCORD_RELEASE_WEBHOOK` secret (a webhook URL, under the repository's Settings →
    Secrets and variables → Actions): an embed of its notes, its downloads, and the game's

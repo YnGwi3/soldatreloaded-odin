@@ -3,7 +3,7 @@
 # downloads for each platform; the game's icon is the sender's avatar. Run over `gh release view
 # --json name,tagName,url,body,publishedAt,isPrerelease,assets` (discord-notify.yml).
 #
-# The notes are the tag's message (docs/git.md, Releases), written as plain text for
+# The notes are the release body (the tag's body, docs/git.md, Releases), written as plain text for
 # git: their first line names the release, which the title already does, so it goes;
 # their lines are wrapped with an indent under each "- ", which Discord would show as
 # broken lines, so they are joined; their headings (Added, Fixed, For hosts...) are made
