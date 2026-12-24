@@ -14,7 +14,7 @@ import (
 	"soldatreloaded/platform/internal/store"
 )
 
-// Community news rules. The six official news items live in newsList below; registered
+// Community news rules. The seven official news items live in newsList below; registered
 // players write rows in the news table. The web layer owns validation so the API and the
 // website form enforce the same limits.
 const (
@@ -55,11 +55,26 @@ type newsItem struct {
 // the blank line to render one <p> per paragraph; the client wraps the plain text itself.
 func newsBody(paragraphs ...string) string { return strings.Join(paragraphs, "\n\n") }
 
-// newsList returns the six official news items in their fixed order. Their wording is
+// newsList returns the seven official news items in their fixed order. Their wording is
 // plain text only: both the API and the html/template-rendered page treat it as text, never
 // as markup.
 func newsList() []newsItem {
 	return []newsItem{
+		{
+			ID:       officialNewsIDBase + 6,
+			Tag:      "Mach",
+			Title:    "Mach is here: Soldat legend Stryker returns after 67 years and 70-plus protocols",
+			Date:     "24 Dec 2026",
+			Author:   "Soldat Reloaded",
+			Official: true,
+			Body: newsBody(
+				"Stop everything and recalibrate your calendars. After 67 years away from the game — yes, sixty-seven, we checked the math twice and the math is still ridiculous — the Soldat legend formerly known as Stryker has returned. Sources close to the Belgian scene say he has spent the decades personally testing more than 70 different versions of the game, a number that sounds impossible until you remember this is the man who once argued with a packet-loss counter and won.",
+				"Stryker, now working under the codename Mach, is described by people who definitely exist as a network protocol expert of terrifying calibre. He arrived from Belgium carrying a USB stick, three notebooks and the faint smell of fresh waffles, sat down, and asked one simple question: why should players choose between the past and the future when the server can speak both? Nobody had an answer. The servers simply nodded.",
+				"That question became the Mach protocol: v0.14.0's wire, restored to the byte, living side by side with the current NMS protocol. One gather server speaks Mach, one speaks NMS. In the client's Gather page, a new PROTOCOL row lets players pick NMS (the default) or MACH before joining the public queue, and switching while connected hops to the other server's queue. The legend from Belgium has turned protocol archaeology into a feature.",
+				"Witnesses report that when the first Mach handshake completed, the lobby briefly smelled of Belgian chocolate and every packet arrived exactly on time out of respect. Fan theories claim the number 67 comes from the years of experience, 70 from the protocols, and Belgium from the waffles. We cannot confirm any of these, because the sheer magnitude of the comeback has fried our fact-checking department.",
+				"Welcome back, Stryker. We have prepared the servers, the waffles and the Mach wire. If you see him in game, say hello — he has probably already tested your protocol. This report was produced with maximum AI slop, a suspicious number of exclamation marks, and the journalistic rigour of a 2004 clan forum post that just discovered copy-paste.",
+			),
+		},
 		{
 			ID:       officialNewsIDBase + 5,
 			Tag:      "Legends",
@@ -160,7 +175,7 @@ func communityNewsItem(row store.NewsItem) newsItem {
 }
 
 // newsItems returns the merged list: community items first (newest first, as ListNews
-// orders them) followed by the six official items in their fixed order. Mine is filled
+// orders them) followed by the seven official items in their fixed order. Mine is filled
 // for the viewer (the bearer account on the API, the session account on the website).
 func (s *Server) newsItems(ctx context.Context, account *store.Account) ([]newsItem, error) {
 	viewerID := int64(0)
@@ -221,7 +236,7 @@ type newsPageData struct {
 	Error    string
 }
 
-// apiNews is GET /api/news: community news (newest first) then the six official items,
+// apiNews is GET /api/news: community news (newest first) then the seven official items,
 // plus the featured clip of the week and the current ISO week. The bearer token is
 // optional; when present, community items' mine and the featured clip's mine/reported
 // fields reflect that account.
@@ -248,7 +263,7 @@ func (s *Server) apiNews(w http.ResponseWriter, r *http.Request) {
 }
 
 // pageNews is GET /news: community news (with author links and the owner's delete form),
-// the six official items, the featured clip card and the write-news form or sign-in link.
+// the seven official items, the featured clip card and the write-news form or sign-in link.
 // It is open to guests.
 func (s *Server) pageNews(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().Unix()

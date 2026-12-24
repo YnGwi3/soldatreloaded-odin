@@ -86,7 +86,7 @@ func TestNewsCommunityAPIAndPage(t *testing.T) {
 	bobClient, bob := webRegister(t, ts, "Bob")
 	guestClient := newWebClient(t)
 
-	// The empty database still serves the six official items with the extended shape.
+	// The empty database still serves the seven official items with the extended shape.
 	resp, text := newsRequest(t, ts.Client(), http.MethodGet, base+"/api/news", "", nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET /api/news empty: %d %s", resp.StatusCode, text)
@@ -96,7 +96,8 @@ func TestNewsCommunityAPIAndPage(t *testing.T) {
 		t.Fatalf("decode empty news: %v: %s", err, text)
 	}
 	officialIDs := []int64{
-		officialNewsIDBase + 5, // Aveh's return, first (the newest official story)
+		officialNewsIDBase + 6, // Stryker's Mach return, first (the newest official story)
+		officialNewsIDBase + 5, // Aveh's return
 		officialNewsIDBase,
 		officialNewsIDBase + 1,
 		officialNewsIDBase + 2,
@@ -144,6 +145,7 @@ func TestNewsCommunityAPIAndPage(t *testing.T) {
 	guest, guestText := fetch("")
 	wantTitles := []string{
 		"Alice newest story", "Bob big news", "Alice first story",
+		"Mach is here: Soldat legend Stryker returns after 67 years and 70-plus protocols",
 		"Aveh is back: Soldat legend returns after 25 years to test the new game",
 		"In memory of Nico, best Mint player of all time",
 		"Players are loving the new Soldat, rope and shurikens",
@@ -228,8 +230,8 @@ func TestNewsCommunityAPIAndPage(t *testing.T) {
 	aliceView, _ := fetch(alice.Token)
 	bobView, _ := fetch(bob.Token)
 	invalidView, _ := fetch("not-a-real-token")
-	wantAliceMine := []bool{true, false, true, false, false, false, false, false, false}
-	wantBobMine := []bool{false, true, false, false, false, false, false, false, false}
+	wantAliceMine := []bool{true, false, true, false, false, false, false, false, false, false}
+	wantBobMine := []bool{false, true, false, false, false, false, false, false, false, false}
 	for i := range wantTitles {
 		if aliceView.Items[i].Mine != wantAliceMine[i] {
 			t.Errorf("Alice news item %d mine = %v, want %v", i, aliceView.Items[i].Mine, wantAliceMine[i])
@@ -257,6 +259,7 @@ func TestNewsCommunityAPIAndPage(t *testing.T) {
 		"23 Dec 2026", "22 Dec 2026",
 		"Soldat Reloaded",
 		"<p>First paragraph.</p>", "<p>Second paragraph.</p>", "<p>Newest body.</p>",
+		"Mach is here: Soldat legend Stryker returns after 67 years and 70-plus protocols",
 		"Aveh is back: Soldat legend returns after 25 years to test the new game",
 		"In memory of Nico, best Mint player of all time",
 		"Clip of the week",
@@ -278,6 +281,7 @@ func TestNewsCommunityAPIAndPage(t *testing.T) {
 	last := -1
 	for _, title := range []string{
 		"Alice newest story", "Bob big news", "Alice first story",
+		"Mach is here: Soldat legend Stryker returns after 67 years and 70-plus protocols",
 		"Aveh is back: Soldat legend returns after 25 years to test the new game",
 		"In memory of Nico, best Mint player of all time",
 		"Players are loving the new Soldat, rope and shurikens",
@@ -463,8 +467,8 @@ func TestNewsAPICreateValidationAndAuth(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &board); err != nil {
 		t.Fatalf("decode news after creates: %v: %s", err, text)
 	}
-	if len(board.Items) != 9 {
-		t.Fatalf("news after creates = %d items, want 9", len(board.Items))
+	if len(board.Items) != 10 {
+		t.Fatalf("news after creates = %d items, want 10", len(board.Items))
 	}
 	if board.Items[0].Title != title100 || board.Items[1].Title != "abc" || board.Items[2].Title != "Hello world" {
 		t.Errorf("news order after creates = %q, %q, %q", board.Items[0].Title, board.Items[1].Title, board.Items[2].Title)
