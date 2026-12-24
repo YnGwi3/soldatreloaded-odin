@@ -67,9 +67,29 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   The random pool now includes Chispas and redshep, and Mint's updated map and textures
   (the reuploaded `ctf_Mint`, with its oversized art corrected) carry the tribute "In
   memory of Nico, best Mint player of all time." The lobby bar can be hidden with `F7` (or Settings -> Interface); the bar shows its hide key.
-  Ctrl+F7 minimizes to the system tray (Windows, or the taskbar elsewhere) and keeps
-  queue status notifications coming while hidden; the setting is in Settings → Interface.
-  The waiting room puts **JOIN PUBLIC GATHER** first/top (solo, or a Friends party kept
+  The client opens in its **hub** window on the **Gather** page: **60% of the display it is
+  on** and **80% opaque** by default, both configurable (30–100% size, 20–100% opacity) in
+  **Settings → Graphics → CLIENT HUB**, keeping the menu's 16:9 layout at any display shape.
+  A game (offline, online, a mini-game or the gather) opens the same window at the
+  Graphics settings (windowed or fullscreen) and is opaque. Joining the public gather from
+  the hub keeps the hub up and shows the **limbo popup**: **WAIT & MINIMIZE TO WIDGET**
+  turns the window into a compact always-on-top **queue bar** — a horizontal status line
+  (queue, count, players) with **LEAVE QUEUE** and **OPEN** below it, 440×64 at 100% with
+  its own size and opacity settings under **Settings → Graphics → QUEUE WIDGET**, dragged
+  anywhere on the desktop; **PLAY DEATHMATCH** and **PLAY SUPER SOLDAT MATES** open the game
+  and join that mini-game; **NOT NOW** stays in the client. When six are queued the game
+  window returns by itself at the Graphics settings and shows ACCEPT. The queue widget
+  replaces minimize-to-tray, and its system-tray icon is gone too (Ctrl+F7: the widget
+  while queued in limbo, the taskbar otherwise; on Windows the borderless window is a
+  normal taskbar/Alt+Tab window, so minimizing leaves it on the taskbar). On Linux the window is an XWayland X11 window: under **Hyprland** it is
+  floated, moved, pinned and raised through Hyprland's IPC (drag included); under **sway**
+  placement, resizing, sticky workspaces, opacity, fullscreen and drag use sway's IPC
+  (desktop-absolute coordinates, so a right-hand monitor is placed correctly, and the
+  client drags the bar itself rather than relying on an EWMH grab); Windows uses its
+  native window calls, and its borderless window is a real taskbar/Alt+Tab window that
+  stays on the taskbar when minimized. The hub and widget start in the usable area below
+  top bars.
+  The Gather page puts **JOIN PUBLIC GATHER** first/top (solo, or a Friends party kept
   on one team in the MMR split), followed by **JOIN FRIEND QUEUE** (a party of up to
   three, with friend invites) and **JOIN CLAN QUEUE** (a clan party of three, fighting
   another clan's three in a 3v3); social chat covers friends, clan and faction, with
@@ -89,14 +109,18 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   the HUD, sound and the full look of the game. Its **Gather** page creates or signs in
   to an account, shows the player's record and puts **JOIN PUBLIC GATHER** first/top, with
   **JOIN FRIEND QUEUE** and **JOIN CLAN QUEUE** below it; JOIN PUBLIC GATHER connects when
-  needed and, for a signed-in player, automatically queues the public gather and enters
-  the waiting room without joining the lobby deathmatch (press JOIN DEATHMATCH to enter
-  it); joining the public server directly enters and respawns in the deathmatch,  while the other two open friend and clan invite subviews (parties of
+  needed and, for a signed-in player, automatically queues the public gather and shows the
+  limbo popup (wait in the queue widget, play the deathmatch or Super Soldat Mates, or
+  stay in the client) without joining the lobby deathmatch until the player chooses
+  PLAY DEATHMATCH or joins the public server directly (which enters and respawns in the
+  deathmatch); while the other two open friend and clan invite subviews (parties of
   up to three, kept on one team; clan wars 3v3). The same three buttons and invite
   subviews live in the in-game **Gather** tab under **Esc → Settings →
   Gather** — a clean, dark settings-style page over the game with **RETURN TO GAME**,
-  also opened by **GATHER MENU** on the mini-game bar; there is no Super Soldat Mates picker or
-  deathmatch toggle on the Gather pages. The gather panel over a match runs the dark
+  also opened by **GATHER MENU** on the mini-game bar; the out-of-game Gather page has no
+  mini-game controls: the limbo popup and the in-game Gather tab's MINI-GAMES section hold
+  them, and while queued in limbo the Gather page also has **WAIT IN WIDGET**, **QUEUE
+  OPTIONS** and **DISCONNECT**. The gather panel over a match runs the dark
   modal map picker (numbered maps, `1`–`9`/`0` hotkeys, visible pointer), the 10-second
   `MAP STARTS IN N` countdown before each map, the honour grid and the post-gather stats
   screen; the old top-centre gather score box is gone. The waiting-room **mini-games** are
@@ -295,9 +319,9 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   derives the historical flag stats from saved map events.
 - **Releases** are built and published by tagging (docs/git.md), each package with a
   manifest of its files. **The launcher** keeps a player's install at the newest
-  release by them, then starts the game on its **News** page (the week's news and the
-  clip of the week); there is no launcher page prompt, and every page is on the game's
-  own rail.
+  release by them, then starts the client in its **hub** window (60% of the display by
+  default) on the **Gather** page; there is no launcher page prompt, and every page is on
+  the client's own rail.
 
 The game has capture the flag and a teamless deathmatch waiting room; the C game's
 other modes, the bonus kits, the flamer and the bows are left out. The **shuriken**
@@ -331,7 +355,7 @@ MMR and leaderboard entry using the same free-for-all TrueSkill mechanic as deat
 and can run concurrently with the deathmatch (joining one leaves the other for that
 player); a gather starting cancels Super Soldat Mates and ends the deathmatch.
  The waiting-room mini-games are secondary to the gather queue:
-**JOIN PUBLIC GATHER** connects and queues you in the public gather automatically without entering the lobby deathmatch (use JOIN DEATHMATCH for that), at six
+**JOIN PUBLIC GATHER** connects and queues you in the public gather automatically without entering the lobby deathmatch (the limbo popup's PLAY DEATHMATCH or a direct join enters it), at six
 the gather starts and the mini-game ends, the deathmatch takes 2 or more players with an
 always-visible mini-game bar (public queue strip, JOIN/LEAVE DEATHMATCH, JOIN PUBLIC
 GATHER/LEAVE QUEUE, JOIN MATES, GATHER MENU; F7 hides/shows it), Super Soldat Mates keeps its own queue
@@ -549,19 +573,24 @@ keeps their seat and team for that account to reconnect; no other account can jo
 running gather. A running gather is cancelled only by `!cancel` from a majority of each
 team (two of three); all three players of a team can concede the gather with `!ff` or the
 current map with `!ffr` after one minute of round play. Accounts
-are required for gathers and optional for the public lobby. The game opens on its
-**News** page (the game's news and the clip of the week); the launcher starts it there
-without a page prompt, and every page is on the game's own rail.
+are required for gathers and optional for the public lobby. The client opens in its hub window (60% of the display and
+80% opaque by default, configurable under Settings → Graphics → CLIENT HUB) on its
+**Gather** page; the launcher starts it there without a page prompt, and every page is on
+the client's own rail. A game (offline, online, a mini-game or the gather) opens the
+window at the Graphics settings, and the queue widget is the compact always-on-top 440×64
+waiting bar (its size and opacity are under Settings → Graphics → QUEUE WIDGET).
 The client also takes `-playdemo:<name>` to open a demo from `demos/` immediately (handy
 for replaying or capturing a saved clip without clicking through the Demos page).
 On the Gather page, **JOIN PUBLIC GATHER** connects and, when you are signed in,
-automatically queues you in the public gather and enters the waiting room without joining
+automatically queues you in the public gather and shows the limbo popup (wait in the queue
+widget, play the deathmatch or Super Soldat Mates, or stay in the client) without joining
 the lobby deathmatch; it sits
 first/top, with **JOIN FRIEND QUEUE** and **JOIN CLAN QUEUE** below it opening the friend
 and clan invite subviews. While the queue
 fills, play the waiting-room mini-games — **Super Soldat Mates**, or the deathmatch for 2 or more
-players — from the in-match mini-game bar; **GATHER MENU** or Esc → Settings → Gather
-opens the in-game Gather tab. The public queue strip, chat, invite bar and Escape-menu
+players — from the limbo popup or the in-match mini-game bar; **QUEUE OPTIONS** on the
+Gather page reopens the limbo popup; **GATHER MENU** or Esc → Settings → Gather opens the
+in-game Gather tab, and at six the game window returns for ACCEPT. The public queue strip, chat, invite bar and Escape-menu
 leave keep the queue visible; your queue place is kept and at six the gather starts.
 Super Soldat Mates closes the deathmatch until it empties; its **PRACTICE** mode fights an idle
 Training Dummy, its movement is the real Soldat movement with 2x horizontal motion, 6x

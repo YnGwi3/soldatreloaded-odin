@@ -13,6 +13,7 @@ import network "../../../core/network"
 import res "../../../core/resources"
 import "../../../core/utils"
 import "../online"
+import "../queue"
 import "../ui"
 
 // The Gather page: the optional account (sign in, create one, see your record), the
@@ -20,7 +21,8 @@ import "../ui"
 // straight to the platform over HTTPS and are never kept; the session token and username
 // are kept in the client config so a restart is already signed in.
 //
-//   menu/account.odin   this: the page, the API requests, the profile kept for display
+//   menu/account.odin   this: the page, the API requests, the profile kept for display,
+//                       the hub's public-queue connection and limbo popup state
 
 AGENT :: "soldat-reloaded-client"
 
@@ -41,6 +43,12 @@ Account_UI :: struct {
 	checked:        bool, // the stored token has been asked about once
 	profile_loaded: bool,
 	auto_queue:     bool, // JOIN PUBLIC GATHER asked to join the public queue as soon as the line is live
+	stay_in_hub:    bool, // the live line is the hub's gather queue: wait here, not in the match, until a mini-game or ACCEPT
+	limbo_open:     bool, // the limbo popup (what to do while queued) is up in the hub
+	limbo_was_active:    bool, // last pass was in limbo: the popup opens on entering it
+	limbo_was_accepting: bool, // last pass was in the accept window
+	line_note:      utils.Short_String(200), // the last warning or server line the gather server sent, for the Gather page
+	line_note_bad:  bool,
 	pool:           [3]utils.Short_String(64), // the gather servers to try, last used first
 	pool_count:     int,
 	pool_at:        int,
@@ -336,7 +344,7 @@ account_gather_last_set :: proc(menu: ^Menu, address: string) {
 	res.client_config_set_gather_last(menu.config, key)
 }
 
-// FIND GATHER's auto-queue: connect to a configured gather server, join its public queue
+// JOIN PUBLIC GATHER's auto-queue: connect to a configured gather server, join its public queue
 // when idle, and move to the other configured server when the first has a gather under
 // way. A reconnected participant is left in that gather. Returns true while the menu
 // should hold the player out of a match until the gather state decides.
@@ -368,6 +376,20 @@ account_auto_queue_tick :: proc(menu: ^Menu) {
 		account_gather_last_set(menu, utils.short_string_text(&n.address))
 		return
 	}
+	// A gather match worker sends its map pool; the public lobby never does. The last
+	// server used may be a worker (an old gather, an abandoned seat): queueing belongs to
+	// the lobby, so try the next configured server instead of waiting on the worker.
+	if online.line_is_gather_worker(n) {
+		if a.pool_at + 1 < a.pool_count {
+			a.pool_at += 1
+			account_pool_connect(menu)
+		} else {
+			a.auto_queue = false
+			account_status(menu, "That gather server is a match worker, not the public lobby. Set the lobby address on the Gather page.", true)
+			menu.request = Disconnect{}
+		}
+		return
+	}
 	if n.gather.phase != .Idle {
 		if a.pool_at + 1 < a.pool_count {
 			a.pool_at += 1
@@ -387,9 +409,110 @@ account_auto_queue_tick :: proc(menu: ^Menu) {
 // the menu was doing.
 account_take_redirect :: proc(menu: ^Menu) -> (request: Request, redirected: bool) {
 	if m, ok := online.line_take_redirect(menu.line); ok {
-		return Connect{address = strings.clone(utils.short_string_text(&m.address), account_allocator(menu))}, true
+		// The redirect is the gather starting: reconnect and enter the match on the
+		// worker, not the hub's idle queue.
+		menu.account.stay_in_hub = false
+		menu.account.auto_queue = false
+		menu.account.limbo_open = false
+		return Connect{address = strings.clone(utils.short_string_text(&m.address), account_allocator(menu)), redirected = true}, true
 	}
 	return
+}
+
+// A request the menu asked of the client, as the hub's connection state sees it: a
+// gather-queue Connect keeps the hub (the popup and the widget take it from there), while
+// any other Connect or a Disconnect leaves the hub's queue behind.
+account_request_take :: proc(menu: ^Menu, request: Request) {
+	a := &menu.account
+	switch r in request {
+	case Connect:
+		if !r.queue_only {
+			a.stay_in_hub = false
+			a.limbo_open = false
+		}
+	case Disconnect:
+		a.stay_in_hub = false
+		a.limbo_open = false
+	case Play, Play_Demo, Play_Ssm, Refresh, Use_Mod, Quit, Back, Enter_Match, Wait_Widget, Open_Limbo:
+	}
+}
+
+// What the gather server last told the player while the hub is up: the server's warnings
+// and its chat lines (the cooldown after a missed acceptance, "Gather ready!", a refusal
+// of a queue action). The match's console drains the same line, so the hub drains it here;
+// the Gather page shows the last one. In game the match keeps them.
+account_line_tick :: proc(menu: ^Menu) {
+	if menu.in_game do return
+	a := &menu.account
+	for {
+		said, ok := online.line_take_said(menu.line)
+		if !ok do break
+		if said.kind != .Warning do continue
+		utils.short_string_set(&a.line_note, utils.short_string_text(&said.text))
+		a.line_note_bad = true
+	}
+	for {
+		chat, ok := online.line_take_chat(menu.line)
+		if !ok do break
+		text := utils.short_string_text(&chat.text)
+		if text == "" do continue
+		utils.short_string_set(&a.line_note, text)
+		a.line_note_bad = false
+	}
+}
+
+// The limbo popup's own state, once a frame: it opens on entering the queue (or the accept
+// window), closes when neither is on, and stays as the player left it (dismissed, or
+// reopened from QUEUE OPTIONS) while the queue keeps filling.
+account_limbo_tick :: proc(menu: ^Menu) {
+	a := &menu.account
+	active := online.line_gather_limbo(menu.line)
+	accepting := online.line_gather_accepting(menu.line)
+	if active && !a.limbo_was_active do a.limbo_open = true
+	if accepting && !a.limbo_was_accepting do a.limbo_open = true
+	if !active && !accepting {
+		a.limbo_open = false
+		a.limbo_was_active, a.limbo_was_accepting = false, false
+	} else {
+		a.limbo_was_active, a.limbo_was_accepting = active, accepting
+	}
+}
+
+// Whether the hub should show the limbo popup now: it is open, a queue is in limbo or in
+// its accept window, and the in-game settings aren't covering it.
+account_limbo_visible :: proc(menu: ^Menu) -> bool {
+	if menu.in_game do return false
+	if !menu.account.limbo_open do return false
+	return online.line_gather_limbo(menu.line) || online.line_gather_accepting(menu.line)
+}
+
+// The hub's limbo popup: its choices, drawn over the page. The menu blocks the page and
+// the rail under it while it is up (menu_draw).
+account_limbo_draw :: proc(menu: ^Menu, u: ^ui.Ui) {
+	m := queue.limbo_model(menu.line, false, online.line_has_map(menu.line))
+	l := queue.limbo_layout(&m, u.width)
+	if u.clicked {
+		c := queue.limbo_click(&m, &l, u.mouse)
+		switch c.action {
+		case .Wait_Widget:        menu.request = Wait_Widget{}
+		case .Play_Mini_Game:     menu.request = Enter_Match{mini_game = c.game}
+		case .Accept:             online.line_gather_action(menu.line, .Accept_Gather)
+		case .Decline:            online.line_gather_action(menu.line, .Decline_Gather)
+		case .Dismiss:            menu.account.limbo_open = false
+		case .None:
+		}
+	}
+	queue.limbo_draw(u, &m, &l, u.mouse)
+}
+
+// Whether the hub opens the match on its live line now: a direct join once its map is in
+// hand, or the gather queue once the gather is starting (ACCEPT or a running gather). An
+// ordinary idle queue waits in the hub for the limbo popup's choices.
+account_take_match :: proc(menu: ^Menu) -> bool {
+	n := menu.line
+	if !online.line_live(n) || !online.line_has_map(n) do return false
+	if menu.account.stay_in_hub do return online.line_gather_enter_now(n)
+	return !account_pool_wait(menu)
 }
 
 // Whether the menu should wait before entering a match: a pool connect is deciding which
@@ -499,6 +622,14 @@ account_click_public :: proc(menu: ^Menu, b: Gather_Public_Button) {
 			return
 		}
 		menu.account.auto_queue = true
+		// The hub waits for the queue: the limbo popup (and the widget) are where the
+		// player chooses a mini-game, not the match.
+		menu.account.stay_in_hub = true
+		menu.account.limbo_open = false
+		menu.account.limbo_was_active = false
+		menu.account.limbo_was_accepting = false
+		utils.short_string_set(&menu.account.line_note, "")
+		menu.account.line_note_bad = false
 		menu.account.pool_at = 0
 		account_pool_connect(menu)
 	case .Cancel:
@@ -609,10 +740,47 @@ account_public_block :: proc(menu: ^Menu, in_game, live, known, signed_in: bool,
 	} else if in_game {
 		if public.note == "" do account_note(menu, "Not connected to a gather server.", ui.MUTED)
 	} else {
-		account_note(menu, "JOIN PUBLIC GATHER connects, queues you and takes you to the waiting room.", ui.MUTED)
+		account_note(menu, "JOIN PUBLIC GATHER connects and queues you. While it fills: a mini-game, the queue widget, or keep using the client.", ui.MUTED)
 	}
 	if menu.account.auto_queue do account_small_note(menu, "Joining the public gather queue...", ui.ACCENT)
-	if known && pui.queued && !pui.in_party do account_small_note(menu, "You are in the public queue; play a mini-game while it fills.", ui.ACCENT)
+	if known && pui.queued && !pui.in_party do account_small_note(menu, "You are in the public queue; choose a mini-game, wait in the widget, or stay here.", ui.ACCENT)
+	if note := utils.short_string_text(&menu.account.line_note); note != "" && !in_game {
+		account_small_note(menu, note, ui.WARN if menu.account.line_note_bad else ui.MUTED)
+	}
+	// While queued and in limbo (not in a mini-game), the widget and the limbo popup are
+	// one click away here too, after NOT NOW has put the popup away.
+	if live && known && online.line_gather_limbo(menu.line) {
+		lr := ui.row(k, ui.CTRL_H + 12, false)
+		if lr.shown {
+			w1 := max(ui.button_w(k, "WAIT IN WIDGET"), 140)
+			w2 := max(ui.button_w(k, "QUEUE OPTIONS"), 140)
+			x := lr.x + 10
+			if ui.button_at(k, x, lr.y + 6, w1, ui.CTRL_H, "WAIT IN WIDGET", false, false) {
+				menu.request = Wait_Widget{}
+			}
+			x += w1 + 8
+			if ui.button_at(k, x, lr.y + 6, w2, ui.CTRL_H, "QUEUE OPTIONS", false, false) {
+				if in_game {
+					menu.request = Open_Limbo{} // the settings close and the match shows the popup
+				} else {
+					menu.account.limbo_open = true
+				}
+			}
+		}
+		if in_game {
+			account_small_note(menu, "QUEUE OPTIONS closes this page and shows the limbo popup (widget / deathmatch / Super Soldat Mates) again.", ui.MUTED)
+		}
+	}
+	// A hub that stayed connected after leaving the queue can leave the server here.
+	if live && !in_game && !pui.queued && !menu.account.auto_queue {
+		dr := ui.row(k, ui.CTRL_H + 8, false)
+		if dr.shown {
+			bw := max(ui.button_w(k, "DISCONNECT"), 116)
+			if ui.button_at(k, dr.x + 10, dr.y + 4, bw, ui.CTRL_H, "DISCONNECT", false, false) {
+				menu.request = Disconnect{}
+			}
+		}
+	}
 }
 
 // The friend and clan party block: any invitation, the two party buttons (which open
@@ -907,7 +1075,7 @@ page_gather :: proc(menu: ^Menu) {
 	ui.section(k, "FRIEND & CLAN QUEUES")
 	account_party_block(menu, false, live, known, pui)
 	account_note(menu, "Friends: up to 3 players (you + 2). Clan: your clan's 3 vs another clan's 3.", ui.MUTED)
-	account_note(menu, "In-game, play a mini-game while the queue fills: deathmatch (2+) or the Super Soldat Mates (up to 6).", ui.MUTED)
+	account_note(menu, "While queued, choose the queue widget, the deathmatch (2+) or Super Soldat Mates (up to 6); at six, ACCEPT starts.", ui.MUTED)
 
 	ui.section(k, "ACCOUNT")
 	if !account_signed_in(menu) {

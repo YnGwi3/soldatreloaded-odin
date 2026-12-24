@@ -102,6 +102,7 @@ Match :: struct {
 	gather_honour_mode: Gather_Honour_Mode, // which pick the Honour screen is making
 	overlay_phase: net.Gather_Phase, // the gather phase the full-screen overlay fade follows
 	overlay_tick: u32, // world tick when the current full-screen gather overlay appeared
+	gather_limbo: Gather_Limbo, // the public queue's "what next" popup in the waiting room
 	auto_queue: bool, // JOIN PUBLIC GATHER's public-queue join, carried over from the menu while the line comes up
 	team_asked: Maybe(res.Team), // offline, chosen in the team menu, for the next tick to place me on
 	suicide:    Maybe(bool), // offline, /kill or /brutalkill (true) said: my death, asked of the world at the next tick
@@ -135,6 +136,7 @@ Request :: union {
 	Connect,
 	Play_Demo,
 	Open_Settings,
+	Wait_Widget,
 }
 
 // Back to the main menu: the line, if any, closed.
@@ -149,6 +151,9 @@ Quit :: struct {}
 Open_Settings :: struct {
 	gather: bool,
 }
+
+// The window turns into the draggable queue widget while the public queue fills.
+Wait_Widget :: struct {}
 
 // Off to the server at `address` (host:port), from here.
 Connect :: struct {
@@ -319,6 +324,7 @@ match_update :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.S
 		if match.auto_queue do match.auto_queue = online.gather_auto_queue_step(match.line)
 		recording_follow(match)
 	}
+	gather_limbo_tick(match) // the queued player's popup: opens on entering limbo, closes out of it
 	if held {
 		input.input_release_all(&match.input)
 	} else {
@@ -412,6 +418,7 @@ match_draw :: proc(match: ^Match, u: ^ui.Ui, config: ^res.Client_Config) {
 		hud.hud_draw(u, &match.hud, &data, &match.minimap)
 		gather_panel_draw(match, u)
 	}
+	gather_limbo_draw(match, u) // the queued player's "what next" popup, over the HUD or the SSM screen
 	rlgl.DrawRenderBatchActive()
 	rlgl.PopMatrix()
 	// The fighting screen's shapes are wound either way: culling comes back only once the

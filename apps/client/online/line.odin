@@ -206,6 +206,10 @@ line_disconnect :: proc(n: ^Line) {
 	n.redirect = nil
 	line_voice_clear(n) // voice frames don't outlive the line
 	line_ssm_clear(n) // nor does the fighting minigame
+	n.mapped = false // nor does a Map waiting to be taken
+	n.gather_pool_known = false
+	n.map_change = nil
+	sa.clear(&n.inbox)
 	if n.playback {
 		n.playback = false
 		n.state = .Off
@@ -330,7 +334,7 @@ line_take_map :: proc(n: ^Line) -> bool {
 
 // Whether a Map waits to be taken: a world can be made.
 line_has_map :: proc(n: ^Line) -> bool {
-	return n.mapped
+	return n.mapped && !fetch_busy(&n.fetch)
 }
 
 // The lobby's redirect, once: where to reconnect for the gather.
@@ -340,6 +344,22 @@ line_take_redirect :: proc(n: ^Line) -> (m: network.Msg_Gather_Redirect, ok: boo
 		return redirect, true
 	}
 	return
+}
+
+// Whether the lobby's redirect is waiting to be taken (the gather is starting).
+line_redirect_pending :: proc(n: ^Line) -> bool {
+	return n != nil && n.redirect != nil
+}
+
+// A line that waited in the hub: the chat, the server's lines and a round change that
+// were for a screen that wasn't there are let go as the match opens, so they don't flash
+// in the console or replay on the first frame.
+line_hub_clear :: proc(n: ^Line) {
+	if n == nil do return
+	sa.clear(&n.inbox)
+	sa.clear(&n.said)
+	n.map_change = nil
+	line_voice_clear(n)
 }
 
 // A line of chat heard, oldest first. False when there is none.

@@ -92,7 +92,6 @@ tab_interface :: proc(menu: ^Menu) {
 	ui.toggle(k, "Minimap", &config.interface.minimap)
 	ui.toggle(k, "Mute from scoreboard", &config.interface.scoreboard_mute)
 	ui.toggle(k, "Lobby bar (F7 toggles)", &config.interface.lobby_bar)
-	ui.toggle(k, "Minimize to tray (Ctrl+F7)", &config.interface.minimize_to_tray)
 	ui.enum_select(k, "Show time left", &config.interface.time_left_position, TIME_LEFT_PLACES[:])
 	ui.toggle(k, "Show local time", &config.interface.local_time)
 	ui.toggle(k, "24-hour clock", &config.interface.clock_24h)

@@ -137,6 +137,113 @@ menu's Movement section selects **Jets** / **Rope** (the rope replaces the jet b
 a soldier that chooses it), and the shuriken secondary is allowed too. The server's
 default config has both `shuriken` and `rope` on.
 
+### Client hub, gather limbo and the queue widget
+
+The client's menus live in the **client hub window**, a **game window** follows the
+Graphics settings (windowed at the chosen resolution, or fullscreen on the chosen
+display), and the **queue widget** is the third purpose of the same window. The hub opens
+on **Gather** (the first page on the rail; `-page:<name>` still picks another), and the
+launcher starts the client there. Its window is **60% of the display it is on** by default
+(`interface.hub_size`, 30–100%), fitted to the menu's 16:9 design layout — 960×540 at
+100% is half the 1600×900 default, the same 853 units across at a view 480 tall — so the
+layout scales as a whole and is never squeezed on a 16:10, 4:3 or ultrawide display
+(60% of 1280×720 is 768×432; of 1920×1080, 1152×648; of 1920×1200, 1152×648). It is
+centred in the display's **usable area** — below a top bar when the compositor can say
+where it is (sway's workspace rect, Hyprland's reserved area), the whole display
+otherwise — and is **80% opaque** by default (`interface.hub_opacity`, 20–100%), so the
+desktop shows through it. Both are under **Settings → Graphics → CLIENT HUB** and apply
+at once in the hub (a size change waits for the mouse button to come up, so the slider
+doesn't chase the window under the pointer). The Monitor setting also picks the display
+the hub is centred on (0, the primary, by default); Window, Resolution and Keep window on
+top shape the game window, which is always opaque, and the queue widget is always on top.
+Window opacity comes from GLFW's X11/Windows support: X11 window managers and Hyprland's
+XWayland honour `_NET_WM_WINDOW_OPACITY`; sway doesn't read it, so the client sets sway's
+own `opacity` command through `swaymsg`; Windows gets GLFW's layered-window opacity. A
+native Wayland raylib backend has no window-opacity API, so there the window stays opaque.
+
+Joining the public gather from the hub keeps the client in the hub while the queue fills.
+The line connects to the lobby with `queue_only`, and the player is in **limbo**: queued,
+the gather idle, and in neither waiting-room mini-game. The **limbo popup** appears over
+the hub (or over the in-match waiting room when the player joined from a match) and
+offers:
+
+- **WAIT & MINIMIZE TO WIDGET** — the window becomes the queue widget;
+- **PLAY DEATHMATCH** and **PLAY SUPER SOLDAT MATES** — the game window opens on the
+  match and joins that mini-game (any later mini-game added to `queue/limbo.odin`'s table
+  is offered here too);
+- **NOT NOW** — stay where you are; the queue keeps filling. **QUEUE OPTIONS** on the
+  Gather page (out of game, or in game where it closes the settings first) reopens the
+  popup, and the minimize key (Ctrl+F7 by default) also goes to the widget while in
+  limbo.
+
+The **queue widget** is a compact always-on-top borderless **horizontal bar**: 440×64 at
+100%, a queue status line across the top (**GATHER QUEUE**, the count and the queued
+players, truncated with `+N` when they don't fit) and the options below it — the wait's
+status with a quiet "drag to move" hint, then **LEAVE QUEUE** (only a party's leader can
+unqueue) and **OPEN** on the right. It scales as a whole with `interface.widget_size`
+(70–150%; text, padding and buttons together) and takes `interface.widget_opacity`
+(20–100%), both under **Settings → Graphics → QUEUE WIDGET**; the default is 100%. It is
+dragged by its body (buttons excepted):
+
+- **Hyprland**: its XWayland window manager ignores `SetWindowPosition`, EWMH
+  `_NET_WM_MOVERESIZE` and `_NET_WM_STATE_ABOVE`. When `HYPRLAND_INSTANCE_SIGNATURE` names
+  its IPC socket, the client floats the window (`setfloating`) and moves/resizes it with
+  `movewindowpixel exact` / `resizewindowpixel exact`; the hub and a windowed game are
+  placed the same way, inside the monitor's reserved area from `j/monitors`. The widget is
+  pinned (`pin`) while it is up — a floating window on every workspace and above normal
+  windows, Hyprland's nearest always-on-top (it has no plain always-on-top state) — and is
+  unpinned, then focused and raised (`focuswindow`, `alterzorder top`), when it leaves for
+  **OPEN** or ACCEPT. The drag follows the pointer through the IPC, and a half-second poll
+  adopts a move made in Hyprland itself so the bar is remembered there;
+- **sway/XWayland**: sway ignores `SetWindowPosition`, ignores `_NET_WM_WINDOW_OPACITY`,
+  and its plain `move position` is **relative to the workspace** (the output's x plus the
+  bar), so all sway placement is done over its IPC socket (`$SWAYSOCK`) with
+  `move absolute position` — the coordinates raylib reports are desktop coordinates, and
+  `move position` used to put a window on a right-hand monitor one output too far right
+  (where the widget then disappeared off-screen). The client floats the window, resizes it
+  (`resize set`), moves it, makes the widget **sticky** (on every workspace) and focuses
+  it; a top bar's height comes from sway's visible workspace rect, so the hub is centred
+  below it and the widget starts at the top right of the usable area. The widget's drag is
+  the client's own (X pointer via `XQueryPointer` + `move absolute position` per motion)
+  rather than an EWMH grab, so the release can't be swallowed by the compositor and the
+  bar isn't left stuck. sway's `opacity` command sets the window opacity, and fullscreen
+  uses sway's `fullscreen enable/disable` (synchronously);
+- **Windows and other X11 window managers**: the client's own `SetWindowPosition` drag,
+  with X11 window opacity through GLFW, and the Win32 restore/raise calls on Windows.
+  Windows' borderless window is given `WS_EX_APPWINDOW` (plus a minimize box and system
+  menu) so it is a real taskbar and Alt+Tab window with its icon, stays on the taskbar when
+  minimized and can be restored from it. Other X11 window managers use EWMH
+  `_NET_WM_MOVERESIZE` for the drag when they support it. Other Wayland compositors have
+  no common window-positioning protocol for XWayland clients: the client asks through
+  EWMH/`SetWindowPosition` and the compositor may keep its own placement, drag or
+  top-most choice.
+
+It returns where it was last put; **OPEN** brings the hub or the waiting room back. The
+queue widget replaces minimize-to-tray and its system-tray icon, which are gone: the
+minimize key turns the window into the widget while queued in limbo, and otherwise
+minimizes to the taskbar (on Windows the borderless window is a normal taskbar/Alt+Tab
+window, so it stays on the taskbar when minimized; on sway X11 iconify is a no-op, so the
+window stays where it is). A widget
+that loses its queue, or whose line is lost, returns to the screen under it.
+
+When six players are queued, the 20-second **ACCEPT** window starts: the game window comes
+back at the Graphics settings even if the player was in the widget (the match opens on
+the hub's line; while a map is still coming the hub shows the same ACCEPT panel), focused
+and kept on top for the window, with any open settings or HUD menus closed. On Linux,
+fullscreen is EWMH `_NET_WM_STATE_FULLSCREEN` (sway's `fullscreen enable` under sway)
+rather than raylib's borderless toggle, which briefly turned decorations back on when
+leaving fullscreen and let sway restore the hub 4×27 px too small and off-centre. ACCEPT
+is modal: Escape closes an open menu but never opens one over it. If the window runs out or
+someone declines, a still-queued player is back in limbo (the widget if it was left
+there, or the waiting room); declining leaves the queue. A gather redirect from the lobby
+to its worker keeps the game window while the worker is joined; a player already in a
+mini-game has the match open, so ACCEPT appears over the game there as before.
+
+Starting Offline Play or offline Super Soldat Mates practice, or connecting to another
+server, leaves the public queue first (the gather line closes). A hub still connected
+after leaving the queue shows **DISCONNECT** on the Gather page, and the last server
+warning or chat line (a refusal, the accept cooldown, "Gather ready!") is shown there too.
+
 ### Queue, parties and teams
 
 The public server owns **one queue**, stays in deathmatch while it fills, and hands the
@@ -148,24 +255,25 @@ clean, dark, semi-transparent page over the game like the other Settings pages, 
 FRIEND QUEUE** and **JOIN CLAN QUEUE** below it; the main page's account and
 server-address settings sit below those. **JOIN PUBLIC GATHER** joins
 the public queue, as a solo player or as the leader of a Friends party queueing the whole
-party. Outside a connection it connects to the public lobby and, for a signed-in
-player, automatically queues the public gather and takes the player into the waiting room
-without joining the lobby deathmatch until the player chooses JOIN DEATHMATCH (joining
-the public server directly enters and respawns in the deathmatch automatically; the page
-notes "Joining the public gather queue..." while the connection and
-queue state come up; a full queue or a wait for a free gather server is waited out, and
-CANCEL or sign-out clears the pending join). Once connected, **JOIN PUBLIC GATHER** joins the
-queue directly; a queued solo player or party leader sees **LEAVE QUEUE**, and a
-non-leader party member sees **IN QUEUE**. The first six players in the public queue
-form the next gather (solos, friend parties, or a mix of both; at most two friend
-parties can be in the public queue at once). The lobby writes the six accounts to the
-shared database, sends the six a redirect, and reopens its queue straight away; the
-public deathmatch continues for everyone else. Once the six connect to the assigned
-worker the gather starts there. When its 45-second honour and 30-second stats screens
-end, the worker sends its six players back to the public lobby and becomes idle for the
-next assignment. All six ready on the honour screen ends that wait early. **JOIN CLAN QUEUE** opens the clan
-party menu for the clan 3v3 below. The old exclusive Open, Clan and Friend queue modes
-are gone: only one waiting queue exists at a time, and parties are how players group up.
+party. Outside a connection it connects to the public lobby with `queue_only` and, for a
+signed-in player, automatically queues the public gather; the player stays in the hub's
+limbo where the popup offers the widget, the deathmatch, Super Soldat Mates or staying
+in the client (joining the public server directly enters and respawns in the deathmatch
+automatically, and so does PLAY DEATHMATCH; the page notes "Joining the public gather
+queue..." while the connection and queue state come up; a full queue or a wait for a free
+gather server is waited out, and CANCEL or sign-out clears the pending join). Once
+connected, **JOIN PUBLIC GATHER** joins the queue directly; a queued solo player or party
+leader sees **LEAVE QUEUE**, and a non-leader party member sees **IN QUEUE**. The first
+six players in the public queue form the next gather (solos, friend parties, or a mix of
+both; at most two friend parties can be in the public queue at once). The lobby writes
+the six accounts to the shared database, sends the six a redirect, and reopens its queue
+straight away; the public deathmatch continues for everyone else. Once the six connect to
+the assigned worker the gather starts there. When its 45-second honour and 30-second
+stats screens end, the worker sends its six players back to the public lobby and becomes
+idle for the next assignment. All six ready on the honour screen ends that wait early.
+**JOIN CLAN QUEUE** opens the clan party menu for the clan 3v3 below. The old exclusive
+Open, Clan and Friend queue modes are gone: only one waiting queue exists at a time, and
+parties are how players group up.
 
 Waiting-room **mini-games** — the deathmatch (2 or more players, free-for-all) and
 **Super Soldat Mates** (up-to-six-fighter free-for-all) — are secondary to the queue: they run while the public gather
@@ -176,8 +284,8 @@ arena. Each player plays one at a time — joining Super Soldat Mates leaves tha
 place (and the deathmatch keeps running for everyone else), while joining the
 deathmatch while in Super Soldat Mates is refused with a message; leaving either does not stop the
 other. Playing a mini-game never takes away a queue place. They are joined from the
-in-match mini-game bar or the in-game **Gather** tab, not from the out-of-game Gather
-page; Super Soldat Mates fighters are picked inside the Super Soldat Mates overlay.
+limbo popup, the in-match mini-game bar or the in-game **Gather** tab; Super Soldat
+Mates fighters are picked inside the Super Soldat Mates overlay.
 
 The server splits the six into teams of three by choosing the split whose two MMR sums
 are closest, **keeping every friend party whole on one team**. The highest-MMR player on
@@ -418,6 +526,11 @@ with reason `gather`, the free-for-all ends, and the six go to the gather's team
 vote. After the gather the waiting room resets to a paused deathmatch map and players
 opt in again. Entering Super Soldat Mates is not a reason to cancel the deathmatch: the round keeps
 its map, clock and pause state and can finish and rotate while Super Soldat Mates runs.
+
+While the player is queued in limbo the limbo popup sits over the waiting room (and over
+the Super Soldat Mates screen while spectating it); **NOT NOW** puts it away and the
+mini-game bar below takes over, with **QUEUE OPTIONS** in the in-game Gather tab
+reopening it.
 
 The in-match waiting room and the mini-games share a compact **mini-game bar** at the
 top of the screen (while the gather is idle): it always shows the public gather queue
@@ -1152,7 +1265,11 @@ and semi-transparent over the running game, with **RETURN TO GAME**. It shows
 `you're in`, `gather under way`, `closed while a clan party waits`), **JOIN PUBLIC
 GATHER** / **LEAVE QUEUE**, **JOIN FRIEND QUEUE** / **JOIN CLAN QUEUE**, and in its
 MINI-GAMES section **JOIN/LEAVE DEATHMATCH** and **JOIN/LEAVE Super Soldat Mates**, plus **RETURN TO
-GAME**. Super Soldat Mates fighters are picked only in the Super Soldat Mates overlay.
+GAME**. While queued in limbo it also offers **WAIT IN WIDGET** and **QUEUE OPTIONS**;
+the latter closes the settings and shows the limbo popup again over the match (the plain
+out-of-game Gather page has **WAIT IN WIDGET**, **QUEUE OPTIONS** and, when connected
+but not queued, **DISCONNECT**). Super Soldat Mates fighters are picked only in the
+Super Soldat Mates overlay.
 
 Use `T` for public chat, `Y` for team chat, `/` for commands, `V` for radio, `n` (by
 default) for push-to-talk, `F1` for the scoreboard and `Tab` for the weapons menu. See
@@ -1205,11 +1322,17 @@ the website's tutorial for the full default key list.
 | `apps/client/menu/ssm.odin` | main-menu Super Soldat Mates page: current rules, standard and alternate key/mouse bindings, 1–3 bot selector and offline PRACTICE button |
 | `apps/server/ssm_test.odin` | Super Soldat Mates tests: six maps scaled 1.5× smaller, native 60Hz core movement, jet fuel, stock damage, shield, respawns, weapon/kit drops, lightsaber reach/sound, multi-kill cues, practice, lobby, concurrent deathmatch, MMR and wire |
 | `apps/client/menu/menu.odin` | menu pages and rail, with the Gather tab available in game under Esc → Settings → Gather |
-| `apps/client/menu/account.odin` | account, Gather page and in-game Gather tab: JOIN PUBLIC GATHER first/top, JOIN FRIEND/CLAN QUEUE, invite subviews, mini-game toggles and RETURN TO GAME |
+| `apps/client/menu/account.odin` | account, Gather page and in-game Gather tab: JOIN PUBLIC GATHER first/top, JOIN FRIEND/CLAN QUEUE, invite subviews, mini-game toggles and RETURN TO GAME; the hub's gather-queue connection, limbo popup state, QUEUE OPTIONS / WAIT IN WIDGET / DISCONNECT and the last server line |
 | `apps/client/menu/social.odin` | social API data and the menu Social page state |
 | `apps/client/menu/social_page.odin` | Faction, Clan and Friends tabs, chat and DM |
 | `apps/client/menu/voice.odin` | Settings Voice tab: mode, devices, gain, sensitivity, test microphone, volume and help |
 | `apps/client/online/party.odin` | client party/queue rules, public queue line and UI state shared by the Gather pages and the in-match bar |
+| `apps/client/online/limbo.odin` | who is in the public queue's limbo and when the hub opens the match: queued, idle, in neither mini-game; ACCEPT; the enter-now rule; queued names |
+| `apps/client/queue/` | the limbo popup (layout, drawing, clicks: widget / deathmatch / Super Soldat Mates / NOT NOW and the hub's ACCEPT fallback) and the compact draggable always-on-top queue bar (440×64 at 100%, scaled by `interface.widget_size`: status line, options below, layout, drawing, clicks, drag area) |
+| `apps/client/main.odin` | the client loop, the screen switch, the window's three purposes (hub sized as `interface.hub_size` of its display with `hub_opacity`, game per Graphics settings, queue bar scaled by `widget_size` with `widget_opacity`), the bar's drag and auto-restore to ACCEPT, the gather redirect's game-window hold |
+| `apps/client/hypr/` | Hyprland's IPC socket: `j/clients` and `j/monitors` parsed into the client's address/place/size/float/pin state and the monitors' reserved areas, and the dispatchers the window code sends (`movewindowpixel`, `resizewindowpixel`, `setfloating`, `pin`, `focuswindow`, `alterzorder`); unit-tested in `tests/client/hypr_test.odin` |
+| `apps/client/sway/` | sway's i3-ipc socket: `RUN_COMMAND` (placement, opacity, sticky, fullscreen, drag moves) and simple queries, with command-reply parsing; unit-tested in `tests/client/sway_test.odin` |
+| `apps/client/window_x11.odin`, `window_windows.odin`, `window_other.odin` | window-manager helpers raylib doesn't wrap: the Hyprland path (float/move/resize/pin/focus/raise, reserved area, pointer drag), the sway path (`move absolute position`, resize, sticky, opacity, fullscreen, usable workspace area, pointer drag over sway IPC), EWMH `_NET_WM_MOVERESIZE` for other X11 window managers, restore-and-raise for ACCEPT/OPEN, Linux fullscreen via EWMH/sway, platform drag/opacity/work-area hooks, and the Windows taskbar style (`WS_EX_APPWINDOW`) |
 | `apps/client/online/ssm.odin` | client Super Soldat Mates state (including `practice`), fighter data (including secondary powers), roles, status, fighter-picker rules and button state |
 | `apps/client/match/gather.odin` | in-match mini-game bar (public queue state, waiting-room and deathmatch controls with hover labels, F7 hide/show), dark modal map picker with readable map names, full team-name vote counts, key badges and 1-9-0/Q-W-E-R-T hotkeys, voice-channel notice, honour grid and post-gather stats/MVP overlays (full-screen overlays fade in capped at 90% opacity) |
 | `apps/client/match/voice_channel.odin` | detects the waiting-room ↔ team voice channel change and shows the transient banner and console line |
@@ -1219,7 +1342,7 @@ the website's tutorial for the full default key list.
 | `apps/client/sound/clip_audio.odin` | mixes the sound engine's sounding voices into a rolling 48 kHz stereo game-audio timeline for the clip's web video (saved as `.game.wav`) |
 | `apps/client/menu/demos.odin` | the Demos tab: "Record every game" and the demo list/playback; clip recording, quality and editing are on the Clips tab |
 | `apps/client/match/clip_playback.odin` | plays a clip's WAV in step with its demo (start, pause, resume, seek, end) |
-| `apps/client/menu/news.odin` | the default News page, community author bylines, the in-game Write News composer and the clip-of-the-week boot popup, which plays the clip in a windowed video with CLOSE / DON'T SHOW AGAIN THIS WEEK / TURN OFF POPUPS |
+| `apps/client/menu/news.odin` | the News page (Gather is the default page now), community author bylines, the in-game Write News composer and the clip-of-the-week boot popup, which plays the clip in a windowed video with CLOSE / DON'T SHOW AGAIN THIS WEEK / TURN OFF POPUPS |
 | `apps/client/menu/clips.odin` | the Clips tab: Clip length / Clip video recording settings (moved from Demos), local clip list (with edited length/marker and EDIT buttons), title + upload (one clip per player; edited clips upload with `video_start_ms` 0 and the cut length), community clips, featured clip, play/report/delete and downloads; windowed video overlay for clips with video, full-screen demo fallback |
 | `apps/client/menu/clip_edit.odin` | the Clips tab's multi-segment clip editor: preview player, timeline drag bar (add, trim, move, right-click/Delete remove, ALL/CLEAR), save + overwrite confirmation, atomic `.avi`/`.wav`/`.game.wav`/`.edit` writes, reload and status |
 | `apps/client/clipvideo/edit.odin` | pure clip-edit helpers: normalize/merge selected frame ranges, join selected AVI frames in order, cut voice/game WAVs to the same spans (tail-aligned like playback) |

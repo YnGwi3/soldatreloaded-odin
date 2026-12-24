@@ -12,8 +12,9 @@ import "../draw"
 import "../ui"
 
 // What is drawn: the window (its mode, the display it is on, its resolution, vsync and the frame rate's limit,
-// which the client applies as they change), then the world's scenery, weather, trails
-// and sky (the map's colours or two of the player's own), then the soldiers' animations.
+// which the client applies as they change), the client hub's and queue widget's size and
+// opacity, then the world's scenery, weather, trails and sky (the map's colours or two of
+// the player's own), then the soldiers' animations.
 
 @(private = "file", rodata)
 WINDOW_NAMES := [?]string{"Windowed", "Fullscreen"}
@@ -58,6 +59,9 @@ tab_graphics :: proc(menu: ^Menu) {
 	k := &menu.kit
 	graphics := &menu.config.graphics
 	ui.section(k, "DISPLAY")
+	if note := ui.row(k, 22, false); note.shown {
+		ui.text_fit(k, ui.TINY, "These shape the game window; the hub and queue widget's size and opacity are below.", note.x + 10, note.y + 12, note.w - 20, ui.MUTED)
+	}
 	ui.enum_select(k, "Window", &graphics.window_mode, WINDOW_NAMES[:])
 	if count := rl.GetMonitorCount(); count > 1 {
 		names := make([]string, count, context.temp_allocator)
@@ -93,6 +97,19 @@ tab_graphics :: proc(menu: ^Menu) {
 	ui.toggle(k, "VSync", &graphics.vsync)
 	ui.toggle(k, "Limit frame rate", &graphics.fps_limit)
 	if graphics.fps_limit do ui.slider(k, "Max frame rate", &graphics.max_fps, MAX_FPS_LOWEST, MAX_FPS_HIGHEST, 10, "%d FPS")
+	ui.section(k, "CLIENT HUB")
+	if note := ui.row(k, 22, false); note.shown {
+		ui.text_fit(k, ui.TINY, "The hub keeps its 16:9 menu layout, fitted to its share of the display; the desktop shows through its opacity.", note.x + 10, note.y + note.h / 2, note.w - 20, ui.MUTED)
+	}
+	iface := &menu.config.interface
+	ui.slider(k, "Hub size", &iface.hub_size, res.CLIENT_HUB_SIZE_LOWEST, res.CLIENT_HUB_SIZE_HIGHEST, 5, "%d%%")
+	ui.slider(k, "Hub opacity", &iface.hub_opacity, res.CLIENT_HUB_OPACITY_LOWEST, res.CLIENT_HUB_OPACITY_HIGHEST, 5, "%d%%")
+	ui.section(k, "QUEUE WIDGET")
+	if note := ui.row(k, 22, false); note.shown {
+		ui.text_fit(k, ui.TINY, "The waiting bar the hub or game becomes while the public gather queue fills; it scales as a whole.", note.x + 10, note.y + note.h / 2, note.w - 20, ui.MUTED)
+	}
+	ui.slider(k, "Widget size", &iface.widget_size, res.QUEUE_WIDGET_SIZE_LOWEST, res.QUEUE_WIDGET_SIZE_HIGHEST, 5, "%d%%")
+	ui.slider(k, "Widget opacity", &iface.widget_opacity, res.QUEUE_WIDGET_OPACITY_LOWEST, res.QUEUE_WIDGET_OPACITY_HIGHEST, 5, "%d%%")
 	ui.section(k, "WORLD")
 	ui.toggle(k, "Background scenery", &graphics.scenery)
 	ui.toggle(k, "Weather", &graphics.weather)

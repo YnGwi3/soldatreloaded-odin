@@ -362,7 +362,7 @@ gather_party_ui :: proc(
 	return
 }
 
-// The auto-queue FIND GATHER asked for: join the public gather queue as soon as the line
+// The auto-queue JOIN PUBLIC GATHER asked for: join the public gather queue as soon as the line
 // is live and the gather state is known, waiting out a connection or a gather that is
 // under way, and stopping once queued, signed out or disconnected. True while it is
 // still pending; the caller clears its pending flag on false.

@@ -12,7 +12,18 @@ package main
 // menu's Settings brings up the main menu's settings pages (settings_open), the match
 // playing on under them.
 //
+// The window has three purposes (window_follow): the client hub, a small window for the
+// menus sized as a share of its display (interface.hub_size, 60% by default) with
+// interface.hub_opacity; a game, which follows the Graphics settings' mode, display and
+// resolution (opaque); and the queue widget, a compact always-on-top bar a queued player
+// may wait in (queue/widget.odin, interface.widget_size and widget_opacity). The queue
+// itself lives on the line while the hub is up: joining the public gather shows the limbo
+// popup (queue/limbo.odin) where the player picks the widget, the deathmatch, Super Soldat
+// Mates or the client, and ACCEPT brings the game window back. A gather redirect keeps the
+// game window while the worker is joined.
+//
 //   menu    the main menu                        match   being in a game
+//   queue   the limbo popup and queue widget      online/limbo.odin  who is in limbo
 //   draw    the world, drawn                     hud     what is drawn over it
 //   ui      fonts and widgets                    sound   the game's sounds
 //   input   keys and mouse into commands         online  the line to a server, the browser
@@ -37,10 +48,12 @@ import sim "../../core/game"
 import network "../../core/network"
 import res "../../core/resources"
 import "../../core/utils"
+import "hud"
 import "match"
 import "menu"
 import "input"
 import "online"
+import "queue"
 import "sound"
 import "ui"
 
@@ -49,13 +62,17 @@ OLD_CONFIG_PATH :: "client.config.json" // the JSON config of before, read once 
 
 TICK_SECONDS :: 1.0 / sim.TICK_RATE
 MAX_FRAME :: 0.25 // seconds: a stall never turns into a burst of ticks
+REDIRECT_HOLD_SECONDS :: 12 // a gather redirect keeps the game window while the worker is joined
+ACCEPT_ATTENTION_SECONDS :: 10 // ACCEPT brings the window back to the front for this long
+OPEN_ATTENTION_SECONDS :: 2 // a widget's OPEN does too, for a moment
+MINIMIZED_FPS :: 30 // while minimized (always running, to see ACCEPT): poll at this pace, not at 500
 
 Client :: struct {
 	config:        ^res.Client_Config,
 	mod:           res.Mod,
 	ui:            ui.Ui,
 	sound:         sound.Sound,
-	window:        Window, // as it was last made
+	window:        Window, // as it was last made: the hub, a game, or the queue widget
 	screen:        Screen,
 	accumulator:   f64, // seconds not yet ticked
 	line:          online.Line, // the line to a server, or a demo's
@@ -63,14 +80,22 @@ Client :: struct {
 	catalog:       online.Catalog, // the mods' catalogue, and the mod being installed from it
 	settings:      ^menu.Menu, // the settings over a match, while they are up (the escape menu's Settings)
 	last_map:      string, // Offline Play's last, which the menu offers again
-	start_page:    menu.Page, // the menu page a start opens on: -page:gather, or News by default
+	start_page:    menu.Page, // the menu page a start opens on: -page:<name>, or Gather by default
+	widget:        Widget, // the queue widget, while the public gather queue fills on the desktop
 	discord:       online.Discord, // the pipe to the Discord app here
 	showing:       Maybe(Showing), // what Discord was last shown (discord_update), none before the first
 	showing_since: i64, // and since when, Unix seconds
-	tray_queue_known: bool,
-	tray_queue_count: u8,
-	tray_queue_phase: network.Gather_Phase,
-	tray_queue_names: [network.GATHER_ROSTER_MAX]network.Name,
+	window_hold_until: f64, // a gather redirect keeps the game window while the worker is joined
+	accept_seen:       bool, // the accept window was on screen last frame (to raise for its start)
+}
+
+// The queue widget: the client turned into the compact always-on-top bar while a public
+// gather queue fills (queue/widget.odin draws it; widget_update drags it).
+Widget :: struct {
+	active:      bool,
+	dragging:    bool,
+	os_dragging: bool, // the window manager owns the drag (EWMH _NET_WM_MOVERESIZE)
+	drag_offset: [2]f32, // the pointer's offset from the window's top left, in pixels
 }
 
 // What Discord shows I'm doing.
@@ -105,8 +130,7 @@ main :: proc() {
 	client.last_map = strings.clone(menu.FIRST_MAP)
 	client.start_page = menu.page_from_args(os.args[1:])
 	if !online.line_init(&client.line) do log.error("ENet wouldn't start: there is no playing online")
-	window_open(&client.window, &client.config.graphics)
-	tray_init()
+	window_open(&client.window, client.config)
 	ui.ui_init(&client.ui, client.mod) // first: the loading screen is written in its faces
 	for step, i in START_STEPS {
 		loading_show(&client, step.doing, f32(i) / len(START_STEPS))
@@ -130,24 +154,30 @@ main :: proc() {
 	}
 
 	for client.screen != nil && !rl.WindowShouldClose() {
-		window_follow(&client.window, &client.config.graphics)
+		now := rl.GetTime()
+		window_follow(&client.window, client.config, window_purpose(&client, now), now)
+		window_desktop_tick(&client.window, client.window.purpose, client.widget.dragging, now)
 		ui.ui_begin(&client.ui)
 		sound.sound_configure(&client.sound, client.config)
-		tray_tick()
 		update(&client, rl.GetFrameTime())
-		sound.sound_update(&client.sound)
-		discord_update(&client)
-		tray_queue_notify(&client)
-		// raylib took one of its own on F12 as the last frame ended, which isn't wanted
-		if rl.IsKeyPressed(.F12) do screenshot_discard()
-		if input.bound_pressed(client.config, "minimize") {
-			if client.config.interface.minimize_to_tray {
-				tray_minimize()
-				tray_queue_notify(&client, force = true)
+		// The minimize key: the queue widget while the public gather queue fills, else the
+		// taskbar (as before).
+		if !client.widget.active && input.bound_pressed(client.config, "minimize") {
+			if online.line_gather_limbo(&client.line) {
+				widget_enter(&client)
 			} else {
-				rl.MinimizeWindow() // to the taskbar; the taskbar or Alt+Tab brings it back
+				rl.MinimizeWindow()
 			}
 		}
+		now = rl.GetTime()
+		if window_follow(&client.window, client.config, window_purpose(&client, now), now) {
+			ui.ui_begin(&client.ui) // the screen (or the widget) changed the window under this frame
+		}
+		window_desktop_tick(&client.window, client.window.purpose, client.widget.dragging, now)
+		sound.sound_update(&client.sound)
+		discord_update(&client)
+		// raylib took one of its own on F12 as the last frame ended, which isn't wanted
+		if rl.IsKeyPressed(.F12) do screenshot_discard()
 		shot := input.bound_pressed(client.config, "screenshot")
 		rl.BeginDrawing()
 		draw(&client)
@@ -161,7 +191,6 @@ main :: proc() {
 	}
 
 	screen_switch(&client, nil)
-	tray_shutdown()
 	online.discord_close(&client.discord)
 	online.browser_close(&client.browser)
 	online.catalog_close(&client.catalog)
@@ -235,7 +264,15 @@ loading_show :: proc(client: ^Client, doing: string, share: f32) {
 // frame, and the screen it asks for in its place. The menu doesn't tick; a match is
 // given the ticks the frame owes, at its pace.
 update :: proc(client: ^Client, dt: f32) {
+	now := rl.GetTime()
+	if client.widget.active {
+		widget_update(client, now)
+		accept_tick(client, now)
+		online.line_flush(&client.line)
+		return
+	}
 	online.line_poll(&client.line, line_game(client))
+	if client.window_hold_until > 0 && client.window_hold_until <= now do client.window_hold_until = 0
 	// Keep the gather server a reconnect returns to on disk, not just until this run ends.
 	if online.line_live(&client.line) && client.line.gather_known {
 		address := utils.short_string_text(&client.line.address)
@@ -250,6 +287,10 @@ update :: proc(client: ^Client, dt: f32) {
 		online.catalog_pump(&client.catalog)
 		switch request in menu.menu_update(screen) {
 		case menu.Play:
+			// An offline match takes the client from the gather queue: the line closes, so
+			// the server drops the queue place.
+			online.line_disconnect(&client.line)
+			client.window_hold_until = 0
 			playing := new(match.Match)
 			if match.match_start(playing, request.maps, client.config, client.mod, &client.sound) {
 				screen_switch(client, playing)
@@ -257,18 +298,27 @@ update :: proc(client: ^Client, dt: f32) {
 				free(playing)
 			}
 		case menu.Connect:
+			if request.redirected do client.window_hold_until = now + REDIRECT_HOLD_SECONDS
 			connect(client, request.address, request.queue_only)
 		case menu.Disconnect:
 			online.line_disconnect(&client.line)
+			client.window_hold_until = 0
 		case menu.Play_Demo:
 			demo_play(client, request.name)
 		case menu.Play_Ssm:
+			online.line_disconnect(&client.line)
+			client.window_hold_until = 0
 			playing := new(match.Match)
 			if match.match_start_ssm(playing, client.last_map, client.config, client.mod, &client.sound, .Ryu, request.bots) {
 				screen_switch(client, playing)
 			} else {
 				free(playing)
 			}
+		case menu.Enter_Match:
+			enter_match_on_line(client, request.mini_game, screen)
+		case menu.Wait_Widget:
+			widget_enter(client)
+		case menu.Open_Limbo: // the in-game Gather tab's; the hub's popup is already open
 		case menu.Refresh:
 			online.browser_refresh(&client.browser, client.config.network.lobby)
 		case menu.Use_Mod:
@@ -277,46 +327,57 @@ update :: proc(client: ^Client, dt: f32) {
 		case menu.Quit:
 			screen_switch(client, nil)
 		}
-		// a server has taken me, and its map is in hand: the game on it
-		if _, still := client.screen.(^menu.Menu); still && online.line_live(&client.line) && online.line_has_map(&client.line) && !menu.account_pool_wait(screen) {
-			playing := new(match.Match)
-			if match.match_join(playing, &client.line, client.config, client.mod, &client.sound) {
-				// FIND GATHER's auto-queue may still be waiting for the gather state:
-				// carry it into the match so a Map that arrived first doesn't lose it.
-				playing.auto_queue = screen.account.auto_queue
-				screen.account.auto_queue = false
-				screen_switch(client, playing)
-			} else {
-				free(playing)
-				online.line_disconnect(&client.line)
-			}
+		// A direct server join (or the gather's redirect) opens the match once its map is
+		// in hand; the public queue's idle limbo waits in the hub for its popup's choice,
+		// while the accept window opens the match (account_take_match).
+		if _, still := client.screen.(^menu.Menu); still && !client.widget.active && menu.account_take_match(screen) {
+			enter_match_on_line(client, .None, screen)
+		}
+		// A redirect that couldn't connect lets the game window go back to the hub.
+		if _, still := client.screen.(^menu.Menu); still && client.line.state == .Off && !screen.account.auto_queue {
+			client.window_hold_until = 0
 		}
 	case ^match.Match:
 		// the settings over it, if they are up, have the keys and the mouse; the match
 		// plays on under them
 		held := client.settings != nil
-		if held do settings_update(client)
-		ticks := ticks_owed(client, dt * f32(match.match_pace(screen)))
-		switch request in match.match_update(screen, client.config, &client.sound, ticks, tick_fraction(client), dt, held) {
-		case match.Open_Settings:
-			settings_open(client, .Gather if request.gather else .Settings)
-		case match.Leave:
-			leave(client)
-		case match.Quit:
-			leave(client)
-			screen_switch(client, nil)
-		case match.Connect:
-			leave(client)
-			connect(client, request.address)
-		case match.Play_Demo:
-			leave(client)
-			demo_play(client, request.name)
+		handled := false
+		if held {
+			handled = settings_update(client)
+			held = client.settings != nil
+		}
+		if !handled && !client.widget.active {
+			ticks := ticks_owed(client, dt * f32(match.match_pace(screen)))
+			switch request in match.match_update(screen, client.config, &client.sound, ticks, tick_fraction(client), dt, held) {
+			case match.Open_Settings:
+				settings_open(client, .Gather if request.gather else .Settings)
+			case match.Leave:
+				leave(client)
+			case match.Quit:
+				leave(client)
+				screen_switch(client, nil)
+			case match.Connect:
+				leave(client)
+				client.window_hold_until = rl.GetTime() + REDIRECT_HOLD_SECONDS
+				connect(client, request.address)
+			case match.Play_Demo:
+				leave(client)
+				demo_play(client, request.name)
+			case match.Wait_Widget:
+				widget_enter(client)
+			}
 		}
 	}
+	accept_tick(client, now)
 	online.line_flush(&client.line) // what the ticks said goes out now, not a tick late
 }
 
 draw :: proc(client: ^Client) {
+	if client.widget.active {
+		rl.ClearBackground(rl.Color{10, 13, 21, 255})
+		widget_draw_client(client)
+		return
+	}
 	switch screen in client.screen {
 	case ^menu.Menu:   menu.menu_draw(screen, &client.ui)
 	case ^match.Match:
@@ -326,6 +387,50 @@ draw :: proc(client: ^Client) {
 			menu.menu_draw(client.settings, &client.ui)
 		}
 	}
+}
+
+// The match opened on the live line, whose map is in hand: a mini-game picked in the
+// limbo popup, ACCEPT, or a direct join/redirect. `menu` (when it is the hub's) gives up
+// its pending auto-queue; a mini-game's join action is sent once the match is up.
+enter_match_on_line :: proc(client: ^Client, mini_game: online.Mini_Game, menu: ^menu.Menu) -> bool {
+	online.line_hub_clear(&client.line) // the hub's chatter and a past round change don't flash in the new match
+	playing := new(match.Match)
+	if !match.match_join(playing, &client.line, client.config, client.mod, &client.sound) {
+		free(playing)
+		online.line_disconnect(&client.line)
+		client.window_hold_until = 0
+		return false
+	}
+	// JOIN PUBLIC GATHER's auto-queue may still be waiting for the gather state: carry it into
+	// the match so a Map that arrived first doesn't lose it.
+	if menu != nil {
+		playing.auto_queue = menu.account.auto_queue
+		menu.account.auto_queue = false
+	}
+	client.window_hold_until = 0
+	screen_switch(client, playing)
+	switch mini_game {
+	case .Deathmatch: online.line_gather_action(&client.line, .Join_Deathmatch)
+	case .Ssm:        online.line_ssm_action(&client.line, .Join)
+	case .None:
+	}
+	return true
+}
+
+// ACCEPT: the six are queued and the accept window is open. The game window comes back
+// (the widget has already left, the hub has opened the match, or the match is on screen),
+// focused and on top for the window's run, and any in-game settings covering the popup
+// close. A player not in the queue sees nothing.
+accept_tick :: proc(client: ^Client, now: f64) {
+	accepting := online.line_gather_accepting(&client.line)
+	if accepting && !client.accept_seen {
+		if client.settings != nil do settings_close(client)
+		if playing, is_match := client.screen.(^match.Match); is_match {
+			hud.menus_close_all(&playing.hud.menus) // ACCEPT is modal: the escape menu (or any) never covers it
+		}
+		window_raise(&client.window, now, ACCEPT_ATTENTION_SECONDS)
+	}
+	client.accept_seen = accepting
 }
 
 // The settings over the match (the main menu's own pages, in_game), from its escape
@@ -338,11 +443,31 @@ settings_open :: proc(client: ^Client, page := menu.Page.Settings) {
 }
 
 // The settings' frame: the keys and the mouse, and Back to game (or Escape) taken.
-settings_update :: proc(client: ^Client) {
-	#partial switch _ in menu.menu_update(client.settings) {
+// Returns true when it handled something that changed the screen or the window (the
+// Gather tab's WAIT IN WIDGET or QUEUE OPTIONS, or a gather redirect arriving over the
+// settings): the match must not be updated on the screen that just went.
+settings_update :: proc(client: ^Client) -> bool {
+	#partial switch request in menu.menu_update(client.settings) {
 	case menu.Back:
 		settings_close(client)
+	case menu.Wait_Widget:
+		settings_close(client)
+		widget_enter(client)
+		return true
+	case menu.Open_Limbo:
+		settings_close(client)
+		if playing, is_match := client.screen.(^match.Match); is_match do playing.gather_limbo.open = true
+		return true
+	case menu.Connect:
+		// A gather redirect (or a reconnect) arrived while the settings were over the
+		// match: it leaves for the other server just as match_update's redirect does.
+		settings_close(client)
+		leave(client)
+		client.window_hold_until = rl.GetTime() + REDIRECT_HOLD_SECONDS
+		connect(client, request.address, request.queue_only)
+		return true
 	}
+	return false
 }
 
 // The settings closed, and saved now rather than as the game closes; the mouse the
@@ -395,6 +520,7 @@ leave :: proc(client: ^Client) {
 		client.last_map = strings.clone(playing.map_name)
 	}
 	online.line_disconnect(&client.line)
+	client.window_hold_until = 0
 	// Close the in-game settings before the new menu is made: its destroy releases the
 	// package-level page state (news, clips, leaderboards) the new menu has just begun.
 	settings_close(client)
@@ -474,45 +600,139 @@ tick_fraction :: proc(client: ^Client) -> f32 {
 }
 
 // ---------------------------------------------------------------------------------
-// Tray queue notifications
+// The queue widget
 
-// Show a notification while hidden whenever the public queue (or its accept window)
-// changes. The snapshot is kept even while the window is visible, so minimizing shows
-// the status as it stands and later changes notify promptly.
-tray_queue_notify :: proc(client: ^Client, force := false) {
-	if !client.config.interface.minimize_to_tray do return
-	if !client.line.gather_known do return
-	state := &client.line.gather
-	changed := !client.tray_queue_known || state.queue_count != client.tray_queue_count || state.phase != client.tray_queue_phase
-	if !changed {
-		for i in 0 ..< network.GATHER_ROSTER_MAX {
-			if utils.short_string_text(&state.queue_names[i]) != utils.short_string_text(&client.tray_queue_names[i]) {
-				changed = true
-				break
+// The client turned into the compact always-on-top queue bar while the public gather queue
+// fills. The screen under it (the hub or the match) is frozen, not closed; the bar polls
+// the line's gather state, the player drags the window, and the screen comes back when six
+// are ready (ACCEPT), on OPEN, when the queue ends or when the line is lost.
+
+// Into the widget: the match's keys are let go, any in-game settings close, and the
+// system cursor comes back (the menu and the match hide it; the widget is dragged by it).
+widget_enter :: proc(client: ^Client) {
+	if client.widget.active do return
+	if client.settings != nil do settings_close(client)
+	if playing, is_match := client.screen.(^match.Match); is_match {
+		input.input_release_all(&playing.input)
+		hud.menus_close_all(&playing.hud.menus) // nothing under the widget comes back over ACCEPT
+	}
+	client.widget = {active = true}
+	rl.EnableCursor()
+	rl.ShowCursor()
+}
+
+// Out of the widget: the screen under it takes the cursor again; `raise_seconds` brings
+// the window to the front (OPEN) or keeps it there (ACCEPT).
+widget_leave :: proc(client: ^Client, now, raise_seconds: f64) {
+	if !client.widget.active do return
+	client.widget.active = false
+	client.widget.dragging = false
+	client.widget.os_dragging = false
+	if raise_seconds > 0 do window_raise(&client.window, now, raise_seconds)
+	cursor_follow(client.screen)
+}
+
+// Six are queued: the accept window opened while the widget was up. The window comes
+// back as the game (the hub opens the match on the line if its map is in hand; while the
+// map is still coming the hub's accept panel waits for it).
+widget_restore_for_accept :: proc(client: ^Client, now: f64) {
+	widget_leave(client, now, ACCEPT_ATTENTION_SECONDS)
+	if m, is_menu := client.screen.(^menu.Menu); is_menu {
+		if online.line_has_map(&client.line) {
+			enter_match_on_line(client, .None, m)
+		} else {
+			m.account.limbo_open = true // the hub's ACCEPT panel shows until the map is in hand
+			window_raise(&client.window, now, ACCEPT_ATTENTION_SECONDS)
+		}
+	} else if _, is_match := client.screen.(^match.Match); is_match {
+		window_raise(&client.window, now, ACCEPT_ATTENTION_SECONDS)
+	}
+}
+
+// A frame of the widget: the line's gather state, the drag and the two buttons. Where the
+// client moves the window itself (Windows, other X11, and Hyprland through its IPC) the
+// window follows the pointer and its position is kept in window.widget_pos. Under a
+// window manager that owns the drag (sway/XWayland's EWMH _NET_WM_MOVERESIZE) the manager
+// moves it, and window.widget_pos follows the window as the manager moves it.
+widget_update :: proc(client: ^Client, now: f64) {
+	online.line_poll(&client.line, nil) // only the queue's state: the frozen world is left as it was
+	if !online.line_live(&client.line) {
+		widget_leave(client, now, 0) // the line is gone; the screen under it takes over
+		return
+	}
+	if online.line_redirect_pending(&client.line) {
+		widget_leave(client, now, 0) // the screen under it handles the gather redirect
+		return
+	}
+	if online.line_gather_enter_now(&client.line) {
+		widget_restore_for_accept(client, now)
+		return
+	}
+	if !online.line_gather_limbo(&client.line) {
+		widget_leave(client, now, 0) // unqueued, or in a mini-game no longer: back to the screen
+		return
+	}
+	size := queue.widget_window_size(client.config.interface.widget_size)
+	scale := queue.widget_scale(client.config.interface.widget_size)
+	if !client.widget.dragging && client.window.purpose == .Widget {
+		client.window.widget_pos = window_position_now(client.window.widget_pos)
+	}
+	m := queue.widget_model(&client.line)
+	l := queue.widget_layout()
+	// Hit-test from the X pointer and the window's real origin rather than raylib's
+	// window position and relative mouse: after a compositor-owned EWMH drag (or a move
+	// the window manager made itself) raylib's idea of where the window is can lag.
+	win := window_position_now(client.window.widget_pos)
+	pointer := window_pointer_pos(win)
+	mouse := [2]f32{pointer.x - f32(win.x), pointer.y - f32(win.y)} / scale // in the bar's design units
+	if client.widget.dragging {
+		if !window_left_button_down() { // X11 mask too: a compositor-owned EWMH drag can swallow the release event
+			was_os := client.widget.os_dragging
+			client.widget.dragging = false
+			client.widget.os_dragging = false
+			// Where the window actually ended (the window manager moved it in an EWMH drag,
+			// or the compositor moved it itself under Hyprland): keep it on the desktop, and
+			// remember that place for the next visit.
+			actual := window_position_now(client.window.widget_pos)
+			clamped := window_position_clamp(actual, size)
+			client.window.widget_pos = clamped
+			if was_os || clamped != actual {
+				window_drag_move(clamped)
+				if was_os do window_move_os(clamped)
 			}
+			return
+		}
+		if client.widget.os_dragging do return // the window manager is moving the window with the pointer
+		target := [2]i32{i32(pointer.x - client.widget.drag_offset.x), i32(pointer.y - client.widget.drag_offset.y)}
+		target = window_position_clamp(target, size)
+		if target != client.window.widget_pos {
+			window_drag_move(target)
+			client.window.widget_pos = target
+		}
+		return
+	}
+	if !rl.IsMouseButtonPressed(.LEFT) do return
+	switch queue.widget_action_at(&m, &l, mouse) {
+	case .Open:
+		widget_leave(client, now, OPEN_ATTENTION_SECONDS)
+	case .Leave_Queue:
+		online.line_gather_action(&client.line, .Leave_Queue)
+		widget_leave(client, now, OPEN_ATTENTION_SECONDS)
+	case .None:
+		if !queue.widget_on_button(&l, mouse) {
+			client.widget.dragging = true
+			client.widget.drag_offset = {pointer.x - f32(win.x), pointer.y - f32(win.y)}
+			client.widget.os_dragging = window_drag_begin(i32(pointer.x), i32(pointer.y))
 		}
 	}
-	if !changed && !force do return
-	client.tray_queue_known = true
-	client.tray_queue_count = state.queue_count
-	client.tray_queue_phase = state.phase
-	for i in 0 ..< network.GATHER_ROSTER_MAX do client.tray_queue_names[i] = state.queue_names[i]
-	if !tray_is_minimized() do return
-	names := strings.builder_make(context.temp_allocator)
-	for i in 0 ..< min(int(state.queue_count), network.GATHER_ROSTER_MAX) {
-		name := utils.short_string_text(&state.queue_names[i])
-		if name == "" do continue
-		if strings.builder_len(names) > 0 do strings.write_string(&names, ", ")
-		strings.write_string(&names, name)
-	}
-	title := fmt.tprintf("SR Queue  %d/6", int(state.queue_count))
-	body := "Queue is empty."
-	if strings.builder_len(names) > 0 do body = strings.to_string(names)
-	if state.phase == .Accept {
-		title = "Gather ready - accept in game!"
-		body = fmt.tprintf("%d/6 accepted. %s", int(state.accept_count), body)
-	}
-	tray_notify(title, body)
+}
+
+widget_draw_client :: proc(client: ^Client) {
+	m := queue.widget_model(&client.line)
+	l := queue.widget_layout()
+	scale := queue.widget_scale(client.config.interface.widget_size)
+	mouse := rl.GetMousePosition() / scale
+	queue.widget_draw(&client.ui, &m, &l, mouse, scale)
 }
 
 // ---------------------------------------------------------------------------------
@@ -558,26 +778,55 @@ discord_update :: proc(client: ^Client) {
 // ---------------------------------------------------------------------------------
 // The window
 
-// The window's settings as they were last applied.
-Window :: struct {
-	mode:    res.Window_Mode,
-	monitor: i32, // the display it is on
-	size:    [2]i32, // windowed
-	vsync:   bool,
-	fps:     i32, // the frames a second at most; 0 for no limit
-	topmost: bool, // over everything while focused, let go of when it loses focus
+// What the window is showing: the client hub (a share of its display, interface.hub_size),
+// a game (the Graphics settings), or the queue widget (a compact bar, always on top,
+// dragged anywhere).
+Window_Purpose :: enum {
+	Hub,
+	Game,
+	Widget,
 }
 
-// The window as the config has it: its size and mode, and how fast it is drawn. It
-// can't be resized by hand, as the original's can't: its size is the resolution's.
-window_open :: proc(window: ^Window, graphics: ^res.Graphics_Settings) {
-	flags := rl.ConfigFlags{.MSAA_4X_HINT}
+// The window's settings as they were last applied.
+Window :: struct {
+	purpose:          Window_Purpose,
+	mode:             res.Window_Mode,
+	monitor:          i32, // the display it is on
+	pos:              [2]i32, // where it was last placed (the hub's or a windowed game's top left)
+	size:             [2]i32, // the hub's, a windowed game's, or the widget's pixel size
+	widget_pos:       [2]i32, // the queue widget's place on the desktop, kept between visits
+	widget_pos_known: bool,
+	vsync:            bool,
+	fps:              i32, // the frames a second at most; 0 for no limit
+	topmost:          bool, // over everything else, as the purpose and the settings ask
+	opacity:          f32, // last applied: hub_opacity for the hub, 1 for a game, widget_opacity for the widget
+	attention_until:  f64, // kept on top until then, for ACCEPT and a widget's OPEN
+}
+
+// What purpose the window has now: the queue widget while it is up, a game while a match
+// is on screen (or a gather's redirect is connecting the worker), the hub otherwise.
+window_purpose :: proc(client: ^Client, now: f64) -> Window_Purpose {
+	if client.widget.active do return .Widget
+	if client.window_hold_until > now do return .Game
+	#partial switch _ in client.screen {
+	case ^match.Match: return .Game
+	case ^menu.Menu:   return .Hub
+	}
+	return .Hub
+}
+
+// The window at first: the client hub's size for the Graphics display and interface.hub_size.
+// A game window is made from the Graphics settings as the first match opens; the queue
+// widget is made from the hub or the game when the queue waits on the desktop.
+window_open :: proc(window: ^Window, config: ^res.Client_Config) {
+	graphics := &config.graphics
+	// Always-run: while minimized the loop must keep polling the line, or the accept window
+	// (which brings the game back) would never be seen. Undecorated from the first map:
+	// some window managers (sway) ignore a decoration change after the window is mapped.
+	flags := rl.ConfigFlags{.MSAA_4X_HINT, .WINDOW_UNDECORATED, .WINDOW_ALWAYS_RUN}
 	if graphics.vsync do flags += {.VSYNC_HINT}
 	rl.SetConfigFlags(flags)
-	// made small, the screen's size not known until it is, then sized and placed as the
-	// config has it below: one made at a resolution chosen for fullscreen, larger than the
-	// screen, would sit off it, its title bar above the top
-	rl.InitWindow(min(graphics.screen_width, 800), min(graphics.screen_height, 600), "Soldat Reloaded")
+	rl.InitWindow(menu.HUB_WINDOW.x, menu.HUB_WINDOW.y, "Soldat Reloaded")
 	lock_keys_plain() // Caps Lock down while held, not while its lock is on
 	when ODIN_OS != .Windows { // the badge as the window's icon; on Windows it is the executable's own
 		icon := rl.LoadImage("data/icon.png")
@@ -587,67 +836,192 @@ window_open :: proc(window: ^Window, graphics: ^res.Graphics_Settings) {
 		}
 	}
 	rl.SetExitKey(.KEY_NULL) // Escape is the screens'
-	window^ = {mode = .Windowed, monitor = -1, size = {-1, -1}, vsync = graphics.vsync, fps = -1} // nothing applied yet: all of it is
-	window_follow(window, graphics)
+	window_native_setup() // Windows: a borderless window needs WS_EX_APPWINDOW to sit in the taskbar
+	window^ = {purpose = .Hub, mode = .Windowed, monitor = -1, size = {-1, -1}, opacity = -1, vsync = graphics.vsync, fps = -1}
+	window_follow(window, config, .Hub, rl.GetTime())
 }
 
-// The window changed to what the config has now, where it differs from what was made:
-// the mode, the display, the size while windowed, vsync and the frame rate's limit, as
-// the C client applies them, at once. Fullscreen is a window without borders over the
-// whole screen, at the display's own mode, so Alt+Tab is instant and nothing flickers;
-// the resolution is the view's then, not the window's (draw/view.odin).
-window_follow :: proc(window: ^Window, graphics: ^res.Graphics_Settings) {
-	size := [2]i32{graphics.screen_width, graphics.screen_height}
+// The window as `purpose` asks it, and as the config has it: the hub a share of its display
+// (interface.hub_size, 16:9, centred on the current display) with interface.hub_opacity; a
+// game the Graphics settings' mode, display and resolution (opaque); the widget its bar
+// (interface.widget_size) at its dragged place, always on top, with interface.widget_opacity.
+// Vsync and the frame rate's limit follow too. True when its geometry changed, so the caller
+// re-fits the UI to the new size.
+window_follow :: proc(window: ^Window, config: ^res.Client_Config, purpose: Window_Purpose, now: f64) -> bool {
+	graphics := &config.graphics
+	iface := &config.interface
+	changed := purpose != window.purpose
+	count := rl.GetMonitorCount()
 	monitor := menu.display_of(graphics)
-	if graphics.window_mode != window.mode || monitor != window.monitor || (window.mode == .Windowed && size != window.size) {
-		switch graphics.window_mode {
-		case .Windowed:   window_windowed(size, monitor)
-		case .Fullscreen: window_fullscreen(monitor)
+	if monitor < 0 || monitor >= count do monitor = 0
+	switch purpose {
+	case .Hub:
+		// The display the Graphics settings pick (0, the primary, by default): the one a
+		// game opens on too, so returning from a game puts the hub back on that screen and
+		// changing Monitor moves the hub there at once.
+		size := hub_window_size(monitor, iface.hub_size)
+		// A resize moves and rescales everything under the pointer, including the Hub size
+		// slider that asked for it: wait for the mouse button to come up, or dragging the
+		// slider would chase the pointer across the shrinking window. (Other purpose changes
+		// apply at once.)
+		holding_hub := purpose == .Hub && window.purpose == .Hub && rl.IsMouseButtonDown(.LEFT)
+		if (purpose != window.purpose || monitor != window.monitor || size != window.size) && !holding_hub {
+			window.pos = window_windowed(size, monitor)
+			window.mode, window.monitor, window.size = .Windowed, monitor, size
+			changed = true
 		}
-		window.mode = graphics.window_mode
-		window.monitor = monitor
-		window.size = size
+	case .Game:
+		size := [2]i32{graphics.screen_width, graphics.screen_height}
+		if purpose != window.purpose || graphics.window_mode != window.mode || monitor != window.monitor || (graphics.window_mode == .Windowed && size != window.size) {
+			switch graphics.window_mode {
+			case .Windowed:
+				window.pos = window_windowed(size, monitor)
+			case .Fullscreen:
+				window_fullscreen(monitor)
+				at := rl.GetMonitorPosition(monitor)
+				window.pos = {i32(at.x), i32(at.y)}
+			}
+			window.mode, window.monitor, window.size = graphics.window_mode, monitor, size
+			changed = true
+		}
+	case .Widget:
+		// Entering it: at its last place, or the current display's top right the first time;
+		// then widget_update moves it with the mouse, keeping window.widget_pos in step.
+		size := queue.widget_window_size(iface.widget_size)
+		if purpose != window.purpose {
+			if !window.widget_pos_known {
+				window.widget_pos = widget_default_position(monitor, size)
+				window.widget_pos_known = true
+			}
+			window.widget_pos = window_position_clamp(window.widget_pos, size)
+			window_widget_apply(window.widget_pos, size)
+			window.pos = window.widget_pos
+			window.mode, window.monitor, window.size = .Windowed, monitor, size
+			changed = true
+		}
 	}
+	window.purpose = purpose // the geometry above is the window's now; the rest may not be applied yet
 	if graphics.vsync != window.vsync {
 		if graphics.vsync do rl.SetWindowState({.VSYNC_HINT})
 		else do rl.ClearWindowState({.VSYNC_HINT})
 		window.vsync = graphics.vsync
 	}
 	fps := clamp(graphics.max_fps, menu.MAX_FPS_LOWEST, menu.MAX_FPS_HIGHEST) if graphics.fps_limit else 0
+	// Always running keeps the line polled while minimized so ACCEPT can bring the window
+	// back; the loop then draws at a quiet pace instead of the game's frame rate.
+	if purpose != .Widget && rl.IsWindowMinimized() && (fps == 0 || fps > MINIMIZED_FPS) do fps = MINIMIZED_FPS
 	if fps != window.fps {
 		rl.SetTargetFPS(fps)
 		window.fps = fps
 	}
-	// With graphics.topmost on, over every other window while it has focus, so a borderless
-	// window stays above the taskbar as it is played; let go of the moment it loses focus,
-	// so Alt+Tab brings the window switched to in front of it rather than trapping it
-	// behind. Off (the default), an ordinary window that never forces itself on top.
-	want := graphics.topmost && rl.IsWindowFocused()
+	// Kept on top: the queue widget always; a game while Keep window on top is on and it
+	// has focus, or while ACCEPT or a widget's OPEN is bringing it back; the hub never
+	// (except for that moment). Let go the moment it loses focus, so Alt+Tab brings the
+	// window switched to in front of it rather than trapping it behind.
+	want := purpose == .Widget || now < window.attention_until || (purpose == .Game && graphics.topmost && rl.IsWindowFocused())
 	if want != window.topmost {
 		if want do rl.SetWindowState({.WINDOW_TOPMOST})
 		else do rl.ClearWindowState({.WINDOW_TOPMOST})
 		window.topmost = want
 	}
+	// Opacity: the hub's and the widget's own percentages; a game window is opaque. (On a
+	// native Wayland backend GLFW cannot set window opacity; X11/XWayland and Windows can.)
+	want_opacity := f32(1)
+	switch purpose {
+	case .Hub:
+		want_opacity = f32(clamp(iface.hub_opacity, res.CLIENT_HUB_OPACITY_LOWEST, res.CLIENT_HUB_OPACITY_HIGHEST)) / 100
+	case .Widget:
+		want_opacity = f32(clamp(iface.widget_opacity, res.QUEUE_WIDGET_OPACITY_LOWEST, res.QUEUE_WIDGET_OPACITY_HIGHEST)) / 100
+	case .Game:
+	}
+	if want_opacity != window.opacity {
+		window_apply_opacity(want_opacity)
+		window.opacity = want_opacity
+	}
+	if changed do window_native_setup() // Windows: keep the taskbar entry after a style/geometry change
+	return changed
 }
 
-// Windowed at the size `wanted`, borderless and centred on the display `monitor`: no
-// title bar or border, the size the player chose, in the middle of the screen (its top
-// left kept on the display when the size is larger than the screen). The window has no
-// title bar to catch and is always re-centred, so it isn't dragged; the view is the
-// window's own, whatever its size (draw/view.odin).
-window_windowed :: proc(wanted: [2]i32, monitor: i32) {
-	screen := [2]i32{rl.GetMonitorWidth(monitor), rl.GetMonitorHeight(monitor)}
-	size := [2]i32{max(wanted.x, 1), max(wanted.y, 1)}
+// Hub size on `monitor`: interface.hub_size percent of that display, at the menu's 16:9
+// design shape (menu.hub_window_size).
+hub_window_size :: proc(monitor: i32, percent: i32) -> [2]i32 {
+	return menu.hub_window_size(rl.GetMonitorWidth(monitor), rl.GetMonitorHeight(monitor), percent)
+}
+
+// The usable rectangle of `monitor` (x, y, width, height): the display without its panels
+// and bars when the platform knows them (sway's workspace rect, Hyprland's reserved area),
+// the whole display otherwise.
+monitor_area :: proc(monitor: i32) -> (x, y, width, height: i32) {
+	if area, ok := window_work_area(monitor); ok {
+		if area[2] > 0 && area[3] > 0 do return area[0], area[1], area[2], area[3]
+	}
 	at := rl.GetMonitorPosition(monitor)
+	return i32(at.x), i32(at.y), rl.GetMonitorWidth(monitor), rl.GetMonitorHeight(monitor)
+}
+
+// The queue widget's first place: the top right of the monitor's usable area, a margin
+// in, so a top bar doesn't cover its title line.
+widget_default_position :: proc(monitor: i32, size: [2]i32) -> [2]i32 {
+	ax, ay, aw, _ := monitor_area(monitor)
+	return {ax + aw - size.x - queue.WIDGET_MARGIN, ay + queue.WIDGET_MARGIN}
+}
+
+// The desktop's bounds: all the displays together, for keeping the widget on screen.
+monitor_bounds :: proc() -> (left, top, right, bottom: i32) {
+	count := rl.GetMonitorCount()
+	if count <= 0 do return 0, 0, rl.GetScreenWidth(), rl.GetScreenHeight()
+	for i in 0 ..< count {
+		at := rl.GetMonitorPosition(i)
+		w, h := rl.GetMonitorWidth(i), rl.GetMonitorHeight(i)
+		if i == 0 {
+			left, top, right, bottom = i32(at.x), i32(at.y), i32(at.x) + w, i32(at.y) + h
+			continue
+		}
+		left = min(left, i32(at.x))
+		top = min(top, i32(at.y))
+		right = max(right, i32(at.x) + w)
+		bottom = max(bottom, i32(at.y) + h)
+	}
+	return
+}
+
+// `pos`, kept inside the desktop so the widget (of pixel `size`) can't be dragged entirely
+// off it.
+window_position_clamp :: proc(pos: [2]i32, size: [2]i32) -> [2]i32 {
+	left, top, right, bottom := monitor_bounds()
+	x := clamp(pos.x, left, max(left, right - size.x))
+	y := clamp(pos.y, top, max(top, bottom - size.y))
+	return {x, y}
+}
+
+// Bring the window back to the front for `seconds` (ACCEPT, a widget's OPEN): restored if
+// minimized, focused, and kept above the other windows for the while even when Keep
+// window on top is off (window_follow).
+window_raise :: proc(window: ^Window, now, seconds: f64) {
+	window.attention_until = max(window.attention_until, now + seconds)
+	window_restore_raise()
+}
+
+// Windowed at `wanted`, borderless and centred in `monitor`'s usable area (below bars):
+// the hub (sized from interface.hub_size) or a game's windowed resolution. No title bar or
+// border, as the original's windowed window has none; the view is the window's own, whatever
+// its size (draw/view.odin). Returns where it was put.
+window_windowed :: proc(wanted: [2]i32, monitor: i32) -> (pos: [2]i32) {
+	size := [2]i32{max(wanted.x, 1), max(wanted.y, 1)}
+	area_x, area_y, area_w, area_h := monitor_area(monitor)
+	if rl.IsWindowMinimized() do rl.RestoreWindow()
 	when ODIN_OS == .Linux {
-		if rl.IsWindowState({.BORDERLESS_WINDOWED_MODE}) do rl.ToggleBorderlessWindowed() // out of the fullscreen
+		window_leave_fullscreen() // out of a fullscreen game, as an ordinary borderless window
 	}
 	rl.SetWindowState({.WINDOW_UNDECORATED}) // borderless, as the fullscreen window is
 	rl.SetWindowSize(size.x, size.y)
-	// centred on the display; clamped so a window larger than the screen keeps its top left on it
-	x := max((screen.x - size.x) / 2, 0)
-	y := max((screen.y - size.y) / 2, 0)
-	rl.SetWindowPosition(i32(at.x) + x, i32(at.y) + y)
+	// centred in the display's usable area; a window larger than it keeps its top left on it
+	x := max((area_w - size.x) / 2, 0)
+	y := max((area_h - size.y) / 2, 0)
+	pos = {area_x + x, area_y + y}
+	rl.SetWindowPosition(pos.x, pos.y)
+	window_move_os(pos) // a window manager that ignores the client's position: ask it
+	return
 }
 
 // Fullscreen. On Windows an ordinary window, undecorated and over the whole of its
@@ -659,20 +1033,29 @@ window_windowed :: proc(wanted: [2]i32, monitor: i32) {
 // the window is on, so the window is moved onto `monitor` first, out of the fullscreen
 // if it was over another.
 window_fullscreen :: proc(monitor: i32) {
+	window_before_fullscreen() // Hyprland/sway: float, unpin/unstick before asking for fullscreen
 	when ODIN_OS == .Linux {
-		if rl.IsWindowState({.BORDERLESS_WINDOWED_MODE}) {
-			if rl.GetCurrentMonitor() == monitor do return
-			rl.ToggleBorderlessWindowed()
-		}
-		at := rl.GetMonitorPosition(monitor)
-		rl.SetWindowPosition(i32(at.x), i32(at.y))
-		rl.ToggleBorderlessWindowed()
+		if rl.IsWindowMinimized() do rl.RestoreWindow()
+		window_enter_fullscreen(monitor)
 	} else {
 		at := rl.GetMonitorPosition(monitor)
 		rl.SetWindowState({.WINDOW_UNDECORATED})
 		rl.SetWindowPosition(i32(at.x), i32(at.y))
 		rl.SetWindowSize(rl.GetMonitorWidth(monitor), rl.GetMonitorHeight(monitor))
 	}
+}
+
+// The queue widget's window: borderless, at `pos` and pixel `size`; window_follow keeps it
+// on top. Out of a Linux borderless fullscreen first, as a windowed game window is.
+window_widget_apply :: proc(pos: [2]i32, size: [2]i32) {
+	if rl.IsWindowMinimized() do rl.RestoreWindow()
+	when ODIN_OS == .Linux {
+		window_leave_fullscreen()
+	}
+	rl.SetWindowState({.WINDOW_UNDECORATED})
+	rl.SetWindowSize(size.x, size.y)
+	rl.SetWindowPosition(pos.x, pos.y)
+	window_move_os(pos) // a window manager that ignores the client's position: ask it
 }
 
 // The system cursor as `screen` wants it. The menu draws its own pointer where the

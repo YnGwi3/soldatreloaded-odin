@@ -1,11 +1,18 @@
 package menu
 
-// The main menu: the first screen, and the one between games. A rail down the left picks
-// the page (the game's name written at its top, in the menu's own faces), and the page
-// beside it has its header (the title and a line under it), its body, and its footer
-// (what the page says of where it stands, and its one button), all on one ground over
-// the menu's own background. The mouse, the keys (arrows, Enter, Escape, Tab, Q and E)
-// and a controller's pad all work it.
+// The client hub: the first screen, a small window (60% of the display by default, see
+// hub_window_size) between games.
+// A rail down the left picks the page (Gather first, the game's name written at its top,
+// in the menu's own faces), and the page beside it has its header (the title and a line
+// under it), its body, and its footer (what the page says of where it stands, and its one
+// button), all on one ground over the menu's own background. The mouse, the keys (arrows,
+// Enter, Escape, Tab, Q and E) and a controller's pad all work it.
+//
+// While the public gather queue fills, the hub stays connected and the limbo popup
+// (queue/limbo.odin, drawn from account.odin) sits modally over the page: wait in the
+// queue widget, play a waiting-room mini-game, or stay. The hub opens the match itself
+// when the gather starts (ACCEPT) or a mini-game is picked; account.odin's account_take_match
+// and account_limbo_* own that state.
 //
 // It edits the client's config in place (the player, the keys, the options, Offline
 // Play's match and rotation); it asks the client to start a game, to connect to a
@@ -22,6 +29,7 @@ package menu
 // is handed over by the next update.
 //
 //   menu.odin      the menu, the rail, the header and footer, the background, the pages
+//   account.odin   Gather: account, the public queue's limbo popup and its requests
 //   servers.odin   Online play: the server browser    join.odin      its address row
 //   offline.odin   Offline Play: the match, the bots, the rotation
 //   demos.odin     the demos recorded here            player.odin    Gostek: name, look, loadout
@@ -55,8 +63,8 @@ VERSION :: #config(SOLDATRELOADED_VERSION, "dev") // the release build sets it
 VERSION_LABEL :: "dev build" when VERSION == "dev" else "v" + VERSION // as the rail shows it
 
 Page :: enum {
+	Gather,   // the client hub's first page: account, public queue and the gather
 	News,     // the news of the game and the clip of the week
-	Gather,
 	Servers,
 	Offline,
 	Clips,    // local clips and the community's clips
@@ -116,6 +124,9 @@ Request :: union {
 	Use_Mod,
 	Quit,
 	Back,
+	Enter_Match, // the gather queue is starting (or a mini-game was picked): open the match on the line
+	Wait_Widget, // wait for the public gather in the draggable queue widget
+	Open_Limbo,  // over a game: close the Gather tab and show the queued player's limbo popup
 }
 
 // An offline game against bots, as the config's `offline` has it: `maps` in turn, the
@@ -128,6 +139,7 @@ Play :: struct {
 Connect :: struct {
 	address:    string,
 	queue_only: bool, // JOIN PUBLIC GATHER: queue without entering the lobby deathmatch
+	redirected: bool, // the gather's redirect: the game window stays while the worker is joined
 }
 
 // The line closed, or the joining given up.
@@ -137,6 +149,20 @@ Disconnect :: struct {}
 Play_Demo :: struct {
 	name: string,
 }
+
+// The match opened on the live line, whose map is in hand: the limbo popup's mini-game
+// (`mini_game`), or the hub's switch for ACCEPT (`None`). main sends the mini-game's join
+// action once the match is up.
+Enter_Match :: struct {
+	mini_game: online.Mini_Game,
+}
+
+// The client turns into the queue widget while the public gather queue fills.
+Wait_Widget :: struct {}
+
+// The in-game Gather tab's QUEUE OPTIONS: the settings close and the match shows the
+// limbo popup again.
+Open_Limbo :: struct {}
 
 // Offline Super Soldat Mates practice, with the currently picked fighter and its bots.
 Play_Ssm :: struct {
@@ -161,6 +187,28 @@ Back :: struct {}
 
 // What the menu offers first, before anything has been played.
 FIRST_MAP :: "ctf_Ash"
+
+// The client hub's design size: 16:9 and half the 1600x900 default, so the menu's layout
+// (853 units across at a view 480 tall) is exactly what it was. The hub window is a share
+// of the display it is on (interface.hub_size, 60% by default) at this 16:9 shape, so the
+// layout scales as a whole and is never squeezed; games use the Graphics settings instead
+// (main.odin's window).
+HUB_WINDOW :: [2]i32{960, 540}
+
+// The hub window's pixel size on a display `width` by `height`: `percent` percent of that
+// display's width and height, fitted at the menu's 16:9 design shape (so the menu's layout
+// is never squeezed on a screen that isn't 16:9). 60 on 1280x720 is 768x432; 60 on
+// 1920x1080 is 1152x648; 60 on 1920x1200 is 1152x648 (60% wide, 54% tall).
+hub_window_size :: proc(width, height: i32, percent: i32) -> [2]i32 {
+	pct := clamp(percent, res.CLIENT_HUB_SIZE_LOWEST, res.CLIENT_HUB_SIZE_HIGHEST)
+	if width <= 0 || height <= 0 do return HUB_WINDOW
+	share := f32(pct) / 100
+	scale := min(share * f32(width) / f32(HUB_WINDOW.x), share * f32(height) / f32(HUB_WINDOW.y))
+	return {
+		max(i32(f32(HUB_WINDOW.x) * scale + 0.5), 1),
+		max(i32(f32(HUB_WINDOW.y) * scale + 0.5), 1),
+	}
+}
 
 // The menu over `config`, its Offline Play on `last_map`: the map played last, or
 // FIRST_MAP. It shows how the client's line `n` joins, and the `browser`'s list, which
@@ -190,8 +238,8 @@ menu_init :: proc(menu: ^Menu, config: ^res.Client_Config, mod: res.Mod, last_ma
 	go_page(menu, page)
 }
 
-// The page a `-page:<name>` argument asks the client to open on. News is the first screen
-// (the game's news and the clip of the week) when none is given.
+// The page a `-page:<name>` argument asks the client to open on. Gather, the client hub's
+// first page, opens when none is given.
 page_from_args :: proc(args: []string) -> Page {
 	for arg in args {
 		if !strings.has_prefix(arg, "-page:") do continue
@@ -200,7 +248,8 @@ page_from_args :: proc(args: []string) -> Page {
 			if strings.equal_fold(PAGE_NAMES[page], name) do return page
 		}
 		switch {
-		case strings.equal_fold(name, "home"), strings.equal_fold(name, "news"): return .News
+		case strings.equal_fold(name, "home"): return .Gather
+		case strings.equal_fold(name, "news"): return .News
 		case strings.equal_fold(name, "gather"):  return .Gather
 		case strings.equal_fold(name, "servers"), strings.equal_fold(name, "online"): return .Servers
 		case strings.equal_fold(name, "offline"): return .Offline
@@ -210,7 +259,7 @@ page_from_args :: proc(args: []string) -> Page {
 		case strings.equal_fold(name, "ssm"), strings.equal_fold(name, "fightgame"), strings.equal_fold(name, "fight-game"), strings.equal_fold(name, "super soldat mates"), strings.equal_fold(name, "supersoldatmates"), strings.equal_fold(name, "super-soldat-mates"): return .Ssm
 		}
 	}
-	return .News
+	return .Gather
 }
 
 menu_destroy :: proc(menu: ^Menu) {
@@ -258,6 +307,8 @@ menu_update :: proc(menu: ^Menu) -> Request {
 	menu.request = nil
 	if redirect, redirected := account_take_redirect(menu); redirected {
 		menu.request = nil
+		account_request_take(menu, redirect)
+		account_limbo_tick(menu)
 		return redirect
 	}
 	// The gather pool may move the connection to the other server (or disconnect when
@@ -267,6 +318,9 @@ menu_update :: proc(menu: ^Menu) -> Request {
 		request = menu.request
 		menu.request = nil
 	}
+	account_request_take(menu, request)
+	account_line_tick(menu)
+	account_limbo_tick(menu)
 	return request
 }
 
@@ -275,6 +329,25 @@ menu_draw :: proc(menu: ^Menu, u: ^ui.Ui) {
 	ui.kit_begin(k, u, rl.GetTime())
 	rlgl.DisableBackfaceCulling() // the shapes are wound either way
 	rl.EndBlendMode()
+
+	// The limbo popup (the public queue's choices) is modal over the hub: the rail, the
+	// page and any dropdown under it take neither the click nor the keys while it is up,
+	// and Escape closes it.
+	limbo := account_limbo_visible(menu)
+	if limbo && k.back {
+		menu.account.limbo_open = false
+		limbo = false
+		k.back = false
+	}
+	if limbo {
+		k.blocked = true
+		k.block = {0, 0, u.width, VIEW_H}
+		k.in_page = false
+		k.move, k.side, k.page = 0, 0, 0
+		k.enter, k.back, k.erase, k.wheel = false, false, false, 0
+		ui.popup_close(k)
+		ui.edit_stop(k)
+	}
 
 	if menu.in_game {
 		ui.rect(u, 0, 0, u.width, VIEW_H, {0, 0, 0, 90}) // the game, darkened
@@ -328,6 +401,7 @@ menu_draw :: proc(menu: ^Menu, u: ^ui.Ui) {
 	news_popup_draw(menu, u)
 	clips_overlay_draw(menu, u)
 	clips_editor_draw(menu, u)
+	if limbo do account_limbo_draw(menu, u)
 	ui.kit_end(k)
 
 	// The windowed player's video, after the UI pass: it joins the menu's render batch
@@ -363,8 +437,8 @@ RAIL_PAD :: 10
 
 @(rodata)
 PAGE_NAMES := [Page]string {
-	.News     = "News",
 	.Gather   = "Gather",
+	.News     = "News",
 	.Servers  = "Online play",
 	.Offline  = "Offline play",
 	.Clips    = "Clips",
@@ -381,8 +455,8 @@ PAGE_NAMES := [Page]string {
 
 @(rodata)
 PAGE_LINES := [Page]string {
+	.Gather   = "Sign in, join the public gather queue and wait it out your way.",
 	.News     = "What is new in Soldat Reloaded, and the clip of the week.",
-	.Gather   = "Sign in, see your record and join the 3v3 gather queue.",
 	.Servers  = "The games being played now, from the lobby; or a server by its address.",
 	.Offline  = "Capture the flag against bots, on this machine alone.",
 	.Clips    = "Your saved clips and the community's. Save one in game, upload it here.",
@@ -416,8 +490,8 @@ Rail_Group :: struct {
 
 @(rodata)
 RAIL_GROUPS := [?]Rail_Group{
-	{"HOME", .News, .News},
-	{"PLAY", .Gather, .Demos},
+	{"HOME", .Gather, .News},
+	{"PLAY", .Servers, .Demos},
 	{"COMMUNITY", .Ladder, .Social},
 	{"CUSTOMIZE", .Player, .Mods},
 	{"MINI-GAME", .Ssm, .Ssm},
@@ -426,7 +500,7 @@ RAIL_GROUPS := [?]Rail_Group{
 // And over a game, which saves the config as it is gone back to.
 @(rodata)
 IN_GAME_NOTES := #partial [Page]string {
-	.Gather   = "Mini-games run while the public queue fills; at 6 the gather starts.",
+	.Gather   = "The widget, deathmatch and Super Soldat Mates wait out the public queue; at 6 ACCEPT starts.",
 	.Ladder   = "The website's leaderboards and player records, as they stand now.",
 	.Taunts   = "Saved in client.config.mjson as you go back to the game.",
 	.Controls = "Changes take effect at once, and are saved in client.config.mjson as you go back to the game.",

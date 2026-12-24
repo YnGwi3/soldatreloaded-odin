@@ -1,0 +1,289 @@
+package client_test
+
+import "core:strings"
+import "core:testing"
+
+import menu "../../apps/client/menu"
+import online "../../apps/client/online"
+import queue "../../apps/client/queue"
+import res "../../core/resources"
+import "../../core/utils"
+
+// A line joined to a gather server, queued for the public gather in the idle lobby, not
+// in either waiting-room mini-game: the limbo state the popup and the widget wait in.
+@(private = "file")
+queued_line :: proc() -> online.Line {
+	line: online.Line
+	line.state = .Joined
+	line.slot = 2
+	line.gather_known = true
+	line.gather.phase = .Idle
+	line.gather.queued = true
+	line.gather.queue_count = 3
+	utils.short_string_set(&line.gather.queue_names[0], "Alice")
+	utils.short_string_set(&line.gather.queue_names[1], "Bob")
+	utils.short_string_set(&line.gather.queue_names[2], "Carol")
+	utils.short_string_set(&line.gather.dm_map, "Arena")
+	line.gather.dm_count = 2
+	utils.short_string_set(&line.hello.token, "token")
+	line.ssm_known = true // the lobby runs Super Soldat Mates too (idle here)
+	return line
+}
+
+// Limbo is exactly "queued, gather idle, in neither mini-game": the deathmatch and Super
+// Soldat Mates are not limbo, a party member's queue is, and the accept window (or a
+// running gather) is when the hub opens the game instead of waiting in the popup.
+@(test)
+gather_limbo_is_queued_idle_and_no_minigame :: proc(t: ^testing.T) {
+	line := queued_line()
+	testing.expect(t, online.line_gather_limbo(&line))
+	testing.expect(t, !online.line_gather_accepting(&line))
+	testing.expect(t, !online.line_gather_enter_now(&line))
+
+	line.gather.dm_joined = true
+	testing.expect(t, !online.line_gather_limbo(&line), "a deathmatch player is not in limbo")
+	line.gather.dm_joined = false
+
+	line.ssm.active = true
+	line.ssm_known = true
+	line.ssm.champion.slot = 2
+	testing.expect(t, !online.line_gather_limbo(&line), "a Super Soldat Mates fighter is not in limbo")
+	line.ssm = {}
+	line.ssm_known = false
+	testing.expect(t, online.line_gather_limbo(&line))
+
+	line.gather.queued = false
+	testing.expect(t, !online.line_gather_limbo(&line), "not queued, not in limbo")
+	line.gather.queued = true
+
+	line.gather.phase = .Accept
+	testing.expect(t, !online.line_gather_limbo(&line))
+	testing.expect(t, online.line_gather_accepting(&line))
+	testing.expect(t, online.line_gather_enter_now(&line), "the accept window opens the game")
+
+	line.gather.phase = .Vote
+	testing.expect(t, online.line_gather_enter_now(&line), "a running gather opens the game")
+	line.gather.queued = false
+	line.gather.phase = .Idle
+	testing.expect(t, !online.line_gather_accepting(&line))
+	testing.expect(t, !online.line_gather_enter_now(&line), "an ordinary idle queue waits in the hub")
+	line.gather.my_team = .Alpha
+	testing.expect(t, online.line_gather_enter_now(&line), "a seat reconnected into a gather opens the game")
+}
+
+// A party member is queued without the server marking them solo queued: they are in
+// limbo too, and the widget's LEAVE QUEUE is the leader's alone.
+@(test)
+gather_limbo_includes_a_queued_party_member :: proc(t: ^testing.T) {
+	line := queued_line()
+	line.gather.queued = false
+	line.gather_party_known = true
+	line.gather_party.kind = .Friends
+	line.gather_party.leader_slot = 1
+	line.gather_party.member_count = 2
+	line.gather_party.members[0] = {slot = 1, leader = true}
+	line.gather_party.members[1] = {slot = 2, leader = false}
+	utils.short_string_set(&line.gather_party.members[0].name, "Alice")
+	utils.short_string_set(&line.gather_party.members[1].name, "Me")
+	line.gather_party.queued = true
+	testing.expect(t, online.line_gather_limbo(&line), "a party member in the public queue is in limbo")
+
+	m := queue.widget_model(&line)
+	testing.expect(t, m.queued)
+	testing.expect(t, !m.can_leave, "only the party leader may unqueue")
+	l := queue.widget_layout()
+	testing.expect_value(t, queue.widget_action_at(&m, &l, {l.leave.x + 4, l.leave.y + 4}), queue.Widget_Action.None)
+	testing.expect(t, queue.widget_on_button(&l, {l.leave.x + 4, l.leave.y + 4}), "the dead button is still not the drag area")
+}
+
+// A gather match worker is recognised by its map pool (the public lobby never sends one);
+// a seat reconnected into a running gather on that worker is not just a worker address to
+// skip when the auto-queue looks for the lobby.
+@(test)
+gather_worker_is_not_the_lobby :: proc(t: ^testing.T) {
+	line := queued_line()
+	testing.expect(t, !online.line_is_gather_worker(&line), "the public lobby sends no map pool")
+	line.gather_pool_known = true
+	testing.expect(t, online.line_is_gather_worker(&line), "a worker with no team is a worker")
+	line.gather.my_team = .Alpha
+	testing.expect(t, !online.line_is_gather_worker(&line), "a seat in the running gather is not skipped")
+}
+
+// The limbo popup's content and clicks: the queue count and names, WAIT & MINIMIZE TO
+// WIDGET, PLAY DEATHMATCH, PLAY SUPER SOLDAT MATES and NOT NOW. The pack's own
+// `live` state is the server's; only its choices are tested here.
+@(test)
+limbo_popup_offers_widget_deathmatch_and_mates :: proc(t: ^testing.T) {
+	line := queued_line()
+	m := queue.limbo_model(&line, false, true)
+	testing.expect_value(t, m.count, 3)
+	testing.expect_value(t, m.left, 3)
+	testing.expect_value(t, m.name_count, 3)
+	testing.expect_value(t, m.names[1], "Bob")
+	testing.expect(t, !m.accepting)
+	testing.expect(t, len(m.wait_note) > 0)
+	testing.expect_value(t, m.game_count, 2)
+	testing.expect_value(t, m.games[0].game, online.Mini_Game.Deathmatch)
+	testing.expect(t, m.games[0].enabled)
+	testing.expect(t, strings.contains(m.games[0].note, "Arena"), "the deathmatch row names the map")
+	testing.expect(t, strings.contains(m.games[0].note, "2 players"), "and how many are in it")
+	testing.expect_value(t, m.games[1].game, online.Mini_Game.Ssm)
+	testing.expect(t, m.games[1].enabled)
+
+	l := queue.limbo_layout(&m, 853)
+	click := proc(m: ^queue.Limbo_Model, l: ^queue.Limbo_Layout, b: queue.Limbo_Box) -> queue.Limbo_Click {
+		return queue.limbo_click(m, l, {b.x + b.w / 2, b.y + b.h / 2})
+	}
+	testing.expect_value(t, click(&m, &l, l.wait).action, queue.Limbo_Action.Wait_Widget)
+	c := click(&m, &l, l.games[1])
+	testing.expect_value(t, c.action, queue.Limbo_Action.Play_Mini_Game)
+	testing.expect_value(t, c.game, online.Mini_Game.Ssm)
+	c = click(&m, &l, l.games[0])
+	testing.expect_value(t, c.game, online.Mini_Game.Deathmatch)
+	testing.expect_value(t, click(&m, &l, l.dismiss).action, queue.Limbo_Action.Dismiss)
+	testing.expect_value(t, queue.limbo_click(&m, &l, {5, 5}).action, queue.Limbo_Action.None)
+}
+
+// While the hub's map is still loading the mini-game rows wait (the widget and NOT NOW
+// still work); without the Super Soldat Mates state its row says why it is off.
+@(test)
+limbo_choices_wait_for_the_map_and_the_mates_state :: proc(t: ^testing.T) {
+	line := queued_line()
+	m := queue.limbo_model(&line, false, false)
+	testing.expect(t, !m.games[0].enabled)
+	testing.expect(t, strings.contains(m.games[0].note, "Loading"), "the deathmatch row says the map is coming")
+	testing.expect(t, !m.games[1].enabled)
+	testing.expect(t, strings.contains(m.games[1].note, "Loading"))
+	l := queue.limbo_layout(&m, 853)
+	testing.expect(t, queue.limbo_click(&m, &l, {l.games[0].x + 4, l.games[0].y + 4}).action == .None, "a waiting row does not act")
+	testing.expect_value(t, queue.limbo_click(&m, &l, {l.wait.x + 4, l.wait.y + 4}).action, queue.Limbo_Action.Wait_Widget)
+
+	line.ssm_known = false
+	m = queue.limbo_model(&line, false, true)
+	testing.expect(t, !m.games[1].enabled)
+	testing.expect(t, strings.contains(m.games[1].note, "Waiting for the Super Soldat Mates"), "the mates row says why it is off")
+	testing.expect(t, m.games[0].enabled, "the deathmatch row is ready without it")
+}
+
+// The accept fallback panel the hub shows while its map is still coming: the countdown,
+// the six names and their accepted marks, and ACCEPT / DECLINE (ACCEPT only until this
+// player has accepted).
+@(test)
+limbo_accept_panel_when_the_map_is_not_ready :: proc(t: ^testing.T) {
+	line := queued_line()
+	line.gather.phase = .Accept
+	line.gather.vote_seconds = 17
+	line.gather.accept_count = 2
+	line.gather.queue_accepts[0] = true
+	line.gather.queue_accepts[1] = true
+	m := queue.limbo_model(&line, false, false)
+	testing.expect(t, m.accepting)
+	testing.expect_value(t, m.accept_seconds, 17)
+	testing.expect_value(t, m.accept_count, 2)
+	testing.expect(t, m.accept_flags[0] && !m.accept_flags[2])
+	testing.expect(t, !m.accept_ready)
+	l := queue.limbo_layout(&m, 853)
+	testing.expect_value(t, queue.limbo_click(&m, &l, {l.accept.x + 4, l.accept.y + 4}).action, queue.Limbo_Action.Accept)
+	testing.expect_value(t, queue.limbo_click(&m, &l, {l.decline.x + 4, l.decline.y + 4}).action, queue.Limbo_Action.Decline)
+
+	line.gather.accept_ready = true
+	m = queue.limbo_model(&line, false, false)
+	testing.expect(t, m.accept_ready)
+	testing.expect(t, queue.limbo_click(&m, &l, {l.accept.x + 4, l.accept.y + 4}).action == .None, "ACCEPT is spent once accepted")
+	testing.expect_value(t, queue.limbo_click(&m, &l, {l.decline.x + 4, l.decline.y + 4}).action, queue.Limbo_Action.Decline)
+}
+
+// The queue widget: count, queued names, the status, OPEN and LEAVE QUEUE. Anywhere
+// else on it is the drag area.
+@(test)
+queue_widget_shows_the_queue_and_its_buttons :: proc(t: ^testing.T) {
+	line := queued_line()
+	m := queue.widget_model(&line)
+	testing.expect(t, m.queued)
+	testing.expect_value(t, m.count_text, "3/6")
+	testing.expect(t, strings.contains(m.status_text, "3 left"))
+	testing.expect(t, strings.contains(m.status_text, "you're in"))
+	testing.expect_value(t, m.name_count, 3)
+	testing.expect_value(t, m.names[2], "Carol")
+	testing.expect(t, m.can_leave)
+	l := queue.widget_layout()
+	testing.expect_value(t, queue.widget_action_at(&m, &l, {l.open.x + 4, l.open.y + 4}), queue.Widget_Action.Open)
+	testing.expect_value(t, queue.widget_action_at(&m, &l, {l.leave.x + 4, l.leave.y + 4}), queue.Widget_Action.Leave_Queue)
+	testing.expect_value(t, queue.widget_action_at(&m, &l, {20, 20}), queue.Widget_Action.None)
+	testing.expect(t, queue.widget_on_button(&l, {l.leave.x + 4, l.leave.y + 4}), "a click on LEAVE QUEUE is not a drag")
+	testing.expect(t, !queue.widget_on_button(&l, {20, 20}), "anywhere else is the drag area")
+
+	line.gather.phase = .Accept
+	line.gather.accept_count = 2
+	m = queue.widget_model(&line)
+	testing.expect(t, strings.contains(m.status_text, "Gather ready"), "the widget says the acceptance is on")
+
+	line.gather.phase = .Idle
+	line.gather.queued = false
+	line.gather.queue_count = 0
+	m = queue.widget_model(&line)
+	testing.expect(t, !m.queued)
+	testing.expect_value(t, m.status_text, "Not in the queue.")
+	testing.expect(t, !m.can_leave)
+	testing.expect_value(t, m.name_count, 0)
+}
+
+// The menu's design layout is 960x540 (16:9, 853 units across at a view 480 tall), so
+// every page lays out as before; the hub window itself is a share of its display at that
+// shape, 60% by default.
+@(test)
+client_hub_keeps_its_16_by_9_design_layout :: proc(t: ^testing.T) {
+	testing.expect_value(t, menu.HUB_WINDOW, [2]i32{960, 540})
+	testing.expect_value(t, menu.HUB_WINDOW.x * 9 / 16, menu.HUB_WINDOW.y)
+	testing.expect(t, abs(f32(menu.HUB_WINDOW.x) / f32(menu.HUB_WINDOW.y) - 16.0 / 9.0) < 0.001, "16:9")
+}
+
+// The hub is interface.hub_size percent of the display it is on (60% by default): 60% of a
+// 1280x720 screen is 768x432; of a 1920x1080, 1152x648. A display of another shape keeps
+// the menu's 16:9 shape fitted inside that share (so the layout is never squeezed): on
+// 1920x1200 it is 60% wide and 54% tall, on 1024x768 60% wide and 45% tall.
+@(test)
+client_hub_sizes_to_its_share_of_the_display :: proc(t: ^testing.T) {
+	testing.expect_value(t, menu.hub_window_size(1280, 720, 60), [2]i32{768, 432})
+	testing.expect_value(t, menu.hub_window_size(1920, 1080, 60), [2]i32{1152, 648})
+	testing.expect_value(t, menu.hub_window_size(1920, 1200, 60), [2]i32{1152, 648})
+	testing.expect_value(t, menu.hub_window_size(1024, 768, 60), [2]i32{614, 346})
+	testing.expect_value(t, menu.hub_window_size(1920, 1080, 100), [2]i32{1920, 1080})
+	testing.expect(t, menu.hub_window_size(1920, 1080, 10) == [2]i32{576, 324}, "below the lowest, clamped to 30%")
+	testing.expect(t, menu.hub_window_size(1920, 1080, 999) == [2]i32{1920, 1080}, "above the highest, clamped to 100%")
+	for size_percent in ([?]i32{30, 45, 60, 75, 90, 100}) {
+		got := menu.hub_window_size(2560, 1440, size_percent)
+		testing.expect(t, abs(f32(got.x) / f32(got.y) - 16.0 / 9.0) < 0.01, "the hub keeps the menu's 16:9 shape")
+	}
+}
+
+// The hub's and the widget's size and opacity are the player's settings: 60% and 80% for
+// the hub, the 440x64 bar at full size and opacity for the widget, by default.
+@(test)
+client_hub_and_queue_widget_appearance_are_configurable :: proc(t: ^testing.T) {
+	iface := res.DEFAULT_CLIENT_CONFIG.interface
+	testing.expect_value(t, iface.hub_size, i32(60))
+	testing.expect_value(t, iface.hub_opacity, i32(80))
+	testing.expect_value(t, iface.widget_size, i32(100))
+	testing.expect_value(t, iface.widget_opacity, i32(100))
+	testing.expect(t, res.CLIENT_HUB_SIZE_LOWEST < 60 && res.CLIENT_HUB_SIZE_HIGHEST >= 100, "the hub size allows 60 and the whole display")
+	testing.expect(t, res.QUEUE_WIDGET_SIZE_LOWEST < 100 && res.QUEUE_WIDGET_SIZE_HIGHEST > 100, "the widget can shrink and grow from its 100% bar")
+}
+
+// The queue widget is a wide, shallow bar: a queue status line on top and the options
+// below it. It scales as a whole with interface.widget_size.
+@(test)
+queue_widget_is_a_horizontal_bar_that_scales :: proc(t: ^testing.T) {
+	testing.expect(t, queue.WIDGET_W >= queue.WIDGET_H * 5, "a horizontal bar, not a box")
+	testing.expect_value(t, queue.widget_window_size(100), [2]i32{440, 64})
+	testing.expect_value(t, queue.widget_window_size(70), [2]i32{308, 45})
+	testing.expect_value(t, queue.widget_window_size(150), [2]i32{660, 96})
+	testing.expect(t, queue.widget_window_size(10) == [2]i32{308, 45}, "below the lowest, clamped to 70%")
+	testing.expect(t, queue.widget_window_size(999) == [2]i32{660, 96}, "above the highest, clamped to 150%")
+	testing.expect_value(t, queue.widget_scale(100), f32(1))
+	l := queue.widget_layout()
+	testing.expect(t, l.open.y >= queue.WIDGET_H / 2, "the options are in the lower row")
+	testing.expect(t, l.open.x > l.leave.x + l.leave.width, "OPEN sits right of LEAVE QUEUE")
+	testing.expect(t, l.open.x + l.open.width <= queue.WIDGET_W, "the buttons fit the bar")
+	testing.expect(t, l.leave.x >= queue.WIDGET_PAD, "the status text has room on the left")
+}

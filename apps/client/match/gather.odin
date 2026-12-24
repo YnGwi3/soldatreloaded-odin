@@ -14,6 +14,7 @@ import "../draw"
 import "../hud"
 import "../input"
 import "../online"
+import "../queue"
 import "../ui"
 
 // The gather panels, drawn over the HUD while connected to a gather server: the queue,
@@ -53,6 +54,14 @@ HONOUR_CARDS_TOP :: f32(68)
 HONOUR_CARDS_BOTTOM :: f32(386)
 HONOUR_CARD_GAP :: f32(12)
 HONOUR_MAX_CARD_W :: f32(230)
+
+// The public queue's limbo popup in the waiting room: whether it is up, and whether the
+// player was in limbo as of the last frame (so entering it opens the popup once, and
+// leaving the deathmatch or Super Soldat Mates brings it back).
+Gather_Limbo :: struct {
+	open:       bool,
+	was_active: bool,
+}
 
 // A deathmatch is played while the gather stays idle: its map is a deathmatch and its
 // round is running (or standing at the end). A paused round is the waiting room, where
@@ -578,7 +587,7 @@ gather_draw_accept :: proc(match: ^Match, u: ^ui.Ui, view_w: f32) {
 	gather_text_mid(u, ui.SECTION, "GATHER READY", x + w / 2, y + 12, ui.ACCENT)
 	timer := fmt.tprintf("0:%02d", state.vote_seconds)
 	gather_text_right(u, ui.BOLD, timer, x + w - 14, y + 10, ui.WARN if state.vote_seconds <= 5 else ui.TEXT)
-	gather_text_mid_fit(u, ui.BODY, "All six players must accept to start the gather.", x + w / 2, y + 38, w - 28, ui.MUTED)
+	gather_text_mid_fit(u, ui.BODY, "All six must accept to start; DECLINE leaves the queue.", x + w / 2, y + 38, w - 28, ui.MUTED)
 	for i in 0 ..< net.GATHER_ROSTER_MAX {
 		name := gather_accept_player_name(&state, i)
 		if name == "" do continue
@@ -836,10 +845,85 @@ gather_take_click :: proc(match: ^Match) {
 	match.input.pressed -= {.Fire}
 }
 
+// Whether the public queue's limbo popup is up over this match: the player is queued in
+// limbo and no menu or settings page covers it.
+match_limbo_popup_active :: proc(match: ^Match) -> bool {
+	if match.mode != .Online || match.line == nil do return false
+	if match.in_settings || match.settings do return false
+	if hud.menus_any_open(&match.hud.menus) do return false
+	return match.gather_limbo.open && online.line_gather_limbo(match.line)
+}
+
+// Once a frame: entering limbo opens the popup, leaving it closes it. Leaving the
+// deathmatch or Super Soldat Mates while still queued enters limbo again and brings the
+// popup back.
+gather_limbo_tick :: proc(match: ^Match) {
+	if match.mode != .Online || match.line == nil {
+		match.gather_limbo = {}
+		return
+	}
+	active := online.line_gather_limbo(match.line)
+	if active && !match.gather_limbo.was_active do match.gather_limbo.open = true
+	if !active do match.gather_limbo.open = false
+	match.gather_limbo.was_active = active
+}
+
+// Escape closes the limbo popup instead of opening the escape menu.
+gather_limbo_escape :: proc(match: ^Match) -> bool {
+	if !match_limbo_popup_active(match) do return false
+	match.gather_limbo.open = false
+	return true
+}
+
+// Whether the twenty-second ACCEPT window is open for this player: it is modal, so no
+// HUD menu opens over it (commands.odin) and main closes any open one as it starts.
+gather_accept_modal :: proc(match: ^Match) -> bool {
+	return match.mode == .Online && match.line != nil && online.line_gather_accepting(match.line)
+}
+
+// A click on the limbo popup: wait in the widget, join a mini-game, or put it away. Any
+// click while it is up is the popup's, so none fires the gun.
+@(private = "file")
+gather_limbo_input :: proc(match: ^Match) {
+	if !rl.IsMouseButtonPressed(.LEFT) || match.input.clicked do return
+	gather_take_click(match)
+	m := queue.limbo_model(match.line, true, true)
+	l := queue.limbo_layout(&m, match.camera.view.x)
+	c := queue.limbo_click(&m, &l, match.input.cursor)
+	switch c.action {
+	case .Wait_Widget:
+		match.request = Wait_Widget{}
+	case .Play_Mini_Game:
+		match.gather_limbo.open = false
+		switch c.game {
+		case .Deathmatch: online.line_gather_action(match.line, .Join_Deathmatch)
+		case .Ssm:        ssm_join(match)
+		case .None:
+		}
+	case .Dismiss:
+		match.gather_limbo.open = false
+	case .Accept, .Decline, .None:
+	}
+}
+
+// The limbo popup drawn over everything else in the match (the HUD or the Super Soldat
+// Mates screen), with the match's own pointer, since the system cursor is hidden there.
+gather_limbo_draw :: proc(match: ^Match, u: ^ui.Ui) {
+	if !match_limbo_popup_active(match) do return
+	m := queue.limbo_model(match.line, true, true)
+	l := queue.limbo_layout(&m, u.width)
+	queue.limbo_draw(u, &m, &l, match.input.cursor)
+	gather_draw_pointer(match, u)
+}
+
 // Called after the frame's keys are gathered; only the queue and map-vote panels have
 // targets. While a map is played the panel is a scoreboard, so it never takes a click.
 gather_panel_input :: proc(match: ^Match) {
 	if match.mode != .Online || match.line == nil do return
+	if match_limbo_popup_active(match) {
+		gather_limbo_input(match)
+		return
+	}
 	// While SSM runs, the fighting overlay has the whole screen and its own buttons.
 	if ssm_overlay_active(match) {
 		match.hud.scoreboard = false

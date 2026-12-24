@@ -185,8 +185,9 @@ enter_install :: proc() {
 	if err == nil do os.change_directory(dir)
 }
 
-// The game started on its own, on its default page (the News: the game's news and the clip
-// of the week). There is no launcher prompt: the game's own rail has every page.
+// The game started on its own, on its default page (Gather, the client hub's first: the
+// account, the public queue and its limbo popup). There is no launcher prompt: the game's
+// own rail has every page.
 launch_game :: proc() -> bool {
 	if !os.exists(GAME) do return false
 	command := [1]string{"./" + GAME}

@@ -115,6 +115,10 @@ map_here :: proc(name: string, hash: [network.MAP_HASH_SIZE]u8, any_copy := fals
 fetch_map :: proc(n: ^Line, m: ^network.Msg_Map) {
 	f := &n.fetch
 	fetch_stop(f)
+	// A Map waiting to be taken belongs to the round before: until this one's files are in
+	// hand, no world can be made of it (a lobby map rotating while the player waits in the
+	// hub must not leave the old map reported as ready).
+	n.mapped = false
 	name := utils.short_string_text(&m.map_name)
 	if !name_safe(name) {
 		say(n, .Warning, "The server's map has a name no file can have: %s", name)

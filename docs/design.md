@@ -157,15 +157,34 @@ procedures; scripting.md is its reference.
 
 ## The client
 
-`apps/client/main.odin` is a loop over one screen at a time, the main menu or a match,
-with what outlives the screens (the window, the configs, the sound, the line to a server
-and the server browser's list) kept around them.
+`apps/client/main.odin` is a loop over one screen at a time, the main menu (the client
+hub: a window 60% of its display and 80% opaque by default, both `interface` settings) or a
+match, with what outlives the screens (the window, the configs, the sound, the line to a
+server and the server browser's list) kept around them. The window follows its purpose
+(`window_follow`): the client hub for menus, the Graphics settings' mode and resolution
+for a game (opaque), or the compact always-on-top queue bar (`queue/widget.odin`, 440×64
+at 100%, scaled by `interface.widget_size`, with `interface.widget_opacity`) a queued
+player may wait in. The hub stays connected to the gather lobby while the public queue
+fills, shows the limbo popup (`queue/limbo.odin`) for the player to choose the widget, a
+mini-game or the client, and opens the match at ACCEPT. `window_x11.odin`,
+`window_windows.odin` and `window_other.odin` hold the window-manager helpers raylib
+doesn't wrap; on Linux the client is an XWayland window, so under Hyprland the window is
+floated, moved, resized, pinned and raised through Hyprland's IPC (`hypr/`), under sway
+through sway's IPC (`sway/`: `move absolute position`, resize, sticky, opacity, fullscreen,
+pointer drag), and elsewhere/windowed by the client itself, with restore-and-raise for
+ACCEPT and OPEN. Both use the display's usable area (below bars) for centring and the
+widget's first corner; fullscreen on Linux is EWMH/sway fullscreen rather than raylib's
+borderless toggle, which re-enabled decorations when leaving it. Windows borderless windows
+get `WS_EX_APPWINDOW` so they are taskbar/Alt+Tab windows.
 Each part is a package:
 
 | Package | What it does |
 |---|---|
 | `menu` | The main menu: an immediate-mode UI that edits the configs in place and asks for a game, a server or a demo. |
 | `match` | Being in a game, offline, online or a demo: builds my command each tick, steps the world, and hands what happened to the rest; the chat, the votes, the radio and watching. |
+| `queue` | The public gather queue's waiting surfaces: the limbo popup (widget, deathmatch, Super Soldat Mates, or stay) and the compact draggable always-on-top queue bar (440×64 at 100%, scaled by `interface.widget_size`). |
+| `hypr` | Hyprland's IPC: `j/clients`, `j/monitors`, and the dispatchers (move, resize, float, pin, focus, raise) the window code uses when running under Hyprland's XWayland. |
+| `sway` | sway's i3-ipc socket: `RUN_COMMAND` and queries, for sway placement (`move absolute position`), resize, sticky, opacity, fullscreen and the widget's client-driven drag. |
 | `draw` | The world, drawn. Reads the world and never changes it; sprites are packed into atlases so a frame changes texture a handful of times. |
 | `hud` | What is drawn over the world, from a plain `Hud_Data` the match builds each frame. |
 | `sound` | The game's sounds, placed from where the camera listens, driven by the tick's events. |

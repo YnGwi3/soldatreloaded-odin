@@ -27,7 +27,7 @@ Client_Config :: struct {
 	player:    Player_Settings `jsoncomment:"your soldier: your name, your look, your loadout"`,
 	controls:  Control_Settings,
 	graphics:  Graphics_Settings `jsoncomment:"the window, and what is drawn"`,
-	interface: Interface_Settings `jsoncomment:"what the HUD shows"`,
+	interface: Interface_Settings `jsoncomment:"what the HUD shows, and the client hub's and queue widget's size and opacity"`,
 	sound:     Sound_Settings,
 	voice:     Voice_Settings `jsoncomment:"voice chat: how it is used, its devices and its loudness"`,
 	network:   Network_Settings `jsoncomment:"the server to join, the lists to ask, and how the others are shown"`,
@@ -122,13 +122,25 @@ MAP_SATURATION_HIGHEST :: 200
 MAP_BRIGHTNESS_LOWEST :: 25
 MAP_BRIGHTNESS_HIGHEST :: 200
 
+// The client hub's and the queue widget's size and opacity the settings allow, percent.
+// The hub is a share of the display it is on, keeping the menu's 16:9 shape; the widget
+// scales its 440 x 64 bar as a whole.
+CLIENT_HUB_SIZE_LOWEST :: 30
+CLIENT_HUB_SIZE_HIGHEST :: 100
+CLIENT_HUB_OPACITY_LOWEST :: 20
+CLIENT_HUB_OPACITY_HIGHEST :: 100
+QUEUE_WIDGET_SIZE_LOWEST :: 70
+QUEUE_WIDGET_SIZE_HIGHEST :: 150
+QUEUE_WIDGET_OPACITY_LOWEST :: 20
+QUEUE_WIDGET_OPACITY_HIGHEST :: 100
+
 Graphics_Settings :: struct {
 	mods:              []string `jsoncomment:"the mods the game looks and sounds like, over Classic (mods/classic/), the top first: each a .smod or a folder of mods/, by its name. A file is the first of them's that has it, else Classic's. Empty for Classic alone. Chosen on the Mods page, which uses them at once."`,
 	screen_width:      i32 `jsoncomment:"the resolution's width: windowed, the window's; fullscreen, the world is drawn at it and scaled to the screen"`,
 	screen_height:     i32 `jsoncomment:"the resolution's height"`,
 	window_mode:       Window_Mode `jsoncomment:"windowed, or fullscreen: a window without borders over the whole screen"`,
 	monitor:           i32 `jsoncomment:"the display the window is on, by its number from 0, the primary; one no longer plugged in reads as the primary"`,
-	topmost:           bool `jsoncomment:"the window stays over every other while it has focus (so a borderless window sits above the taskbar in play); off by default. It still drops behind on Alt+Tab"`,
+	topmost:           bool `jsoncomment:"the game window stays over every other while it has focus (so a borderless window sits above the taskbar in play); off by default. It still drops behind on Alt+Tab. The queue widget is always on top"`,
 	screen_fit:        Screen_Fit `jsoncomment:"how the world fits the screen where their shapes differ (a screen wider than 16:9 or narrower than 5:4, or a fullscreen resolution of another shape than the screen): letterbox, between black bars, as Soldat 1 shows it; or zoom, filling the screen, zoomed in on a wide one to show no more across than 16:9 does, a little less above and below"`,
 	vsync:             bool `jsoncomment:"wait for the display's refresh"`,
 	fps_limit:         bool `jsoncomment:"draw at most max_fps frames a second; false draws them as fast as they come"`,
@@ -214,11 +226,14 @@ Interface_Settings :: struct {
 	kill_log_hide_mine: bool `jsoncomment:"your own kills and deaths kept out of the kill log while you play; the big words about them still show"`,
 	console_lines:      i32 `jsoncomment:"how many console lines the HUD shows"`,
 	lobby_bar:          bool `jsoncomment:"the public lobby's gather/deathmatch bar at the top of the screen"`,
-	minimize_to_tray:   bool `jsoncomment:"Ctrl+F7 minimizes to the system tray (Windows) or taskbar, with queue notifications while hidden"`,
 	scale_interface:    bool `jsoncomment:"the HUD as big at any window size, as Soldat's Scale_Interface (on, the default); off, each part at the size it has in a 640 by 480 window, kept where it would be"`,
 	discord:            bool `jsoncomment:"Playing Soldat Reloaded on your Discord profile, with the map and the server, while the Discord app runs here"`,
 	clip_popup:         bool `jsoncomment:"the clip of the week popup as the game starts, when there is one; off never shows it"`,
 	dismissed_clip_week: string `jsoncomment:"the week whose clip-of-the-week popup has been dismissed (\"Don't show me this again\"); empty for none. The client sets it itself"`,
+	hub_size:           i32 `jsoncomment:"the client hub window's size, percent of the display it is on, keeping the menu's 16:9 shape: 60 is 60% (768x432 on a 1280x720 display); the game window still follows Graphics"`,
+	hub_opacity:        i32 `jsoncomment:"the client hub window's opacity, percent: 100 is solid, 80 lets the desktop show through; the game window stays opaque"`,
+	widget_size:        i32 `jsoncomment:"the queue widget bar's size, percent: 100 is its 440x64 bar, smaller shrinks the whole bar and its text"`,
+	widget_opacity:     i32 `jsoncomment:"the queue widget bar's opacity, percent: 100 is solid, 80 lets the desktop show through"`,
 }
 
 Typing_Style :: enum {
@@ -514,10 +529,13 @@ DEFAULT_CLIENT_CONFIG := Client_Config {
 		kill_log_length = 15,
 		console_lines   = 6,
 		lobby_bar       = true,
-		minimize_to_tray = true,
 		scale_interface = true,
 		discord         = true,
 		clip_popup      = true,
+		hub_size        = 60,
+		hub_opacity     = 80,
+		widget_size     = 100,
+		widget_opacity  = 100,
 	},
 	sound = {volume = 50, levels = SOUND_LEVELS_DEFAULT},
 	voice = {mode = .Push_To_Talk, input_gain = 100, input_sensitivity = 75, output_volume = 80},

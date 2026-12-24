@@ -59,7 +59,14 @@ command_run :: proc(match: ^Match, line: string) {
 	menus := &match.hud.menus
 	switch word {
 	case "escmenu":
-		escape_key(match)
+		// The queued player's limbo popup closes on Escape first; ACCEPT is modal, so Escape
+		// closes an escape menu that is open but never opens one over it.
+		if gather_limbo_escape(match) {
+		} else if gather_accept_modal(match) {
+			if .Escape in match.hud.menus.open do hud.menus_close_all(&match.hud.menus)
+		} else {
+			escape_key(match)
+		}
 	case "teammenu":
 		hud.menus_show(menus, .Team, .Team not_in menus.open)
 	case "weaponsmenu":
