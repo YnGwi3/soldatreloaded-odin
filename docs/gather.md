@@ -145,6 +145,19 @@ website's **How to play** page (`platform/internal/web/templates/tutorial.html`)
 | Series | best of three; 2–0 ends it after two maps |
 | Draws | a map ends drawn when both teams have the same captures; a 1–1–1 or 0–0–0 series is a match draw |
 
+### Script-managed match flow
+
+To run an external gather bot such as Gatherbot, set `gather.script_managed` to
+`true`. This disables the integrated gather and lobby even if `-gather` or `-lobby`
+are present: the server runs as an ordinary CTF server, admits players without
+Reloaded account tokens, runs the configured Lua scripts, and emits the normal round
+events the bot uses. The bot owns the queue, password, teams, map changes and round
+stats.
+
+The public lobby's accept window, built-in map votes, map-start countdown and player
+`!p` / `!up` pause remain part of the integrated mode. Use `script_managed` to hand
+the full match flow to Lua and Gatherbot rather than mixing the two systems.
+
 ### Damage stats and rope
 
 **Damage stats** in gathers and the waiting-room deathmatch count **effective damage**:

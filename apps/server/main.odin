@@ -55,7 +55,7 @@ Arguments :: struct {
 	time:     i32 `args:"name=time" usage:"minutes a round lasts, over the config's time_limit"`,
 	maps:     string `usage:"a comma-separated map rotation, over the config's maps"`,
 	rcon_ip:  string `usage:"the address rcon listens on over TCP; else the game's (on fly.io 0.0.0.0, as TCP comes to the machine's own address, not fly-global-services)"`,
-	gather:   bool `usage:"host gathers only: accounts required, one 3v3 best-of-three at a time, with the map votes and stats in a shared SQLite database"`,
+	gather:   bool `usage:"host the integrated gather (unless server.config.mjson selects Lua-script-managed matches)"`,
 	stats:    bool `usage:"a public deathmatch server: sign-in tokens identify registered players and their deathmatch rounds are saved to the shared SQLite database"`,
 	lobby:    bool `usage:"with -stats, also own the public gather queue and redirect six queued players to a gather match server"`,
 	gather_worker: string `args:"name=gather-worker" usage:"on a gather server: its public host:port, so the public lobby can assign it matches"`,

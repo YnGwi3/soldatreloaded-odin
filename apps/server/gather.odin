@@ -1025,20 +1025,19 @@ gather_launch_match :: proc(sv: ^Server, roster: [net.GATHER_ROSTER_MAX]game.Sol
 	for &player in sv.players {
 		if player.joined do gather_tell_pool(sv, player.peer)
 	}
-	// Alpha opens the voting.
+	g.votes = {}
+	g.cancel_votes = {}
+	g.ff_votes = {}
+	g.ffr_votes = {}
+	gather_say_team(sv, .Alpha, "Alpha")
+	gather_say_team(sv, .Bravo, "Bravo")
 	g.phase = .Vote
 	g.vote_team = .Alpha
 	g.vote_all = false
 	g.vote_candidates = (u16(1) << uint(net.GATHER_POOL_MAX)) - 1
 	g.vote_deadline = sv.ticks + u32(GATHER_PICK_SECONDS * game.TICK_RATE)
-	g.votes = {}
-	g.cancel_votes = {}
-	g.ff_votes = {}
-	g.ffr_votes = {}
 	g.dirty = true
 	gather_say(sv, "Gather #%d formed. Alpha opens the map vote for map 1.", g.match_id)
-	gather_say_team(sv, .Alpha, "Alpha")
-	gather_say_team(sv, .Bravo, "Bravo")
 	gather_say(sv, "Alpha has %d seconds to vote on map 1.", GATHER_PICK_SECONDS)
 	return true
 }
@@ -1246,8 +1245,9 @@ gather_resolve_vote :: proc(sv: ^Server) {
 gather_begin_map :: proc(sv: ^Server, pool_index, map_number: int, pick_team: net.Gather_Side, decider: bool) {
 	g := &sv.gather
 	if pool_index < 0 || pool_index >= g.map_count || map_number < 1 || map_number > 3 do return
+	name := utils.short_string_text(&g.maps[pool_index])
 	g.map_number = map_number
-	utils.short_string_set(&g.map_names[map_number - 1], utils.short_string_text(&g.maps[pool_index]))
+	utils.short_string_set(&g.map_names[map_number - 1], name)
 	if decider {
 		g.map_picks[map_number - 1] = .None
 		g.map_decider[map_number - 1] = true
@@ -1271,7 +1271,7 @@ gather_begin_map :: proc(sv: ^Server, pool_index, map_number: int, pick_team: ne
 	gather_scoring_reset(g)
 	g.map_started = sv.ticks
 	g.dirty = true
-	if !gather_db_set_map(g, map_number, utils.short_string_text(&g.map_names[map_number - 1]), pick_team, decider) {
+	if !gather_db_set_map(g, map_number, name, pick_team, decider) {
 		log.error("gather: the map couldn't be recorded")
 	}
 	sv.next_round = false
@@ -1280,8 +1280,8 @@ gather_begin_map :: proc(sv: ^Server, pool_index, map_number: int, pick_team: ne
 	sv.pending_map = {}
 	sv.settings.mode = .CTF
 	sv.game.settings.mode = .CTF
-	if !round_start(sv, utils.short_string_text(&g.map_names[map_number - 1])) {
-		log.errorf("gather: %s couldn't be started", utils.short_string_text(&g.map_names[map_number - 1]))
+	if !round_start(sv, name) {
+		log.errorf("gather: %s couldn't be started", name)
 		gather_abort(sv, "the next map couldn't be loaded")
 		return
 	}

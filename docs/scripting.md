@@ -90,7 +90,7 @@ what the players are known by on the wire; a slot is reused once its player has 
 | `server.pause()`, `server.unpause()` | the game stands still, nobody moving and the clock stopped, or goes on; `true` if that changed anything |
 | `server.paused()` | whether it stands |
 | `server.set_password([password])` | the password players join with, from now on until the server stops (the config's after); none, or `""`, for none: `true`, or `false` for one longer than 32 letters or with a space or quote |
-| `server.next_map([map])` | the round ends now; on `map` if given, else the rotation's next: `true`, or `false` (and nothing changes) for a map the server hasn't got, which it couldn't load |
+| `server.next_map([map])` | the round ends now; on `map` if given, else the rotation's next: `true`, or `false` (and nothing changes) for a map the server hasn't got, which it couldn't load. In script-managed gather mode this is the bot's normal map-change path |
 | `server.maps()` | the server's list of maps, the one its votes and map window pick from: the rotation (`maps` in server.config.mjson), or every map it has when there is none |
 | `server.spawns()` | the map's spawn points, in its order: `{kind = ..., x = ..., y = ...}` each, `kind` one of `"general"`, `"alpha"`, `"bravo"`, `"charlie"`, `"delta"`, `"alpha_flag"`, `"bravo_flag"`, `"yellow_flag"`, the kits' (`"medical_kit"`, `"grenade_kit"`, `"cluster_kit"`, `"vest_kit"`, `"flamer_kit"`, `"berserk_kit"`, `"predator_kit"`), `"bow"` and `"stationary_gun"` |
 | `server.map()`, `server.round()` | the map; the round, from 1 |

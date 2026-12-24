@@ -62,7 +62,7 @@ Options :: struct {
 	ip:          string, // the address to listen on, over the config's; "" for the config's
 	hostname:    string, // the game's name, over the config's; "" for the config's
 	weapons:     res.Weapon_Table, // the weapons' numbers the game plays by: weapons.ini's over WM-v4's
-	gather:      bool,   // host one gather at a time: accounts, queue, votes, Bo3 and stats
+	gather:      bool,   // host the integrated gather unless server.config selects script-managed mode
 	stats:       bool,   // a public deathmatch server: authenticated accounts and saved deathmatch stats, no gather queue
 	lobby:       bool,   // public deathmatch server that also owns the gather queue and redirects it to a worker
 	deathmatch:  bool,   // host a free-for-all deathmatch, over the config
@@ -151,20 +151,28 @@ Last_Ban :: struct {
 // with the reason logged, and nothing to close.
 server_init :: proc(sv: ^Server, options: Options) -> bool {
 	config := options.config
+	script_managed_gather := config.gather.script_managed
 	// Zero and set the fields directly: Server is several MiB, and assigning a whole
 	// Server literal makes that temporary on the stack (Windows test threads have a
 	// 1 MiB stack).
 	runtime.mem_zero(sv, size_of(Server))
 	sv.options = options
+	if script_managed_gather {
+		sv.options.gather = false
+		sv.options.lobby = false
+		log.info("gather: Lua-managed CTF mode; integrated queue and lobby disabled")
+	}
 	sv.rng = {u64(time.now()._nsec) | 1}
-	if options.protocol == .Mach && (options.lobby || options.gather_worker != "") {
+	if options.protocol == .Mach && (sv.options.lobby || options.gather_worker != "") {
 		log.error("a Mach server runs standalone: -lobby and -gather-worker are for the current NMS protocol")
 		return false
 	}
 	sv.settings = settings_from(config, options.weapons)
 	if options.deathmatch do sv.settings.mode = .Deathmatch
 	if options.time_limit_minutes > 0 do sv.settings.time_limit = options.time_limit_minutes * 60 * game.TICK_RATE
-	if options.gather do gather_tune_settings(&sv.settings)
+	if script_managed_gather {
+		sv.settings.mode = .CTF
+	} else if sv.options.gather do gather_tune_settings(&sv.settings)
 	protocol_tune_settings(&sv.settings, options.protocol)
 	sv.game = new(game.Game)
 	sv.streams = new([MAX_PLAYERS]net.Server_Stream)
@@ -206,15 +214,15 @@ server_init :: proc(sv: ^Server, options: Options) -> bool {
 	net.net_answer_queries(&sv.link, answer_query, sv)
 	lists.lists_load(&sv.lists, config, options.config_path)
 
-	if options.gather {
+	if sv.options.gather {
 		if !gather_init(sv) {
 			server_destroy(sv)
 			return false
 		}
-		if options.gather_worker != "" {
+		if sv.options.gather_worker != "" {
 			sv.gather.worker = true
-			sv.gather.worker_address = options.gather_worker
-			sv.gather.lobby_address = options.gather_lobby
+			sv.gather.worker_address = sv.options.gather_worker
+			sv.gather.lobby_address = sv.options.gather_lobby
 			if !gather_worker_register(sv) {
 				server_destroy(sv)
 				return false
@@ -224,7 +232,7 @@ server_init :: proc(sv: ^Server, options: Options) -> bool {
 		bots.bots_init(&sv.bots, {difficulty = config.bots.difficulty, chat = config.bots.chat, aimbot = config.server.aimbot_bots, miss_chance = config.server.aimbot_miss_chance}, bot_say, sv)
 		sv.profiles = res.bot_profiles_load(options.data_dir)
 		add_bots(sv)
-		if options.lobby {
+		if sv.options.lobby {
 			if !gather_lobby_init(sv) {
 				server_destroy(sv)
 				return false

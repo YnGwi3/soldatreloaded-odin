@@ -21,6 +21,7 @@ import "../../core/utils"
 GATHER_TEST_PORT :: 40033
 GATHER_TEST_PORT_2 :: 40034
 GATHER_TEST_PORT_3 :: 40035
+GATHER_SCRIPT_MANAGED_PORT :: 40053
 GATHER_TEST_TOKEN_MAX :: 64
 
 // The tests read data/ and write no configs; they run from the repository's root and step
@@ -1278,4 +1279,42 @@ gather_forfeit_commands :: proc(t: ^testing.T) {
 	mmr_after, _, mmr_after_ok := gtest_scalar(&sv.gather.db, "SELECT mmr FROM accounts WHERE id = ?", {alpha_account})
 	testing.expect(t, mmr_after_ok)
 	testing.expect(t, mmr_after != mmr_before, "the forfeit counts for MMR")
+}
+
+@(test)
+gather_script_managed_server_mode :: proc(t: ^testing.T) {
+	gather_test_enter_assets()
+	testing.expect(t, net.net_init())
+	defer net.net_shutdown()
+
+	config: res.Server_Config = res.DEFAULT_SERVER_CONFIG
+	config.server.port = GATHER_SCRIPT_MANAGED_PORT
+	config.server.rcon = false
+	config.maps = {"ctf_Guardian", "ctf_Rotten"}
+	config.gather.script_managed = true
+	sv := new(Server)
+	defer free(sv)
+	testing.expect(t, server_init(sv, Options{
+		config = &config, data_dir = game.DATA_DIR, first_map = "ctf_Guardian",
+		weapons = res.GATHER_WEAPONS, gather = true, lobby = true,
+	}))
+	defer server_destroy(sv)
+
+	testing.expect(t, !sv.options.gather && !sv.options.lobby, "script-managed mode suppresses the integrated queue and lobby")
+	testing.expect(t, !sv.gather.enabled && !sv.gather.stats_enabled, "no integrated gather database is required")
+	testing.expect_value(t, sv.settings.mode, game.Game_Mode.CTF)
+	testing.expect_value(t, server_map(sv), "ctf_Guardian")
+	testing.expect(t, len(sv.maps) == 2 && sv.maps[1] == "ctf_Rotten", "the configured CTF rotation is preserved")
+
+	guest := new(GTest_Client)
+	defer free(guest)
+	testing.expect(t, gtest_open(guest, "Gatherbot guest", "", GATHER_SCRIPT_MANAGED_PORT))
+	defer if guest.link.host != nil do net.net_close(&guest.link)
+	clients := make([]^GTest_Client, 1, context.temp_allocator)
+	clients[0] = guest
+	for _ in 0 ..< 120 {
+		gtest_pump(sv, clients, 1)
+		if guest.welcomed || guest.denied do break
+	}
+	testing.expect(t, guest.welcomed && !guest.denied, "script-managed mode admits players without Reloaded account tokens")
 }

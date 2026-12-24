@@ -23,6 +23,7 @@ SERVER_CONFIG_HEADER :: `// Soldat Reloaded's server: how it hosts, the rotation
 
 Server_Config :: struct {
 	server:  Host_Settings,
+	gather:  Gather_Settings `jsoncomment:"whether Lua scripts and an external gather bot, rather than the integrated gather, manage the match flow"`,
 	guns:    Gun_Settings `jsoncomment:"the guns a soldier may carry: one off is greyed out in the weapons menu and never given; with no primary on everyone has the fists, and with no secondary on the fists are the secondary"`,
 	maps:    []string `jsoncomment:"the rotation, played in turn; none plays every map under data/maps, the map again each round"`,
 	bots:    Bot_Settings `jsoncomment:"the bots the server fills the game with"`,
@@ -34,6 +35,10 @@ Server_Config :: struct {
 
 	arena:   virtual.Arena `json:"-"`, // everything the config's strings are allocated in
 	broken:  bool `json:"-"`,          // its file couldn't be read, so it is never written over
+}
+
+Gather_Settings :: struct {
+	script_managed: bool `jsoncomment:"leave queue, teams and round flow to the server's Lua scripts and an external gather bot; disables the integrated gather and lobby even if their command-line flags are set"`,
 }
 
 Host_Settings :: struct {
@@ -137,6 +142,9 @@ Mute_Entry :: struct {
 
 @(rodata)
 DEFAULT_SERVER_CONFIG := Server_Config {
+	gather = {
+		script_managed = false,
+	},
 	server = {
 		hostname           = "Soldat Reloaded server",
 		port               = 23073,

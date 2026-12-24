@@ -49,6 +49,12 @@ server: {
   scripts: "scripts"
 }
 
+// whether Lua scripts and an external gather bot, rather than the integrated gather, manage the match flow
+gather: {
+  // leave queue, teams and round flow to the server's Lua scripts and an external gather bot; disables the integrated gather and lobby even if their command-line flags are set
+  script_managed: false
+}
+
 // the guns a soldier may carry: one off is greyed out in the weapons menu and never given; with no primary on everyone has the fists, and with no secondary on the fists are the secondary
 guns: {
   desert_eagles: true

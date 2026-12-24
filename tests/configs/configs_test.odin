@@ -73,6 +73,7 @@ server_config_round_trip :: proc(t: ^testing.T) {
 
 	config := res.server_config_load(path) // missing: made with the defaults
 	defer res.server_config_destroy(config)
+	testing.expect(t, !config.gather.script_managed, "the integrated gather remains the default")
 	text := read(path)
 	testing.expect(t, strings.has_prefix(text, "// Soldat Reloaded's server"), "the file begins with what it is")
 	testing.expect(t, strings.contains(text, "  // the UDP port to listen on\n  port: 23073\n"), "a setting's comment is above it, and its key bare")
@@ -81,6 +82,7 @@ server_config_round_trip :: proc(t: ^testing.T) {
 	// changed, saved, and read back the same
 	config.server.hostname = "Kept \"quoted\""
 	config.server.port = 23100
+	config.gather.script_managed = true
 	config.maps = {"ctf_Ash", "ctf_Run"}
 	config.bans = {{address = "1.2.3.4", expires = 99, name = "Major", reason = "Spam"}}
 	testing.expect_value(t, config.server.rope, true)
@@ -89,6 +91,7 @@ server_config_round_trip :: proc(t: ^testing.T) {
 	again := res.server_config_load(path)
 	defer res.server_config_destroy(again)
 	testing.expect(t, !again.broken && again.server.hostname == "Kept \"quoted\"" && again.server.port == 23100, "the settings read back")
+	testing.expect(t, again.gather.script_managed, "script-managed gather mode reads back")
 	testing.expect(t, len(again.maps) == 2 && again.maps[1] == "ctf_Run", "and the rotation")
 	testing.expect(t, len(again.bans) == 1 && again.bans[0].address == "1.2.3.4" && again.bans[0].expires == 99 && again.bans[0].reason == "Spam", "and the bans")
 }
