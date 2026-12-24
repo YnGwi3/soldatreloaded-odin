@@ -1,0 +1,63 @@
+{{template "header" .}}
+<section class="page-head page-head-small guide-head">
+  <div class="wrap guide-wrap">
+    <div class="guide-topline">
+      <p class="eyebrow">{{.Copy.Eyebrow}}</p>
+      <nav class="lang-switch" aria-label="Language">
+        <a href="/guide?lang=en" lang="en" hreflang="en"{{if eq .Lang "en"}} aria-current="page"{{end}}>English</a>
+        <a href="/guide?lang=es" lang="es" hreflang="es"{{if eq .Lang "es"}} aria-current="page"{{end}}>Español</a>
+        <a href="/guide?lang=ja" lang="ja" hreflang="ja"{{if eq .Lang "ja"}} aria-current="page"{{end}}>日本語</a>
+      </nav>
+    </div>
+    <h1>{{.Copy.Heading}}</h1>
+    <p class="lede">{{.Copy.Lede}}</p>
+    <div class="guide-actions">
+      <a class="button" href="/downloads">{{.Copy.Download}}</a>
+      <a class="button button-ghost" href="/register">{{.Copy.CreateAccount}}</a>
+      <a class="button button-ghost" href="/tutorial">{{.Copy.Handbook}}</a>
+    </div>
+    <p class="guide-intro-note">{{.Copy.IntroNote}}</p>
+  </div>
+</section>
+<section class="section section-tight">
+  <div class="wrap guide-wrap">
+    <div class="guide-glance">
+      <p class="eyebrow">{{.Copy.GlanceLabel}}</p>
+      <ol class="guide-glance-list">
+        {{range .Copy.Glance}}<li><span class="g-num">{{.Num}}</span><span>{{.Label}}</span></li>{{end}}
+      </ol>
+    </div>
+    {{range .Copy.Steps}}
+    <article class="guide-step" id="step-{{.Num}}">
+      <header class="guide-step-head">
+        <span class="guide-step-num">{{.Num}}</span>
+        <h2>{{.Title}}</h2>
+      </header>
+      <div class="guide-copy">{{.Body}}</div>
+      {{if .Note}}<div class="callout guide-note">{{.Note}}</div>{{end}}
+      {{if .Image}}
+      <figure class="guide-figure{{if .ImageClass}} {{.ImageClass}}{{end}}">
+        <a class="guide-zoom" href="{{.Image}}" target="_blank" rel="noopener" title="Open full size"><img src="{{.Image}}" alt="{{.ImageAlt}}" width="{{.ImageW}}" height="{{.ImageH}}" loading="lazy"></a>
+        <figcaption>{{.Caption}}</figcaption>
+      </figure>
+      {{end}}
+      {{if .DetailImage}}
+      <figure class="guide-figure guide-detail">
+        <a class="guide-zoom" href="{{.DetailImage}}" target="_blank" rel="noopener" title="Open full size"><img src="{{.DetailImage}}" alt="{{.DetailAlt}}" width="{{.DetailW}}" height="{{.DetailH}}" loading="lazy"></a>
+        <figcaption>{{.DetailCaption}}</figcaption>
+      </figure>
+      {{end}}
+    </article>
+    {{end}}
+    <section class="panel guide-outro">
+      <h2>{{.Copy.OutroTitle}}</h2>
+      <div class="guide-copy">{{.Copy.Outro}}</div>
+      <div class="guide-actions">
+        <a class="button" href="/downloads">{{.Copy.Download}}</a>
+        <a class="button button-ghost" href="/tutorial">{{.Copy.Handbook}}</a>
+        <a class="button button-ghost" href="/register">{{.Copy.CreateAccount}}</a>
+      </div>
+    </section>
+  </div>
+</section>
+{{template "footer" .}}

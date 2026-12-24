@@ -68,7 +68,12 @@ func TestPagesRender(t *testing.T) {
 		want string
 	}{
 		{"/", "Fast hands. Smart routes."},
+		{"/guide", "Enter the game, join the queue, play while you wait"},
+		{"/guide?lang=es", "Entra al juego, únete a la cola y juega mientras esperas"},
+		{"/guide?lang=ja", "ゲームに入ってキューに並び、待つ間にデスマッチを楽しむ"},
 		{"/tutorial", "How to play Soldat Reloaded gathers"},
+		{"/tutorial", "quick start guide"},
+		{"/downloads", "quick start guide"},
 		{"/leaderboard", "Leaderboards"},
 		{"/leaderboard", "Deathmatch"},
 		{"/gathers", "Completed gathers"},
@@ -95,6 +100,90 @@ func TestPagesRender(t *testing.T) {
 		t.Errorf("missing player: status %d", resp.StatusCode)
 	}
 	body(t, resp)
+}
+
+func TestGuidePage(t *testing.T) {
+	ts, _, _ := newTestServer(t)
+	client := ts.Client()
+	headings := map[string]struct {
+		lang, heading, eyebrow string
+	}{
+		"en": {"en", "Enter the game, join the queue, play while you wait", "Quick start guide"},
+		"es": {"es", "Entra al juego, únete a la cola y juega mientras esperas", "Guía rápida"},
+		"ja": {"ja", "ゲームに入ってキューに並び、待つ間にデスマッチを楽しむ", "クイックスタートガイド"},
+	}
+	images := []string{
+		"/static/guide/step1-gather-page.png",
+		"/static/guide/step2-gather-queue.png",
+		"/static/guide/step3-deathmatch.png",
+		"/static/guide/step3-queue-bar.png",
+		"/static/guide/discord-testing.png",
+	}
+	for lang, want := range headings {
+		resp := get(t, client, ts.URL+"/guide?lang="+lang)
+		text := body(t, resp)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("guide %s: status %d", lang, resp.StatusCode)
+		}
+		if !strings.Contains(text, `<html lang="`+want.lang+`">`) {
+			t.Errorf("guide %s: html lang is not %s", lang, want.lang)
+		}
+		for _, snippet := range []string{want.heading, want.eyebrow, `href="/guide?lang=en"`, `href="/guide?lang=es"`, `href="/guide?lang=ja"`, `aria-current="page"`} {
+			if !strings.Contains(text, snippet) {
+				t.Errorf("guide %s: missing %q", lang, snippet)
+			}
+		}
+		for _, img := range images {
+			if !strings.Contains(text, `src="`+img+`"`) {
+				t.Errorf("guide %s: missing image %s", lang, img)
+			}
+			if !strings.Contains(text, `href="`+img+`"`) {
+				t.Errorf("guide %s: image %s is not click-to-zoom", lang, img)
+			}
+		}
+		if strings.Contains(text, "{{") || strings.Contains(text, "%!") {
+			t.Errorf("guide %s: template output looks unfinished", lang)
+		}
+	}
+	// No ?lang and no preference: English.
+	text := body(t, get(t, client, ts.URL+"/guide"))
+	if !strings.Contains(text, `<html lang="en">`) || !strings.Contains(text, headings["en"].heading) {
+		t.Errorf("guide default language is not English")
+	}
+	// Accept-Language picks Spanish and Japanese when ?lang is absent.
+	for header, lang := range map[string]string{
+		"es-MX,es;q=0.9,en;q=0.8": "es",
+		"ja-JP,ja;q=0.9":          "ja",
+		"fr-FR,fr;q=0.9":          "en",
+	} {
+		req, err := http.NewRequest("GET", ts.URL+"/guide", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Accept-Language", header)
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := body(t, resp)
+		if !strings.Contains(text, `<html lang="`+lang+`">`) || !strings.Contains(text, headings[lang].heading) {
+			t.Errorf("Accept-Language %q: want %s, got lang %s", header, lang, lang)
+		}
+	}
+	// The screenshots are embedded and served.
+	for _, img := range images {
+		resp := get(t, client, ts.URL+img)
+		data := body(t, resp)
+		if resp.StatusCode != http.StatusOK || !strings.HasPrefix(data, "\x89PNG") {
+			t.Errorf("%s: status %d, not a PNG", img, resp.StatusCode)
+		}
+	}
+	// The existing site surfaces the guide, including from the Discord-linked tutorial.
+	for _, path := range []string{"/tutorial", "/downloads"} {
+		if text := body(t, get(t, client, ts.URL+path)); !strings.Contains(text, `href="/guide"`) {
+			t.Errorf("%s: no link to /guide", path)
+		}
+	}
 }
 
 func TestMapPoolConfigurationAndDescriptions(t *testing.T) {

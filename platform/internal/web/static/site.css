@@ -719,3 +719,65 @@ details p { margin: 10px 0 0; color: var(--muted); font-size: 0.93rem; }
 @media (max-width: 760px) {
   .clip-video video, .featured-clip video { max-height: 260px; }
 }
+
+/* Quick start guide (/guide) */
+.guide-wrap { max-width: 1000px; }
+.guide-head { background: radial-gradient(800px 320px at 20% 0%, rgba(246, 189, 65, 0.09), transparent 70%); }
+.guide-topline { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-bottom: 12px; }
+.guide-topline .eyebrow { margin: 0; }
+.lang-switch { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 999px; background: rgba(255, 255, 255, 0.03); }
+.lang-switch a { padding: 5px 12px; border-radius: 999px; color: var(--muted); font-size: 0.82rem; font-weight: 700; line-height: 1.4; }
+.lang-switch a:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); text-decoration: none; }
+.lang-switch a[aria-current="page"] { background: var(--accent); color: var(--accent-ink); }
+.guide-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+.guide-intro-note { margin: 14px 0 0; color: var(--faint); font-size: 0.85rem; line-height: 1.55; }
+.guide-glance { margin: 0 0 36px; padding: 18px 20px; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(255, 255, 255, 0.025); }
+.guide-glance .eyebrow { margin-bottom: 10px; }
+.guide-glance-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 16px; }
+.guide-glance-list li { display: flex; align-items: center; gap: 9px; color: var(--muted); font-size: 0.88rem; line-height: 1.4; }
+.g-num { display: inline-grid; place-items: center; flex: none; width: 1.55em; height: 1.55em; border-radius: 50%; background: var(--accent); color: var(--accent-ink); font-weight: 800; font-size: 0.82em; line-height: 1; vertical-align: 0.08em; }
+.guide-step { padding: 0 0 36px; margin-bottom: 36px; border-bottom: 1px solid var(--line); }
+.guide-step:last-of-type { border-bottom: 0; }
+.guide-step-head { display: flex; align-items: baseline; gap: 12px; margin-bottom: 14px; }
+.guide-step-head h2 { margin: 0; font-size: clamp(1.35rem, 2.4vw, 1.85rem); }
+.guide-step-num { flex: none; padding: 4px 10px; border: 1px solid rgba(246, 189, 65, 0.35); border-radius: 999px; background: rgba(246, 189, 65, 0.08); color: var(--accent); font-size: 0.78rem; font-weight: 800; letter-spacing: 0.1em; }
+.guide-copy p, .guide-copy li { color: #c4d0e2; }
+.guide-copy strong { color: var(--text); }
+.guide-copy code { padding: 1px 5px; border: 1px solid var(--line); border-radius: 5px; background: rgba(255, 255, 255, 0.045); color: var(--text); overflow-wrap: anywhere; }
+.guide-copy a { font-weight: 600; }
+.guide-list { margin: 0 0 1em; padding-left: 1.25em; display: grid; gap: 7px; }
+.guide-note { margin: 18px 0 24px; border-left-color: var(--accent); background: rgba(246, 189, 65, 0.07); }
+.guide-note code { background: rgba(255, 255, 255, 0.06); }
+.guide-note strong { color: var(--text); }
+.guide-figure { margin: 24px 0 0; }
+.guide-zoom { display: block; border: 1px solid var(--line-strong); border-radius: 12px; overflow: hidden; background: var(--bg-2); box-shadow: var(--shadow); cursor: zoom-in; }
+.guide-zoom img { display: block; width: 100%; height: auto; }
+.guide-zoom:hover { border-color: var(--accent); }
+.guide-figure figcaption { margin-top: 10px; color: var(--muted); font-size: 0.88rem; line-height: 1.55; }
+.guide-figure figcaption strong { color: var(--text); }
+.guide-figure.is-portrait { max-width: 430px; }
+.guide-detail { margin-top: 16px; }
+.guide-detail .guide-zoom { box-shadow: none; }
+.guide-outro { margin-top: 6px; }
+.guide-outro h2 { font-size: clamp(1.35rem, 2.4vw, 1.75rem); }
+.guide-outro .guide-copy p:last-child { margin-bottom: 0; }
+.guide-banner { margin: 18px 0 0; }
+.guide-banner p { margin: 0; }
+@media (max-width: 860px) {
+  .guide-glance-list { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 620px) {
+  .guide-step-head { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .guide-glance-list { grid-template-columns: 1fr; }
+  .guide-figure.is-portrait { max-width: 100%; }
+  .guide-actions .button { flex: 1 1 auto; }
+}
+
+/* Keep the ten nav links on one row on desktop; below this the site-nav wraps as before. */
+@media (min-width: 1160px) {
+  .header-inner { gap: 8px; }
+  .site-nav { flex-wrap: nowrap; }
+  .site-nav a { padding: 7px 3px; font-size: 0.78rem; }
+  .account-nav { gap: 6px; }
+  .account-nav .button { padding: 6px 9px; }
+}

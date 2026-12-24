@@ -246,6 +246,7 @@ type Base struct {
 	GatherAddress       string
 	GatherBackupAddress string
 	GitHubRepository    string
+	Lang                string
 }
 
 func (s *Server) baseFor(w http.ResponseWriter, r *http.Request, title, description string) Base {
@@ -260,6 +261,7 @@ func (s *Server) baseFor(w http.ResponseWriter, r *http.Request, title, descript
 		GatherAddress:       s.cfg.GatherAddress,
 		GatherBackupAddress: s.cfg.GatherBackupAddress,
 		GitHubRepository:    s.cfg.GitHubRepository,
+		Lang:                "en",
 	}
 }
 
