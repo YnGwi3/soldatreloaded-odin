@@ -14,31 +14,53 @@ line_poll :: proc(sv: ^Server) {
 	}
 	e: net.Event
 	for net.net_poll(&sv.link, &e, 0) != .None {
-		switch e.kind {
+		use := &e
+		inner: net.Event
+		translated: [net.MTU]u8
+		if e.kind == .Message && sv.options.protocol == .Mach {
+			if e.msg == .Mach_Extension {
+				bytes := net.mach_unwrap_extension(e.data[:e.size])
+				if bytes == nil do continue
+				inner = {kind = .Message, peer = e.peer, size = len(bytes)}
+				copy(inner.data[:inner.size], bytes)
+				b := net.buffer_reader(inner.data[:inner.size])
+				kind: net.Msg_Kind
+				net.msg_kind(&b, &kind)
+				inner.msg = kind if net.buffer_ok(&b) else .Invalid
+				use = &inner
+			} else if e.msg != .Hello && e.msg != .Client_State {
+				bytes := net.mach_to_nms_message(e.msg, e.data[:e.size], translated[:])
+				if bytes == nil do continue
+				inner = {kind = .Message, peer = e.peer, msg = e.msg, size = len(bytes)}
+				copy(inner.data[:inner.size], bytes)
+				use = &inner
+			}
+		}
+		switch use.kind {
 		case .None:
 		case .Connect: // nobody until its Hello
 		case .Disconnect:
-			leave(sv, e.peer)
+			leave(sv, use.peer)
 		case .Message:
-			slot, known := slot_of(sv, e.peer)
+			slot, known := slot_of(sv, use.peer)
 			// The per-tick streams are not flooding: a client's state (60/s), voice
 			// frames (up to 50/s) and SSM input (60/s while fighting) are expected
 			// traffic. Counting them pushed an ordinary voice call or SSM fight past
 			// the 120/s flood limit and got the player kicked for flooding.
-			if known && e.msg != .Client_State && e.msg != .Voice && e.msg != .SSM_Input {
+			if known && use.msg != .Client_State && use.msg != .Voice && use.msg != .SSM_Input {
 				sv.players[slot].messages += 1
 			}
 			switch {
-			case e.msg == .Hello:        hello(sv, e.peer, &e)
-			case !known:                 deny(sv, e.peer, "no Hello first") // the rest is for players
-			case e.msg == .Chat:         chat(sv, slot, &e)
-			case e.msg == .Voice:        voice_receive(sv, slot, &e)
-			case e.msg == .Client_State: net.server_stream_receive(&sv.streams[slot], sv.game, slot, e.data[:e.size], &sv.words)
-			case e.msg == .Map_Query:    map_query(sv, e.peer, &e)
-			case e.msg == .Map_Fetch:    map_fetch(sv, e.peer, &e)
-			case e.msg == .Gather_Action: gather_action(sv, slot, &e)
-			case e.msg == .SSM_Action:   ssm_action(sv, slot, &e)
-			case e.msg == .SSM_Input:    ssm_input(sv, slot, &e)
+			case use.msg == .Hello:        hello(sv, use.peer, use)
+			case !known:                   deny(sv, use.peer, "no Hello first") // the rest is for players
+			case use.msg == .Chat:         chat(sv, slot, use)
+			case use.msg == .Voice:        voice_receive(sv, slot, use)
+			case use.msg == .Client_State: net.server_stream_receive(&sv.streams[slot], sv.game, slot, use.data[:use.size], &sv.words)
+			case use.msg == .Map_Query:    map_query(sv, use.peer, use)
+			case use.msg == .Map_Fetch:    map_fetch(sv, use.peer, use)
+			case use.msg == .Gather_Action: gather_action(sv, slot, use)
+			case use.msg == .SSM_Action:   ssm_action(sv, slot, use)
+			case use.msg == .SSM_Input:    ssm_input(sv, slot, use)
 			}
 		}
 	}
@@ -70,7 +92,7 @@ line_snapshots :: proc(sv: ^Server) {
 	for &player, i in sv.players {
 		if !player.joined do continue
 		bytes := net.server_stream_snapshot(&sv.streams[i], sv.game, game.Soldier_Id(i), &sv.words, &names, buf[:])
-		if bytes != nil do net.net_send(player.peer, .Snapshot, bytes)
+		if bytes != nil do server_send_raw(sv, player.peer, .Snapshot, bytes)
 	}
 }
 
@@ -78,7 +100,7 @@ line_snapshots :: proc(sv: ^Server) {
 tell_weapons :: proc(sv: ^Server, peer: net.Peer) {
 	m := net.Msg_Weapons{weapons = sv.settings.weapons}
 	if peer != nil {
-		net.net_send_message(peer, .Weapons, net.msg_weapons, &m)
+		server_send_message(sv, peer, .Weapons, net.msg_weapons, &m)
 	} else {
 		broadcast(sv, .Weapons, net.msg_weapons, &m)
 	}

@@ -158,6 +158,7 @@ Wait_Widget :: struct {}
 // Off to the server at `address` (host:port), from here.
 Connect :: struct {
 	address: string, // the temp allocator's
+	protocol: net.Protocol, // the wire to speak to it
 }
 
 // The demo `name` played in this match's place.
@@ -315,7 +316,8 @@ match_update :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.S
 	watch_zoom(match, dt, held) // spectating or a demo: the scroll's zoom over the view's
 	if match.mode == .Online {
 		if redirect, redirected := online.line_take_redirect(match.line); redirected {
-			return Connect{strings.clone(utils.short_string_text(&redirect.address), context.temp_allocator)}
+			protocol := net.Protocol.Mach if config.network.gather_protocol_mach else .NMS
+			return Connect{strings.clone(utils.short_string_text(&redirect.address), context.temp_allocator), protocol}
 		}
 	}
 	if match.mode != .Offline {

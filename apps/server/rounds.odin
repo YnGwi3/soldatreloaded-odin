@@ -108,7 +108,7 @@ round_start :: proc(sv: ^Server, map_name: string) -> bool {
 			continue
 		}
 		if !player.joined do continue
-		net.server_stream_init(&sv.streams[i], sv.round)
+		net.server_stream_init(&sv.streams[i], sv.round, sv.options.protocol)
 		place(sv, slot)
 		tell_map(sv, player.peer)
 	}
@@ -121,7 +121,7 @@ tell_map_change :: proc(sv: ^Server, peer: net.Peer) {
 	m := net.Msg_Map_Change{map_name = sv.pending_map}
 	if ended, is_ended := sv.game.round.phase.(game.Ended); is_ended do m.counter = u16(max(ended.countdown, 0))
 	if peer != nil {
-		net.net_send_message(peer, .Map_Change, net.msg_map_change, &m)
+		server_send_message(sv, peer, .Map_Change, net.msg_map_change, &m)
 	} else {
 		broadcast(sv, .Map_Change, net.msg_map_change, &m)
 	}

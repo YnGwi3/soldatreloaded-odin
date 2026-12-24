@@ -200,15 +200,16 @@ page_servers :: proc(menu: ^Menu) {
 // the address row, the password to be typed after them and Enter to join.
 @(private = "file")
 join_server :: proc(menu: ^Menu, server: ^online.Browser_Server) {
-	network := &menu.config.network
+	netcfg := &menu.config.network
 	address := fmt.tprintf("%s:%d", utils.short_string_text(&server.address.ip), server.address.port)
-	network.server = strings.clone(address, config_allocator(menu))
+	netcfg.server = strings.clone(address, config_allocator(menu))
+	menu.join.protocol = .Mach if server.info.protocol == network.MACH_VERSION else .NMS
 	if !server.info.password {
 		menu.join.connect_asked = true
-		menu.request = Connect{address = network.server}
+		menu.request = Connect{address = netcfg.server, protocol = menu.join.protocol}
 		return
 	}
-	network.password = "" // another server's, if any
+	netcfg.password = "" // another server's, if any
 	menu.join.password_asked = true
 	k := &menu.kit
 	k.in_page = true
@@ -245,7 +246,7 @@ server_line :: proc(server: ^online.Browser_Server) -> string {
 
 @(private = "file")
 joinable :: proc(server: ^online.Browser_Server) -> bool {
-	return server.info.protocol == network.VERSION
+	return server.info.protocol == network.VERSION || server.info.protocol == network.MACH_VERSION
 }
 
 @(private = "file")

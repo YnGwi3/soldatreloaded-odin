@@ -522,6 +522,8 @@ gather_backup_address_default_and_migration :: proc(t: ^testing.T) {
 	fresh := res.client_config_load(path)
 	defer res.client_config_destroy(fresh)
 	testing.expect_value(t, fresh.network.gather, res.GATHER_URL)
+	testing.expect_value(t, fresh.network.gather_mach, res.GATHER_MACH_URL)
+	testing.expect_value(t, fresh.network.gather_protocol_mach, false)
 	testing.expect_value(t, fresh.network.gather_backup, res.GATHER_BACKUP_URL)
 	testing.expect_value(t, fresh.network.gather_last, "")
 
@@ -529,6 +531,8 @@ gather_backup_address_default_and_migration :: proc(t: ^testing.T) {
 	moved := res.client_config_load(path)
 	defer res.client_config_destroy(moved)
 	testing.expect_value(t, moved.network.gather, res.GATHER_URL)
+	testing.expect_value(t, moved.network.gather_mach, res.GATHER_MACH_URL)
+	testing.expect_value(t, moved.network.gather_protocol_mach, false)
 	testing.expect_value(t, moved.network.gather_backup, res.GATHER_BACKUP_URL)
 	testing.expect_value(t, moved.network.gather_last, "soldat.c0ns.gripe:23074")
 

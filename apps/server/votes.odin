@@ -40,7 +40,7 @@ tell_vote :: proc(sv: ^Server, peer: net.Peer) {
 	m := net.Msg_Vote{kind = sv.vote.kind, target = sv.vote.target, reason = sv.vote.reason, seconds = u16((sv.vote.ticks_left + game.TICK_RATE - 1) / game.TICK_RATE)}
 	if starter, started := sv.vote.starter.?; started do m.starter = sv.players[starter].name
 	if peer != nil {
-		net.net_send_message(peer, .Vote, net.msg_vote, &m)
+		server_send_message(sv, peer, .Vote, net.msg_vote, &m)
 	} else {
 		broadcast(sv, .Vote, net.msg_vote, &m)
 	}

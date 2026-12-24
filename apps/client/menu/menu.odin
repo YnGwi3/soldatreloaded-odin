@@ -53,6 +53,7 @@ import rl "vendor:raylib"
 import rlgl "vendor:raylib/rlgl"
 
 import sim "../../../core/game"
+import network "../../../core/network"
 import res "../../../core/resources"
 import "../draw"
 import "../hud"
@@ -140,6 +141,7 @@ Connect :: struct {
 	address:    string,
 	queue_only: bool, // JOIN PUBLIC GATHER: queue without entering the lobby deathmatch
 	redirected: bool, // the gather's redirect: the game window stays while the worker is joined
+	protocol:   network.Protocol, // the wire to speak to it
 }
 
 // The line closed, or the joining given up.

@@ -68,6 +68,9 @@ Line :: struct {
 	link:        network.Link,
 	state:       State,
 	stream:      network.Client_Stream,
+	protocol:    network.Protocol, // the wire this line speaks: NMS or Mach
+	hello_extended: bool, // Mach: send this tree's extra Hello fields (false for a v0.14.0 server)
+	mach_retry_plain: bool, // the extended Hello was refused; retry as a v0.14.0 client
 	hello:       network.Msg_Hello, // what the Hello says of me: the name, the password, the look, the loadout
 	address:     utils.Short_String(64), // the server's, as connected to
 	slot:        sim.Soldier_Id, // mine, once welcomed
@@ -149,11 +152,15 @@ line_clear_pause :: proc(n: ^Line) {
 
 // The line to `address` (host:port, the port the game's own if none), saying `hello`
 // once it is up. A line already open is closed first.
-line_connect :: proc(n: ^Line, address: string, hello: network.Msg_Hello) {
+line_connect :: proc(n: ^Line, address: string, hello: network.Msg_Hello, protocol: network.Protocol = .NMS, extended := true) {
 	line_disconnect(n)
 	host, port := address_parse(address)
 	n.hello = hello
-	if !network.net_connect(&n.link, host, port) {
+	n.protocol = protocol
+	n.hello_extended = protocol == .Mach && extended
+	n.mach_retry_plain = false
+	n.stream.protocol = protocol
+	if !network.net_connect_protocol(&n.link, host, port, protocol) {
 		say(n, .Warning, "Couldn't connect to %s:%d", host, port)
 		return
 	}
@@ -280,8 +287,35 @@ line_poll :: proc(n: ^Line, game: ^sim.Game) {
 			fetch_stop(&n.fetch)
 			return
 		case .Message:
-			if n.tap != nil do n.tap(n.tap_user, e.data[:e.size], e.msg)
-			heard(n, game, e.data[:e.size])
+			if n.protocol != .Mach && n.tap != nil do n.tap(n.tap_user, e.data[:e.size], e.msg)
+			if n.protocol != .Mach {
+				heard(n, game, e.data[:e.size])
+				continue
+			}
+			// Mach: extension packets hold a current-wire message; core kinds are
+			// translated before the current handlers see them, and the streams read
+			// themselves.
+			if e.msg == .Mach_Extension {
+				if inner := network.mach_unwrap_extension(e.data[:e.size]); inner != nil {
+					heard(n, game, inner)
+				}
+				continue
+			}
+			if e.msg == .Snapshot {
+				if n.state == .Joined && n.round != 0 && !n.mapped && !fetch_busy(&n.fetch) && game != nil {
+					network.client_stream_hear(&n.stream, game, n.slot, e.data[:e.size])
+				}
+				continue
+			}
+			translated: [network.MTU]u8
+			bytes := network.mach_to_nms_message(e.msg, e.data[:e.size], translated[:])
+			if bytes != nil do heard(n, game, bytes)
+		}
+		if n.mach_retry_plain && n.protocol == .Mach {
+			n.mach_retry_plain = false
+			address := strings.clone(utils.short_string_text(&n.address), context.temp_allocator)
+			line_connect(n, address, n.hello, .Mach, false)
+			return
 		}
 	}
 }
@@ -319,6 +353,8 @@ line_play :: proc(n: ^Line, slot: sim.Soldier_Id) {
 	line_clear_pause(n)
 	n.vote_seq = 0
 	n.hostname = {}
+	n.protocol = .NMS
+	n.stream.protocol = .NMS
 	sa.clear(&n.inbox)
 	line_voice_clear(n)
 	utils.short_string_set(&n.address, "demo")
@@ -421,7 +457,7 @@ line_take_said :: proc(n: ^Line) -> (said: Said, ok: bool) {
 line_map_query :: proc(n: ^Line, index: int) {
 	if !line_live(n) || index < 0 do return
 	m := network.Msg_Map_Query{index = u16(index)}
-	network.net_send_message(n.link.peer, .Map_Query, network.msg_map_query, &m)
+	line_send(n, .Map_Query, network.msg_map_query, &m)
 }
 
 line_take_map_reply :: proc(n: ^Line) -> bool {
@@ -437,7 +473,7 @@ line_say :: proc(n: ^Line, text: string, team, taunt: bool) -> bool {
 	if !line_live(n) do return false
 	m := network.Msg_Chat{slot = n.slot, team = team, taunt = taunt}
 	utils.short_string_set(&m.text, text)
-	return network.net_send_message(n.link.peer, .Chat, network.msg_chat, &m)
+	return line_send(n, .Chat, network.msg_chat, &m)
 }
 
 // One 20 ms voice frame to the server, which relays it to the players allowed to hear me
@@ -448,7 +484,7 @@ line_voice_send :: proc(n: ^Line, seq: u16, data: []u8) -> bool {
 	if !line_live(n) || len(data) != network.VOICE_FRAME_BYTES do return false
 	m := network.Msg_Voice{slot = u8(n.slot), seq = seq}
 	copy(m.data[:], data)
-	return network.net_send_message(n.link.peer, .Voice, network.msg_voice, &m)
+	return line_send(n, .Voice, network.msg_voice, &m)
 }
 
 // After my tick: my decisions among its events, and my state, to the server. Nothing
@@ -460,7 +496,7 @@ line_tick :: proc(n: ^Line, game: ^sim.Game) {
 	if !me.active do return
 	buf: [network.MTU]u8
 	if state := network.client_stream_state(&n.stream, me, buf[:]); state != nil {
-		network.net_send(n.link.peer, .Client_State, state)
+		network.protocol_send_raw(n.protocol, n.link.peer, .Client_State, state)
 	}
 }
 
@@ -506,10 +542,16 @@ address_parse :: proc(address: string) -> (host: string, port: u16) {
 @(private = "file")
 hello_say :: proc(n: ^Line) {
 	hello := n.hello
-	hello.version = network.VERSION
+	hello.version = network.protocol_version(n.protocol)
 	hello.hwid = hwid() // this machine's, for the server's bans and mutes
-	network.net_send_message(n.link.peer, .Hello, network.msg_hello, &hello)
+	line_send(n, .Hello, network.msg_hello, &hello)
 	n.state = .Joining
+}
+
+// One message to the server by this line's protocol. A Mach line is this tree's client,
+// so it uses the extension dialect.
+line_send :: proc(n: ^Line, kind: network.Msg_Kind, routine: proc(b: ^network.Buffer, m: ^$M), m: ^M) -> bool {
+	return network.protocol_send_message(n.protocol, n.hello_extended, n.link.peer, kind, routine, m)
 }
 
 // A line said of the line: for the console, the menu and the log.
@@ -554,6 +596,14 @@ heard :: proc(n: ^Line, game: ^sim.Game, data: []u8) {
 		n.rope = m.rope
 		n.downroll = m.downroll
 		n.time_left = i32(min(m.time_left, u32(max(i32))))
+		if game != nil {
+			game.settings.mode = m.mode
+			game.settings.capture_limit = i32(m.limit)
+			game.settings.max_grenades = i32(m.grenades)
+			game.settings.guns_off = m.guns_off
+			game.settings.rope = m.rope
+			game.settings.downroll = m.downroll
+		}
 		n.texts = {} // the new world has none of the old's
 		line_voice_clear(n) // nor the old round's voices
 		line_clear_pause(n) // a stale pause does not outlive its map; a Pause follows if one is on
@@ -561,6 +611,19 @@ heard :: proc(n: ^Line, game: ^sim.Game, data: []u8) {
 		// the world is made of the map here, or of the server's once it has come, and its
 		// own art with it; a demo plays on whatever copy of its map is here
 		fetch_map(n, &m)
+	case .Mach_Map_Info:
+		// The current Map's fields after Mach's old Map: the world already began with the
+		// old one, so only what it couldn't carry is taken.
+		m: network.Msg_Map
+		network.msg_map(&b, &m)
+		if !network.buffer_done(&b) do return
+		n.mode = m.mode
+		n.limit = i32(m.limit)
+		n.grenades = i32(m.grenades)
+		n.guns_off = m.guns_off
+		n.rope = m.rope
+		n.downroll = m.downroll
+		n.time_left = i32(min(m.time_left, u32(max(i32))))
 	case .Map_Art:
 		m: network.Msg_Map_Art
 		network.msg_map_art(&b, &m)
@@ -646,7 +709,13 @@ heard :: proc(n: ^Line, game: ^sim.Game, data: []u8) {
 	case .Denied:
 		m: network.Msg_Denied
 		network.msg_denied(&b, &m)
-		if network.buffer_done(&b) do say(n, .Warning, "Denied: %s", utils.short_string_text(&m.reason))
+		if network.buffer_done(&b) {
+			text := utils.short_string_text(&m.reason)
+			say(n, .Warning, "Denied: %s", text)
+			if n.protocol == .Mach && n.hello_extended && strings.contains(text, "couldn't be read") {
+				n.mach_retry_plain = true
+			}
+		}
 	case .Vote:
 		m: network.Msg_Vote
 		network.msg_vote(&b, &m)
@@ -664,6 +733,10 @@ heard :: proc(n: ^Line, game: ^sim.Game, data: []u8) {
 		m: network.Msg_Chat
 		network.msg_chat(&b, &m)
 		if !network.buffer_done(&b) do return
+		// v0.14.0's Chat has no sender name; take it from the roster if it has come.
+		if slot, is_player := m.slot.?; is_player && m.name.length == 0 && int(slot) < sim.MAX_PLAYERS {
+			m.name = n.stream.names[slot]
+		}
 		if sa.len(n.inbox) == INBOX do sa.ordered_remove(&n.inbox, 0) // full: the oldest is lost
 		sa.append(&n.inbox, m)
 	case .Voice:
@@ -685,7 +758,7 @@ heard :: proc(n: ^Line, game: ^sim.Game, data: []u8) {
 line_gather_action :: proc(n: ^Line, action: network.Gather_Action, map_index: u8 = 0, target: u8 = network.GATHER_HONOUR_NONE) -> bool {
 	if !line_live(n) do return false
 	m := network.Msg_Gather_Action{action = action, map_index = map_index, target = target}
-	return network.net_send_message(n.link.peer, .Gather_Action, network.msg_gather_action, &m)
+	return line_send(n, .Gather_Action, network.msg_gather_action, &m)
 }
 
 // An SSM action to the server: join, leave or toggle practice. Reliable; only while
@@ -694,7 +767,7 @@ line_gather_action :: proc(n: ^Line, action: network.Gather_Action, map_index: u
 line_ssm_action :: proc(n: ^Line, action: network.SSM_Action_Kind) -> bool {
 	if !line_live(n) do return false
 	m := network.Msg_SSM_Action{action = action}
-	return network.net_send_message(n.link.peer, .SSM_Action, network.msg_ssm_action, &m)
+	return line_send(n, .SSM_Action, network.msg_ssm_action, &m)
 }
 
 // One tick's fighting input (the held direction, button and extra jet/prone bits),
@@ -717,7 +790,7 @@ line_ssm_input :: proc(n: ^Line, dir, buttons: u8, extra := u8(0), aim_x := f32(
 	}
 	if !participant do return false
 	m := network.Msg_SSM_Input{dir = dir, buttons = buttons, extra = extra, aim_x = aim_x, aim_y = aim_y}
-	return network.net_send_message(n.link.peer, .SSM_Input, network.msg_ssm_input, &m)
+	return line_send(n, .SSM_Input, network.msg_ssm_input, &m)
 }
 
 // The fighting minigame's state let go of: a new line, a lost line, a demo playing. No

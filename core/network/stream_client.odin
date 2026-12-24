@@ -64,6 +64,7 @@ Client_Stream :: struct {
 	event_last:   u32,  // the newest of the server's words heard here
 	view_at:      u32,  // the tick the next begin_tick shows, its clock passed over, 0 for the clock's: a demo's, as recorded
 	round:        u16,  // the round I am in (Msg_Map); snapshots of another are dropped
+	protocol:     Protocol, // the wire the line speaks
 	stats:        Client_Stream_Stats,
 	eats:         Eats, // my hits here the server never awarded, counted (eats.odin)
 }
@@ -84,8 +85,8 @@ Client_Stream_Stats :: struct {
 	correction: f32, // how far, all told, the applied snapshots moved the others from where stepping had them
 }
 
-client_stream_init :: proc(c: ^Client_Stream) {
-	c^ = {snaps = new([STREAM_RING]Snap_Frame)}
+client_stream_init :: proc(c: ^Client_Stream, protocol: Protocol = .NMS) {
+	c^ = {snaps = new([STREAM_RING]Snap_Frame), protocol = protocol}
 }
 
 client_stream_destroy :: proc(c: ^Client_Stream) {
@@ -96,7 +97,8 @@ client_stream_destroy :: proc(c: ^Client_Stream) {
 // A round begins (a join, a new map): nothing heard, nothing sent, this round's from now.
 client_stream_reset :: proc(c: ^Client_Stream, round: u16) {
 	snaps := c.snaps
-	c^ = {snaps = snaps, round = round}
+	protocol := c.protocol
+	c^ = {snaps = snaps, round = round, protocol = protocol}
 	snaps^ = {}
 	wire_queue_init(&c.out)
 }
@@ -147,7 +149,11 @@ client_stream_hear :: proc(c: ^Client_Stream, g: ^game.Game, me: game.Soldier_Id
 	b := buffer_reader(data)
 	kind: Msg_Kind
 	m := new(Msg_Snapshot, context.temp_allocator)
-	msg_kind(&b, &kind)
+	if c.protocol == .Mach {
+		kind = mach_kind_read(&b)
+	} else {
+		msg_kind(&b, &kind)
+	}
 	msg_snapshot_header(&b, &m.header)
 	if buffer_ok(&b) && m.round != c.round { // another round's: the Map that begins it hasn't come, or it is over
 		c.stats.stale += 1
@@ -180,14 +186,14 @@ client_stream_hear :: proc(c: ^Client_Stream, g: ^game.Game, me: game.Soldier_Id
 			if frame.thing_word[i] == .State do m.things[i] = frame.things[i]
 		}
 	}
-	msg_snapshot_body(&b, m, against)
+	msg_snapshot_body(&b, m, against, c.protocol)
 	if !buffer_ok(&b) {
 		c.stats.dropped += 1
 		return false
 	}
 
 	// the server's words, each once, kept for the tick of their frame
-	wire_read_pending(&b, &c.pending)
+	wire_read_pending(&b, &c.pending, c.protocol)
 	if !buffer_done(&b) {
 		c.stats.dropped += 1
 		return false
@@ -495,10 +501,14 @@ client_stream_state :: proc(c: ^Client_Stream, me: ^game.Soldier, buf: []u8) -> 
 	b := buffer_writer(buf)
 	kind := Msg_Kind.Client_State
 	m := Msg_Client_State{round = c.round, seq = seq, base = base_seq, ack = c.newest, event_ack = c.event_last, life = me.vitals.life, owned = me^, typing = me.player.typing}
-	msg_kind(&b, &kind)
+	if c.protocol == .Mach {
+		mach_kind_write(&b, kind)
+	} else {
+		msg_kind(&b, &kind)
+	}
 	msg_client_state_header(&b, &m.header)
-	msg_client_state_body(&b, &m, base)
-	wire_write(&b, &c.out, c.event_ack, nil, WIRE_PER_PACKET)
+	msg_client_state_body(&b, &m, base, c.protocol)
+	wire_write(&b, &c.out, c.event_ack, nil, WIRE_PER_PACKET, c.protocol)
 	if !buffer_ok(&b) do return nil
 
 	c.own[seq % STREAM_RING] = me^

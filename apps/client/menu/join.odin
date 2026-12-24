@@ -2,6 +2,7 @@ package menu
 
 import "core:strings"
 
+import network "../../../core/network"
 import "../../../core/utils"
 import "../online"
 import "../ui"
@@ -14,6 +15,7 @@ import "../ui"
 Join :: struct {
 	connect_asked:   bool, // Connect was pressed, or a server joined: what becomes of the line shows in the footer
 	password_asked:  bool, // a server of the list asks a password: its address is in the field, a slash after it
+	protocol:        network.Protocol, // the wire the picked server speaks (NMS unless the browser saw Mach)
 }
 
 NAME_MAX :: 23     // a player's name, as the wire carries it
@@ -46,7 +48,7 @@ address_row :: proc(menu: ^Menu, x, y, w: f32) {
 		else do connect = true
 	}
 	if connect && !joining {
-		menu.request = Connect{address = network.server if network.server != "" else "127.0.0.1"}
+		menu.request = Connect{address = network.server if network.server != "" else "127.0.0.1", protocol = menu.join.protocol}
 		menu.join.connect_asked = true
 		menu.join.password_asked = false
 	}

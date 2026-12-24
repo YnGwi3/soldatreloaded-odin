@@ -43,6 +43,7 @@ Player :: struct {
 	admin:          bool,     // may run the admin commands: on the config's admins, or logged in with the admin password
 	muted:          bool,     // its chat reaches nobody (the config's mutes)
 	hwid:           net.Hwid, // its machine's hardware ID, as its Hello said it; empty for none
+	mach_extended:  bool,     // a Mach client that sends the current extensions (this tree's client)
 	account_id:     i64,      // its platform account; 0 for a guest on a public server
 	account_name:   net.Name, // the account's username (without clan tag), for profile links
 	mmr:            i32,      // the account's MMR, as the gather balances and updates it
@@ -110,13 +111,30 @@ players_count :: proc(sv: ^Server) -> (n: int) {
 // ---------------------------------------------------------------------------------
 // Saying things
 
+// Whether a peer is this tree's Mach client (and so can read extension packets). NMS
+// peers don't need it; v0.14.0 clients are false.
+peer_mach_extended :: proc(sv: ^Server, peer: net.Peer) -> bool {
+	for &player in sv.players {
+		if player.peer == peer && peer != nil do return player.mach_extended
+	}
+	return false
+}
+
+// One message to a peer by this server's protocol.
+server_send_message :: proc(sv: ^Server, peer: net.Peer, kind: net.Msg_Kind, routine: proc(b: ^net.Buffer, m: ^$M), m: ^M) -> bool {
+	extended := peer_mach_extended(sv, peer)
+	return net.protocol_send_message(sv.options.protocol, extended, peer, kind, routine, m)
+}
+
+// Bytes already built for this server's protocol (the streams).
+server_send_raw :: proc(sv: ^Server, peer: net.Peer, kind: net.Msg_Kind, bytes: []u8) -> bool {
+	return net.protocol_send_raw(sv.options.protocol, peer, kind, bytes)
+}
+
 // A message built once and sent to every joined player.
 broadcast :: proc(sv: ^Server, kind: net.Msg_Kind, routine: proc(b: ^net.Buffer, m: ^$M), m: ^M) {
-	buf: [net.MTU]u8
-	bytes := net.build(buf[:], kind, routine, m)
-	if bytes == nil do return
 	for &player in sv.players {
-		if player.joined do net.net_send(player.peer, kind, bytes)
+		if player.joined do server_send_message(sv, player.peer, kind, routine, m)
 	}
 }
 
@@ -141,7 +159,7 @@ chat_release :: proc(sv: ^Server) {
 	sv.chat_hold = false
 	for &held in sv.chat_held {
 		if slot, one := held.to.?; one {
-			if sv.players[slot].joined do net.net_send_message(sv.players[slot].peer, .Chat, net.msg_chat, &held.m)
+			if sv.players[slot].joined do server_send_message(sv, sv.players[slot].peer, .Chat, net.msg_chat, &held.m)
 		} else {
 			broadcast(sv, .Chat, net.msg_chat, &held.m)
 		}
@@ -163,7 +181,7 @@ tell :: proc(sv: ^Server, slot: game.Soldier_Id, text: string) {
 	if !player.joined do return
 	m := net.Msg_Chat{kind = .Server} // "*SERVER*: ", as ServerSendStringMessage from 255
 	utils.short_string_set(&m.text, text)
-	if !chat_held(sv, &m, slot) do net.net_send_message(player.peer, .Chat, net.msg_chat, &m)
+	if !chat_held(sv, &m, slot) do server_send_message(sv, player.peer, .Chat, net.msg_chat, &m)
 }
 
 // The server's own chat to everyone, shown as "*SERVER*: text".
@@ -186,7 +204,7 @@ server_say_to :: proc(sv: ^Server, slot: game.Soldier_Id, kind: net.Chat_Kind, c
 	if !player.joined do return
 	m := net.Msg_Chat{kind = kind, color = color}
 	utils.short_string_set(&m.text, text)
-	if !chat_held(sv, &m, slot) do net.net_send_message(player.peer, .Chat, net.msg_chat, &m)
+	if !chat_held(sv, &m, slot) do server_send_message(sv, player.peer, .Chat, net.msg_chat, &m)
 }
 
 // A line of chat from the player in `slot` (a bot's), to everyone.
@@ -229,7 +247,7 @@ announce_leave :: proc(sv: ^Server, name: string, team: res.Team, why: Kick_Why)
 deny :: proc(sv: ^Server, peer: net.Peer, reason: string) {
 	m: net.Msg_Denied
 	utils.short_string_set(&m.reason, reason)
-	net.net_send_message(peer, .Denied, net.msg_denied, &m)
+	server_send_message(sv, peer, .Denied, net.msg_denied, &m)
 	net.net_flush(&sv.link)
 	net.peer_disconnect_later(peer)
 	log.infof("denied a join: %s", reason)
@@ -252,10 +270,17 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 	b := net.buffer_reader(e.data[:e.size])
 	kind: net.Msg_Kind
 	m: net.Msg_Hello
-	net.msg_kind(&b, &kind)
-	net.msg_hello(&b, &m)
-	if m.version != net.VERSION {
-		deny(sv, peer, fmt.tprintf("version %d, but this server is version %d", m.version, net.VERSION))
+	version: u16 = net.VERSION
+	if sv.options.protocol == .Mach {
+		kind = net.mach_kind_read(&b)
+		net.mach_msg_hello(&b, &m, true)
+		version = net.MACH_VERSION
+	} else {
+		net.msg_kind(&b, &kind)
+		net.msg_hello(&b, &m)
+	}
+	if kind != .Hello || m.version != version {
+		deny(sv, peer, fmt.tprintf("version %d, but this server is version %d", m.version, version))
 		return
 	}
 	if !net.buffer_done(&b) {
@@ -318,6 +343,7 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 	}
 
 	player := &sv.players[slot]
+	mach_extended := m.mach_extended
 	if reconnecting {
 		// The gather has held this seat and team for the disconnected account.
 		player.peer = peer
@@ -328,9 +354,10 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 		player.admin = lists.lists_admin(&sv.lists, host)
 		player.muted = lists.lists_muted(&sv.lists, host, utils.short_string_text(&hwid))
 		player.kick_why = .None
+		player.mach_extended = mach_extended
 		player.messages, player.flood_warnings, player.chat_warnings = 0, 0, 0
 	} else {
-		player^ = {peer = peer, joined = true, hwid = hwid, admin = lists.lists_admin(&sv.lists, host), muted = lists.lists_muted(&sv.lists, host, utils.short_string_text(&hwid))}
+		player^ = {peer = peer, joined = true, hwid = hwid, mach_extended = mach_extended, admin = lists.lists_admin(&sv.lists, host), muted = lists.lists_muted(&sv.lists, host, utils.short_string_text(&hwid))}
 	}
 	sv.pause_used[slot] = false // a new occupant has its own one pause this round
 	name := m.name if m.name.length != 0 else utils.short_string(net.NAME_LEN, "Player")
@@ -345,7 +372,7 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 		name = utils.short_string(net.NAME_LEN, gather_display_name(account))
 	}
 	player.name = unique_name(sv, slot, name)
-	net.server_stream_init(&sv.streams[slot], sv.round)
+	net.server_stream_init(&sv.streams[slot], sv.round, sv.options.protocol)
 	sv.streams[slot].event_ack = net.wire_queue_present(&sv.words) // what happened before it came is nobody's news
 	soldier := &sv.game.world.soldiers[slot]
 	soldier.player.look = m.look
@@ -355,7 +382,7 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 	place(sv, slot)
 
 	welcome := net.Msg_Welcome{slot = slot, tick = sv.game.world.tick}
-	net.net_send_message(peer, .Welcome, net.msg_welcome, &welcome)
+	server_send_message(sv, peer, .Welcome, net.msg_welcome, &welcome)
 	tell_weapons(sv, peer) // the weapons as this server has them, before the world they are used in
 	tell_map(sv, peer)     // joining is hearing of the round
 	if _, ended := sv.game.round.phase.(game.Ended); ended do tell_map_change(sv, peer) // and of its end, if it is ending
@@ -369,7 +396,7 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 			m: net.Msg_Gather_Redirect
 			m.address = redirect_address
 			utils.short_string_set(&m.note, "Reconnecting to your running gather.")
-			net.net_send_message(peer, .Gather_Redirect, net.msg_gather_redirect, &m)
+			server_send_message(sv, peer, .Gather_Redirect, net.msg_gather_redirect, &m)
 		}
 	}
 	log.infof("%s joined as %d from %s", utils.short_string_text(&player.name), slot, lists.whom_text(host, utils.short_string_text(&hwid)))

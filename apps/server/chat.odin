@@ -66,10 +66,8 @@ chat :: proc(sv: ^Server, slot: game.Soldier_Id, e: ^net.Event) {
 		return
 	}
 	team := sv.game.world.soldiers[slot].team // to the team, the sender among them
-	buf: [net.MTU]u8
-	bytes := net.build(buf[:], .Chat, net.msg_chat, &m)
 	for &other, i in sv.players {
-		if other.joined && sv.game.world.soldiers[i].team == team do net.net_send(other.peer, .Chat, bytes)
+		if other.joined && sv.game.world.soldiers[i].team == team do server_send_message(sv, other.peer, .Chat, net.msg_chat, &m)
 	}
 }
 

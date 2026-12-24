@@ -71,6 +71,7 @@ Options :: struct {
 	gather_db:   string, // the shared SQLite database, gather or stats mode
 	gather_worker: string, // a gather match server's public address; with -gather it waits for the lobby's assignments
 	gather_lobby:  string, // where a gather match server returns players after the match
+	protocol:    net.Protocol, // the wire this server speaks: NMS (current) or Mach (v0.14.0)
 }
 
 // What a server script hangs on the server (server_set_hooks): it hears a line of chat
@@ -156,10 +157,15 @@ server_init :: proc(sv: ^Server, options: Options) -> bool {
 	runtime.mem_zero(sv, size_of(Server))
 	sv.options = options
 	sv.rng = {u64(time.now()._nsec) | 1}
+	if options.protocol == .Mach && (options.lobby || options.gather_worker != "") {
+		log.error("a Mach server runs standalone: -lobby and -gather-worker are for the current NMS protocol")
+		return false
+	}
 	sv.settings = settings_from(config, options.weapons)
 	if options.deathmatch do sv.settings.mode = .Deathmatch
 	if options.time_limit_minutes > 0 do sv.settings.time_limit = options.time_limit_minutes * 60 * game.TICK_RATE
 	if options.gather do gather_tune_settings(&sv.settings)
+	protocol_tune_settings(&sv.settings, options.protocol)
 	sv.game = new(game.Game)
 	sv.streams = new([MAX_PLAYERS]net.Server_Stream)
 	if !game.game_init(sv.game, sv.settings, authority = true) {
@@ -192,7 +198,7 @@ server_init :: proc(sv: ^Server, options: Options) -> bool {
 
 	port := server_port(sv)
 	ip := server_ip(sv)
-	if !net.net_listen(&sv.link, ip, port, game.MAX_PLAYERS) {
+	if !net.net_listen_protocol(&sv.link, ip, port, game.MAX_PLAYERS, options.protocol) {
 		log.errorf("could not listen on %s%sport %d", ip, " " if ip != "" else "", port)
 		server_destroy(sv)
 		return false
@@ -453,12 +459,21 @@ bot_say :: proc(user: rawptr, slot: game.Soldier_Id, text: string) {
 	say_as((^Server)(user), slot, text)
 }
 
+// Mach's v0.14.0 wire and simulation have no rope, glide roll, shuriken or lightsaber.
+// A Mach server leaves them off so an old client and this tree's client play the same.
+protocol_tune_settings :: proc(settings: ^game.Game_Settings, protocol: net.Protocol) {
+	if protocol != .Mach do return
+	settings.rope = false
+	settings.downroll = false
+	settings.guns_off += {.Shuriken, .Lightsaber}
+}
+
 // What a query is told: the game being played and who is in it.
 @(private = "file")
 answer_query :: proc(user: rawptr, info: ^net.Server_Info) {
 	sv := (^Server)(user)
 	mode: u8 = net.QUERY_MODE_DEATHMATCH if sv.game.settings.mode == .Deathmatch else net.QUERY_MODE_CTF
-	info^ = {protocol = net.VERSION, max_players = game.MAX_PLAYERS, mode = mode, password = server_password(sv) != ""}
+	info^ = {protocol = net.protocol_version(sv.options.protocol), max_players = game.MAX_PLAYERS, mode = mode, password = server_password(sv) != ""}
 	for &player in sv.players {
 		if player.bot do info.bots += 1
 		else if player.joined do info.players += 1

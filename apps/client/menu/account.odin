@@ -52,6 +52,7 @@ Account_UI :: struct {
 	pool:           [3]utils.Short_String(64), // the gather servers to try, last used first
 	pool_count:     int,
 	pool_at:        int,
+	protocol_mach:  bool, // the public queue's protocol choice: false NMS, true Mach (v0.14.0)
 	subview:        Gather_Sub, // the friend/clan invite subview open on the Gather page
 	mmr:            i32,
 	mmr_games:      i32,
@@ -121,6 +122,7 @@ account_allocator :: proc(menu: ^Menu) -> mem.Allocator {
 account_init :: proc(account: ^Account_UI, config: ^res.Client_Config) {
 	account^ = {}
 	_ = virtual.arena_init_growing(&account.arena)
+	account.protocol_mach = config.network.gather_protocol_mach
 	if config.account.username != "" do account.username = strings.clone(config.account.username, account_allocator_from(account))
 	// The stored token is asked about the first time the Gather page is shown.
 	account.checked = config.account.token == ""
@@ -301,19 +303,18 @@ account_gather_key :: proc(target: string) -> (key: string, ok: bool) {
 	return fmt.tprintf("%s:%d", strings.to_lower(host, context.temp_allocator), port), true
 }
 
-// The configured lobby (and optional backup), plus the last server used. The last one
-// may be a gather match worker, where a reserved seat can be reclaimed.
+// The server for the selected protocol, and for NMS an optional backup. The standalone
+// gather servers own their queues; a reconnect returns to the same server by account.
 @(private = "file")
 account_pool_build :: proc(menu: ^Menu) {
 	a := &menu.account
 	a.pool_count, a.pool_at = 0, 0
-	primary, primary_ok := account_gather_key(menu.config.network.gather)
+	primary, primary_ok := account_gather_key(menu.config.network.gather_mach if a.protocol_mach else menu.config.network.gather)
 	backup, backup_ok := account_gather_key(menu.config.network.gather_backup)
-	last, last_ok := account_gather_key(menu.config.network.gather_last)
-	candidates := [3]string{last, primary, backup}
+	candidates := [2]string{primary, backup}
 	for target, i in candidates {
-		if i == 0 && !last_ok do continue
-		if (i == 1 && !primary_ok) || (i == 2 && !backup_ok) do continue
+		if i == 0 && !primary_ok do continue
+		if i == 1 && (a.protocol_mach || !backup_ok) do continue
 		key := target
 		if key == "" do continue
 		duplicate := false
@@ -333,6 +334,7 @@ account_pool_connect :: proc(menu: ^Menu) {
 	menu.request = Connect{
 		address = strings.clone(utils.short_string_text(&a.pool[a.pool_at]), account_allocator(menu)),
 		queue_only = true,
+		protocol = network.Protocol.Mach if a.protocol_mach else .NMS,
 	}
 }
 
@@ -376,29 +378,14 @@ account_auto_queue_tick :: proc(menu: ^Menu) {
 		account_gather_last_set(menu, utils.short_string_text(&n.address))
 		return
 	}
-	// A gather match worker sends its map pool; the public lobby never does. The last
-	// server used may be a worker (an old gather, an abandoned seat): queueing belongs to
-	// the lobby, so try the next configured server instead of waiting on the worker.
-	if online.line_is_gather_worker(n) {
-		if a.pool_at + 1 < a.pool_count {
-			a.pool_at += 1
-			account_pool_connect(menu)
-		} else {
-			a.auto_queue = false
-			account_status(menu, "That gather server is a match worker, not the public lobby. Set the lobby address on the Gather page.", true)
-			menu.request = Disconnect{}
-		}
-		return
-	}
 	if n.gather.phase != .Idle {
 		if a.pool_at + 1 < a.pool_count {
 			a.pool_at += 1
 			account_pool_connect(menu)
-		} else {
-			a.auto_queue = false
-			account_status(menu, "All gather servers are busy right now. Try JOIN PUBLIC GATHER again shortly.", true)
-			menu.request = Disconnect{}
+			return
 		}
+		// The protocol's server is playing a gather: wait for its queue to open.
+		a.auto_queue = online.gather_auto_queue_step(n)
 		return
 	}
 	account_gather_last_set(menu, utils.short_string_text(&n.address))
@@ -414,7 +401,8 @@ account_take_redirect :: proc(menu: ^Menu) -> (request: Request, redirected: boo
 		menu.account.stay_in_hub = false
 		menu.account.auto_queue = false
 		menu.account.limbo_open = false
-		return Connect{address = strings.clone(utils.short_string_text(&m.address), account_allocator(menu)), redirected = true}, true
+		protocol := network.Protocol.Mach if menu.account.protocol_mach else .NMS
+		return Connect{address = strings.clone(utils.short_string_text(&m.address), account_allocator(menu)), redirected = true, protocol = protocol}, true
 	}
 	return
 }
@@ -718,6 +706,7 @@ account_open_sub :: proc(menu: ^Menu, sub: Gather_Sub, live, known: bool, pui: o
 @(private = "file")
 account_public_block :: proc(menu: ^Menu, in_game, live, known, signed_in: bool, pui: online.Gather_Party_UI) {
 	k := &menu.kit
+	account_protocol_row(menu, live)
 	public := account_public_button(menu, in_game, live, known, signed_in, pui)
 	r := ui.row(k, ui.CTRL_H + 12, false)
 	if r.shown {
@@ -781,6 +770,53 @@ account_public_block :: proc(menu: ^Menu, in_game, live, known, signed_in: bool,
 			}
 		}
 	}
+}
+
+// The protocol choice for the public gather queue: NMS (the current wire, the default)
+// or Mach (v0.14.0's). Switching while connected leaves for the other protocol's server
+// and joins its queue again.
+@(private = "file")
+account_protocol_row :: proc(menu: ^Menu, live: bool) {
+	k := &menu.kit
+	r := ui.row(k, ui.CTRL_H + 8, false)
+	if !r.shown do return
+	label_w: f32 = 92
+	ui.text_fit(k, ui.TINY, "PROTOCOL", r.x + 10, r.y + r.h / 2, label_w, ui.MUTED)
+	bw := max((r.w - label_w - 26) / 2, 60)
+	x := r.x + 10 + label_w
+	nms := !menu.account.protocol_mach
+	if ui.button_at(k, x, r.y + 4, bw, ui.CTRL_H, "NMS", nms, false) {
+		account_protocol_click(menu, false, live)
+	}
+	if ui.button_at(k, x + bw + 6, r.y + 4, bw, ui.CTRL_H, "MACH", !nms, false) {
+		account_protocol_click(menu, true, live)
+	}
+	account_small_note(menu, "NMS is the current protocol; MACH is v0.14.0's.", ui.MUTED)
+}
+
+@(private = "file")
+account_protocol_click :: proc(menu: ^Menu, mach: bool, live: bool) {
+	a := &menu.account
+	if a.protocol_mach == mach do return
+	a.protocol_mach = mach
+	menu.config.network.gather_protocol_mach = mach
+	if !live && !a.auto_queue do return
+	// Leave the old protocol's server and join the newly chosen one's queue.
+	a.auto_queue = true
+	a.stay_in_hub = true
+	a.limbo_open = false
+	a.limbo_was_active = false
+	a.limbo_was_accepting = false
+	a.pool_count, a.pool_at = 0, 0
+	utils.short_string_set(&a.line_note, "")
+	a.line_note_bad = false
+	account_pool_build(menu)
+	if a.pool_count == 0 {
+		a.auto_queue = false
+		account_status(menu, "Set a gather server address first.", true)
+		return
+	}
+	account_pool_connect(menu)
 }
 
 // The friend and clan party block: any invitation, the two party buttons (which open
@@ -1114,8 +1150,9 @@ page_gather :: proc(menu: ^Menu) {
 	}
 
 	ui.section(k, "GATHER SERVER")
-	ui.text_row(k, "Lobby address", &menu.config.network.gather, 63, "soldat.c0ns.gripe:23075", config_allocator(menu))
-	ui.text_row(k, "Backup address", &menu.config.network.gather_backup, 63, "empty for none", config_allocator(menu))
+	ui.text_row(k, "NMS address", &menu.config.network.gather, 63, "soldat.c0ns.gripe:23076", config_allocator(menu))
+	ui.text_row(k, "Mach address", &menu.config.network.gather_mach, 63, "soldat.c0ns.gripe:23074", config_allocator(menu))
+	ui.text_row(k, "NMS backup", &menu.config.network.gather_backup, 63, "empty for none", config_allocator(menu))
 	ui.text_row(k, "Account website", &menu.config.network.platform, 95, "https://soldat.c0ns.gripe", config_allocator(menu))
 	account_note(menu, "Each team votes on its opening map for one minute; a tied series goes to an all-six map-3 vote.", ui.MUTED)
 	account_note(menu, "Three maps at most, 10 minutes and 10 captures each.", ui.MUTED)

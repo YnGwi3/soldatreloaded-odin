@@ -350,5 +350,19 @@ eaten. What is left is one hit or so in a thousand, with no cause in common.
    server's console reads its standard input on a thread, so nextmap and the rest can
    be typed at it. For the HUD alone the served half also relays two things of the
    player's the simulation never reads: whether it is typing (a bit in its client
-   state) and its round trip as the server measures it; a kick vote carries the reason
-   typed, and the Map the server's name.
+  state) and its round trip as the server measures it; a kick vote carries the reason
+  typed, and the Map the server's name.
+
+## Two protocols: NMS and Mach
+
+The wire is versioned as a whole: `VERSION` is the current **NMS** wire, and
+`MACH_VERSION` (9) is v0.14.0's **Mach** wire, kept in `core/network/mach.odin`. A
+server chooses one with `-protocol` and speaks only that protocol. Mach uses v0.14.0's
+message kinds (four bits), field tables, weapon numbering and word layouts; this tree's
+client sends its extra Hello fields after the v0.14.0 fields and wraps current-only
+messages in **extension packets** (kind 0, then a complete NMS message), which a
+v0.14.0 client drops as Invalid. The server and client expose one API to the rest of
+the tree (`net.protocol_send_message`, `net.protocol_build_message`,
+`net.mach_to_nms_message`), so the simulation and all message handlers are shared.
+The streams (`stream.odin`, `stream_client.odin`, `stream_server.odin`) take the
+protocol and use the matching field tables and word codec.

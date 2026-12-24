@@ -11,6 +11,7 @@ type Config struct {
 	PublicURL           string
 	GameAddress         string
 	GatherAddress       string
+	GatherMachAddress   string
 	GatherBackupAddress string
 	GitHubRepository    string
 	TrustProxy          bool
@@ -28,8 +29,9 @@ func DefaultConfig() Config {
 		DatabasePath:        "gather.db",
 		PublicURL:           "https://soldat.c0ns.gripe",
 		GameAddress:         "soldat.c0ns.gripe:23073",
-		GatherAddress:       "soldat.c0ns.gripe:23075",
-		GatherBackupAddress: "soldat.c0ns.gripe:23076",
+		GatherAddress:       "soldat.c0ns.gripe:23076", // NMS (current wire) gather server
+		GatherMachAddress:   "soldat.c0ns.gripe:23074", // Mach (v0.14.0 wire) gather server
+		GatherBackupAddress: "",
 		GitHubRepository:    "tin0ob/soldatreloaded",
 		TrustProxy:          true,
 		FFmpegPath:          "ffmpeg",

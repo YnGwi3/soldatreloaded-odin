@@ -10,8 +10,25 @@ import "../utils"
 // sent over and over, unreliably, a lost one replaced by the next; news goes once, in
 // order. The two streams' messages are stream.odin's.
 
-VERSION :: 55 // of the wire: a client of another can't join
+// The two wire protocols a server can speak. NMS is this tree's own wire (VERSION);
+// Mach is v0.14.0's wire (MACH_VERSION). A server speaks one of them, chosen when it
+// starts, and a client chooses which one it joins with.
+Protocol :: enum u8 {
+	NMS,
+	Mach,
+}
+
+VERSION :: 55 // of the NMS wire: a client of another can't join
+MACH_VERSION :: 9 // of the Mach wire: v0.14.0's
 DEFAULT_PORT :: 23073
+
+protocol_version :: proc(protocol: Protocol) -> u16 {
+	return MACH_VERSION if protocol == .Mach else VERSION
+}
+
+protocol_name :: proc(protocol: Protocol) -> string {
+	return "Mach" if protocol == .Mach else "NMS"
+}
 
 NAME_LEN :: 32
 Name :: utils.Short_String(NAME_LEN) // a player's (room for a clan tag + account name)
@@ -57,6 +74,11 @@ Msg_Kind :: enum u8 {
 	SSM_Frame,   // server -> client: the fighting frame, unreliable
 	SSM_Input,   // client -> server: a fighting input state, unreliable
 	Gather_Redirect, // server -> client: the lobby sent this player to a gather match server
+	// Mach-only: a packet in v0.14's wire carrying one of the current messages as an
+	// extension (used only between this tree's client and a Mach server).
+	Mach_Extension,
+	// Mach-only: the map's current-wire fields the v0.14.0 Map message lacks.
+	Mach_Map_Info,
 }
 
 // Every kind but the two streams, which are state sent anew every tick; so a kind added
@@ -92,6 +114,7 @@ Msg_Hello :: struct {
 	token:     Token,      // the account's session token, or empty; public servers ignore it
 	hwid:      Hwid,       // the machine's, for the server's bans and mutes; last, after what a version check needs
 	queue_only: bool,      // JOIN PUBLIC GATHER's auto-queue connection: don't enter the lobby deathmatch automatically
+	mach_extended: bool,   // set when a Mach Hello carried its trailing extension fields (not on the wire itself)
 }
 
 msg_hello :: proc(b: ^Buffer, m: ^Msg_Hello) {

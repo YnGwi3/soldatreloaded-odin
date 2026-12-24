@@ -67,7 +67,36 @@ msg_client_state_header :: proc(b: ^Buffer, h: ^Client_State_Header) {
 // The half; `base` is the soldier the delta is against, nil for whole; in reading, the
 // fields it holds that didn't change are taken from it. The words follow, written and
 // read with wire_write and wire_read.
-msg_client_state_body :: proc(b: ^Buffer, m: ^Msg_Client_State, base: ^game.Soldier) {
+msg_client_state_body :: proc(b: ^Buffer, m: ^Msg_Client_State, base: ^game.Soldier, protocol: Protocol = .NMS) {
+	if protocol == .Mach {
+		state, against: game.Soldier
+		if b.reading {
+			if base != nil {
+				mach_soldier_to_wire(&against, base)
+				state = against
+				fields_serialize(b, MACH_SOLDIER_OWNED_FIELDS, &state, &against)
+				fields_serialize(b, MACH_SOLDIER_LOADOUT_FIELDS, &state, &against)
+			} else {
+				state = {}
+				fields_serialize(b, MACH_SOLDIER_OWNED_FIELDS, &state, nil)
+				fields_serialize(b, MACH_SOLDIER_LOADOUT_FIELDS, &state, nil)
+			}
+			net_bool(b, &m.typing)
+			mach_soldier_from_wire(&m.owned, &state)
+		} else {
+			mach_soldier_to_wire(&state, &m.owned)
+			if base != nil {
+				mach_soldier_to_wire(&against, base)
+				fields_serialize(b, MACH_SOLDIER_OWNED_FIELDS, &state, &against)
+				fields_serialize(b, MACH_SOLDIER_LOADOUT_FIELDS, &state, &against)
+			} else {
+				fields_serialize(b, MACH_SOLDIER_OWNED_FIELDS, &state, nil)
+				fields_serialize(b, MACH_SOLDIER_LOADOUT_FIELDS, &state, nil)
+			}
+			net_bool(b, &m.typing)
+		}
+		return
+	}
 	fields_serialize(b, SOLDIER_OWNED_FIELDS, &m.owned, base)
 	fields_serialize(b, SOLDIER_LOADOUT_FIELDS, &m.owned, base)
 	net_bool(b, &m.typing)
@@ -129,7 +158,11 @@ msg_snapshot_header :: proc(b: ^Buffer, h: ^Snapshot_Header) {
 
 // The round, the soldiers with their names, the things. The words follow, written and
 // read with wire_write and wire_read_pending.
-msg_snapshot_body :: proc(b: ^Buffer, m: ^Msg_Snapshot, base: ^Snap_Base) {
+msg_snapshot_body :: proc(b: ^Buffer, m: ^Msg_Snapshot, base: ^Snap_Base, protocol: Protocol = .NMS) {
+	if protocol == .Mach {
+		mach_msg_snapshot_body(b, m, base)
+		return
+	}
 	net_round(b, &m.match, base.round if base != nil else nil)
 	for &word, i in m.word {
 		net_enum(b, &word)
@@ -150,6 +183,70 @@ msg_snapshot_body :: proc(b: ^Buffer, m: ^Msg_Snapshot, base: ^Snap_Base) {
 		if word != .State do continue
 		against := &base.things[i] if base != nil && base.thing_word[i] == .State else nil
 		fields_serialize(b, THING_FIELDS, &m.things[i], against)
+	}
+}
+
+// The v0.14.0 snapshot body: its own halves and thing fields, with the weapon numbers
+// mapped both ways. A base is v0.14.0's too, so deltas line up; the current client
+// keeps its own structs and converts around each field table.
+@(private = "file")
+mach_msg_snapshot_body :: proc(b: ^Buffer, m: ^Msg_Snapshot, base: ^Snap_Base) {
+	net_round(b, &m.match, base.round if base != nil else nil)
+	state, against: game.Soldier
+	for &word, i in m.word {
+		net_enum(b, &word)
+		if word != .State do continue
+		has_base := base != nil && base.word[i] == .State
+		if b.reading {
+			if has_base {
+				mach_soldier_to_wire(&against, &base.soldiers[i])
+				state = against
+				fields_serialize(b, MACH_SOLDIER_SERVED_FIELDS, &state, &against)
+				fields_serialize(b, MACH_SOLDIER_OWNED_FIELDS, &state, &against)
+			} else {
+				state = {}
+				fields_serialize(b, MACH_SOLDIER_SERVED_FIELDS, &state, nil)
+				fields_serialize(b, MACH_SOLDIER_OWNED_FIELDS, &state, nil)
+				mach_name_read(b, &m.names[i])
+			}
+			mach_soldier_from_wire(&m.soldiers[i], &state)
+		} else {
+			mach_soldier_to_wire(&state, &m.soldiers[i])
+			if has_base {
+				mach_soldier_to_wire(&against, &base.soldiers[i])
+				fields_serialize(b, MACH_SOLDIER_SERVED_FIELDS, &state, &against)
+				fields_serialize(b, MACH_SOLDIER_OWNED_FIELDS, &state, &against)
+			} else {
+				fields_serialize(b, MACH_SOLDIER_SERVED_FIELDS, &state, nil)
+				fields_serialize(b, MACH_SOLDIER_OWNED_FIELDS, &state, nil)
+				mach_name_write(b, &m.names[i])
+			}
+		}
+	}
+	state_thing, against_thing: game.Thing
+	for &word, i in m.thing_word {
+		net_enum(b, &word)
+		if word != .State do continue
+		has_base := base != nil && base.thing_word[i] == .State
+		if b.reading {
+			if has_base {
+				mach_thing_to_wire(&against_thing, &base.things[i])
+				state_thing = against_thing
+				fields_serialize(b, MACH_THING_FIELDS, &state_thing, &against_thing)
+			} else {
+				state_thing = {}
+				fields_serialize(b, MACH_THING_FIELDS, &state_thing, nil)
+			}
+			mach_thing_from_wire(&m.things[i], &state_thing)
+		} else {
+			mach_thing_to_wire(&state_thing, &m.things[i])
+			if has_base {
+				mach_thing_to_wire(&against_thing, &base.things[i])
+				fields_serialize(b, MACH_THING_FIELDS, &state_thing, &against_thing)
+			} else {
+				fields_serialize(b, MACH_THING_FIELDS, &state_thing, nil)
+			}
+		}
 	}
 }
 

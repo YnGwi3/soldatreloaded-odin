@@ -72,6 +72,7 @@ tables_init :: proc "contextless" () {
 	LOOK_FIELDS = fields_of(game.Look, "")
 	WEAPONS_FIELDS = fields_of(Msg_Weapons, "")
 	ROUND_FIELDS = fields_of(Round_Wire, "")
+	mach_tables_build()
 }
 
 // The fields of `id` in `group`, or all of them for "". Kept for the program's life.

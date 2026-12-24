@@ -22,6 +22,7 @@ CHANNELS :: 2
 Link :: struct {
 	host: ^enet.Host,
 	peer: ^enet.Peer, // a client's server; nil on a server
+	protocol: Protocol, // the wire this link speaks (NMS unless chosen)
 }
 
 Peer :: ^enet.Peer
@@ -56,17 +57,25 @@ net_shutdown :: proc() {
 // address, or a name to resolve: a host behind a UDP proxy that rewrites addresses
 // answers from the one it was reached on).
 net_listen :: proc(l: ^Link, ip: string, port: u16, max_peers: int) -> bool {
+	return net_listen_protocol(l, ip, port, max_peers, .NMS)
+}
+
+net_listen_protocol :: proc(l: ^Link, ip: string, port: u16, max_peers: int, protocol: Protocol) -> bool {
 	address := enet.Address{host = enet.HOST_ANY, port = port}
 	if ip != "" && enet.address_set_host(&address, strings.clone_to_cstring(ip, context.temp_allocator)) != 0 {
 		l^ = {}
 		return false
 	}
-	l^ = {host = enet.host_create(&address, uint(max_peers), CHANNELS, 0, 0)}
+	l^ = {host = enet.host_create(&address, uint(max_peers), CHANNELS, 0, 0), protocol = protocol}
 	return l.host != nil
 }
 
 net_connect :: proc(l: ^Link, address: string, port: u16) -> bool {
-	l^ = {host = enet.host_create(nil, 1, CHANNELS, 0, 0)}
+	return net_connect_protocol(l, address, port, .NMS)
+}
+
+net_connect_protocol :: proc(l: ^Link, address: string, port: u16, protocol: Protocol) -> bool {
+	l^ = {host = enet.host_create(nil, 1, CHANNELS, 0, 0), protocol = protocol}
 	if l.host == nil do return false
 	to := enet.Address{port = port}
 	if enet.address_set_host(&to, strings.clone_to_cstring(address, context.temp_allocator)) != 0 {
@@ -101,8 +110,13 @@ net_close :: proc(l: ^Link) {
 
 // A message to a peer, on the channel its kind calls for. False if it couldn't be queued.
 net_send :: proc(peer: Peer, kind: Msg_Kind, data: []u8) -> bool {
-	if peer == nil || kind == .Invalid || len(data) > MTU do return false
 	reliable := kind in RELIABLE
+	return net_send_reliable(peer, data, reliable)
+}
+
+// A message whose reliability is the caller's (a Mach extension packet's inner kind).
+net_send_reliable :: proc(peer: Peer, data: []u8, reliable: bool) -> bool {
+	if peer == nil || len(data) == 0 || len(data) > MTU do return false
 	packet := enet.packet_create(raw_data(data), uint(len(data)), {.RELIABLE} if reliable else {})
 	if packet == nil do return false
 	if enet.peer_send(peer, CHANNEL_RELIABLE if reliable else CHANNEL_UNRELIABLE, packet) != 0 {
@@ -137,9 +151,23 @@ net_poll :: proc(l: ^Link, e: ^Event, timeout_ms: u32) -> Event_Kind {
 			e.size = int(event.packet.dataLength)
 			copy(e.data[:e.size], event.packet.data[:e.size])
 			b := buffer_reader(e.data[:e.size])
-			kind: Msg_Kind
-			msg_kind(&b, &kind)
-			e.msg = kind if buffer_ok(&b) else .Invalid
+			if l.protocol == .Mach {
+				raw: u32
+				net_bits(&b, &raw, 4)
+				if !buffer_ok(&b) {
+					e.msg = .Invalid
+				} else if raw == MACH_EXT_RAW_KIND {
+					e.msg = .Mach_Extension
+				} else if raw <= 15 {
+					e.msg = Msg_Kind(raw)
+				} else {
+					e.msg = .Invalid
+				}
+			} else {
+				kind: Msg_Kind
+				msg_kind(&b, &kind)
+				e.msg = kind if buffer_ok(&b) else .Invalid
+			}
 		}
 		enet.packet_destroy(event.packet)
 	}

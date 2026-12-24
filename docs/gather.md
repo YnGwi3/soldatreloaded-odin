@@ -11,6 +11,33 @@ formats, the post-gather **honour** and **stats** screens, voice chat, and how t
 implements them, the social layer (factions, clans, friends and chat), the parties and
 queues.
 
+### Two wire protocols: NMS and Mach
+
+The network has two wire protocols. **NMS** is this tree's current wire (`VERSION`,
+currently 55). **Mach** is v0.14.0's wire (`MACH_VERSION` 9): the sixteen v0.14.0
+message kinds in four bits, v0.14.0's field tables and word payloads, and v0.14.0's
+weapon/loadout numbering. A server chooses one with `-protocol:nms` (the default) or
+`-protocol:mach`; it speaks only that protocol. The deployment runs two standalone
+gather servers, `gather-server` for Mach (UDP 23074) and `gather-server-2` for NMS
+(UDP 23076), each owning its public queue and one gather at a time.
+
+The client supports both. On the Gather page the **PROTOCOL** row offers **NMS**
+(the default) and **MACH**; the **NMS address** and **Mach address** settings choose
+the server for each. Clicking **JOIN PUBLIC GATHER** connects to the selected protocol's
+address and queues there; changing protocol while connected leaves the old queue and
+joins the other server's queue. The choice is saved in `network.gather_protocol_mach`.
+
+Mach returns the v0.14.0 wire to the byte for the messages v0.14.0 knows, so a v0.14.0
+client can join a Mach server (its Hello has no extension fields). This tree's client
+adds fields after the v0.14.0 Hello (`gear`, account `token`, `queue_only`) and uses
+**extension packets** for what the old wire cannot carry: a message kind of 0 (which
+v0.14.0 reads as Invalid and drops), then a complete current-wire message, used for
+the current `Chat` (with sender name), `Map` extras, `Gather_*`, `Pause`, `Text`,
+`Voice`, `SSM_*` and `Gather_Redirect`. Old clients never receive extension packets.
+Mach servers leave rope, glide roll, shuriken and lightsaber off so both clients play
+the same game. A Mach server runs standalone: `-lobby` and `-gather-worker` are NMS
+only.
+
 This tree carries the **glide-roll movement** and the **Super Soldat Mates** combat rewrite
 (SSM), and uses wire **VERSION 54** (wire 53 and older clients cannot
 connect). Wire 54 adds each gather roster entry's live voice activity to
@@ -1112,21 +1139,27 @@ cd platform && go run ./cmd/platform   # DATABASE_PATH, LISTEN_ADDR, PUBLIC_URL 
 
 ```bash
 cd assets
-../build/soldatreloaded-server -gather -gather-db:../build/gather.db -port:23074 \
-  -gather-worker:127.0.0.1:23074 -gather-lobby:127.0.0.1:23075
+../build/soldatreloaded-server -gather -protocol:mach -gather-db:../build/gather.db -port:23074
 ```
 
-The public lobby is the same binary without `-gather`:
+The current NMS gather server is the same binary with the default protocol:
 
 ```bash
-../build/soldatreloaded-server -public -stats -lobby -gather-db:../build/gather.db \
+../build/soldatreloaded-server -gather -protocol:nms -gather-db:../build/gather.db -port:23076
+```
+
+The public deathmatch server is the same binary without `-gather`:
+
+```bash
+../build/soldatreloaded-server -public -stats -gather-db:../build/gather.db \
   -deathmatch -time:10 -maps:Arena,Arena2,Arena3,Rok,Jungle -port:23075
 ```
 
-Bring up both workers and the lobby for a local three-server setup. A gather server
-without `-gather-worker` keeps the older standalone queue behaviour. `-stats` opens the
-shared account database; `-lobby` adds the gather queue and redirects six queued players
-to an idle worker. Signed-in players are identified by their session token, guests may
+That is a local three-server setup: one Mach gather server (23074), one NMS gather
+server (23076) and a public deathmatch server (23075). Each gather server owns its
+public queue and runs one gather at a time. `-protocol:nms` is the default;
+`-protocol:mach` speaks v0.14.0's wire. `-stats` opens the shared account database.
+Signed-in players are identified by their session token, guests may
 still join the public lobby, and registered players' deathmatch rounds are saved. The
 public server's config defaults remain capture-the-flag unless the flags or
 `server.config.mjson` say otherwise. The site's overall `/stats` page and `/api/stats`
@@ -1134,16 +1167,17 @@ sum these rows for gathers and deathmatch separately, and player profiles carry 
 same map and weapon breakdowns; historical rounds before these tables existed have no
 weapon rows.
 
-The client's Gather page defaults to `https://soldat.c0ns.gripe` for accounts and
-`soldat.c0ns.gripe:23075` for the public lobby; both addresses are editable on that page
-for local testing (`http://127.0.0.1:8080` and `127.0.0.1:23075`). The old official
-`23074`/`23076` defaults are migrated to the lobby by the client config loader; custom
-addresses are left alone.
+The client's Gather page defaults to `https://soldat.c0ns.gripe` for accounts,
+`soldat.c0ns.gripe:23076` for the NMS gather server and `soldat.c0ns.gripe:23074` for
+the Mach gather server; all are editable on that page for local testing
+(`http://127.0.0.1:8080`, `127.0.0.1:23076` and `127.0.0.1:23074`). The old official
+defaults are migrated by the client config loader; custom addresses are left alone.
 
 ### Docker
 
-See [deploy.md](deploy.md). The compose stack starts the platform, the public lobby, two
-gather match workers and Caddy, with SQLite in the shared `sr-data` volume.
+See [deploy.md](deploy.md). The compose stack starts the platform, a public deathmatch
+server, the Mach and NMS standalone gather servers and Caddy, with SQLite in the shared
+`sr-data` volume.
 
 ### Compatibility
 

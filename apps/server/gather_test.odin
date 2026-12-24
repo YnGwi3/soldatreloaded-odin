@@ -34,6 +34,7 @@ gather_test_enter_assets :: proc() {
 
 GTest_Client :: struct {
 	link:        net.Link,
+	protocol:    net.Protocol,
 	token:       string,
 	name:        string,
 	slot:        game.Soldier_Id,
@@ -73,14 +74,14 @@ GTest_Client :: struct {
 	closed:      bool,
 }
 
-gtest_open :: proc(c: ^GTest_Client, name, token: string, port := u16(GATHER_TEST_PORT)) -> bool {
-	c^ = {name = name, token = token}
-	return net.net_connect(&c.link, "127.0.0.1", port)
+gtest_open :: proc(c: ^GTest_Client, name, token: string, port := u16(GATHER_TEST_PORT), protocol := net.Protocol.NMS) -> bool {
+	c^ = {name = name, token = token, protocol = protocol}
+	return net.net_connect_protocol(&c.link, "127.0.0.1", port, protocol)
 }
 
 gtest_send_hello :: proc(c: ^GTest_Client) {
 	hello := net.Msg_Hello{
-		version   = net.VERSION,
+		version   = net.protocol_version(c.protocol),
 		primary   = .AK74,
 		secondary = .Knife,
 		hwid      = utils.short_string(11, "0123456789A"),
@@ -88,7 +89,7 @@ gtest_send_hello :: proc(c: ^GTest_Client) {
 	}
 	utils.short_string_set(&hello.name, c.name)
 	utils.short_string_set(&hello.token, c.token)
-	net.net_send_message(c.link.peer, .Hello, net.msg_hello, &hello)
+	net.protocol_send_message(c.protocol, c.protocol == .Mach, c.link.peer, .Hello, net.msg_hello, &hello)
 }
 
 gtest_pump_client :: proc(c: ^GTest_Client) {
@@ -101,10 +102,25 @@ gtest_pump_client :: proc(c: ^GTest_Client) {
 		case .Disconnect:
 			c.closed = true
 		case .Message:
-			b := net.buffer_reader(e.data[:e.size])
+			data := e.data[:e.size]
+			translated: [net.MTU]u8
+			if c.protocol == .Mach {
+				if e.msg == .Mach_Extension {
+					inner := net.mach_unwrap_extension(data)
+					if inner == nil do continue
+					data = inner
+				} else if e.msg == .Snapshot {
+					continue
+				} else {
+					bytes := net.mach_to_nms_message(e.msg, data, translated[:])
+					if bytes == nil do continue
+					data = bytes
+				}
+			}
+			b := net.buffer_reader(data)
 			kind: net.Msg_Kind
 			net.msg_kind(&b, &kind)
-			#partial switch e.msg {
+			#partial switch kind {
 			case .Welcome:
 				m: net.Msg_Welcome
 				net.msg_welcome(&b, &m)
@@ -203,7 +219,7 @@ gtest_say :: proc(c: ^GTest_Client, text: string) {
 
 gtest_action :: proc(c: ^GTest_Client, action: net.Gather_Action, map_index: u8, target: u8 = 0) {
 	m := net.Msg_Gather_Action{action = action, map_index = map_index, target = target}
-	net.net_send_message(c.link.peer, .Gather_Action, net.msg_gather_action, &m)
+	net.protocol_send_message(c.protocol, c.protocol == .Mach, c.link.peer, .Gather_Action, net.msg_gather_action, &m)
 }
 
 gtest_pump :: proc(sv: ^Server, clients: []^GTest_Client, ticks: int) {

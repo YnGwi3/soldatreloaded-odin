@@ -244,6 +244,7 @@ type Base struct {
 	PublicURL           string
 	GameAddress         string
 	GatherAddress       string
+	GatherMachAddress   string
 	GatherBackupAddress string
 	GitHubRepository    string
 	Lang                string
@@ -259,6 +260,7 @@ func (s *Server) baseFor(w http.ResponseWriter, r *http.Request, title, descript
 		PublicURL:           s.cfg.PublicURL,
 		GameAddress:         s.cfg.GameAddress,
 		GatherAddress:       s.cfg.GatherAddress,
+		GatherMachAddress:   s.cfg.GatherMachAddress,
 		GatherBackupAddress: s.cfg.GatherBackupAddress,
 		GitHubRepository:    s.cfg.GitHubRepository,
 		Lang:                "en",

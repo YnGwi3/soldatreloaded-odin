@@ -299,7 +299,7 @@ update :: proc(client: ^Client, dt: f32) {
 			}
 		case menu.Connect:
 			if request.redirected do client.window_hold_until = now + REDIRECT_HOLD_SECONDS
-			connect(client, request.address, request.queue_only)
+			connect(client, request.address, request.queue_only, request.protocol)
 		case menu.Disconnect:
 			online.line_disconnect(&client.line)
 			client.window_hold_until = 0
@@ -359,7 +359,7 @@ update :: proc(client: ^Client, dt: f32) {
 			case match.Connect:
 				leave(client)
 				client.window_hold_until = rl.GetTime() + REDIRECT_HOLD_SECONDS
-				connect(client, request.address)
+				connect(client, request.address, false, request.protocol)
 			case match.Play_Demo:
 				leave(client)
 				demo_play(client, request.name)
@@ -464,7 +464,7 @@ settings_update :: proc(client: ^Client) -> bool {
 		settings_close(client)
 		leave(client)
 		client.window_hold_until = rl.GetTime() + REDIRECT_HOLD_SECONDS
-		connect(client, request.address, request.queue_only)
+		connect(client, request.address, request.queue_only, request.protocol)
 		return true
 	}
 	return false
@@ -530,7 +530,7 @@ leave :: proc(client: ^Client) {
 // The line to `target` (host:port, with /password after it if the server asks one: else
 // the config's), saying who I am in the Hello: my name, the password to join with, my
 // look, my secondary; no primary, which the weapons menu picks.
-connect :: proc(client: ^Client, target: string, queue_only := false) {
+connect :: proc(client: ^Client, target: string, queue_only := false, protocol := network.Protocol.NMS) {
 	config := client.config
 	address, password, has_password := online.target_split(target)
 	if !has_password do password = config.network.password
@@ -544,7 +544,7 @@ connect :: proc(client: ^Client, target: string, queue_only := false) {
 	utils.short_string_set(&hello.name, config.player.name)
 	utils.short_string_set(&hello.password, password)
 	utils.short_string_set(&hello.token, config.account.token) // public servers ignore it; the gather server checks it
-	online.line_connect(&client.line, address, hello)
+	online.line_connect(&client.line, address, hello, protocol)
 }
 
 // The demo `name` played, from the menu; why not, on the menu's demos page, if it can't be.

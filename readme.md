@@ -369,6 +369,13 @@ teammates do. Normal game sound still uses the system default output, and voice 
 only. Gathers use the **WM-v4** weapon mod (`docs/wm-v4.weapons.ini`; the active numbers
 are `res.GATHER_WEAPONS` and `assets/weapons.ini`).
 
+**Two wire protocols.** A server speaks either **NMS** (this tree's current wire, the
+default) or **Mach** (v0.14.0's wire) with `-protocol:nms` or `-protocol:mach`. The
+deployment runs two standalone gather servers, one of each (Mach on 23074, NMS on 23076);
+the Gather page's **PROTOCOL** row chooses which one **JOIN PUBLIC GATHER** joins, with
+NMS the default. The client speaks both; a Mach server also accepts a v0.14.0 client.
+See `docs/gather.md`.
+
 The current tree uses wire **VERSION 54**: wire 54 adds each gather roster entry's live voice activity to `Msg_Gather_State` and the soldat-stats-web rating and counted rounds to `Msg_Gather_Summary`; wire 53 adds the gather accept phase and accept actions plus per-team map-vote counts and the acceptance status to `Msg_Gather_State`; wire 52 adds `resume_seconds` to `Msg_Pause` for the 4-second `!up` resume countdown; wire 51 adds the queue player names to `Msg_Gather_State` for the lobby bar, and wire 50 adds the `queue_only` flag to `Msg_Hello` so JOIN PUBLIC GATHER connects and queues without entering the lobby deathmatch, while a direct public-server join enters and respawns in it; wire 49 adds the public lobby's gather redirect (`Msg_Gather_Redirect`), so queued players move automatically from the public deathmatch to a gather match server; wire 48 adds each Super Soldat Mates roster fighter's selected gostek look so remote players render their own skin; wire 47 restored native 1x Soldat movement, gosteks, hitboxes, bullets and weapon size in Super Soldat Mates while scaling the fight maps to 2/3× (1.5× smaller); wire 46 added Super Soldat Mates round points, weapon-drop rotation and hit-blood cues; wire 45 added the Super Soldat Mates killer/victim kill cue and raised the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the
 Super Soldat Mates frame; wire 37 added each fighter's lives and shield state; wire 36 added the
 weapon change/reload input bits; wire 35 added the six-fighter roster, aim input, weapons/kits/bullets/drops in
@@ -565,10 +572,11 @@ odin build apps/server -out:build/soldatreloaded-server
 cd assets && ../build/soldatreloaded-server -gather -gather-db:../build/gather.db
 ```
 
-The client's **Gather** page defaults to `https://soldat.c0ns.gripe` and the public gather
-lobby `soldat.c0ns.gripe:23075`; both can be changed there for a local run. The two gather
-servers (`23074` and `23076`) are match workers: the lobby assigns one of them when six
-players queue, and the six reconnect there automatically. A disconnected gather player
+The client's **Gather** page defaults to `https://soldat.c0ns.gripe`, the NMS gather
+server `soldat.c0ns.gripe:23076` and the Mach gather server `soldat.c0ns.gripe:23074`;
+all can be changed there for a local run. The **PROTOCOL** row picks NMS (default) or
+MACH, and **JOIN PUBLIC GATHER** connects to that protocol's server and queues there.
+Each server owns its queue and runs one 3v3 at a time. A disconnected gather player
 keeps their seat and team for that account to reconnect; no other account can join the
 running gather. A running gather is cancelled only by `!cancel` from a majority of each
 team (two of three); all three players of a team can concede the gather with `!ff` or the

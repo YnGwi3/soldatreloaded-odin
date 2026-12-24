@@ -1,7 +1,8 @@
 # Soldat Reloaded's gather stack: Caddy in front, the platform (website, accounts,
-# profiles, lobby), two gather game servers (two concurrent queues/matches) and an
-# optional public game server. The gather servers share one SQLite file on the sr-data
-# volume; the platform creates the schema, the servers write matches into it.
+# profiles, lobby), two standalone gather game servers (one Mach / v0.14.0 wire, one
+# current NMS wire) and a public deathmatch server. The gather servers share one SQLite
+# file on the sr-data volume; the platform creates the schema, the servers write matches
+# into it.
 #
 #   cp .env.example .env
 #   docker compose up -d --build
@@ -21,9 +22,9 @@ services:
       DATABASE_PATH: /data/gather.db
       PUBLIC_URL: ${PUBLIC_URL:-https://soldat.c0ns.gripe}
       GAME_ADDRESS: ${GAME_ADDRESS:-soldat.c0ns.gripe:23073}
-      GATHER_ADDRESS: ${GATHER_ADDRESS:-soldat.c0ns.gripe:23074}
-      GATHER_BACKUP_ADDRESS: ${GATHER_BACKUP_ADDRESS:-soldat.c0ns.gripe:23076}
-      GATHER_LOBBY_ADDRESS: ${GATHER_LOBBY_ADDRESS:-soldat.c0ns.gripe:23075}
+      GATHER_ADDRESS: ${GATHER_ADDRESS:-soldat.c0ns.gripe:23076}
+      GATHER_MACH_ADDRESS: ${GATHER_MACH_ADDRESS:-soldat.c0ns.gripe:23074}
+      GATHER_BACKUP_ADDRESS: ${GATHER_BACKUP_ADDRESS:-}
       GITHUB_REPOSITORY: ${GITHUB_REPOSITORY:-tin0ob/soldatreloaded}
       TRUST_PROXY: "true"
       COOKIE_SECURE: "false"
@@ -40,6 +41,8 @@ services:
       timeout: 3s
       retries: 12
 
+  # The Mach (v0.14.0 wire) gather server, standalone: it owns its public queue and runs
+  # one gather at a time. The client joins it with the MACH protocol selected.
   gather-server:
     build:
       context: .
@@ -52,9 +55,8 @@ services:
       - "-gather"
       - "-gather-db:/data/gather.db"
       - "-port:23073"
-      - "-hostname:Soldat Reloaded Gather"
-      - "-gather-worker:${GATHER_ADDRESS:-soldat.c0ns.gripe:23074}"
-      - "-gather-lobby:${GATHER_LOBBY_ADDRESS:-soldat.c0ns.gripe:23075}"
+      - "-protocol:mach"
+      - "-hostname:Soldat Reloaded Mach Gather"
     volumes:
       - sr-data:/data
     ports:
@@ -62,8 +64,8 @@ services:
     expose:
       - "23073/udp"
 
-  # The second gather match worker. It shares the platform's accounts and database with
-  # the first; the public lobby assigns either one when six players queue.
+  # The current NMS gather server, standalone. It shares the platform's accounts and
+  # database with the Mach one.
   gather-server-2:
     build:
       context: .
@@ -76,9 +78,8 @@ services:
       - "-gather"
       - "-gather-db:/data/gather.db"
       - "-port:23073"
-      - "-hostname:Soldat Reloaded Gather 2"
-      - "-gather-worker:${GATHER_BACKUP_ADDRESS:-soldat.c0ns.gripe:23076}"
-      - "-gather-lobby:${GATHER_LOBBY_ADDRESS:-soldat.c0ns.gripe:23075}"
+      - "-protocol:nms"
+      - "-hostname:Soldat Reloaded Gather NMS"
     volumes:
       - sr-data:/data
     ports:
@@ -86,8 +87,8 @@ services:
     expose:
       - "23073/udp"
 
-  # A normal public server for guests. PUBLIC_PORT is the host UDP port and is also what
-  # the lobby lists, so it can differ from the port inside the container.
+  # A normal public deathmatch server for guests. PUBLIC_PORT is the host UDP port and is
+  # also what the lobby lists, so it can differ from the port inside the container.
   public-server:
     build:
       context: .
@@ -106,7 +107,7 @@ services:
     command:
       - >-
         exec /app/soldatreloaded-server -port:23073 -lobby-port:$${PUBLIC_PORT:-23073}
-        -hostname:'Gather Lobby Deathmatch' -public -stats -lobby -gather-db:/data/gather.db
+        -hostname:'Gather Lobby Deathmatch' -public -stats -gather-db:/data/gather.db
         -deathmatch -time:10 -maps:Arena,Arena2,Arena3,Rok,Jungle
         $${PUBLIC_IP:+-lobby-ip:$$PUBLIC_IP}
     volumes:

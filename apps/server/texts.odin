@@ -18,7 +18,7 @@ text_send :: proc(sv: ^Server, m: ^net.Msg_Text, to: Maybe(Slot) = nil) {
 	slot, alone := to.?
 	if alone {
 		player := &sv.players[slot]
-		if player.joined do net.net_send_message(player.peer, .Text, net.msg_text, m)
+		if player.joined do server_send_message(sv, player.peer, .Text, net.msg_text, m)
 		return
 	}
 	kept := &sv.texts[m.place][m.layer]
@@ -46,7 +46,7 @@ tell_texts :: proc(sv: ^Server, peer: net.Peer) {
 				}
 				k.m.seconds = u16(max((k.until - now) / game.TICK_RATE, 1))
 			}
-			net.net_send_message(peer, .Text, net.msg_text, &k.m)
+			server_send_message(sv, peer, .Text, net.msg_text, &k.m)
 		}
 	}
 }

@@ -383,6 +383,8 @@ Network_Settings :: struct {
 	lobby:      string `jsoncomment:"the lobby the server browser asks for its list"`,
 	platform:   string `jsoncomment:"the Soldat Reloaded website and account API, https://soldat.c0ns.gripe"`,
 	gather:     string `jsoncomment:"the public gather lobby the Gather page joins, host:port"`,
+	gather_mach: string `jsoncomment:"the Mach (v0.14.0 wire) gather server the Gather page joins when MACH is chosen, host:port"`,
+	gather_protocol_mach: bool `jsoncomment:"join the Mach (v0.14.0 wire) gather server; off joins the current NMS protocol"`,
 	gather_backup: string `jsoncomment:"a fallback gather lobby, used when the first is unreachable; empty for none"`,
 	gather_last: string `jsoncomment:"the gather server last joined, so a reconnect returns to its match first"`,
 	mods_index: string `jsoncomment:"the mods' catalogue the Mods page lists, a mods.json"`,
@@ -467,8 +469,10 @@ LOBBY_URL :: "https://soldat.c0ns.gripe"
 OLD_LOBBY_URL :: "https://soldatreloaded-lobby.fly.dev" // the lobbies before; a config naming one is moved to LOBBY_URL as it is read
 OLD_LOBBY_URL_2 :: "https://sr-lobby.fly.dev"
 PLATFORM_URL :: "https://soldat.c0ns.gripe"
-GATHER_URL :: "soldat.c0ns.gripe:23075"
-OLD_GATHER_URL :: "soldat.c0ns.gripe:23074"
+GATHER_URL :: "soldat.c0ns.gripe:23076" // the current NMS gather server
+GATHER_MACH_URL :: "soldat.c0ns.gripe:23074" // the Mach (v0.14.0 wire) gather server
+OLD_GATHER_URL :: "soldat.c0ns.gripe:23075" // the old public lobby default
+OLD_GATHER_URL_2 :: "soldat.c0ns.gripe:23074"
 OLD_GATHER_BACKUP_URL :: "soldat.c0ns.gripe:23076"
 GATHER_BACKUP_URL :: ""
 MODS_INDEX_URL :: "https://github.com/soldatreloaded/soldatreloaded-mods/releases/download/index/mods.json"
@@ -540,7 +544,7 @@ DEFAULT_CLIENT_CONFIG := Client_Config {
 	sound = {volume = 50, levels = SOUND_LEVELS_DEFAULT},
 	voice = {mode = .Push_To_Talk, input_gain = 100, input_sensitivity = 75, output_volume = 80},
 	demos = {clip_seconds = 15, clip_video_quality = .High},
-	network = {server = "127.0.0.1:23073", lobby = LOBBY_URL, platform = PLATFORM_URL, gather = GATHER_URL, gather_backup = GATHER_BACKUP_URL, mods_index = MODS_INDEX_URL, smooth = 100},
+	network = {server = "127.0.0.1:23073", lobby = LOBBY_URL, platform = PLATFORM_URL, gather = GATHER_URL, gather_mach = GATHER_MACH_URL, gather_protocol_mach = false, gather_backup = GATHER_BACKUP_URL, mods_index = MODS_INDEX_URL, smooth = 100},
 	offline = {time_limit = 15, capture_limit = 10, respawn_time = 2, max_grenades = 2, shuriken = true, aimbot_miss_chance = 5, bots = {difficulty = 100, chat = true}},
 	radio = {
 		call_1 = {"Enemy flagger", {"up!", "middle!", "down!"}},
@@ -692,7 +696,7 @@ client_config_load :: proc(path: string, old_path := "") -> ^Client_Config {
 @(private = "file")
 gather_lobby_moved :: proc(config: ^Client_Config) -> bool {
 	moved := false
-	if config.network.gather == OLD_GATHER_URL {
+	if config.network.gather == OLD_GATHER_URL || config.network.gather == OLD_GATHER_URL_2 {
 		config.network.gather = GATHER_URL
 		moved = true
 	}

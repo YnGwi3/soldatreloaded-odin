@@ -154,7 +154,11 @@ wire_queue_present :: proc(q: ^Wire_Queue) -> u32 {
 // most), skipping what was heard from `receiver` itself (its own decisions come back to
 // it as state and rulings, not as its words). Writes the count, then each with its seq
 // and tick. What doesn't go now goes next time.
-wire_write :: proc(b: ^Buffer, q: ^Wire_Queue, ack: u32, receiver: Maybe(game.Soldier_Id), at_most: int) {
+wire_write :: proc(b: ^Buffer, q: ^Wire_Queue, ack: u32, receiver: Maybe(game.Soldier_Id), at_most: int, protocol: Protocol = .NMS) {
+	if protocol == .Mach {
+		mach_wire_write(b, q, ack, receiver, at_most)
+		return
+	}
 	limit := u32(min(at_most, WIRE_PER_PACKET))
 	start := max(ack + 1, q.first)
 	count: u32
@@ -172,6 +176,54 @@ wire_write :: proc(b: ^Buffer, q: ^Wire_Queue, ack: u32, receiver: Maybe(game.So
 	}
 }
 
+// The Mach wire's words: v0.14.0's union in four-bit tags, with the words that have no
+// v0.14.0 variant left out. The count is of the words actually written.
+@(private = "file")
+mach_wire_write :: proc(b: ^Buffer, q: ^Wire_Queue, ack: u32, receiver: Maybe(game.Soldier_Id), at_most: int) {
+	limit := u32(min(at_most, WIRE_PER_PACKET))
+	start := max(ack + 1, q.first)
+	count: u32
+	for seq := start; seq < q.next && count < limit; seq += 1 {
+		if heard_from(q, seq, receiver) do continue
+		if mach_word_supported(q.items[seq % WIRE_QUEUE].word) do count += 1
+	}
+	net_range(b, &count, WIRE_PER_PACKET)
+	written: u32
+	for seq := start; seq < q.next && written < count; seq += 1 {
+		if heard_from(q, seq, receiver) do continue
+		item := q.items[seq % WIRE_QUEUE]
+		if !mach_word_supported(item.word) do continue
+		number := seq
+		net_u32(b, &number)
+		net_u32(b, &item.tick)
+		fired := mach_shot_fired(q, item.word)
+		mach_word_write(b, item.word, fired)
+		written += 1
+	}
+}
+
+@(private = "file")
+mach_word_supported :: proc(word: game.Word) -> bool {
+	if r, is_ruling := word.(game.Ruling); is_ruling {
+		if _, shuriken := r.(game.Shuriken_Pickup); shuriken do return false
+	}
+	return true
+}
+
+// The tick a shot ended was fired in, found from its Shot word still in the queue. The
+// old wire's bullets match on it; 0 if the shot has already fallen out of the queue.
+@(private = "file")
+mach_shot_fired :: proc(q: ^Wire_Queue, word: game.Word) -> u32 {
+	end, is_end := word.(game.Shot_End)
+	if !is_end do return 0
+	for seq := q.next - 1; seq >= q.first && q.next - seq <= WIRE_QUEUE; seq -= 1 {
+		shot, is_shot := q.items[seq % WIRE_QUEUE].word.(game.Shot)
+		if is_shot && shot.owner == end.owner && shot.number == end.shot do return q.items[seq % WIRE_QUEUE].tick
+		if seq == 0 do break
+	}
+	return 0
+}
+
 // Whether the word was heard from `receiver` itself; nothing was, with no receiver named.
 @(private = "file")
 heard_from :: proc(q: ^Wire_Queue, seq: u32, receiver: Maybe(game.Soldier_Id)) -> bool {
@@ -186,15 +238,24 @@ heard_from :: proc(q: ^Wire_Queue, seq: u32, receiver: Maybe(game.Soldier_Id)) -
 // which advances). The server reads with `only_owner` the sender's slot: only that
 // owner's own decisions are taken, the rest dropped, since a client speaks for its
 // soldier alone; and a shot heard goes into `relay` for the others.
-wire_read :: proc(b: ^Buffer, world: ^game.World, last: ^u32, only_owner: game.Soldier_Id, relay: ^Wire_Queue) {
+wire_read :: proc(b: ^Buffer, world: ^game.World, last: ^u32, only_owner: game.Soldier_Id, relay: ^Wire_Queue, protocol: Protocol = .NMS) {
 	count: u32
 	net_range(b, &count, WIRE_PER_PACKET)
 	for _ in 0 ..< count {
 		if !buffer_ok(b) do return
 		seq: u32
 		item: Stamped
-		net_stamped(b, &seq, &item)
-		if !buffer_ok(b) || seq <= last^ do continue
+		if protocol == .Mach {
+			net_u32(b, &seq)
+			net_u32(b, &item.tick)
+			word, claimed, ok := mach_word_read(b)
+			if !ok do return
+			if claimed || seq <= last^ do continue
+			item.word = word
+		} else {
+			net_stamped(b, &seq, &item)
+			if !buffer_ok(b) || seq <= last^ do continue
+		}
 		last^ = seq
 		if wire_side(item.word) != .Owner || wire_owner(item.word) != only_owner do continue
 		game.world_hear(world, item.word, item.tick)
@@ -218,7 +279,7 @@ Wire_Pending :: struct {
 }
 
 // Reads what wire_write wrote into the ring; nothing is applied yet.
-wire_read_pending :: proc(b: ^Buffer, p: ^Wire_Pending) {
+wire_read_pending :: proc(b: ^Buffer, p: ^Wire_Pending, protocol: Protocol = .NMS) {
 	count: u32
 	sa.clear(&p.fresh)
 	net_range(b, &count, WIRE_PER_PACKET)
@@ -226,8 +287,17 @@ wire_read_pending :: proc(b: ^Buffer, p: ^Wire_Pending) {
 		if !buffer_ok(b) do return
 		seq: u32
 		item: Stamped
-		net_stamped(b, &seq, &item)
-		if !buffer_ok(b) do continue
+		if protocol == .Mach {
+			net_u32(b, &seq)
+			net_u32(b, &item.tick)
+			word, claimed, ok := mach_word_read(b)
+			if !ok do return
+			if claimed do continue
+			item.word = word
+		} else {
+			net_stamped(b, &seq, &item)
+			if !buffer_ok(b) do continue
+		}
 		// the first heard begins the count: what came before a newcomer is nobody's news
 		if p.received == 0 && p.applied == 0 && seq > 0 do p.applied = seq - 1
 		if seq <= p.applied || seq >= p.applied + WIRE_PENDING do continue

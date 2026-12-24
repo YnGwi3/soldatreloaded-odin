@@ -36,18 +36,61 @@ Session :: struct {
 	recorder: ^demo.Recorder, // the session recorded, while it is
 }
 
-session_open :: proc(s: ^Session, data_dir := game.DATA_DIR) -> bool {
+session_open :: proc(s: ^Session, data_dir := game.DATA_DIR, protocol := network.Protocol.NMS) -> bool {
 	s.sv = new(server.Server)
 	s.config = res.DEFAULT_SERVER_CONFIG
 	s.config.server.port = PORT
 	s.config.server.hostname = "Test server"
 	s.config.server.capture_limit = 7
-	if !server.server_init(s.sv, {config = &s.config, data_dir = data_dir, first_map = "ctf_Ash"}) do return false
+	weapons := res.Weapon_Table{}
+	if protocol == .Mach do weapons = res.GATHER_WEAPONS
+	if !server.server_init(s.sv, {config = &s.config, data_dir = data_dir, first_map = "ctf_Ash", weapons = weapons, protocol = protocol}) do return false
 	if !online.line_init(&s.n) do return false
 	hello := network.Msg_Hello{primary = .AK74, secondary = .Knife}
 	utils.short_string_set(&hello.name, "Tester")
-	online.line_connect(&s.n, fmt.tprintf("127.0.0.1:%d", PORT), hello)
+	online.line_connect(&s.n, fmt.tprintf("127.0.0.1:%d", PORT), hello, protocol)
 	return true
+}
+
+@(test)
+mach_join_and_play :: proc(t: ^testing.T) {
+	s := new(Session)
+	defer free(s)
+	testing.expect(t, session_open(s, protocol = .Mach))
+	defer session_close(s)
+
+	testing.expect(t, until(s, joined), "joined a Mach server, with its world and snapshots")
+	testing.expect_value(t, s.n.protocol, network.Protocol.Mach)
+	testing.expect_value(t, utils.short_string_text(&s.n.map_name), "ctf_Ash")
+	testing.expect_value(t, utils.short_string_text(&s.n.hostname), "Test server")
+	testing.expect(t, !s.n.rope && !s.n.downroll, "Mach map's current extras came through the extension")
+	testing.expect(t, .Shuriken in s.n.guns_off && .Lightsaber in s.n.guns_off, "Mach leaves the current-only guns off")
+
+	// Chat, a command and a placement all come back over the Mach dialect.
+	testing.expect(t, online.line_say(&s.n, "/team 1", false, false))
+	placed := until(s, proc(s: ^Session) -> bool {
+		me := &s.game.world.soldiers[s.n.slot]
+		return me.active && me.team == .Alpha && !me.vitals.dead
+	})
+	testing.expect(t, placed, "placed on alpha")
+
+	testing.expect(t, online.line_say(&s.n, "mach hello", false, false))
+	heard := until(s, proc(s: ^Session) -> bool {
+		for &chat in sa.slice(&s.n.inbox) {
+			if chat.slot == s.n.slot && utils.short_string_text(&chat.text) == "mach hello" do return true
+		}
+		return false
+	})
+	testing.expect(t, heard, "the line came back")
+	for &chat in sa.slice(&s.n.inbox) {
+		if chat.slot == s.n.slot && utils.short_string_text(&chat.text) == "mach hello" {
+			testing.expect_value(t, utils.short_string_text(&chat.name), "Tester")
+		}
+	}
+
+	online.line_map_query(&s.n, 0)
+	answered := until(s, proc(s: ^Session) -> bool {return online.line_take_map_reply(&s.n)})
+	testing.expect(t, answered, "the map window's question answered")
 }
 
 session_close :: proc(s: ^Session) {

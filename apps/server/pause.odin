@@ -165,7 +165,7 @@ pause_current_message :: proc(sv: ^Server) -> net.Msg_Pause {
 // clear it as part of starting the map.
 pause_tell :: proc(sv: ^Server, peer: net.Peer) {
 	m := pause_current_message(sv)
-	net.net_send_message(peer, .Pause, net.msg_pause, &m)
+	server_send_message(sv, peer, .Pause, net.msg_pause, &m)
 }
 
 // Tell every joined player that the game was paused or unpaused, and by whom: a player's

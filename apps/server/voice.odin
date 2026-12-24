@@ -72,11 +72,8 @@ voice_receive :: proc(sv: ^Server, slot: game.Soldier_Id, e: ^net.Event) {
 	}
 	sv.players[slot].voice_last = sv.ticks
 	m.slot = u8(slot) // whatever it claimed, it is who it is
-	buf: [net.MTU]u8
-	bytes := net.build(buf[:], .Voice, net.msg_voice, &m)
-	if bytes == nil do return
 	for &other, i in sv.players {
 		if !voice_allowed(sv, slot, game.Soldier_Id(i)) do continue
-		net.net_send(other.peer, .Voice, bytes)
+		server_send_message(sv, other.peer, .Voice, net.msg_voice, &m)
 	}
 }

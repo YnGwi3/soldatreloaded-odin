@@ -42,7 +42,7 @@ gtest_temp_db :: proc(t: ^testing.T, dir_name: string) -> (dir, db_path: string,
 }
 
 // A gather server on `port` over `db_path`; `config` must outlive it.
-gtest_start_gather :: proc(t: ^testing.T, config: ^res.Server_Config, port: u16, db_path: string) -> (sv: ^Server) {
+gtest_start_gather :: proc(t: ^testing.T, config: ^res.Server_Config, port: u16, db_path: string, protocol := net.Protocol.NMS) -> (sv: ^Server) {
 	config^ = res.DEFAULT_SERVER_CONFIG
 	config.server.port = port
 	config.server.hostname = "Gather social test"
@@ -51,7 +51,7 @@ gtest_start_gather :: proc(t: ^testing.T, config: ^res.Server_Config, port: u16,
 	sv = new(Server)
 	ok := server_init(sv, Options{
 		config = config, data_dir = game.DATA_DIR, first_map = "ctf_Guardian",
-		weapons = res.GATHER_WEAPONS, gather = true, gather_db = db_path,
+		weapons = res.GATHER_WEAPONS, gather = true, gather_db = db_path, protocol = protocol,
 	})
 	testing.expectf(t, ok, "the gather server starts on port %d", port)
 	return

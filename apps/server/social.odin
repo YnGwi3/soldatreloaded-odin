@@ -177,7 +177,7 @@ social_deliver :: proc(sv: ^Server, slot: game.Soldier_Id, m: ^net.Msg_Chat) {
 		append(&sv.chat_held, Held_Chat{to = slot, m = m^})
 		return
 	}
-	net.net_send_message(sv.players[slot].peer, .Chat, net.msg_chat, m)
+	server_send_message(sv, sv.players[slot].peer, .Chat, net.msg_chat, m)
 }
 
 // /f <message> and /friends <message>: to every online friend, and echoed to the sender.

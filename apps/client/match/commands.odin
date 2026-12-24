@@ -151,7 +151,7 @@ command_run :: proc(match: ^Match, line: string) {
 		demo_command(match, word, rest)
 	case "connect":
 		if rest == "" do usage(match, "connect <address[:port][/password]>")
-		else do match.request = Connect{strings.clone(rest, context.temp_allocator)}
+		else do match.request = Connect{address = strings.clone(rest, context.temp_allocator), protocol = .NMS}
 	case "disconnect":
 		match.request = Leave{}
 	case "quit":

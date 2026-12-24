@@ -459,7 +459,7 @@ ssm_state_of :: proc(sv: ^Server) -> net.Msg_SSM_State {
 
 ssm_tell_state :: proc(sv: ^Server, peer: net.Peer) {
 	m := ssm_state_of(sv)
-	net.net_send_message(peer, .SSM_State, net.msg_ssm_state, &m)
+	server_send_message(sv, peer, .SSM_State, net.msg_ssm_state, &m)
 }
 
 // Send the current SSM state reliably to every joined player.
@@ -593,12 +593,9 @@ ssm_send_frame_if_match :: proc(sv: ^Server) {
 	m := ssm_frame_of(sv)
 	m.sfx_serial = s.sfx_serial
 	s.sfx_serial += 1
-	buf: [net.MTU]u8
-	bytes := net.build(buf[:], .SSM_Frame, net.msg_ssm_frame, &m)
-	if bytes == nil do return
 	for &player in sv.players {
 		if !player.joined do continue
-		net.net_send(player.peer, .SSM_Frame, bytes)
+		server_send_message(sv, player.peer, .SSM_Frame, net.msg_ssm_frame, &m)
 	}
 }
 

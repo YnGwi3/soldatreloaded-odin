@@ -142,7 +142,7 @@ gather_lobby_send_redirect :: proc(sv: ^Server, roster: [net.GATHER_ROSTER_MAX]g
 	for i in 0 ..< GATHER_QUEUE_SIZE {
 		player := &sv.players[roster[i]]
 		if !player.joined || player.peer == nil do continue
-		net.net_send_message(player.peer, .Gather_Redirect, net.msg_gather_redirect, &m)
+		server_send_message(sv, player.peer, .Gather_Redirect, net.msg_gather_redirect, &m)
 	}
 }
 
@@ -161,7 +161,7 @@ gather_worker_send_home :: proc(sv: ^Server, note: string) {
 		m: net.Msg_Gather_Redirect
 		m.address = address
 		utils.short_string_set(&m.note, note)
-		net.net_send_message(player.peer, .Gather_Redirect, net.msg_gather_redirect, &m)
+		server_send_message(sv, player.peer, .Gather_Redirect, net.msg_gather_redirect, &m)
 	}
 }
 

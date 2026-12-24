@@ -124,11 +124,11 @@ tell_map :: proc(sv: ^Server, peer: net.Peer) {
 	m.rope = sv.game.settings.rope
 	m.downroll = sv.game.settings.downroll
 	utils.short_string_set(&m.hostname, server_hostname(sv))
-	net.net_send_message(peer, .Map, net.msg_map, &m)
+	server_send_message(sv, peer, .Map, net.msg_map, &m)
 	for &art, i in sv.map_art {
 		a := net.Msg_Map_Art{round = sv.round, index = u8(i), size = u32(len(art.data)), hash = art.hash}
 		utils.short_string_set(&a.path, art.path)
-		net.net_send_message(peer, .Map_Art, net.msg_map_art, &a)
+		server_send_message(sv, peer, .Map_Art, net.msg_map_art, &a)
 	}
 	tell_texts(sv, peer) // after the Map, which takes a client's away
 }
@@ -152,7 +152,7 @@ map_query :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 		m.count = 1
 		m.map_name = sv.map_name
 	}
-	net.net_send_message(peer, .Map_Reply, net.msg_map_reply, &m)
+	server_send_message(sv, peer, .Map_Reply, net.msg_map_reply, &m)
 }
 
 // A player who lacks the round's map, or some of its art, asks for parts of a file: each
@@ -181,6 +181,6 @@ map_fetch :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 		p := new(net.Msg_Map_Part, context.temp_allocator)
 		p^ = {round = sv.round, file = f.file, total = u32(len(data)), part = f.part + i, size = u16(len(part))}
 		copy(p.data[:], part)
-		net.net_send_message(peer, .Map_Part, net.msg_map_part, p)
+		server_send_message(sv, peer, .Map_Part, net.msg_map_part, p)
 	}
 }

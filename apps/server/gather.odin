@@ -479,7 +479,7 @@ gather_tell_pool :: proc(sv: ^Server, peer: net.Peer) {
 	g := &sv.gather
 	m := net.Msg_Gather_Pool{count = u8(g.map_count)}
 	for i in 0 ..< g.map_count do m.maps[i] = g.maps[i]
-	net.net_send_message(peer, .Gather_Pool, net.msg_gather_pool, &m)
+	server_send_message(sv, peer, .Gather_Pool, net.msg_gather_pool, &m)
 }
 
 // A message a player sent on the gather channel. Only joined, signed-in players arrive
@@ -2315,17 +2315,15 @@ gather_seconds_left :: proc(g: ^Gather, now: u32) -> int {
 
 gather_tell_state :: proc(sv: ^Server, peer: net.Peer, slot: game.Soldier_Id) {
 	m := gather_state_of(sv, slot)
-	net.net_send_message(peer, .Gather_State, net.msg_gather_state, &m)
+	server_send_message(sv, peer, .Gather_State, net.msg_gather_state, &m)
 }
 
 @(private = "file")
 gather_broadcast :: proc(sv: ^Server) {
-	buf: [net.MTU]u8
 	for &player, i in sv.players {
 		if !player.joined do continue
 		m := gather_state_of(sv, game.Soldier_Id(i))
-		bytes := net.build(buf[:], .Gather_State, net.msg_gather_state, &m)
-		if bytes != nil do net.net_send(player.peer, .Gather_State, bytes)
+		server_send_message(sv, player.peer, .Gather_State, net.msg_gather_state, &m)
 	}
 	gather_broadcast_party(sv)
 }
@@ -2445,17 +2443,15 @@ gather_mvp_slot :: proc(g: ^Gather) -> u8 {
 @(private = "file")
 gather_tell_summary :: proc(sv: ^Server, peer: net.Peer) {
 	m := gather_summary_of(sv)
-	net.net_send_message(peer, .Gather_Summary, net.msg_gather_summary, &m)
+	server_send_message(sv, peer, .Gather_Summary, net.msg_gather_summary, &m)
 }
 
 @(private = "file")
 gather_broadcast_summary :: proc(sv: ^Server) {
-	buf: [net.MTU]u8
 	for &player in sv.players {
 		if !player.joined do continue
 		m := gather_summary_of(sv)
-		bytes := net.build(buf[:], .Gather_Summary, net.msg_gather_summary, &m)
-		if bytes != nil do net.net_send(player.peer, .Gather_Summary, bytes)
+		server_send_message(sv, player.peer, .Gather_Summary, net.msg_gather_summary, &m)
 	}
 }
 

@@ -24,7 +24,7 @@
       <div>
         <p class="eyebrow">Competitive</p>
         <h2>Gather server</h2>
-        <p>Two gather servers, one gather each. Six signed-in players, MMR-balanced teams, team map votes and a best-of-three series. Primary <strong>{{.GatherAddress}}</strong>; backup <strong>{{.GatherBackupAddress}}</strong>. A disconnected player's seat is held for their account, and a running gather is cancelled only by a majority of each team using <code>!cancel</code>.</p>
+        <p>Two standalone gather servers, one gather each: the current <strong>NMS</strong> wire at <strong>{{.GatherAddress}}</strong> and v0.14.0's <strong>Mach</strong> wire at <strong>{{.GatherMachAddress}}</strong>{{if .GatherBackupAddress}}; NMS backup <strong>{{.GatherBackupAddress}}</strong>{{end}}. On the client's Gather page choose NMS (the default) or MACH before joining the public queue. Six signed-in players, MMR-balanced teams, team map votes and a best-of-three series. A disconnected player's seat is held for their account, and a running gather is cancelled only by a majority of each team using <code>!cancel</code>.</p>
       </div>
       <div class="cta-actions">
         <a class="button" href="/downloads">Get the client</a>

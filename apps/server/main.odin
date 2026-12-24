@@ -61,6 +61,7 @@ Arguments :: struct {
 	gather_worker: string `args:"name=gather-worker" usage:"on a gather server: its public host:port, so the public lobby can assign it matches"`,
 	gather_lobby: string `args:"name=gather-lobby" usage:"on a gather worker: the public lobby to return players to when a match ends"`,
 	gather_db: string `args:"name=gather-db" usage:"the shared SQLite database gather or stats mode reads and writes (default gather.db, in the install's root)"`,
+	protocol: string `args:"name=protocol" usage:"the wire to speak: nms (the current one, default) or mach (v0.14.0's)"`,
 }
 
 App :: struct {
@@ -149,6 +150,7 @@ start :: proc(app: ^App, args: Arguments) -> bool {
 		time_limit_minutes = args.time,
 		maps        = strings.split(args.maps, ",", context.allocator) if args.maps != "" else nil,
 		gather_db   = args.gather_db if args.gather_db != "" else "gather.db",
+		protocol    = parse_protocol(args.protocol),
 	}
 	if !server_init(&app.sv, options) {
 		net.net_shutdown()
@@ -161,6 +163,18 @@ start :: proc(app: ^App, args: Arguments) -> bool {
 		else do rcon_open(&app.rcon, app.args.rcon_ip if app.args.rcon_ip != "" else server_ip(&app.sv), server_port(&app.sv))
 	}
 	return true
+}
+
+// The -protocol flag: NMS unless Mach is asked for; an unknown name is refused.
+@(private = "file")
+parse_protocol :: proc(name: string) -> net.Protocol {
+	switch strings.to_lower(strings.trim_space(name), context.temp_allocator) {
+	case "", "nms", "current", "v55": return .NMS
+	case "mach", "v0.14", "v0.14.0", "v9": return .Mach
+	case:
+		log.errorf("unknown protocol %q (use nms or mach)", name)
+		return .NMS
+	}
 }
 
 @(private = "file")

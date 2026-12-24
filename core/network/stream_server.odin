@@ -23,6 +23,7 @@ Server_Stream :: struct {
 	event_last:      u32,                       // the newest of the client's words heard here
 	gun_given:       Gun_Given,                 // the gun last put in its soldier's hands, held for its word
 	stats:           Server_Stream_Stats,
+	protocol:        Protocol,                  // the wire this client speaks
 }
 
 // A gun the server put in a player's soldier's hands, held there against the owner's word
@@ -48,8 +49,8 @@ Server_Stream_Stats :: struct {
 }
 
 // Fresh for `round`: nothing received, nothing sent, so the first snapshot goes whole.
-server_stream_init :: proc(s: ^Server_Stream, round: u16) {
-	s^ = {round = round}
+server_stream_init :: proc(s: ^Server_Stream, round: u16, protocol: Protocol = .NMS) {
+	s^ = {round = round, protocol = protocol}
 }
 
 // A client state for the soldier in `slot`: read against its base, checked, and taken
@@ -59,7 +60,11 @@ server_stream_receive :: proc(s: ^Server_Stream, g: ^game.Game, slot: game.Soldi
 	b := buffer_reader(data)
 	kind: Msg_Kind
 	m: Msg_Client_State
-	msg_kind(&b, &kind)
+	if s.protocol == .Mach {
+		kind = mach_kind_read(&b)
+	} else {
+		msg_kind(&b, &kind)
+	}
 	msg_client_state_header(&b, &m.header)
 	if !buffer_ok(&b) || m.round != s.round || m.seq <= s.newest {
 		s.stats.dropped += 1
@@ -74,7 +79,7 @@ server_stream_receive :: proc(s: ^Server_Stream, g: ^game.Game, slot: game.Soldi
 		base = &s.ring[m.base % STREAM_RING]
 	}
 	if base != nil do m.owned = base^
-	msg_client_state_body(&b, &m, base)
+	msg_client_state_body(&b, &m, base, s.protocol)
 	if !buffer_ok(&b) || game.soldier_out_of_bounds(g.world.polymap, m.owned.body.pos) {
 		s.stats.dropped += 1
 		return false
@@ -82,7 +87,7 @@ server_stream_receive :: proc(s: ^Server_Stream, g: ^game.Game, slot: game.Soldi
 	// its decisions, each once, into the inbox: the step does them next tick. Those of a
 	// soldier not alive here are heard and dropped by the step's own rules.
 	event_last := s.event_last
-	wire_read(&b, &g.world, &event_last, slot, relay)
+	wire_read(&b, &g.world, &event_last, slot, relay, s.protocol)
 	if !buffer_done(&b) {
 		s.stats.dropped += 1
 		return false
@@ -157,13 +162,17 @@ server_stream_quiet :: proc(s: ^Server_Stream, tick: u32) -> bool {
 // pending for `slot`; the bytes, or nothing with the buffer overflowed, `bad` set
 // instead if a value would not fit its width (which no holding back can mend).
 @(private = "file")
-snapshot_bytes :: proc(m: ^Msg_Snapshot, base: ^Snap_Base, words: ^Wire_Queue, event_ack: u32, slot: game.Soldier_Id, event_max: int, buf: []u8) -> (bytes: []u8, bad: bool) {
+snapshot_bytes :: proc(m: ^Msg_Snapshot, base: ^Snap_Base, words: ^Wire_Queue, event_ack: u32, slot: game.Soldier_Id, event_max: int, buf: []u8, protocol: Protocol = .NMS) -> (bytes: []u8, bad: bool) {
 	b := buffer_writer(buf)
 	kind := Msg_Kind.Snapshot
-	msg_kind(&b, &kind)
+	if protocol == .Mach {
+		mach_kind_write(&b, kind)
+	} else {
+		msg_kind(&b, &kind)
+	}
 	msg_snapshot_header(&b, &m.header)
-	msg_snapshot_body(&b, m, base)
-	wire_write(&b, words, event_ack, slot, event_max)
+	msg_snapshot_body(&b, m, base, protocol)
+	wire_write(&b, words, event_ack, slot, event_max, protocol)
 	return buffer_written(&b) if buffer_ok(&b) else nil, b.bad
 }
 
@@ -209,7 +218,7 @@ server_stream_snapshot :: proc(s: ^Server_Stream, g: ^game.Game, slot: game.Sold
 	here := w.soldiers[slot].body.pos
 	event_max := WIRE_PER_PACKET
 	for {
-		bytes, bad := snapshot_bytes(m, against, words, s.event_ack, slot, event_max, buf)
+		bytes, bad := snapshot_bytes(m, against, words, s.event_ack, slot, event_max, buf, s.protocol)
 		if bytes != nil {
 			s.sent_word[w.tick % STREAM_RING] = m.word
 			s.sent_thing_word[w.tick % STREAM_RING] = m.thing_word
@@ -244,8 +253,13 @@ server_stream_snapshot :: proc(s: ^Server_Stream, g: ^game.Game, slot: game.Sold
 		case thing >= 0:
 			m.thing_word[thing] = .Same
 		case soldier >= 0:
-			if w.soldiers[soldier].rope.phase != .None do m.word[soldier] = .Rope
-			else do m.word[soldier] = .Same
+			if s.protocol == .Mach {
+				m.word[soldier] = .Same
+			} else if w.soldiers[soldier].rope.phase != .None {
+				m.word[soldier] = .Rope
+			} else {
+				m.word[soldier] = .Same
+			}
 		case event_max > 0:
 			event_max /= 2
 		case:

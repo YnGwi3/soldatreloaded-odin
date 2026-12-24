@@ -217,17 +217,15 @@ gather_party_state_of :: proc(sv: ^Server, slot: game.Soldier_Id) -> net.Msg_Gat
 // Tell one peer its party state (on joining the gather server).
 gather_tell_party :: proc(sv: ^Server, peer: net.Peer, slot: game.Soldier_Id) {
 	m := gather_party_state_of(sv, slot)
-	net.net_send_message(peer, .Gather_Party, net.msg_gather_party, &m)
+	server_send_message(sv, peer, .Gather_Party, net.msg_gather_party, &m)
 }
 
 // Tell every joined player its party state (with the state broadcast and any change).
 gather_broadcast_party :: proc(sv: ^Server) {
-	buf: [net.MTU]u8
 	for &player, i in sv.players {
 		if !player.joined do continue
 		m := gather_party_state_of(sv, game.Soldier_Id(i))
-		bytes := net.build(buf[:], .Gather_Party, net.msg_gather_party, &m)
-		if bytes != nil do net.net_send(player.peer, .Gather_Party, bytes)
+		server_send_message(sv, player.peer, .Gather_Party, net.msg_gather_party, &m)
 	}
 }
 
