@@ -136,6 +136,10 @@ func migrateSchema(db *sql.DB) error {
 	if err != nil {
 		return err
 	}
+	hasProfilePrivacy, err := columnExists(db, "account_profiles", "privacy_level")
+	if err != nil {
+		return err
+	}
 
 	addedMu := false
 	if !hasMu {
@@ -165,6 +169,11 @@ func migrateSchema(db *sql.DB) error {
 				SELECT MAX(other.kills) FROM deathmatch_stats other
 				WHERE other.round_id = deathmatch_stats.round_id
 			)`); err != nil {
+			return err
+		}
+	}
+	if !hasProfilePrivacy {
+		if _, err := db.Exec(`ALTER TABLE account_profiles ADD COLUMN privacy_level TEXT NOT NULL DEFAULT 'public' CHECK (privacy_level IN ('public', 'friends', 'private'))`); err != nil {
 			return err
 		}
 	}
@@ -383,6 +392,7 @@ func (s *Store) Leaderboard(ctx context.Context, limit int) ([]Account, error) {
 // career counters from the waiting-room rounds.
 type DeathmatchEntry struct {
 	Account Account `json:"account"`
+	Private bool    `json:"private,omitempty"`
 	Kills   int     `json:"kills"`
 	Deaths  int     `json:"deaths"`
 	Rounds  int     `json:"rounds"`

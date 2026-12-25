@@ -32,6 +32,7 @@ type SSMRating struct {
 // their free-for-all career, ranked like the deathmatch ladder.
 type SSMEntry struct {
 	Account Account `json:"account"`
+	Private bool    `json:"private,omitempty"`
 	Kills   int     `json:"kills"`
 	Deaths  int     `json:"deaths"`
 	Rounds  int     `json:"rounds"`
