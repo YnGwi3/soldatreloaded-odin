@@ -55,6 +55,7 @@ line_poll :: proc(sv: ^Server) {
 			case !known:                   deny(sv, use.peer, "no Hello first") // the rest is for players
 			case use.msg == .Chat:         chat(sv, slot, use)
 			case use.msg == .Voice:        voice_receive(sv, slot, use)
+			case use.msg == .Voice_Status: voice_status_receive(sv, slot, use)
 			case use.msg == .Client_State: net.server_stream_receive(&sv.streams[slot], sv.game, slot, use.data[:use.size], &sv.words)
 			case use.msg == .Map_Query:    map_query(sv, use.peer, use)
 			case use.msg == .Map_Fetch:    map_fetch(sv, use.peer, use)

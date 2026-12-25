@@ -40,6 +40,8 @@ Picture :: enum {
 	Bot,
 	Connection,
 	Mute,
+	Mic_Muted,
+	Deafen,
 }
 
 @(private = "file", rodata)
@@ -65,6 +67,8 @@ PICTURE_FILES := [Picture]string {
 	.Bot            = "bot.png",
 	.Connection     = "connection.png",
 	.Mute           = "mute.png",
+	.Mic_Muted      = "mic_muted.png",
+	.Deafen         = "deafen.png",
 }
 
 // Each weapon's icon, for the kill feed, the weapons menu and the stats: the original's

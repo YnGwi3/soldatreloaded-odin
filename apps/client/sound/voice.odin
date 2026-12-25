@@ -586,22 +586,27 @@ voice_open_playback :: proc(v: ^Voice_Engine, name: string, log_failures: bool) 
 	return true
 }
 
-// The devices as the settings now say: Off closes both (unless the microphone test needs
-// them); otherwise one whose device name changed is opened anew, and one that isn't open
-// is tried.
+// The devices as the settings now say: Off closes both; Listen_Only closes the input and
+// opens the output; the speaking modes open both. The microphone test opens both on its
+// own, whatever the mode is.
 @(private = "file")
 voice_apply :: proc(v: ^Voice_Engine, log_failures: bool) {
-	if v.mode == .Off && !v.test_active {
-		voice_close_playback(v)
-		voice_close_capture(v)
-		return
-	}
 	in_name := string(v.in_name[:v.in_len])
 	out_name := string(v.out_name[:v.out_len])
-	if v.cap_open && string(v.open_in[:v.open_in_len]) != in_name do voice_close_capture(v)
-	if v.play_open && string(v.open_out[:v.open_out_len]) != out_name do voice_close_playback(v)
-	if !v.cap_open do voice_open_capture(v, in_name, log_failures)
-	if !v.play_open do voice_open_playback(v, out_name, log_failures)
+	capture_needed := v.test_active || v.mode == .Push_To_Talk || v.mode == .Open
+	playback_needed := v.test_active || v.mode != .Off
+	if !capture_needed {
+		voice_close_capture(v)
+	} else {
+		if v.cap_open && string(v.open_in[:v.open_in_len]) != in_name do voice_close_capture(v)
+		if !v.cap_open do voice_open_capture(v, in_name, log_failures)
+	}
+	if !playback_needed {
+		voice_close_playback(v)
+	} else {
+		if v.play_open && string(v.open_out[:v.open_out_len]) != out_name do voice_close_playback(v)
+		if !v.play_open do voice_open_playback(v, out_name, log_failures)
+	}
 }
 
 // ---------------------------------------------------------------------------------
@@ -709,7 +714,9 @@ voice_engine_configure :: proc(v: ^Voice_Engine, config: ^res.Client_Config) {
 		return
 	}
 	// A device that was missing may have been plugged in: try again now and then, quietly.
-	if mode != .Off && (!v.cap_open || !v.play_open) {
+	capture_needed := mode == .Push_To_Talk || mode == .Open
+	playback_needed := mode != .Off
+	if (capture_needed && !v.cap_open) || (playback_needed && !v.play_open) {
 		if time.tick_diff(v.tried, now) >= VOICE_RETRY {
 			v.tried = now
 			voice_enumerate(v.ctx)
@@ -835,7 +842,7 @@ voice_test_start :: proc(v: ^Voice_Engine) -> bool {
 	if !v.play_open do voice_open_playback(v, out_name, true)
 	if !v.play_open {
 		v.test_error = .No_Output
-		if v.mode == .Off do voice_close_capture(v)
+		if v.mode == .Off || v.mode == .Listen_Only do voice_close_capture(v)
 		return false
 	}
 

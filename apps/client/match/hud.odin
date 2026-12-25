@@ -106,12 +106,15 @@ hud_data :: proc(match: ^Match, config: ^res.Client_Config) -> (data: hud.Hud_Da
 	data.hostname = "Soldat Reloaded"
 	if match.mode != .Offline && match.line.hostname.length > 0 do data.hostname = utils.short_string_text(&match.line.hostname)
 
+	own_voice_mic_muted, own_voice_deafened := voice_local_status(match, config)
 	names := soldier_names(match)
 	for &soldier, id in world.soldiers {
 		if !soldier.active do continue
 		figure := &match.frame.figures[id]
 		mine := sim.Soldier_Id(id) == match.me
 		speech := &match.speech[id]
+		voice_status: network.Msg_Voice_Status
+		if match.mode == .Online && match.line != nil do voice_status = match.line.voice_status[id]
 		data.players[id] = {
 			active     = true,
 			name       = names[id],
@@ -129,6 +132,9 @@ hud_data :: proc(match: ^Match, config: ^res.Client_Config) -> (data: hud.Hud_Da
 			top        = figure.points[12 - 1],
 			typing     = !mine && soldier.player.typing,
 			muted      = !mine && mute_hides(match, sim.Soldier_Id(id), names[id], soldier.team, false),
+			voice_mic_muted = own_voice_mic_muted if mine else voice_status.present && voice_status.mic_muted,
+			voice_deafened = own_voice_deafened if mine else voice_status.present && voice_status.deafened,
+			voice_muted_by_me = !mine && match.voice_muted[id],
 			said       = utils.short_string_text(&speech.text),
 			said_ticks = speech.ticks,
 		}
@@ -214,6 +220,8 @@ hud_data :: proc(match: ^Match, config: ^res.Client_Config) -> (data: hud.Hud_Da
 	data.name_color = rl.Color(interface.name_color)
 	data.carrier_color = rl.Color(interface.carrier_color)
 	data.scoreboard_mute = interface.scoreboard_mute
+	data.voice_mic_muted = own_voice_mic_muted
+	data.voice_deafened = own_voice_deafened
 	// each team's kind-mute state, mirroring mute_hides, for the scoreboard's mute signs
 	mutes := &config.mutes
 	my_team := world.soldiers[match.me].team

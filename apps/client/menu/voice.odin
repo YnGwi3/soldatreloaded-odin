@@ -24,7 +24,7 @@ import "../ui"
 // the sound engine reads them each frame.
 
 @(private = "file", rodata)
-VOICE_MODE_NAMES := [3]string{"Off", "Push to talk", "Open microphone"} // in res.Voice_Mode's order
+VOICE_MODE_NAMES := [4]string{"Off", "Listen only", "Push to talk", "Open microphone"} // in res.Voice_Mode's order
 
 // How often the tab lists the devices anew while it is open.
 DEVICE_REFRESH :: 2 * time.Second
@@ -49,6 +49,7 @@ tab_voice :: proc(menu: ^Menu) {
 
 	ui.section(k, "VOICE CHAT")
 	ui.enum_select(k, "Voice chat", &config.voice.mode, VOICE_MODE_NAMES[:])
+	voice_note(menu, "Off disables both your microphone and the voices you receive. Listen only lets you hear your team without sending microphone audio.")
 	ui.slider(k, "Microphone gain", &config.voice.input_gain, 0, 200, 5, "%d%%")
 	ui.slider(k, "Microphone sensitivity", &config.voice.input_sensitivity, 0, 100, 5, "%d%%")
 	voice_note(menu, "0 sends only the loudest speech; 100 sends everything, the quietest background included. 75 lets normal speech through while cutting quiet background; the gain is applied first.")
@@ -71,8 +72,8 @@ tab_voice :: proc(menu: ^Menu) {
 
 	ui.section(k, "HOW IT WORKS")
 	voice_note(menu, "Push to talk: hold the key bound to Push to talk, n by default. It is in the TALK group of the Controls page; pause, menus and the chat prompt don't stop it, and it never takes a chat key.")
-	voice_note(menu, "Voice keys: Shift+F1 toggles your microphone, Shift+F2 and Shift+F3 toggle the first and second teammate in voice, and Shift+F4 toggles all teammates. All four are rebindable in the TALK group of the Controls page.")
-	voice_note(menu, "In the lobby, waiting room and deathmatch everyone hears you; during team games and gathers only your teammates do.")
+	voice_note(menu, "Voice keys: Shift+F1 toggles your microphone, Shift+F2 and Shift+F3 toggle the first and second teammate in voice, Shift+F4 toggles all teammates, and Shift+F5 toggles your microphone and voice output together. All five are rebindable in the TALK group of the Controls page.")
+	voice_note(menu, "In the lobby, waiting room and deathmatch everyone hears you; during team games and gathers only your teammates do. Listen only still lets you hear the voice channel.")
 	voice_note(menu, "Microphone sensitivity: a gate on what is sent. 100 sends everything, 0 only the loudest speech, and 75 lets normal speech through while cutting quiet background. Your microphone gain is applied first.")
 	voice_note(menu, "Test microphone: plays your microphone through the voice output so you can hear it, locally only; nothing is sent. It works even with Voice chat Off, bypasses the sensitivity gate, and stops when you leave this tab, leave the menu or change the devices.")
 	voice_note(menu, "Voice output here is for voice chat and the microphone test alone: the game's own sounds play on the system's default output.")

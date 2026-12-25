@@ -80,6 +80,8 @@ Hud_Data :: struct {
 	name_color:   rl.Color, // teammates' names
 	carrier_color: rl.Color, // a teammate carrying the flag
 	scoreboard_mute: bool, // the scoreboard's mute signs, clicked to mute
+	voice_mic_muted: bool, // my microphone is not sending voice
+	voice_deafened:  bool, // neither my microphone nor others' voices are active
 	team_muted:   [res.Team]bool, // each team muted by a kind mute, for the scoreboard's sign
 	typing:       res.Typing_Style, // over a player typing
 	typing_size:  f32, // the indicator's size, 1 the small font's own
@@ -123,6 +125,9 @@ Player :: struct {
 	top:    [2]f32,   // and its helmet (point 12), which my arrow hangs over
 	typing: bool,     // at the chat prompt: the dots over its head
 	muted:  bool,     // its chat kept off my screen
+	voice_mic_muted: bool, // its microphone is muted by its own setting or toggle
+	voice_deafened: bool, // its voice chat is muted both ways
+	voice_muted_by_me: bool, // this client muted its voice with Shift+F2/F3/F4
 	said:   string,   // what it said last, over its head while `said_ticks` last
 	said_ticks: i32,
 }

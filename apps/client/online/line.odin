@@ -95,6 +95,7 @@ Line :: struct {
 	voice_inbox: []network.Msg_Voice, // VOICE_INBOX frames, made by line_init: a fixed ring of voice heard and not yet taken, for the match to hand to the sound's voice engine (line_take_voice); never chat
 	voice_head:  int, // the ring's oldest
 	voice_count: int, // how many are in it
+	voice_status: [sim.MAX_PLAYERS]network.Msg_Voice_Status, // each joined player's self-reported mic/deafen state
 	vote:        network.Msg_Vote, // the vote on, kind none for none
 	texts:       [network.Text_Place][network.TEXT_LAYERS]Shown_Text, // a script's texts, by place and layer
 	vote_seq:    u32, // votes begun, counted: a new one is told from the last
@@ -187,6 +188,7 @@ line_connect :: proc(n: ^Line, address: string, hello: network.Msg_Hello, protoc
 	line_clear_pause(n)
 	sa.clear(&n.inbox)
 	line_voice_clear(n)
+	n.voice_status = {}
 	utils.short_string_set(&n.address, fmt.tprintf("%s:%d", host, port))
 	say(n, .Plain, "Connecting to %s...", utils.short_string_text(&n.address))
 }
@@ -212,6 +214,7 @@ line_disconnect :: proc(n: ^Line) {
 	line_clear_pause(n)
 	n.redirect = nil
 	line_voice_clear(n) // voice frames don't outlive the line
+	n.voice_status = {}
 	line_ssm_clear(n) // nor does the fighting minigame
 	n.mapped = false // nor does a Map waiting to be taken
 	n.gather_pool_known = false
@@ -487,6 +490,13 @@ line_voice_send :: proc(n: ^Line, seq: u16, data: []u8) -> bool {
 	return line_send(n, .Voice, network.msg_voice, &m)
 }
 
+// My microphone/deafen state to the server; it is reliably relayed to the other clients.
+line_voice_status_send :: proc(n: ^Line, mic_muted, deafened: bool) -> bool {
+	if !line_live(n) do return false
+	m := network.Msg_Voice_Status{slot = u8(n.slot), present = true, mic_muted = mic_muted, deafened = deafened}
+	return line_send(n, .Voice_Status, network.msg_voice_status, &m)
+}
+
 // After my tick: my decisions among its events, and my state, to the server. Nothing
 // while the round's map is still coming, nor of a soldier the server hasn't placed.
 line_tick :: proc(n: ^Line, game: ^sim.Game) {
@@ -745,6 +755,15 @@ heard :: proc(n: ^Line, game: ^sim.Game, data: []u8) {
 		if !network.buffer_done(&b) do return
 		if m.slot == u8(n.slot) do return // the server never sends my own frame back
 		line_voice_push(n, m)
+	case .Voice_Status:
+		m: network.Msg_Voice_Status
+		network.msg_voice_status(&b, &m)
+		if !network.buffer_done(&b) || int(m.slot) >= len(n.voice_status) do return
+		if m.present {
+			n.voice_status[m.slot] = m
+		} else {
+			n.voice_status[m.slot] = {}
+		}
 	case .Snapshot:
 		if n.state == .Joined && n.round != 0 && !n.mapped && !fetch_busy(&n.fetch) && game != nil {
 			network.client_stream_hear(&n.stream, game, n.slot, data)

@@ -16,7 +16,9 @@ import "../sound"
 //
 //   Push to talk  sends while the key bound to +voice is held (n by default)
 //   Open          sends while joined
+//   Listen only   hears others without sending microphone audio
 //   Off           sends nothing and plays nothing; heard frames are dropped
+//   Deafen        Shift+F5 stops sending and playing without changing the voice mode
 //
 // The push-to-talk key is read from the key itself, so pause, an open menu and the chat
 // prompt don't hold voice, and the key is never taken from chat. Nothing is sent offline
@@ -74,6 +76,24 @@ voice_toggle_self :: proc(match: ^Match) {
 	}
 }
 
+// Shift+F5: stop sending the microphone and playing others' voices until pressed again.
+voice_toggle_deafen :: proc(match: ^Match) {
+	match.voice_deafened = !match.voice_deafened
+	if match.voice_deafened {
+		client_say(match, "Voice: microphone and voice output are muted")
+	} else {
+		client_say(match, "Voice: microphone and voice output are unmuted")
+	}
+}
+
+// The effective microphone and receive state, including the persistent Voice setting.
+voice_local_status :: proc(match: ^Match, config: ^res.Client_Config) -> (mic_muted, deafened: bool) {
+	mode := config.voice.mode
+	mic_muted = match.voice_self_muted || match.voice_deafened || mode == .Listen_Only || mode == .Off
+	deafened = match.voice_deafened || mode == .Off
+	return
+}
+
 // Shift+F2/F3: mute or unmute the first or second companion's voice on this screen.
 voice_toggle_companion :: proc(match: ^Match, index: int) {
 	slots, count := voice_companions(match)
@@ -115,8 +135,28 @@ voice_toggle_all_companions :: proc(match: ^Match) {
 	}
 }
 
+// Send my effective state once per connection and whenever it changes.
+@(private = "file")
+voice_status_tick :: proc(match: ^Match, config: ^res.Client_Config) {
+	if match.mode != .Online || match.line == nil || !online.line_live(match.line) {
+		match.voice_status_sent = false
+		return
+	}
+	mic_muted, deafened := voice_local_status(match, config)
+	if match.voice_status_sent && match.voice_status_mic_muted == mic_muted &&
+	   match.voice_status_deafened == deafened {
+		return
+	}
+	if online.line_voice_status_send(match.line, mic_muted, deafened) {
+		match.voice_status_sent = true
+		match.voice_status_mic_muted = mic_muted
+		match.voice_status_deafened = deafened
+	}
+}
+
 // One tick of voice chat for the match: talking, sending captured frames, hearing others.
 voice_tick :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.Sound) {
+	voice_status_tick(match, config)
 	if sounds == nil do return
 	// Voice goes only over a live line: offline has none, and a demo only replays what it
 	// recorded (its voice frames are drained and dropped, never played or sent).
@@ -132,7 +172,8 @@ voice_tick :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.Sou
 	}
 	n := match.line
 	mode := config.voice.mode
-	talking := !match.voice_self_muted && (mode == .Open || (mode == .Push_To_Talk && input.input_command_held(config, "+voice")))
+	talking := !match.voice_self_muted && !match.voice_deafened &&
+		(mode == .Open || (mode == .Push_To_Talk && input.input_command_held(config, "+voice")))
 	sound.voice_talk(sounds, talking)
 	// The clip's voice timeline: the same real time as the demo being kept, tick by tick.
 	// A tick with nothing said is silence, so the timeline always reaches the present.
@@ -152,7 +193,7 @@ voice_tick :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.Sou
 	for _ in 0 ..< VOICE_HEAR_PER_TICK {
 		voice, ok := online.line_take_voice(n)
 		if !ok do break
-		if mode == .Off do continue
+		if mode == .Off || match.voice_deafened do continue
 		if match.voice_muted[int(voice.slot)] do continue
 		sound.voice_hear(sounds, int(voice.slot), voice.data[:])
 		if clip_voice do clips_voice_mix(&match.clips, match.clips.ticks, int(voice.slot) + 1, voice.data[:])

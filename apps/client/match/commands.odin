@@ -124,6 +124,8 @@ command_run :: proc(match: ^Match, line: string) {
 		else do mute_command(match, word == "mute", rest)
 	case "voice_muteself":
 		voice_toggle_self(match)
+	case "voice_deafen":
+		voice_toggle_deafen(match)
 	case "voice_mute1":
 		voice_toggle_companion(match, 0)
 	case "voice_mute2":

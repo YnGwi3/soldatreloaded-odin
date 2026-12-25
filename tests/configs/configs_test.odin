@@ -104,14 +104,18 @@ client_config_round_trip :: proc(t: ^testing.T) {
 	text := read(path)
 	testing.expect(t, strings.contains(text, "\"alt+q\": \"say_team Cover me!\""), "a bind's key is quoted, being no bare key")
 	testing.expect(t, strings.contains(text, "  // the shirt's colour, RRGGBB\n  shirt: \"304289\"\n"), "a colour as RRGGBB, under its comment")
+	config.voice.mode = .Listen_Only
+	testing.expect(t, res.client_config_save(config, path), "listen-only mode saves")
 
 	again := res.client_config_load(path)
 	defer res.client_config_destroy(again)
 	testing.expect(t, !again.broken, "the file the game writes reads back")
+	testing.expect(t, again.voice.mode == .Listen_Only, "listen-only mode reads back")
 	graphics_again, _ := json.marshal(again.graphics, allocator = context.temp_allocator)
 	graphics, _ := json.marshal(config.graphics, allocator = context.temp_allocator)
 	testing.expect(t, again.player == config.player && string(graphics_again) == string(graphics) && again.interface == config.interface, "its settings as they were")
 	testing.expect(t, len(again.binds) == len(config.binds) && again.binds["alt+q"] == "say_team Cover me!" && again.binds["mouse1"] == "+fire", "and its binds")
+	testing.expect(t, again.binds["shift+f5"] == "voice_deafen", "and the default deafen key")
 	testing.expect(t, len(again.ssm_binds) == len(config.ssm_binds) && len(again.ssm_binds) == 21, "its SSM keys kept whole")
 	testing.expect(t, again.ssm_binds["mouse1"] == "+ssm_light" && again.ssm_binds["mouse2"] == "+ssm_jet" && again.ssm_binds["mouse3"] == "+ssm_secondary" && again.ssm_binds["mouse4"] == "+ssm_heavy" && again.ssm_binds["mouse5"] == "+ssm_block", "with the Soldat mouse defaults: LMB light, RMB jet, MMB secondary, M4 heavy, M5 block")
 	testing.expect(t, again.ssm_binds["j"] == "+ssm_light" && again.ssm_binds["k"] == "+ssm_heavy" && again.ssm_binds["f"] == "+ssm_kick" && again.ssm_binds["c"] == "+ssm_kick" && again.ssm_binds["u"] == "+ssm_secondary" && again.ssm_binds["l"] == "+ssm_block" && again.ssm_binds["shift"] == "+ssm_jet" && again.ssm_binds["x"] == "+ssm_prone", "and the keyboard alternates: J light, K heavy, F/C kick, U secondary, L block, Shift jet, X prone")

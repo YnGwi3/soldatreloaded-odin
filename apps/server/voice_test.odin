@@ -2,6 +2,7 @@ package server
 
 import sa "core:container/small_array"
 import "core:crypto/sha2"
+import "core:fmt"
 import "core:os"
 import "core:testing"
 import "core:time"
@@ -33,6 +34,7 @@ import "../../core/utils"
 
 VOICE_TEST_PORT_GATHER :: 40050
 VOICE_TEST_PORT_PUBLIC :: 40051
+VOICE_TEST_PORT_STATUS :: 40052
 
 // The tests read data/ and write no configs; they run from the repository's root and step
 // into assets/ once. (No @(init): this package is imported by tests/server, whose own
@@ -57,6 +59,7 @@ VTest_Client :: struct {
 	pool:      net.Msg_Gather_Pool,
 	has_pool:  bool,
 	voices:    sa.Small_Array(32, net.Msg_Voice),
+	voice_statuses: sa.Small_Array(32, net.Msg_Voice_Status),
 }
 
 vtest_open :: proc(c: ^VTest_Client, name, token: string, port: u16) -> bool {
@@ -113,6 +116,10 @@ vtest_pump_client :: proc(c: ^VTest_Client) {
 				m: net.Msg_Voice
 				net.msg_voice(&b, &m)
 				sa.append(&c.voices, m)
+			case .Voice_Status:
+				m: net.Msg_Voice_Status
+				net.msg_voice_status(&b, &m)
+				sa.append(&c.voice_statuses, m)
 			}
 		}
 	}
@@ -205,6 +212,18 @@ vtest_voice_message :: proc(seq: u16, pattern: u8, claimed_slot: u8 = 0xEE) -> n
 vtest_send_voice :: proc(c: ^VTest_Client, seq: u16, pattern: u8, claimed_slot: u8 = 0xEE) {
 	m := vtest_voice_message(seq, pattern, claimed_slot)
 	net.net_send_message(c.link.peer, .Voice, net.msg_voice, &m)
+}
+
+vtest_send_voice_status :: proc(c: ^VTest_Client, claimed_slot: u8, mic_muted, deafened: bool) {
+	m := net.Msg_Voice_Status{slot = claimed_slot, present = true, mic_muted = mic_muted, deafened = deafened}
+	net.net_send_message(c.link.peer, .Voice_Status, net.msg_voice_status, &m)
+}
+
+vtest_voice_status_for :: proc(c: ^VTest_Client, slot: game.Soldier_Id) -> (status: net.Msg_Voice_Status, found: bool) {
+	for &seen in sa.slice(&c.voice_statuses) {
+		if seen.slot == u8(slot) do status, found = seen, true
+	}
+	return
 }
 
 // A .Voice with only its kind: shorter than a frame, so it must be dropped.
@@ -403,6 +422,54 @@ vtest_start_public :: proc(t: ^testing.T, config: ^res.Server_Config, port: u16)
 
 // ---------------------------------------------------------------------------------
 // Tests
+
+@(test)
+voice_status_relay_and_sync :: proc(t: ^testing.T) {
+	vtest_enter_assets()
+	testing.expect(t, net.net_init())
+	defer net.net_shutdown()
+
+	config: res.Server_Config
+	sv := vtest_start_public(t, &config, VOICE_TEST_PORT_STATUS)
+	defer free(sv)
+	defer server_destroy(sv)
+
+	clients: [3]^VTest_Client
+	for i in 0 ..< 2 {
+		clients[i] = new(VTest_Client)
+		vtest_open(clients[i], fmt.tprintf("VoiceStatus%d", i), "", VOICE_TEST_PORT_STATUS)
+	}
+	defer for c in clients do if c != nil {
+		if c.link.host != nil do net.net_close(&c.link)
+		free(c)
+	}
+	if !testing.expect(t, vtest_wait_ready(sv, clients[:2], false), "the initial clients join") do return
+
+	vtest_send_voice_status(clients[0], u8(clients[1].slot), true, false) // claim another player's slot
+	vtest_pump(sv, clients[:2], 8)
+	status, got := vtest_voice_status_for(clients[1], clients[0].slot)
+	testing.expect(t, got && status.present && status.mic_muted && !status.deafened, "the server relays the sender's mic mute and stamps its slot")
+
+	clients[2] = new(VTest_Client)
+	vtest_open(clients[2], "VoiceStatusLate", "", VOICE_TEST_PORT_STATUS)
+	if !testing.expect(t, vtest_wait_ready(sv, clients[:], false), "the late client joins") do return
+	status, got = vtest_voice_status_for(clients[2], clients[0].slot)
+	testing.expect(t, got && status.present && status.mic_muted && !status.deafened, "a late client receives the current roster voice state")
+
+	vtest_send_voice_status(clients[0], 0xEE, true, true)
+	vtest_pump(sv, clients[:], 8)
+	for c in clients[1:] {
+		status, got = vtest_voice_status_for(c, clients[0].slot)
+		testing.expect(t, got && status.present && status.mic_muted && status.deafened, "the deafen state reaches other clients")
+	}
+
+	net.net_close(&clients[0].link)
+	vtest_pump(sv, clients[1:], 8)
+	for c in clients[1:] {
+		status, got = vtest_voice_status_for(c, clients[0].slot)
+		testing.expect(t, got && !status.present, "leaving clears the player's voice status")
+	}
+}
 
 @(test)
 voice_gather_lobby_and_teams :: proc(t: ^testing.T) {

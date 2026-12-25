@@ -829,7 +829,7 @@ gather_redirect_wire :: proc(t: ^testing.T) {
 // Training Dummy challenger (slot SSM_NO_SLOT) and practice=false.
 @(test)
 ssm_practice_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 55)
+	testing.expect_value(t, net.VERSION, 56)
 	buf: [net.MTU]u8
 
 	action := net.Msg_SSM_Action{action = .Practice, fighter = .Dhalsim, primary_power = .Yoga_Fire, secondary_power = .Yoga_Flame}
@@ -895,7 +895,7 @@ ssm_practice_wire :: proc(t: ^testing.T) {
 // state fits one packet.
 @(test)
 gather_state_queue_players_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 55)
+	testing.expect_value(t, net.VERSION, 56)
 	state: net.Msg_Gather_State
 	state.phase = .Accept
 	state.queue_count = 2
@@ -963,7 +963,7 @@ gather_state_queue_players_wire :: proc(t: ^testing.T) {
 // counted rounds its averages divide by.
 @(test)
 gather_summary_rating_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 55)
+	testing.expect_value(t, net.VERSION, 56)
 	m: net.Msg_Gather_Summary
 	m.count = 1
 	m.mvp_slot = 2
@@ -1033,7 +1033,7 @@ ssm_state_fits_mtu :: proc(t: ^testing.T) {
 // per-fighter frame.jetting flag round-trip.
 @(test)
 ssm_jet_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 55)
+	testing.expect_value(t, net.VERSION, 56)
 	testing.expect_value(t, net.SSM_INPUT_JET, u8(1 << 0))
 	testing.expect_value(t, net.SSM_INPUT_PRONE, u8(1 << 1))
 	buf: [net.MTU]u8
@@ -1165,4 +1165,42 @@ ssm_jet_wire :: proc(t: ^testing.T) {
 	testing.expect_value(t, heard_frame.sfx[3].x, f32(-4.5))
 	// Prone is appended right after Cannon in the state enum.
 	testing.expect_value(t, u8(net.SSM_Fighter_State.Prone), u8(net.SSM_Fighter_State.Cannon) + 1)
+}
+
+@(test)
+voice_status_wire :: proc(t: ^testing.T) {
+	testing.expect(t, .Voice_Status in net.RELIABLE, "voice status is reliable")
+	buf: [net.MTU]u8
+	status := net.Msg_Voice_Status{slot = 4, present = true, mic_muted = true}
+	bytes := net.build(buf[:], .Voice_Status, net.msg_voice_status, &status)
+	testing.expect(t, bytes != nil)
+	b := net.buffer_reader(bytes)
+	kind: net.Msg_Kind
+	heard: net.Msg_Voice_Status
+	net.msg_kind(&b, &kind)
+	net.msg_voice_status(&b, &heard)
+	testing.expect(t, net.buffer_done(&b))
+	testing.expect_value(t, kind, net.Msg_Kind.Voice_Status)
+	testing.expect_value(t, heard.slot, u8(4))
+	testing.expect(t, heard.present && heard.mic_muted && !heard.deafened, "mic-only mute round-trips")
+
+	mach_bytes := net.protocol_build_message(.Mach, true, buf[:], .Voice_Status, net.msg_voice_status, &status)
+	inner := net.mach_unwrap_extension(mach_bytes)
+	testing.expect(t, inner != nil, "the Mach client gets voice status as an extension")
+	if inner != nil {
+		b = net.buffer_reader(inner)
+		net.msg_kind(&b, &kind)
+		net.msg_voice_status(&b, &heard)
+		testing.expect(t, net.buffer_done(&b) && kind == .Voice_Status, "the Mach extension carries a current voice status")
+	}
+	legacy := net.protocol_build_message(.Mach, false, buf[:], .Voice_Status, net.msg_voice_status, &status)
+	testing.expect(t, legacy == nil, "the old Mach client gets no unsupported status message")
+
+	status = {slot = 4, present = false}
+	bytes = net.build(buf[:], .Voice_Status, net.msg_voice_status, &status)
+	b = net.buffer_reader(bytes)
+	net.msg_kind(&b, &kind)
+	net.msg_voice_status(&b, &heard)
+	testing.expect(t, net.buffer_done(&b))
+	testing.expect(t, !heard.present && !heard.mic_muted && !heard.deafened, "a cleared slot round-trips")
 }

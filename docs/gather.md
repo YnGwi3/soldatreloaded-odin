@@ -39,8 +39,9 @@ the same game. A Mach server runs standalone: `-lobby` and `-gather-worker` are 
 only.
 
 This tree carries the **glide-roll movement** and the **Super Soldat Mates** combat rewrite
-(SSM), and uses wire **VERSION 54** (wire 53 and older clients cannot
-connect). Wire 54 adds each gather roster entry's live voice activity to
+(SSM), and uses wire **VERSION 56** (wire 55 and older clients cannot
+connect). Wire 56 adds reliable self-reported voice mute/deafen status to
+the player roster; wire 54 adds each gather roster entry's live voice activity to
 `Msg_Gather_State` and the soldat-stats-web rating and counted rounds to
 `Msg_Gather_Summary`; wire 53 adds the gather accept phase, accept actions and per-team
 map vote counts; wire 52 adds the `!up` resume countdown seconds to `Msg_Pause`; wire 51 adds the queue player names to `Msg_Gather_State`; wire 50 adds the `queue_only` flag to `Msg_Hello`, so JOIN PUBLIC GATHER connects
@@ -752,7 +753,7 @@ The client's **Settings → Voice** tab controls it. The config fields and defau
 
 | Field | Meaning | Default |
 |---|---|---|
-| `voice.mode` | `Off`, `Push_To_Talk` or `Open` | `Push_To_Talk` |
+| `voice.mode` | `Off` (microphone and voice output disabled), `Listen_Only`, `Push_To_Talk` or `Open` | `Push_To_Talk` |
 | `voice.input_device` | Microphone device name; `""` is the system default | `""` |
 | `voice.output_device` | Voice output device name; `""` is the system default | `""` |
 | `voice.input_gain` | Microphone gain, 0–200% | `100` |
@@ -765,23 +766,27 @@ monitor that plays your microphone through the voice output (gain applied, sensi
 gate bypassed) so you can check it; it works even with voice chat `Off`, sends nothing to
 the server, and stops when you leave the Voice tab or the menu or change devices.
 Changes take effect at once. `Off` sends
-nothing and plays nothing (received frames are dropped); `Push_To_Talk` sends while the
-key bound to the **Push to talk** action (`+voice`) is held; `Open` sends continuously
-while joined to a server.
+nothing and plays nothing (received frames are dropped); `Listen_Only` plays received
+voices without opening the microphone; `Push_To_Talk` sends while the key bound to the
+**Push to talk** action (`+voice`) is held; `Open` sends continuously while joined to a
+server.
 
 **Push-to-talk key.** `+voice` is bindable on the Controls page under **TALK** and
 defaults to **`n`**. It is read as a key, so pause, an open menu and the chat prompt do
 not block it, and it does not take a key from chat. It also keeps working while Super Soldat Mates owns
 this player's screen. Voice is not sent offline, in demos, or before the server's `Welcome`.
 
-**Mute keys.** The same **TALK** group has four voice commands, defaulting to
-`Shift+F1`–`Shift+F4`: `Shift+F1` toggles your own microphone (silence sending, keep
-hearing), `Shift+F2` and `Shift+F3` toggle the first and second companion in your voice
-channel (teammates in a team game or gather, the other players in the lobby and
-deathmatch), and `Shift+F4` mutes every companion or, pressed again, unmutes them all.
-They are local to your client and print what changed in the console. The gather vote
-screen shows each player's team and captain, and a green microphone beside anyone whose
-voice frames are arriving; activity fades after half a second without frames.
+**Mute keys.** The same **TALK** group has five voice commands: `Shift+F1` toggles your
+own microphone (silence sending, keep hearing), `Shift+F2` and `Shift+F3` toggle the
+first and second companion in your voice channel (teammates in a team game or gather, the
+other players in the lobby and deathmatch), `Shift+F4` mutes every companion or, pressed
+again, unmutes them all, and `Shift+F5` deafens or restores both your microphone and
+received voices. They are local to your client and print what changed in the console.
+The F1 scoreboard shows a mic/deafen icon for a player's self-reported status in gray;
+your own local mute of someone is red on your screen only. The gather vote screen shows
+each player's team and captain, and a green microphone
+beside anyone whose voice frames are arriving; activity fades after half a second
+without frames.
 
 ### Channels and the server relay
 
@@ -811,8 +816,9 @@ console line ("Only your teammates can hear you now."), and when the gather ends
 the room is all-chat again it shows **WAITING ROOM VOICE** ("Everyone in the lobby can
 hear you again."). The same notice appears on a public CTF round's start and end.
 
-The wire is **VERSION 54** (this tree): wire 53 and older clients are incompatible and
-must update. Wire 54 adds each gather roster entry's live voice activity to
+The wire is **VERSION 56** (this tree): wire 55 and older clients are incompatible and
+must update. Wire 56 adds reliable self-reported voice mute/deafen status to the roster;
+wire 54 adds each gather roster entry's live voice activity to
 `Msg_Gather_State` and the rating/counted rounds to `Msg_Gather_Summary`; wire 53 adds
 the gather accept phase and per-team vote counts; wire 52 adds the `!up` resume countdown
 seconds; wire 51 adds the queue player names to `Msg_Gather_State`; wire 50 adds the `queue_only` flag to `Msg_Hello`, so JOIN PUBLIC GATHER
@@ -1181,9 +1187,10 @@ server, the Mach and NMS standalone gather servers and Caddy, with SQLite in the
 
 ### Compatibility
 
-This tree uses wire **VERSION 54** (`core/network/message.odin`); wire 53 and older clients
-cannot join and must update; the launcher fetches the matching release. Wire 54 adds each
-gather roster entry's live voice activity to `Msg_Gather_State` and the soldat-stats-web
+This tree uses wire **VERSION 56** (`core/network/message.odin`); wire 55 and older clients
+cannot join and must update; the launcher fetches the matching release. Wire 56 adds
+reliable self-reported voice mute/deafen status to the roster. Wire 54 adds each gather
+roster entry's live voice activity to `Msg_Gather_State` and the soldat-stats-web
 rating and counted rounds to `Msg_Gather_Summary`; wire 53 adds the accept phase and
 per-team map vote counts; wire 52 adds the `!up` resume countdown seconds; wire 51 adds the
 queue player names to `Msg_Gather_State`; wire 50 adds the
@@ -1314,7 +1321,7 @@ the website's tutorial for the full default key list.
 | File | Role |
 |---|---|
 | `core/network/message.odin` | wire messages and `VERSION` 54 (including each gather roster entry's `voice` flag and the summary's `rating`/`rounds`): `Gather_Pool`, `Gather_State`, `Gather_Action`, `Gather_Party`, `Gather_Summary`, `Pause` (with `PAUSE_MAP_START`), `Voice`, `SSM_Action` (with `Practice`), `SSM_State` (with `practice`), `SSM_Frame` (with `jetting`), `SSM_Input` (with the aim bits and the `extra` jet/prone bits), `SSM_Fighter_State.Prone`, and the account token in `Hello` |
-| `core/resources/client_config.odin` | client config, including `Voice_Settings` defaults, the `+voice` key bind, the `Shift+F1`–`Shift+F4` voice mute commands and Super Soldat Mates keybinds (`ssm_binds` / `SSM_DEFAULT_BINDS`: left/right/jump/crouch, jet, prone, light, heavy, block, secondary) |
+| `core/resources/client_config.odin` | client config, including `Voice_Settings` defaults, the `+voice` key bind, the `Shift+F1`–`Shift+F5` voice mute/deafen commands and Super Soldat Mates keybinds (`ssm_binds` / `SSM_DEFAULT_BINDS`: left/right/jump/crouch, jet, prone, light, heavy, block, secondary) |
 | `platform/internal/store/schema.sql` | shared database schema (including `clips` and `clip_reports`), kept identical to `apps/server/gather_schema.odin` |
 | `platform/internal/store/clips.go` | community clips: upload/list/download, the 1-clip-per-account limit, reports with auto-removal at 3 distinct reporters, owner delete, stored MP4 video plus original AVI source and game-audio WAV, and the deterministic weekly clip of the week |
 | `platform/internal/web/clips.go` | `/api/clips` (list, featured, upload of a JSON request up to 128 MiB carrying an MJPEG AVI of at most 64 MiB, demo/voice/video/source/game-audio download, report, delete) and the website `/clips` page and its forms |

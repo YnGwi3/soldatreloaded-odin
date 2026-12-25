@@ -575,7 +575,7 @@ mach_build_message :: proc(buf: []u8, kind: Msg_Kind, m: rawptr, extended := tru
 	case .Map_Art:     mach_msg_map_art(&b, (^Msg_Map_Art)(m))
 	case .Client_State, .Snapshot, .Invalid, .Text, .Gather_Pool, .Gather_State, .Gather_Action,
 	     .Gather_Summary, .Pause, .Gather_Party, .Voice, .SSM_Action, .SSM_State, .SSM_Frame,
-	     .SSM_Input, .Gather_Redirect, .Mach_Extension, .Mach_Map_Info:
+	     .SSM_Input, .Gather_Redirect, .Mach_Extension, .Mach_Map_Info, .Voice_Status:
 		return nil
 	}
 	return buffer_written(&b) if buffer_ok(&b) else nil
@@ -607,7 +607,7 @@ mach_parse_message :: proc(kind: Msg_Kind, data: []u8, m: rawptr) -> bool {
 	case .Map_Art:     mach_msg_map_art(&b, (^Msg_Map_Art)(m))
 	case .Client_State, .Snapshot, .Invalid, .Text, .Gather_Pool, .Gather_State, .Gather_Action,
 	     .Gather_Summary, .Pause, .Gather_Party, .Voice, .SSM_Action, .SSM_State, .SSM_Frame,
-	     .SSM_Input, .Gather_Redirect, .Mach_Extension, .Mach_Map_Info:
+	     .SSM_Input, .Gather_Redirect, .Mach_Extension, .Mach_Map_Info, .Voice_Status:
 		return false
 	}
 	return buffer_done(&b)
@@ -674,7 +674,7 @@ mach_to_nms_message :: proc(kind: Msg_Kind, data: []u8, buf: []u8) -> []u8 {
 		return build(buf, kind, msg_map_art, &m)
 	case .Client_State, .Snapshot, .Invalid, .Text, .Gather_Pool, .Gather_State, .Gather_Action,
 	     .Gather_Summary, .Pause, .Gather_Party, .Voice, .SSM_Action, .SSM_State, .SSM_Frame,
-	     .SSM_Input, .Gather_Redirect, .Mach_Extension, .Mach_Map_Info:
+	     .SSM_Input, .Gather_Redirect, .Mach_Extension, .Mach_Map_Info, .Voice_Status:
 		return nil
 	}
 	return nil

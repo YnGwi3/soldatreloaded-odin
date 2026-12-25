@@ -56,6 +56,8 @@ Player :: struct {
 	dm_joined:      bool,     // in the gather server's idle deathmatch waiting room
 	voice_last:     u32,      // tick its last voice frame arrived
 	voice_on:       bool,     // it has sent voice recently (shown as a mic in the gather roster)
+	voice_mic_muted: bool,    // the player says their microphone is muted
+	voice_deafened:  bool,    // the player says their voice chat is deafened
 	kick_why:       Kick_Why, // set before the kick; the leaving is announced by it
 }
 
@@ -359,6 +361,8 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 	} else {
 		player^ = {peer = peer, joined = true, hwid = hwid, mach_extended = mach_extended, admin = lists.lists_admin(&sv.lists, host), muted = lists.lists_muted(&sv.lists, host, utils.short_string_text(&hwid))}
 	}
+	player.voice_mic_muted = false
+	player.voice_deafened = false
 	sv.pause_used[slot] = false // a new occupant has its own one pause this round
 	name := m.name if m.name.length != 0 else utils.short_string(net.NAME_LEN, "Player")
 	if account_ok {
@@ -399,6 +403,8 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 			server_send_message(sv, peer, .Gather_Redirect, net.msg_gather_redirect, &m)
 		}
 	}
+	voice_status_broadcast(sv, slot, true)
+	voice_status_sync(sv, peer)
 	log.infof("%s joined as %d from %s", utils.short_string_text(&player.name), slot, lists.whom_text(host, utils.short_string_text(&hwid)))
 	if reconnecting do server_say_kind(sv, .Game, {}, fmt.tprintf("%s reconnected to the gather.", utils.short_string_text(&player.name)))
 	if sv.hooks.joined != nil do sv.hooks.joined(sv.hooks.user, slot)
@@ -476,6 +482,7 @@ leave :: proc(sv: ^Server, peer: net.Peer) {
 	} else {
 		player^ = {}
 	}
+	if joined do voice_status_broadcast(sv, slot, false)
 	if !joined do return
 	announce_leave(sv, name, team, why)
 	if sv.hooks.left != nil do sv.hooks.left(sv.hooks.user, slot, name)

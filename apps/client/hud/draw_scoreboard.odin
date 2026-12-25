@@ -159,7 +159,7 @@ TOTAL_COLORS := #partial [res.Team]rl.Color {
 
 // The scoreboard's texts: the columns, the server and its clock, how many play, the
 // players in their groups, and over the bottom (at `bottom`) the demo being recorded.
-draw_scoreboard :: proc(u: ^ui.Ui, data: ^Hud_Data, bottom: f32) {
+draw_scoreboard :: proc(u: ^ui.Ui, art: ^Art, data: ^Hud_Data, bottom: f32) {
 	x := board_x(u)
 	ranked := rank_players(data)
 	ranks := sa.slice(&ranked)
@@ -199,6 +199,15 @@ draw_scoreboard :: proc(u: ^ui.Ui, data: ^Hud_Data, bottom: f32) {
 		if dm && player.team != .Spectator do color = ui.TEXT // no team shirts in a deathmatch
 		// the small font the counts above left set: the original's rows set none of their own
 		write(u, player.name, {x + 44, y}, SMALL_FONT, color)
+		if !player.bot && (player.voice_muted_by_me || (voice_status_visible(data, id) && player.voice_mic_muted)) {
+			icon := art.pictures[.Mic_Muted]
+			icon_tint := VOICE_SELF_MUTED_COLOR
+			if player.voice_deafened && !player.voice_muted_by_me do icon = art.pictures[.Deafen]
+			if player.voice_muted_by_me do icon_tint = VOICE_LOCAL_MUTE_COLOR
+			icon_size := f32(12)
+			icon_scale := icon_size / max(icon.size.y, 1)
+			picture(u, icon, {align(u, x + 48 + text_width(u, player.name, SMALL_FONT)), align(u, y + (PLAYER_ROW - icon_size) / 2)}, icon_tint, {icon_scale, icon_scale})
+		}
 		write(u, fmt.tprintf("%d", player.kills), {x + 284, y}, SMALL_FONT, color)
 		write(u, fmt.tprintf("%d", player.deaths), {x + 394, y}, SMALL_FONT, color)
 		if !dm && player.flags > 0 do write(u, fmt.tprintf("x%d", player.flags), {x + 348, y}, SMALL_FONT, color)
@@ -219,6 +228,16 @@ draw_scoreboard :: proc(u: ^ui.Ui, data: ^Hud_Data, bottom: f32) {
 		write(u, data.demo_name, {x + 280, bottom - 10}, SMALL_FONT, {0, 128, 0, blink})
 	}
 }
+
+voice_status_visible :: proc(data: ^Hud_Data, player: sim.Soldier_Id) -> bool {
+	if player == data.me do return true
+	my_team := data.players[data.me].team
+	if my_team != .Alpha && my_team != .Bravo do return false
+	return data.players[player].team == my_team
+}
+
+@(private = "file") VOICE_LOCAL_MUTE_COLOR :: rl.Color{235, 35, 35, STATUS_ALPHA}
+@(private = "file") VOICE_SELF_MUTED_COLOR :: rl.Color{150, 150, 150, STATUS_ALPHA}
 
 // The round over, at the board's bottom: the team that won, or a tie; in a deathmatch
 // the top killer.

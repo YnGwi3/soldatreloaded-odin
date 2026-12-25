@@ -77,3 +77,47 @@ voice_receive :: proc(sv: ^Server, slot: game.Soldier_Id, e: ^net.Event) {
 		server_send_message(sv, other.peer, .Voice, net.msg_voice, &m)
 	}
 }
+
+// Tell a client the voice state the server holds for a slot, or that the slot is empty.
+@(private = "file")
+voice_status_tell :: proc(sv: ^Server, peer: net.Peer, slot: game.Soldier_Id, present: bool) {
+	m := net.Msg_Voice_Status{slot = u8(slot), present = present}
+	if present {
+		m.mic_muted = sv.players[slot].voice_mic_muted
+		m.deafened = sv.players[slot].voice_deafened
+	}
+	server_send_message(sv, peer, .Voice_Status, net.msg_voice_status, &m)
+}
+
+// Broadcast a player's status or slot removal to every joined client.
+voice_status_broadcast :: proc(sv: ^Server, slot: game.Soldier_Id, present: bool) {
+	for &player in sv.players {
+		if player.joined do voice_status_tell(sv, player.peer, slot, present)
+	}
+}
+
+// Give a new client the current statuses for all players already in the server.
+voice_status_sync :: proc(sv: ^Server, peer: net.Peer) {
+	for &player, i in sv.players {
+		if player.joined do voice_status_tell(sv, peer, game.Soldier_Id(i), true)
+	}
+}
+
+// A client's self-reported status: the server supplies the sender slot and relays only
+// changed state. The flags describe the sender, not what other clients muted locally.
+voice_status_receive :: proc(sv: ^Server, slot: game.Soldier_Id, e: ^net.Event) {
+	if !sv.players[slot].joined do return
+	b := net.buffer_reader(e.data[:e.size])
+	kind: net.Msg_Kind
+	m: net.Msg_Voice_Status
+	net.msg_kind(&b, &kind)
+	if kind != .Voice_Status do return
+	net.msg_voice_status(&b, &m)
+	if !net.buffer_done(&b) do return
+	m.mic_muted = m.mic_muted || m.deafened
+	player := &sv.players[slot]
+	if player.voice_mic_muted == m.mic_muted && player.voice_deafened == m.deafened do return
+	player.voice_mic_muted = m.mic_muted
+	player.voice_deafened = m.deafened
+	voice_status_broadcast(sv, slot, true)
+}

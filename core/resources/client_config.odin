@@ -263,9 +263,10 @@ Sound_Settings :: struct {
 	levels:            Sound_Levels `jsoncomment:"each kind of sound's own volume, 0 to 200 percent of the volume above: 100 as the game has it, 0 none"`,
 }
 
-// How voice chat is used: off; while the push-to-talk key is held; or always on.
+// How voice chat is used: off, listen only, while the push-to-talk key is held, or always on.
 Voice_Mode :: enum {
 	Off,
+	Listen_Only,
 	Push_To_Talk,
 	Open,
 }
@@ -275,7 +276,7 @@ Voice_Mode :: enum {
 // the microphone's gain and the voices' volume. Voice output has a device of its own; the
 // game's own sounds stay on the system's default.
 Voice_Settings :: struct {
-	mode:          Voice_Mode `jsoncomment:"off; push_to_talk (hold the key bound to +voice, n by default, to speak); or open (your microphone is always on). In the lobby, waiting room and deathmatch everyone hears you; during team games and gathers only your teammates do"`,
+	mode:          Voice_Mode `jsoncomment:"off (microphone and voice output both disabled); listen_only (hear others, microphone disabled); push_to_talk (hold the key bound to +voice, n by default, to speak); or open (your microphone is always on). In the lobby, waiting room and deathmatch everyone hears you; during team games and gathers only your teammates do"`,
 	input_device:  string `jsoncomment:"the microphone's name, as the Voice settings list it; empty for the system's default"`,
 	output_device: string `jsoncomment:"the voice output device's name, as the Voice settings list it; empty for the system's default. Voice chat alone uses it: the game's sounds play on the system's default output"`,
 	input_gain:    i32 `jsoncomment:"the microphone's gain, percent: 0 to 200, 100 as it is"`,
@@ -591,6 +592,7 @@ DEFAULT_BINDS := [?][2]string {
 	{"shift+f2", "voice_mute1"},
 	{"shift+f3", "voice_mute2"},
 	{"shift+f4", "voice_muteall"},
+	{"shift+f5", "voice_deafen"},
 	{"mouse3", "+emotes"},
 	{"t", "chat"},
 	{"y", "teamchat"},

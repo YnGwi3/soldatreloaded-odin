@@ -217,13 +217,15 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   default). All rebindable on that page and in **Settings → Keybinds**.
   Super Soldat Mates and deathmatch can run concurrently; joining one leaves the other for
   that player. Native **voice chat** is configured in the Settings **Voice**
-  tab (off, push-to-talk or open mic, microphone and voice output devices, mic gain,
+  tab (off, listen-only, push-to-talk or open mic, microphone and voice output devices, mic gain,
   sensitivity gate and voice volume, and a **Test microphone** button that plays your
   microphone back through the voice output locally — even with voice chat Off — so you
-  can check it works; push-to-talk is `n` by default; `Shift+F1`–`Shift+F4` mute yourself, the
-  first/second companion and all companions): in the lobby, waiting room and
+  can check it works; push-to-talk is `n` by default; `Shift+F1`–`Shift+F5` toggle your
+  microphone, companion mutes, all-companion mute and deafen): in the lobby, waiting room and
   deathmatch everyone joined hears you, while in team games and active gathers only your
   teammates do, and the game's own sound stays on the system default output. A transient
+  mic/deafen icon appears beside each player's name in F1; your own local mute shows red,
+  while a player's self-reported mute/deafen shows gray.
   banner and console line say when you move into the **team voice channel** and when you
   return to the **waiting-room voice channel** (and on a public CTF round's start and end).
   The gather
@@ -376,7 +378,7 @@ the Gather page's **PROTOCOL** row chooses which one **JOIN PUBLIC GATHER** join
 NMS the default. The client speaks both; a Mach server also accepts a v0.14.0 client.
 See `docs/gather.md`.
 
-The current tree uses wire **VERSION 54**: wire 54 adds each gather roster entry's live voice activity to `Msg_Gather_State` and the soldat-stats-web rating and counted rounds to `Msg_Gather_Summary`; wire 53 adds the gather accept phase and accept actions plus per-team map-vote counts and the acceptance status to `Msg_Gather_State`; wire 52 adds `resume_seconds` to `Msg_Pause` for the 4-second `!up` resume countdown; wire 51 adds the queue player names to `Msg_Gather_State` for the lobby bar, and wire 50 adds the `queue_only` flag to `Msg_Hello` so JOIN PUBLIC GATHER connects and queues without entering the lobby deathmatch, while a direct public-server join enters and respawns in it; wire 49 adds the public lobby's gather redirect (`Msg_Gather_Redirect`), so queued players move automatically from the public deathmatch to a gather match server; wire 48 adds each Super Soldat Mates roster fighter's selected gostek look so remote players render their own skin; wire 47 restored native 1x Soldat movement, gosteks, hitboxes, bullets and weapon size in Super Soldat Mates while scaling the fight maps to 2/3× (1.5× smaller); wire 46 added Super Soldat Mates round points, weapon-drop rotation and hit-blood cues; wire 45 added the Super Soldat Mates killer/victim kill cue and raised the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the
+The current tree uses wire **VERSION 56**: wire 56 adds the players' self-reported voice mute/deafen state; wire 54 adds each gather roster entry's live voice activity to `Msg_Gather_State` and the soldat-stats-web rating and counted rounds to `Msg_Gather_Summary`; wire 53 adds the gather accept phase and accept actions plus per-team map-vote counts and the acceptance status to `Msg_Gather_State`; wire 52 adds `resume_seconds` to `Msg_Pause` for the 4-second `!up` resume countdown; wire 51 adds the queue player names to `Msg_Gather_State` for the lobby bar, and wire 50 adds the `queue_only` flag to `Msg_Hello` so JOIN PUBLIC GATHER connects and queues without entering the lobby deathmatch, while a direct public-server join enters and respawns in it; wire 49 adds the public lobby's gather redirect (`Msg_Gather_Redirect`), so queued players move automatically from the public deathmatch to a gather match server; wire 48 adds each Super Soldat Mates roster fighter's selected gostek look so remote players render their own skin; wire 47 restored native 1x Soldat movement, gosteks, hitboxes, bullets and weapon size in Super Soldat Mates while scaling the fight maps to 2/3× (1.5× smaller); wire 46 added Super Soldat Mates round points, weapon-drop rotation and hit-blood cues; wire 45 added the Super Soldat Mates killer/victim kill cue and raised the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the
 Super Soldat Mates frame; wire 37 added each fighter's lives and shield state; wire 36 added the
 weapon change/reload input bits; wire 35 added the six-fighter roster, aim input, weapons/kits/bullets/drops in
 the Super Soldat Mates frame, wire 34 added

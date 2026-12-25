@@ -18,7 +18,7 @@ Protocol :: enum u8 {
 	Mach,
 }
 
-VERSION :: 55 // of the NMS wire: a client of another can't join
+VERSION :: 56 // of the NMS wire: a client of another can't join
 MACH_VERSION :: 9 // of the Mach wire: v0.14.0's
 DEFAULT_PORT :: 23073
 
@@ -79,6 +79,7 @@ Msg_Kind :: enum u8 {
 	Mach_Extension,
 	// Mach-only: the map's current-wire fields the v0.14.0 Map message lacks.
 	Mach_Map_Info,
+	Voice_Status, // either way: whether a joined player mutes their microphone or deafens
 }
 
 // Every kind but the two streams, which are state sent anew every tick; so a kind added
@@ -785,6 +786,21 @@ msg_voice :: proc(b: ^Buffer, m: ^Msg_Voice) {
 	net_u8(b, &m.slot)
 	net_u16(b, &m.seq)
 	for &byte in m.data do net_u8(b, &byte)
+}
+
+// A player's self-reported voice state, also used with `present` false to clear a slot.
+Msg_Voice_Status :: struct {
+	slot:       u8, // filled in by the server
+	present:    bool,
+	mic_muted:  bool,
+	deafened:   bool,
+}
+
+msg_voice_status :: proc(b: ^Buffer, m: ^Msg_Voice_Status) {
+	net_u8(b, &m.slot)
+	net_bool(b, &m.present)
+	net_bool(b, &m.mic_muted)
+	net_bool(b, &m.deafened)
 }
 
 // ---------------------------------------------------------------------------------

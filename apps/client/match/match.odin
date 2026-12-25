@@ -88,7 +88,11 @@ Match :: struct {
 	sequence:   u32, // my last command's
 	voice_seq:  u16, // my last voice frame's, sent (voice.odin)
 	voice_self_muted: bool, // Shift+F1: my microphone is not sent
+	voice_deafened: bool, // Shift+F5: neither my microphone nor others' voices are active
 	voice_muted: [sim.MAX_PLAYERS]bool, // Shift+F2/F3/F4: companions whose voice is not played
+	voice_status_sent: bool, // my current voice state was sent to the live server
+	voice_status_mic_muted: bool,
+	voice_status_deafened: bool,
 	hud:        hud.Hud,
 	limbo:      Limbo,
 	weapons_up: bool, // the weapons menu was up as the last frame's keys were read
