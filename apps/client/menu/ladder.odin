@@ -57,6 +57,7 @@ LADDER_SORT_NOTES := [3]string{
 // One row of the gather, deathmatch or Super Soldat Mates ladder.
 Ladder_Entry :: struct {
 	username:       string,
+	is_private:     bool,
 	mmr:            int,
 	// Gather: the account's full record, and its rating.
 	matches:        int,
@@ -78,6 +79,7 @@ Ladder_Entry :: struct {
 
 // A player's full record, as /api/players/{username} gives it.
 Ladder_Profile :: struct {
+	is_private:         bool,
 	username:           string,
 	mmr:                int,
 	mmr_games:          int,
@@ -284,6 +286,7 @@ ladder_apply_reply :: proc(menu: ^Menu, key: string, reply: []u8) -> bool {
 		virtual.arena_free_all(&l.arena)
 		alloc := virtual.arena_allocator(&l.arena)
 		l.profile = Ladder_Profile {
+			is_private         = wire.is_private,
 			username           = strings.clone(wire.account.username, alloc),
 			mmr                = wire.account.mmr,
 			mmr_games          = wire.account.mmr_games,
@@ -341,6 +344,7 @@ ladder_apply_reply :: proc(menu: ^Menu, key: string, reply: []u8) -> bool {
 		for e, i in wire.players {
 			entries[i] = Ladder_Entry {
 				username       = strings.clone(e.account.username, alloc),
+				is_private     = e.is_private,
 				mmr            = e.account.mmr,
 				matches        = e.stats.matches,
 				wins           = e.stats.match_wins,
@@ -367,6 +371,7 @@ ladder_apply_reply :: proc(menu: ^Menu, key: string, reply: []u8) -> bool {
 		for e, i in wire.entries {
 			entries[i] = Ladder_Entry {
 				username   = strings.clone(e.account.username, alloc),
+				is_private = e.is_private,
 				mmr        = e.mmr,
 				round_wins = e.wins,
 				rounds     = e.rounds,
@@ -516,6 +521,11 @@ ladder_cell :: proc(k: ^ui.Kit, style: ui.Style, text: string, right_x, cy: f32,
 	ui.text_mid(k, style, text, right_x - w, cy, color)
 }
 
+@(private = "file")
+ladder_lock_cell :: proc(k: ^ui.Kit, right_x, cy: f32) {
+	ui.padlock(k.ui, right_x - 7, cy - 4.5, ui.FAINT)
+}
+
 // ---------------------------------------------------------------------------------
 // Gather: the sort buttons, the table, and a row opening the player's profile
 
@@ -595,13 +605,16 @@ ladder_page_gather :: proc(menu: ^Menu, key: string, wanted, have: bool) {
 		ui.text_mid(k, ui.TINY, fmt.tprintf("%d", i + 1), c.rank_x, cy, ui.MUTED)
 		ui.text_fit(k, ui.BODY, e.username, c.player_x, cy, c.player_w, ui.TEXT)
 		ladder_cell(k, ui.BODY, fmt.tprintf("%d", e.mmr), c.mmr_r, cy, ui.TEXT)
-		if e.rating_rounds > 0 {
+		if e.is_private {
+			ladder_lock_cell(k, c.score_r, cy)
+			ladder_lock_cell(k, c.wdl_r, cy)
+		} else if e.rating_rounds > 0 {
 			ladder_cell(k, ui.BODY, fmt.tprintf("%.1f", e.score), c.score_r, cy, ui.TEXT)
 		} else {
 			ladder_cell(k, ui.BODY, "-", c.score_r, cy, ui.FAINT)
 		}
 		ladder_cell(k, ui.BODY, fmt.tprintf("%d", e.honour), c.honour_r, cy, ui.TEXT)
-		ladder_cell(k, ui.BODY, fmt.tprintf("%d-%d-%d", e.wins, e.draws, e.losses), c.wdl_r, cy, ui.MUTED)
+		if !e.is_private do ladder_cell(k, ui.BODY, fmt.tprintf("%d-%d-%d", e.wins, e.draws, e.losses), c.wdl_r, cy, ui.MUTED)
 		if ui.take(k, r.id, r.x, r.y, r.w, r.h) do open = true
 		if open {
 			ladder_open_player(menu, e.username)
@@ -683,10 +696,17 @@ ladder_page_list :: proc(menu: ^Menu, key: string, wanted, have: bool, tab: Ladd
 		ui.text_mid(k, ui.TINY, fmt.tprintf("%d", i + 1), c.rank_x, cy, ui.MUTED)
 		ui.text_fit(k, ui.BODY, e.username, c.player_x, cy, c.player_w, ui.TEXT)
 		ladder_cell(k, ui.BODY, fmt.tprintf("%d", e.mmr), c.mmr_r, cy, ui.TEXT)
-		ladder_cell(k, ui.BODY, fmt.tprintf("%d", e.round_wins), c.wins_r, cy, ui.TEXT)
-		ladder_cell(k, ui.BODY, fmt.tprintf("%d", e.rounds), c.rounds_r, cy, ui.MUTED)
-		ladder_cell(k, ui.BODY, fmt.tprintf("%d", e.kills), c.kills_r, cy, ui.TEXT)
-		ladder_cell(k, ui.BODY, site_ratio_text(e.kd_ratio), c.kd_r, cy, ui.MUTED)
+		if e.is_private {
+			ladder_lock_cell(k, c.wins_r, cy)
+			ladder_lock_cell(k, c.rounds_r, cy)
+			ladder_lock_cell(k, c.kills_r, cy)
+			ladder_lock_cell(k, c.kd_r, cy)
+		} else {
+			ladder_cell(k, ui.BODY, fmt.tprintf("%d", e.round_wins), c.wins_r, cy, ui.TEXT)
+			ladder_cell(k, ui.BODY, fmt.tprintf("%d", e.rounds), c.rounds_r, cy, ui.MUTED)
+			ladder_cell(k, ui.BODY, fmt.tprintf("%d", e.kills), c.kills_r, cy, ui.TEXT)
+			ladder_cell(k, ui.BODY, site_ratio_text(e.kd_ratio), c.kd_r, cy, ui.MUTED)
+		}
 		if ui.take(k, r.id, r.x, r.y, r.w, r.h) do open = true
 		if open {
 			ladder_open_player(menu, e.username)
@@ -745,6 +765,12 @@ ladder_profile_draw :: proc(menu: ^Menu) {
 		mmr := fmt.tprintf("MMR %d", p.mmr)
 		mw := ui.width_of(k.ui, ui.BOLD, mmr)
 		ui.text_mid(k, ui.BOLD, mmr, head.x + head.w - 4 - mw, head.y + head.h / 2, ui.ACCENT)
+	}
+
+	if p.is_private {
+		ladder_note(menu, "This profile is private.", ui.MUTED)
+		ui.gap(k, 6)
+		return
 	}
 
 	ui.section(k, "GATHER")

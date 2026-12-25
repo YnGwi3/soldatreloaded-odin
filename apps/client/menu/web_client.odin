@@ -264,6 +264,7 @@ Site_News_Reply :: struct {
 Site_Ladder_Entry :: struct {
 	account: Site_Account `json:"account"`,
 	stats:   Site_Stats   `json:"stats"`,
+	is_private: bool `json:"private"`,
 }
 
 Site_Ladder_Reply :: struct {
@@ -273,6 +274,7 @@ Site_Ladder_Reply :: struct {
 
 Site_List_Entry :: struct {
 	account:  Site_Account `json:"account"`,
+	is_private: bool       `json:"private"`,
 	kills:    int          `json:"kills"`,
 	deaths:   int          `json:"deaths"`,
 	rounds:   int          `json:"rounds"`,
@@ -288,6 +290,7 @@ Site_List_Reply :: struct {
 
 Site_Profile_Reply :: struct {
 	account:    Site_Account          `json:"account"`,
+	is_private: bool                  `json:"private"`,
 	stats:      Site_Stats            `json:"stats"`,
 	deathmatch: Site_Deathmatch_Stats `json:"deathmatch"`,
 	ssm:        Site_SSM_Stats        `json:"ssm"`,

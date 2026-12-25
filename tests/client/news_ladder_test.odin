@@ -150,28 +150,41 @@ website_api_shapes :: proc(t: ^testing.T) {
 	testing.expect(t, !has_none)
 
 	gather := `{
-		"players": [{"account": {"id": 3, "username": "Alice", "mmr": 1123, "mmr_games": 9, "honour": 4, "dishonour": 1, "honour_score": 3},
-			"stats": {"matches": 9, "match_wins": 5, "match_draws": 1, "match_losses": 3, "kd_ratio": 1.25, "win_rate": 0.6, "rating": {"score": 6.4, "rounds": 21, "profile": "all-round"}}}],
+		"players": [
+			{"account": {"id": 3, "username": "Alice", "mmr": 1123, "mmr_games": 9, "honour": 4, "dishonour": 1, "honour_score": 3},
+				"stats": {"matches": 9, "match_wins": 5, "match_draws": 1, "match_losses": 3, "kd_ratio": 1.25, "win_rate": 0.6, "rating": {"score": 6.4, "rounds": 21, "profile": "all-round"}}},
+			{"account": {"id": 4, "username": "Private", "mmr": 1010, "honour_score": 2}, "stats": {}, "private": true}
+		],
 		"sort": "mmr"
 	}`
 	gr: menu.Site_Ladder_Reply
 	testing.expect_value(t, json.unmarshal(transmute([]u8)gather, &gr, allocator = context.temp_allocator), nil)
-	testing.expect_value(t, len(gr.players), 1)
+	testing.expect_value(t, len(gr.players), 2)
 	testing.expect_value(t, gr.players[0].account.username, "Alice")
 	testing.expect_value(t, gr.players[0].account.honour_score, 3)
 	testing.expect_value(t, gr.players[0].stats.match_wins, 5)
 	testing.expect_value(t, gr.players[0].stats.rating.rounds, 21)
 	testing.expect_value(t, gr.players[0].stats.rating.profile, "all-round")
+	testing.expect(t, !gr.players[0].is_private, "older public rows default to visible")
+	testing.expect(t, gr.players[1].is_private, "private rows expose their visibility state")
+	testing.expect_value(t, gr.players[1].account.mmr, 1010)
+	testing.expect_value(t, gr.players[1].account.honour_score, 2)
+	testing.expect_value(t, gr.players[1].stats.matches, 0)
 	testing.expect_value(t, gr.sort, "mmr")
 
-	list := `{"entries": [{"account": {"id": 3, "username": "Alice", "mmr": 1010}, "kills": 40, "deaths": 20, "rounds": 12, "kd_ratio": 2.0, "wins": 6, "win_rate": 0.5, "mmr": 1040}]}`
+	list := `{"entries": [
+		{"account": {"id": 3, "username": "Alice", "mmr": 1010}, "kills": 40, "deaths": 20, "rounds": 12, "kd_ratio": 2.0, "wins": 6, "win_rate": 0.5, "mmr": 1040},
+		{"account": {"id": 4, "username": "Private", "mmr": 900}, "private": true, "mmr": 900}
+	]}`
 	lr: menu.Site_List_Reply
 	testing.expect_value(t, json.unmarshal(transmute([]u8)list, &lr, allocator = context.temp_allocator), nil)
-	testing.expect_value(t, len(lr.entries), 1)
+	testing.expect_value(t, len(lr.entries), 2)
 	testing.expect_value(t, lr.entries[0].account.username, "Alice")
 	testing.expect_value(t, lr.entries[0].wins, 6)
 	testing.expect_value(t, lr.entries[0].kills, 40)
 	testing.expect_value(t, lr.entries[0].mmr, 1040)
+	testing.expect(t, lr.entries[1].is_private, "private deathmatch and SSM rows expose their visibility state")
+	testing.expect_value(t, lr.entries[1].account.mmr, 900)
 
 	no_matches := `{"entries": null}`
 	lnr: menu.Site_List_Reply
@@ -179,6 +192,7 @@ website_api_shapes :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(lnr.entries), 0)
 
 	profile := `{
+		"private": false,
 		"account": {"id": 3, "username": "Alice", "mmr": 1123, "mmr_games": 9, "honour": 4, "dishonour": 1, "honour_score": 3},
 		"stats": {"matches": 9, "match_wins": 5, "match_draws": 1, "match_losses": 3, "maps_played": 22, "map_wins": 11, "map_draws": 2, "map_losses": 9,
 			"kills": 120, "deaths": 96, "assists": 14, "kd_ratio": 1.25, "win_rate": 0.6, "damage_ratio": 1.1, "caps_per_map": 0.7, "accuracy": 0.42,
@@ -188,6 +202,7 @@ website_api_shapes :: proc(t: ^testing.T) {
 	}`
 	pr: menu.Site_Profile_Reply
 	testing.expect_value(t, json.unmarshal(transmute([]u8)profile, &pr, allocator = context.temp_allocator), nil)
+	testing.expect(t, !pr.is_private)
 	testing.expect_value(t, pr.account.username, "Alice")
 	testing.expect_value(t, pr.stats.map_wins, 11)
 	testing.expect_value(t, pr.stats.rating.objective_lane, 6.6)
@@ -196,6 +211,13 @@ website_api_shapes :: proc(t: ^testing.T) {
 	testing.expect_value(t, pr.deathmatch.kd_ratio, 2.0)
 	testing.expect_value(t, pr.ssm.rounds, 5)
 	testing.expect_value(t, pr.ssm.mmr, 980)
+
+	private_profile := `{"private": true, "account": {"username": "Private", "mmr": 1010}}`
+	ppr: menu.Site_Profile_Reply
+	testing.expect_value(t, json.unmarshal(transmute([]u8)private_profile, &ppr, allocator = context.temp_allocator), nil)
+	testing.expect(t, ppr.is_private)
+	testing.expect_value(t, ppr.account.mmr, 1010)
+	testing.expect_value(t, ppr.stats.matches, 0)
 }
 
 // The composer's draft rules mirror the platform's: title 3..100 runes, tag 1..24, body
