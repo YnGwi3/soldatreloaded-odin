@@ -8,7 +8,7 @@
   <meta name="description" content="{{.Description}}">
   <meta name="theme-color" content="#0b1220">
   <link rel="icon" type="image/png" href="/static/icon.png">
-  <link rel="stylesheet" href="/static/site.css?v=4">
+  <link rel="stylesheet" href="/static/site.css?v=5">
   <script src="/static/site.js?v=2" defer></script>
 </head>
 <body>
@@ -79,6 +79,8 @@
 </body>
 </html>
 {{end}}
+
+{{define "privacyLock"}}<span class="privacy-lock" role="img" aria-label="Private" title="This information is private">🔒</span>{{end}}
 
 {{define "featuredClipCard"}}
 {{if .Clip}}

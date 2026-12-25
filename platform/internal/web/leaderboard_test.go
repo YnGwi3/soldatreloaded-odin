@@ -173,6 +173,7 @@ func TestLeaderboardPageSortControlAndOrder(t *testing.T) {
 		{"mixed case honour", "?sort=HONOUR", "honour", honourOrder, []string{"Ordered by <strong>Honour</strong>"}},
 		{"unknown falls back to mmr", "?sort=bogus", "mmr", mmrOrder, []string{"Ordered by <strong>MMR</strong>."}},
 	}
+
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			resp := get(t, client, ts.URL+"/leaderboard"+tc.query)
@@ -215,6 +216,70 @@ func TestLeaderboardPageSortControlAndOrder(t *testing.T) {
 	}
 	assertActiveSort(t, page, "score")
 	assertGatherPlayerOrder(t, page, "score with limit 2", "Ace", "Cedar")
+}
+
+func TestLeaderboardPrivacyKeepsOnlyPublicMMRAndHonour(t *testing.T) {
+	ts, _, st := newTestServer(t)
+	accounts := seedWebLeaderboard(t, st)
+	if err := st.SetProfilePrivacy(context.Background(), accounts["Cedar"].ID, store.PrivacyPrivate); err != nil {
+		t.Fatal(err)
+	}
+	guest := ts.Client()
+
+	resp := get(t, guest, ts.URL+"/leaderboard")
+	page := body(t, resp)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("/leaderboard: %d", resp.StatusCode)
+	}
+	rowAt := strings.Index(page, `href="/player/Cedar"`)
+	if rowAt < 0 {
+		t.Fatal("private Cedar row not found")
+	}
+	rowStart := strings.LastIndex(page[:rowAt], "<tr")
+	rowEnd := strings.Index(page[rowAt:], "</tr>")
+	if rowStart < 0 || rowEnd < 0 {
+		t.Fatal("private Cedar row not found")
+	}
+	row := page[rowStart : rowAt+rowEnd]
+	for _, want := range []string{">1200</td>", ">2</td>", "privacy-lock"} {
+		if !strings.Contains(row, want) {
+			t.Errorf("private leaderboard row missing %q: %s", want, row)
+		}
+	}
+
+	resp = get(t, guest, ts.URL+"/api/leaderboard")
+	apiText := body(t, resp)
+	var board leaderboardResponse
+	if err := json.Unmarshal([]byte(apiText), &board); err != nil {
+		t.Fatalf("decode leaderboard API: %v: %s", err, apiText)
+	}
+	var hidden *leaderEntry
+	for i := range board.Players {
+		if board.Players[i].Account.Username == "Cedar" {
+			hidden = &board.Players[i]
+			break
+		}
+	}
+	if hidden == nil || !hidden.Private || hidden.Account.MMR != 1200 || hidden.Account.HonourScore != 2 ||
+		hidden.Account.CreatedAt != 0 || hidden.Stats.Matches != 0 || hidden.Stats.Rating.Score != 0 {
+		t.Fatalf("private API leaderboard row: %+v", hidden)
+	}
+
+	resp = get(t, guest, ts.URL+"/leaderboard/expanded")
+	expanded := body(t, resp)
+	rowAt = strings.Index(expanded, `href="/player/Cedar"`)
+	if rowAt < 0 {
+		t.Fatal("private Cedar row missing from expanded leaderboard")
+	}
+	rowStart = strings.LastIndex(expanded[:rowAt], "<tr")
+	rowEnd = strings.Index(expanded[rowAt:], "</tr>")
+	if rowStart < 0 || rowEnd < 0 {
+		t.Fatal("private Cedar row missing from expanded leaderboard")
+	}
+	row = expanded[rowStart : rowAt+rowEnd]
+	if !strings.Contains(row, ">1200</td>") || !strings.Contains(row, ">2</td>") || !strings.Contains(row, "privacy-lock") {
+		t.Errorf("expanded private row did not preserve only MMR and Honour: %s", row)
+	}
 }
 
 type leaderboardAPIBody struct {

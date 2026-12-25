@@ -121,8 +121,8 @@
               <td class="rank">{{add $i 1}}</td>
               <td><a class="player-cell" href="/player/{{$p.Account.Username}}"><span class="avatar">{{initial $p.Account.Username}}</span>{{$p.Account.Username}}</a></td>
               <td class="num strong">{{$p.Account.MMR}}</td>
-              <td class="num">{{if $p.Stats.Rating.Rounds}}{{one $p.Stats.Rating.Score}}{{else}}—{{end}}</td>
-              <td class="num">{{$p.Stats.MatchWins}}–{{$p.Stats.MatchDraws}}–{{$p.Stats.MatchLosses}}</td>
+              <td class="num">{{if $p.Private}}{{template "privacyLock" .}}{{else if $p.Stats.Rating.Rounds}}{{one $p.Stats.Rating.Score}}{{else}}—{{end}}</td>
+              <td class="num">{{if $p.Private}}{{template "privacyLock" .}}{{else}}{{$p.Stats.MatchWins}}–{{$p.Stats.MatchDraws}}–{{$p.Stats.MatchLosses}}{{end}}</td>
             </tr>
           {{end}}
           </tbody>

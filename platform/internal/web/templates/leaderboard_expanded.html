@@ -51,35 +51,35 @@
           <tr>
             <td class="rank">{{add $i 1}}</td>
             <td><a class="player-cell" href="/player/{{$e.Account.Username}}"><span class="avatar">{{initial $e.Account.Username}}</span>{{$e.Account.Username}}</a></td>
-            <td class="num">{{$e.Stats.Matches}}</td>
-            <td class="num">{{$e.Stats.MapsPlayed}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{$e.Stats.Matches}}{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{$e.Stats.MapsPlayed}}{{end}}</td>
             <td class="num strong">{{$e.Account.MMR}}</td>
-            <td class="num strong">{{if $e.Stats.Rating.Rounds}}{{one $e.Stats.Rating.Score}}{{else}}—{{end}}</td>
-            <td class="num">{{if $e.Stats.Rating.Rounds}}{{one $e.Stats.Rating.DamageLane}}{{else}}—{{end}}</td>
-            <td class="num">{{if $e.Stats.Rating.Rounds}}{{one $e.Stats.Rating.ObjectiveLane}}{{else}}—{{end}}</td>
+            <td class="num strong">{{if $e.Private}}{{template "privacyLock" .}}{{else if $e.Stats.Rating.Rounds}}{{one $e.Stats.Rating.Score}}{{else}}—{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else if $e.Stats.Rating.Rounds}}{{one $e.Stats.Rating.DamageLane}}{{else}}—{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else if $e.Stats.Rating.Rounds}}{{one $e.Stats.Rating.ObjectiveLane}}{{else}}—{{end}}</td>
             <td class="num">{{$e.Account.HonourScore}}</td>
-            <td class="num">{{$e.Stats.MatchWins}}–{{$e.Stats.MatchDraws}}–{{$e.Stats.MatchLosses}}</td>
-            <td class="num">{{pct $e.Stats.WinRate}}</td>
-            <td class="num">{{one $e.Stats.PerRound.Kills}}</td>
-            <td class="num">{{one $e.Stats.PerRound.Deaths}}</td>
-            <td class="num">{{one $e.Stats.PerRound.Assists}}</td>
-            <td class="num">{{ratio $e.Stats.KDRatio}}</td>
-            <td class="num">{{k $e.Stats.PerRound.DamageDealt}}</td>
-            <td class="num">{{k $e.Stats.PerRound.DamageTaken}}</td>
-            <td class="num">{{ratio $e.Stats.DamageRatio}}</td>
-            <td class="num">{{one $e.Stats.PerRound.Captures}}</td>
-            <td class="num">{{one $e.Stats.PerRound.CleanCaps}}</td>
-            <td class="num">{{one $e.Stats.PerRound.FlagGrabs}}</td>
-            <td class="num">{{one $e.Stats.PerRound.FlagReturns}}</td>
-            <td class="num">{{one $e.Stats.PerRound.FlagDrops}}</td>
-            <td class="num">{{one $e.Stats.PerRound.FlagThrows}}</td>
-            <td class="num">{{one $e.Stats.PerRound.FlagCarrySeconds}}</td>
-            <td class="num">{{one $e.Stats.PerRound.CarrierKills}}</td>
-            <td class="num">{{one $e.Stats.PerRound.CoveringKills}}</td>
-            <td class="num">{{one $e.Stats.PerRound.ReturnValue}}</td>
-            <td class="num">{{pct $e.Stats.HeadshotRatio}}</td>
-            <td class="num">{{$e.Stats.Rating.MVPs}}</td>
-            <td>{{if $e.Stats.Rating.Profile}}{{$e.Stats.Rating.Profile}}{{if $e.Stats.Rating.Provisional}} (provisional){{end}}{{else}}—{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{$e.Stats.MatchWins}}–{{$e.Stats.MatchDraws}}–{{$e.Stats.MatchLosses}}{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{pct $e.Stats.WinRate}}{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{one $e.Stats.PerRound.Kills}}{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{one $e.Stats.PerRound.Deaths}}{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{one $e.Stats.PerRound.Assists}}{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{ratio $e.Stats.KDRatio}}{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{k $e.Stats.PerRound.DamageDealt}}{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{k $e.Stats.PerRound.DamageTaken}}{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{ratio $e.Stats.DamageRatio}}{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{one $e.Stats.PerRound.Captures}}{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{one $e.Stats.PerRound.CleanCaps}}{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{one $e.Stats.PerRound.FlagGrabs}}{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{one $e.Stats.PerRound.FlagReturns}}{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{one $e.Stats.PerRound.FlagDrops}}{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{one $e.Stats.PerRound.FlagThrows}}{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{one $e.Stats.PerRound.FlagCarrySeconds}}{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{one $e.Stats.PerRound.CarrierKills}}{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{one $e.Stats.PerRound.CoveringKills}}{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{one $e.Stats.PerRound.ReturnValue}}{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{pct $e.Stats.HeadshotRatio}}{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{$e.Stats.Rating.MVPs}}{{end}}</td>
+            <td>{{if $e.Private}}{{template "privacyLock" .}}{{else if $e.Stats.Rating.Profile}}{{$e.Stats.Rating.Profile}}{{if $e.Stats.Rating.Provisional}} (provisional){{end}}{{else}}—{{end}}</td>
           </tr>
           {{end}}
         </tbody>

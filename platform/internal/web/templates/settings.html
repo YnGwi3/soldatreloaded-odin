@@ -3,7 +3,7 @@
   <div class="wrap">
     <p class="eyebrow">Your profile</p>
     <h1>Profile settings</h1>
-    <p class="lede">Choose a faction, add a picture and tell people a little about yourself. Everything here is optional and shown on your public profile.</p>
+    <p class="lede">Choose a faction, add a picture, tell people about yourself and control who can see your profile and stats.</p>
   </div>
 </section>
 <section class="section section-tight">
@@ -25,6 +25,15 @@
       <label for="profile-hobbies">Hobbies</label>
       <textarea id="profile-hobbies" name="hobbies" rows="4" maxlength="200" placeholder="What do you enjoy outside the game?">{{.Profile.Hobbies}}</textarea>
       <p class="form-note">Up to 40 characters for gender and 200 for hobbies. Both can be left empty.</p>
+      <hr class="form-rule">
+      <h3>Profile visibility</h3>
+      <label for="profile-privacy">Who can see your profile and stats?</label>
+      <select id="profile-privacy" name="privacy">
+        <option value="public"{{if eq .Profile.Privacy "public"}} selected{{end}}>Public — everyone</option>
+        <option value="friends"{{if eq .Profile.Privacy "friends"}} selected{{end}}>Friends and clanmates</option>
+        <option value="private"{{if eq .Profile.Privacy "private"}} selected{{end}}>Private — only you</option>
+      </select>
+      <p class="form-note">Your gather MMR and Honour stay public. Private profiles still show your name on leaderboards and gather rosters.</p>
       <hr class="form-rule">
       <h3>Avatar</h3>
       <div class="avatar-row">

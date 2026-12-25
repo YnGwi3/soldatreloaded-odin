@@ -374,7 +374,7 @@ func TestSettingsProfileSaveValidationAndAvatar(t *testing.T) {
 	if me.Faction != "communists" || me.Gender != "she/her" || me.Hobbies != "gathers and music" || me.Clan != nil {
 		t.Fatalf("/api/me social fields: %+v", me)
 	}
-	if !strings.Contains(meRaw, `"faction":"communists","gender":"she/her","hobbies":"gathers and music","avatar_url":"","updated_at":`) {
+	if !strings.Contains(meRaw, `"faction":"communists","gender":"she/her","hobbies":"gathers and music","avatar_url":"","privacy":"public","updated_at":`) {
 		t.Fatalf("/api/me JSON shape: %s", meRaw)
 	}
 
@@ -436,7 +436,7 @@ func TestSettingsProfileSaveValidationAndAvatar(t *testing.T) {
 		t.Fatalf("avatar response: status=%d type=%q bytes=%d", imgResp.StatusCode, imgResp.Header.Get("Content-Type"), len(img))
 	}
 	cc := imgResp.Header.Get("Cache-Control")
-	if !strings.Contains(cc, "public") || !strings.Contains(cc, "max-age=") {
+	if !strings.Contains(cc, "private") || !strings.Contains(cc, "no-store") {
 		t.Errorf("avatar Cache-Control: %q", cc)
 	}
 	etag := imgResp.Header.Get("ETag")
@@ -1070,7 +1070,7 @@ func TestSocialAPIFieldsAndBackwardCompatibility(t *testing.T) {
 		t.Fatalf("Eve /api/social: %d %s", eveCode, eveRaw)
 	}
 	for _, want := range []string{
-		`"profile":{"faction":"","gender":"","hobbies":"","avatar_url":"","updated_at":0}`,
+		`"profile":{"faction":"","gender":"","hobbies":"","avatar_url":"","privacy":"public","updated_at":0}`,
 		`"clan":null`, `"friends":[]`, `"incoming_requests":[]`, `"outgoing_requests":[]`,
 	} {
 		if !strings.Contains(eveRaw, want) {

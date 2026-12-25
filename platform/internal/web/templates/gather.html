@@ -19,13 +19,13 @@
           <tbody>
             {{range $g.Players}}
             <tr>
-              <td><span class="team-dot team-{{.Team}}"></span>{{team .Team}}</td>
-              <td><a href="/player/{{.Username}}">{{.Username}}</a>{{if .Captain}} <span class="tag">captain</span>{{end}}{{if .MVP}} <span class="tag tag-alpha">MVP</span>{{end}}</td>
-              <td class="num strong">{{if .Score}}{{one .Score}}{{else}}—{{end}}</td>
-              <td class="num">{{.MMRBefore}}</td>
-              <td class="num">{{if .MMRAfter}}{{.MMRAfter}}{{else}}—{{end}}</td>
+              <td>{{if .Private}}{{template "privacyLock" .}}{{else}}<span class="team-dot team-{{.Team}}"></span>{{team .Team}}{{end}}</td>
+              <td><a href="/player/{{.Username}}">{{.Username}}</a>{{if and (not .Private) .Captain}} <span class="tag">captain</span>{{end}}{{if and (not .Private) .MVP}} <span class="tag tag-alpha">MVP</span>{{end}}</td>
+              <td class="num strong">{{if .Private}}{{template "privacyLock" .}}{{else if .Score}}{{one .Score}}{{else}}—{{end}}</td>
+              <td class="num">{{if .Private}}{{template "privacyLock" .}}{{else}}{{.MMRBefore}}{{end}}</td>
+              <td class="num">{{if .Private}}{{template "privacyLock" .}}{{else if .MMRAfter}}{{.MMRAfter}}{{else}}—{{end}}</td>
               <td>
-                {{if eq $g.Winner "draw"}}Draw{{else if eq $g.Winner .Team}}Win{{else}}Loss{{end}}
+                {{if .Private}}{{template "privacyLock" .}}{{else if eq $g.Winner "draw"}}Draw{{else if eq $g.Winner .Team}}Win{{else}}Loss{{end}}
               </td>
             </tr>
             {{end}}
@@ -52,7 +52,7 @@
         · {{.Duration}}
       </p>
 
-      {{if .HasMap}}
+      {{if and .HasMap (not .HeatPrivate)}}
       <div class="heat-map-wrap" style="aspect-ratio: {{printf "%.4f" .Aspect}};">
         <img class="heat-map-bg" src="/static/maps/{{.File}}.svg?v=2" alt="{{.Label}} map">
         <svg class="heat-map-overlay" viewBox="{{printf "%.2f %.2f %.2f %.2f" .Bounds.MinX .Bounds.MinY .Bounds.Width .Bounds.Height}}" preserveAspectRatio="none" aria-hidden="true">
@@ -108,6 +108,8 @@
       </div>
       <p class="heat-legend"><span class="heat-key kind-kill">Kill / assist</span><span class="heat-key kind-death">Death</span><span class="heat-key kind-capture">Capture</span><span class="heat-key kind-grab">Grab</span><span class="heat-key kind-return">Return</span></p>
       {{if not .Events}}<p class="table-note">No position events were recorded for this map.</p>{{end}}
+      {{else if .HeatPrivate}}
+      <p class="table-note">The heatmap is hidden because one or more players have private stats.</p>
       {{else}}
       <p class="table-note">Map preview is not available for this map.</p>
       {{end}}
@@ -118,20 +120,20 @@
           <tbody>
             {{range .Players}}
             <tr>
-              <td><span class="team-dot team-{{.Team}}"></span>{{team .Team}}</td>
+              <td>{{if .Private}}{{template "privacyLock" .}}{{else}}<span class="team-dot team-{{.Team}}"></span>{{team .Team}}{{end}}</td>
               <td><a href="/player/{{.Username}}">{{.Username}}</a></td>
-              <td class="num strong">{{.Score}}</td>
-              <td class="num strong">{{.Kills}}</td>
-              <td class="num">{{.Deaths}}</td>
-              <td class="num">{{.Assists}}</td>
-              <td class="num">{{.KDRatio}}</td>
-              <td class="num">{{k .DamageDealt}}</td>
-              <td class="num">{{k .DamageTaken}}</td>
-              <td class="num">{{.Captures}}</td>
-              <td class="num">{{.CleanCaps}}</td>
-              <td class="num">{{.FlagCarrySeconds}}s</td>
-              <td class="num">{{.FlagGrabs}}/{{.FlagReturns}}</td>
-              <td class="num">{{.Headshot}}</td>
+              <td class="num strong">{{if .Private}}{{template "privacyLock" .}}{{else}}{{.Score}}{{end}}</td>
+              <td class="num strong">{{if .Private}}{{template "privacyLock" .}}{{else}}{{.Kills}}{{end}}</td>
+              <td class="num">{{if .Private}}{{template "privacyLock" .}}{{else}}{{.Deaths}}{{end}}</td>
+              <td class="num">{{if .Private}}{{template "privacyLock" .}}{{else}}{{.Assists}}{{end}}</td>
+              <td class="num">{{if .Private}}{{template "privacyLock" .}}{{else}}{{.KDRatio}}{{end}}</td>
+              <td class="num">{{if .Private}}{{template "privacyLock" .}}{{else}}{{k .DamageDealt}}{{end}}</td>
+              <td class="num">{{if .Private}}{{template "privacyLock" .}}{{else}}{{k .DamageTaken}}{{end}}</td>
+              <td class="num">{{if .Private}}{{template "privacyLock" .}}{{else}}{{.Captures}}{{end}}</td>
+              <td class="num">{{if .Private}}{{template "privacyLock" .}}{{else}}{{.CleanCaps}}{{end}}</td>
+              <td class="num">{{if .Private}}{{template "privacyLock" .}}{{else}}{{.FlagCarrySeconds}}s{{end}}</td>
+              <td class="num">{{if .Private}}{{template "privacyLock" .}}{{else}}{{.FlagGrabs}}/{{.FlagReturns}}{{end}}</td>
+              <td class="num">{{if .Private}}{{template "privacyLock" .}}{{else}}{{.Headshot}}{{end}}</td>
             </tr>
             {{end}}
           </tbody>

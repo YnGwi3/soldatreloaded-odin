@@ -215,6 +215,10 @@ kbd {
 .wdl b { color: var(--green); }
 .wdl span { color: var(--muted); }
 .table-note { margin: 14px 0 0; color: var(--faint); font-size: 0.82rem; }
+.privacy-lock { color: var(--muted); white-space: nowrap; }
+.private-profile { margin-top: 8px; }
+.privacy-lock { color: var(--muted); white-space: nowrap; }
+.private-profile { margin-top: 8px; }
 .compact td, .compact th { padding: 11px 13px; }
 
 /* Results */

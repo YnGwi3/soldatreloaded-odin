@@ -122,7 +122,7 @@
           {{range $m := $f.TopMembers}}
           <li>
             <a class="player-cell" href="/player/{{$m.Username}}"><span class="avatar">{{initial $m.Username}}</span>{{$m.Username}}</a>
-            <span class="muted">{{$m.MMR}} MMR · {{$m.Gathers}} gathers · {{$m.Wins}}–{{$m.Losses}} · {{$m.Captures}} caps</span>
+            <span class="muted">{{$m.MMR}} MMR · {{if $m.Private}}{{template "privacyLock" .}}{{else}}{{$m.Gathers}} gathers · {{$m.Wins}}–{{$m.Losses}} · {{$m.Captures}} caps{{end}}</span>
           </li>
           {{end}}
         </ul>

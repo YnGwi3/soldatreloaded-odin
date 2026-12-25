@@ -28,6 +28,14 @@ func (s *Server) pageClans(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not read the faction stats", http.StatusInternalServerError)
 		return
 	}
+	viewerID := s.viewerAccountID(r)
+	for i := range factions {
+		if err := s.protectMemberStats(r.Context(), viewerID, factions[i].TopMembers); err != nil {
+			s.log.Error("faction member privacy", "err", err)
+			http.Error(w, "could not check faction privacy", http.StatusInternalServerError)
+			return
+		}
+	}
 	s.render(w, r, "clans", http.StatusOK, clansData{
 		Base:     s.baseFor(w, r, "Clans & factions — Soldat Reloaded", "Soldat Reloaded clans and factions with completed-gather records: members, average MMR, gather appearances, W–L, kills, deaths, K/D and captures."),
 		Clans:    clans,
@@ -50,6 +58,11 @@ func (s *Server) pageClan(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.log.Error("clan stats detail", "tag", tag, "err", err)
 		http.Error(w, "could not read the clan stats", http.StatusInternalServerError)
+		return
+	}
+	if err := s.protectMemberStats(r.Context(), s.viewerAccountID(r), clan.Roster); err != nil {
+		s.log.Error("clan roster privacy", "tag", tag, "err", err)
+		http.Error(w, "could not check clan privacy", http.StatusInternalServerError)
 		return
 	}
 	s.render(w, r, "clan", http.StatusOK, clanData{

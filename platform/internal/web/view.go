@@ -268,6 +268,7 @@ func (s *Server) baseFor(w http.ResponseWriter, r *http.Request, title, descript
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, page string, status int, data any) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	t, ok := s.pages[page]
 	if !ok {
 		http.Error(w, "template not found", http.StatusInternalServerError)

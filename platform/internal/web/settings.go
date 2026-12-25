@@ -107,6 +107,7 @@ func (s *Server) settingsProfilePost(w http.ResponseWriter, r *http.Request) {
 	faction := r.PostForm.Get("faction")
 	gender := r.PostForm.Get("gender")
 	hobbies := r.PostForm.Get("hobbies")
+	privacy := r.PostForm.Get("privacy")
 	removeAvatar := r.PostForm.Get("remove_avatar") != ""
 
 	var (
@@ -140,7 +141,7 @@ func (s *Server) settingsProfilePost(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	now := time.Now().Unix()
-	if err := s.store.SaveProfile(r.Context(), account.ID, faction, gender, hobbies, now); err != nil {
+	if err := s.store.SaveProfileWithPrivacy(r.Context(), account.ID, faction, gender, hobbies, privacy, now); err != nil {
 		redirectWithMessage(w, r, "/settings/profile", "", socialErrorMessage(err))
 		return
 	}
@@ -182,6 +183,26 @@ func (s *Server) pageAvatar(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not read the avatar", http.StatusInternalServerError)
 		return
 	}
+	profile, err := s.store.ProfileByUsername(r.Context(), username)
+	if errors.Is(err, store.ErrNotFound) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		s.log.Error("avatar privacy", "err", err)
+		http.Error(w, "could not check avatar privacy", http.StatusInternalServerError)
+		return
+	}
+	visible, err := s.profileVisible(r.Context(), s.viewerAccountID(r), profile.Account.ID)
+	if err != nil {
+		s.log.Error("avatar privacy", "err", err)
+		http.Error(w, "could not check avatar privacy", http.StatusInternalServerError)
+		return
+	}
+	if !visible {
+		http.NotFound(w, r)
+		return
+	}
 	mime := av.MIME
 	switch mime {
 	case "image/png", "image/jpeg", "image/webp":
@@ -190,7 +211,7 @@ func (s *Server) pageAvatar(w http.ResponseWriter, r *http.Request) {
 	}
 	etag := fmt.Sprintf(`"avatar-%d"`, av.UpdatedAt)
 	w.Header().Set("Content-Type", mime)
-	w.Header().Set("Cache-Control", "public, max-age=3600")
+	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("ETag", etag)
 	if r.Header.Get("If-None-Match") == etag {
 		w.WriteHeader(http.StatusNotModified)

@@ -74,6 +74,21 @@ func (s *Server) pageSocial(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not read your friend requests", http.StatusInternalServerError)
 		return
 	}
+	if err := s.protectFriendRows(ctx, account.ID, friends); err != nil {
+		s.log.Error("social friend privacy", "err", err)
+		http.Error(w, "could not check friend privacy", http.StatusInternalServerError)
+		return
+	}
+	if err := s.protectFriendRequests(ctx, account.ID, incoming); err != nil {
+		s.log.Error("social incoming request privacy", "err", err)
+		http.Error(w, "could not check friend privacy", http.StatusInternalServerError)
+		return
+	}
+	if err := s.protectFriendRequests(ctx, account.ID, outgoing); err != nil {
+		s.log.Error("social outgoing request privacy", "err", err)
+		http.Error(w, "could not check friend privacy", http.StatusInternalServerError)
+		return
+	}
 	s.render(w, r, "social", http.StatusOK, socialData{
 		Base:             s.baseFor(w, r, "Social — Soldat Reloaded", "Your faction, clan and friends in Soldat Reloaded: create or join a clan and add friends by username."),
 		Profile:          details,
@@ -274,6 +289,8 @@ func socialErrorMessage(err error) string {
 	switch {
 	case errors.Is(err, store.ErrInvalidFaction):
 		return "Choose Communists, Fascists or no faction."
+	case errors.Is(err, store.ErrInvalidPrivacy):
+		return "Choose public, friends and clanmates, or private."
 	case errors.Is(err, store.ErrGenderTooLong):
 		return "Gender can be at most 40 characters."
 	case errors.Is(err, store.ErrHobbiesTooLong):

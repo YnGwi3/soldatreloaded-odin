@@ -2,12 +2,14 @@ package web
 
 import (
 	"context"
+	"net/http"
 	"strings"
 	"testing"
 )
 
 func TestGatherPageWithMapStatsAndHeatmap(t *testing.T) {
 	ts, _, st := newTestServer(t)
+	base := ts.URL
 	ctx := context.Background()
 	now := int64(1_800_000_000)
 	alice, err := st.CreateAccount(ctx, "Alice", "hash", now)
@@ -34,7 +36,7 @@ func TestGatherPageWithMapStatsAndHeatmap(t *testing.T) {
 	resp := get(t, client, ts.URL+"/gather/1")
 	page := body(t, resp)
 	if resp.StatusCode != 200 {
-		t.Fatalf("/gather/1: %d", resp.StatusCode)
+		t.Fatalf("/gather/1: %d %s", resp.StatusCode, page)
 	}
 	for _, want := range []string{
 		"Gather #1", "Alpha wins", "Guardian", "Alice", "Bob", "Alice", "captain",
@@ -49,6 +51,18 @@ func TestGatherPageWithMapStatsAndHeatmap(t *testing.T) {
 	}
 	if strings.Contains(page, "{{") || strings.Contains(page, "%!") || strings.Contains(page, ">K< Alice") || strings.Contains(page, "NT \\ Bob") {
 		t.Error("gather page has unfinished output or a raw clan-tag profile link")
+	}
+
+	if err := st.SetProfilePrivacy(ctx, bob.ID, "private"); err != nil {
+		t.Fatal(err)
+	}
+	resp = get(t, client, base+"/gather/1")
+	privateGather := body(t, resp)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(privateGather, "privacy-lock") ||
+		!strings.Contains(privateGather, "The heatmap is hidden") ||
+		strings.Contains(privateGather, `data-kind="kill"`) ||
+		strings.Contains(privateGather, "/static/maps/ctf_Guardian.svg") {
+		t.Fatalf("private gather stats or heatmap were exposed: %d %s", resp.StatusCode, privateGather)
 	}
 
 	svg := get(t, client, ts.URL+"/static/maps/ctf_Guardian.svg")
