@@ -12,8 +12,8 @@ package main
 // menu's Settings brings up the main menu's settings pages (settings_open), the match
 // playing on under them.
 //
-// The window has three purposes (window_follow): the client hub, a small window for the
-// menus sized as a share of its display (interface.hub_size, 60% by default) with
+// The window has three purposes (window_follow): the client hub, a window for the
+// menus sized as a share of its display (interface.hub_size, 100% by default) with
 // interface.hub_opacity; a game, which follows the Graphics settings' mode, display and
 // resolution (opaque); and the queue widget, a compact always-on-top bar a queued player
 // may wait in (queue/widget.odin, interface.widget_size and widget_opacity). The queue

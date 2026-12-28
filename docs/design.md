@@ -158,7 +158,7 @@ procedures; scripting.md is its reference.
 ## The client
 
 `apps/client/main.odin` is a loop over one screen at a time, the main menu (the client
-hub: a window 60% of its display and 80% opaque by default, both `interface` settings) or a
+hub: a window 100% of its display and opaque by default, both `interface` settings) or a
 match, with what outlives the screens (the window, the configs, the sound, the line to a
 server and the server browser's list) kept around them. The window follows its purpose
 (`window_follow`): the client hub for menus, the Graphics settings' mode and resolution

@@ -171,17 +171,17 @@ The client's menus live in the **client hub window**, a **game window** follows 
 Graphics settings (windowed at the chosen resolution, or fullscreen on the chosen
 display), and the **queue widget** is the third purpose of the same window. The hub opens
 on **Gather** (the first page on the rail; `-page:<name>` still picks another), and the
-launcher starts the client there. Its window is **60% of the display it is on** by default
-(`interface.hub_size`, 30–100%), fitted to the menu's 16:9 design layout — 960×540 at
-100% is half the 1600×900 default, the same 853 units across at a view 480 tall — so the
-layout scales as a whole and is never squeezed on a 16:10, 4:3 or ultrawide display
-(60% of 1280×720 is 768×432; of 1920×1080, 1152×648; of 1920×1200, 1152×648). It is
-centred in the display's **usable area** — below a top bar when the compositor can say
-where it is (sway's workspace rect, Hyprland's reserved area), the whole display
-otherwise — and is **80% opaque** by default (`interface.hub_opacity`, 20–100%), so the
-desktop shows through it. Both are under **Settings → Graphics → CLIENT HUB** and apply
-at once in the hub (a size change waits for the mouse button to come up, so the slider
-doesn't chase the window under the pointer). The Monitor setting also picks the display
+launcher starts the client there. Its window is **100% of the display it is on** by default
+(`interface.hub_size`, 30–100%), fitted to the menu's 16:9 design layout — the menu lays
+out at 960×540 (853 units across at a view 480 tall), and the window scales that layout as
+a whole so it is never squeezed on a 16:10, 4:3 or ultrawide display (100% of 1280×720 is
+1280×720; of 1920×1080, 1920×1080; of 1920×1200, 1920×1080). It is centred in the
+display's **usable area** — below a top bar when the compositor can say where it is
+(sway's workspace rect, Hyprland's reserved area), the whole display otherwise — and is
+**opaque** by default (`interface.hub_opacity`, 20–100%). Both are under **Settings →
+Graphics → CLIENT HUB** and apply at once in the hub (a size change waits for the mouse
+button to come up, so the slider doesn't chase the window under the pointer). The Monitor
+setting also picks the display
 the hub is centred on (0, the primary, by default); Window, Resolution and Keep window on
 top shape the game window, which is always opaque, and the queue widget is always on top.
 Window opacity comes from GLFW's X11/Windows support: X11 window managers and Hyprland's
