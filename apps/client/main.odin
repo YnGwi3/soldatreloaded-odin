@@ -652,8 +652,10 @@ widget_restore_for_accept :: proc(client: ^Client, now: f64) {
 // A frame of the widget: the line's gather state, the drag and the two buttons. Where the
 // client moves the window itself (Windows, other X11, and Hyprland through its IPC) the
 // window follows the pointer and its position is kept in window.widget_pos. Under a
-// window manager that owns the drag (sway/XWayland's EWMH _NET_WM_MOVERESIZE) the manager
-// moves it, and window.widget_pos follows the window as the manager moves it.
+// window manager that owns the drag (EWMH _NET_WM_MOVERESIZE on other X11 window managers)
+// the manager moves it, and window.widget_pos follows the window as the manager moves it.
+// Either way the bar stays on the active monitor: every placement and drag is clamped to
+// window.widget_area, that display's usable rectangle.
 widget_update :: proc(client: ^Client, now: f64) {
 	online.line_poll(&client.line, nil) // only the queue's state: the frozen world is left as it was
 	if !online.line_live(&client.line) {
@@ -691,10 +693,10 @@ widget_update :: proc(client: ^Client, now: f64) {
 			client.widget.dragging = false
 			client.widget.os_dragging = false
 			// Where the window actually ended (the window manager moved it in an EWMH drag,
-			// or the compositor moved it itself under Hyprland): keep it on the desktop, and
-			// remember that place for the next visit.
+			// or the compositor moved it itself under Hyprland): keep it on the active
+			// monitor, and remember that place for the next visit.
 			actual := window_position_now(client.window.widget_pos)
-			clamped := window_position_clamp(actual, size)
+			clamped := queue.widget_position_clamp(actual, size, client.window.widget_area)
 			client.window.widget_pos = clamped
 			if was_os || clamped != actual {
 				window_drag_move(clamped)
@@ -704,7 +706,7 @@ widget_update :: proc(client: ^Client, now: f64) {
 		}
 		if client.widget.os_dragging do return // the window manager is moving the window with the pointer
 		target := [2]i32{i32(pointer.x - client.widget.drag_offset.x), i32(pointer.y - client.widget.drag_offset.y)}
-		target = window_position_clamp(target, size)
+		target = queue.widget_position_clamp(target, size, client.window.widget_area)
 		if target != client.window.widget_pos {
 			window_drag_move(target)
 			client.window.widget_pos = target
@@ -796,6 +798,7 @@ Window :: struct {
 	size:             [2]i32, // the hub's, a windowed game's, or the widget's pixel size
 	widget_pos:       [2]i32, // the queue widget's place on the desktop, kept between visits
 	widget_pos_known: bool,
+	widget_area:      [4]i32, // the active monitor's usable area while the widget is up (x, y, width, height)
 	vsync:            bool,
 	fps:              i32, // the frames a second at most; 0 for no limit
 	topmost:          bool, // over everything else, as the purpose and the settings ask
@@ -885,15 +888,19 @@ window_follow :: proc(window: ^Window, config: ^res.Client_Config, purpose: Wind
 			changed = true
 		}
 	case .Widget:
-		// Entering it: at its last place, or the current display's top right the first time;
-		// then widget_update moves it with the mouse, keeping window.widget_pos in step.
+		// Entering it: at its last place, or the active display's top right the first time;
+		// then widget_update moves it with the mouse, keeping window.widget_pos in step. The
+		// bar stays inside the active display's usable area, so monitors of different shapes
+		// can't strand it in a dead zone or on another display.
 		size := queue.widget_window_size(iface.widget_size)
 		if purpose != window.purpose {
+			ax, ay, aw, ah := monitor_area(monitor)
+			window.widget_area = {ax, ay, aw, ah}
 			if !window.widget_pos_known {
-				window.widget_pos = widget_default_position(monitor, size)
+				window.widget_pos = widget_default_position(window.widget_area, size)
 				window.widget_pos_known = true
 			}
-			window.widget_pos = window_position_clamp(window.widget_pos, size)
+			window.widget_pos = queue.widget_position_clamp(window.widget_pos, size, window.widget_area)
 			window_widget_apply(window.widget_pos, size)
 			window.pos = window.widget_pos
 			window.mode, window.monitor, window.size = .Windowed, monitor, size
@@ -959,39 +966,11 @@ monitor_area :: proc(monitor: i32) -> (x, y, width, height: i32) {
 	return i32(at.x), i32(at.y), rl.GetMonitorWidth(monitor), rl.GetMonitorHeight(monitor)
 }
 
-// The queue widget's first place: the top right of the monitor's usable area, a margin
-// in, so a top bar doesn't cover its title line.
-widget_default_position :: proc(monitor: i32, size: [2]i32) -> [2]i32 {
-	ax, ay, aw, _ := monitor_area(monitor)
-	return {ax + aw - size.x - queue.WIDGET_MARGIN, ay + queue.WIDGET_MARGIN}
-}
-
-// The desktop's bounds: all the displays together, for keeping the widget on screen.
-monitor_bounds :: proc() -> (left, top, right, bottom: i32) {
-	count := rl.GetMonitorCount()
-	if count <= 0 do return 0, 0, rl.GetScreenWidth(), rl.GetScreenHeight()
-	for i in 0 ..< count {
-		at := rl.GetMonitorPosition(i)
-		w, h := rl.GetMonitorWidth(i), rl.GetMonitorHeight(i)
-		if i == 0 {
-			left, top, right, bottom = i32(at.x), i32(at.y), i32(at.x) + w, i32(at.y) + h
-			continue
-		}
-		left = min(left, i32(at.x))
-		top = min(top, i32(at.y))
-		right = max(right, i32(at.x) + w)
-		bottom = max(bottom, i32(at.y) + h)
-	}
-	return
-}
-
-// `pos`, kept inside the desktop so the widget (of pixel `size`) can't be dragged entirely
-// off it.
-window_position_clamp :: proc(pos: [2]i32, size: [2]i32) -> [2]i32 {
-	left, top, right, bottom := monitor_bounds()
-	x := clamp(pos.x, left, max(left, right - size.x))
-	y := clamp(pos.y, top, max(top, bottom - size.y))
-	return {x, y}
+// The queue widget's first place: the top right of the active display's usable area, a
+// margin in, so a top bar doesn't cover its title line. window_follow clamps it too when
+// the area is smaller than the bar.
+widget_default_position :: proc(area: [4]i32, size: [2]i32) -> [2]i32 {
+	return {area[0] + area[2] - size.x - queue.WIDGET_MARGIN, area[1] + queue.WIDGET_MARGIN}
 }
 
 // Bring the window back to the front for `seconds` (ACCEPT, a widget's OPEN): restored if

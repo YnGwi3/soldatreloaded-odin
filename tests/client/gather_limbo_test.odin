@@ -288,3 +288,37 @@ queue_widget_is_a_horizontal_bar_that_scales :: proc(t: ^testing.T) {
 	testing.expect(t, l.open.x + l.open.width <= queue.WIDGET_W, "the buttons fit the bar")
 	testing.expect(t, l.leave.x >= queue.WIDGET_PAD, "the status text has room on the left")
 }
+
+// The queue widget stays inside the active monitor's usable area. On a mismatched dual
+// desktop (a 1080x1920 portrait display left of a 2560x1440 one) the old union of all
+// displays let the bar be dragged into the dead space below the right display and vanish;
+// clamping to the active display keeps it at that display's edges and corners. Negative
+// monitor origins work too, and a bar larger than the area stays at its top-left.
+@(test)
+queue_widget_is_clamped_to_the_active_monitor :: proc(t: ^testing.T) {
+	bar := queue.widget_window_size(100)
+	left := [4]i32{0, 0, 1080, 1920}
+	right := [4]i32{1080, 0, 2560, 1440}
+
+	// Inside the active display, the remembered place is kept.
+	testing.expect_value(t, queue.widget_position_clamp({1200, 200}, bar, right), [2]i32{1200, 200})
+	testing.expect_value(t, queue.widget_position_clamp({40, 1800}, bar, left), [2]i32{40, 1800})
+
+	// Corners stop at the active display's edges, not the union's.
+	testing.expect_value(t, queue.widget_position_clamp({-200, -100}, bar, left), [2]i32{0, 0})
+	testing.expect_value(t, queue.widget_position_clamp({2000, 1900}, bar, left), [2]i32{640, 1856})
+	testing.expect_value(t, queue.widget_position_clamp({1000, -50}, bar, right), [2]i32{1080, 0})
+	testing.expect_value(t, queue.widget_position_clamp({9999, 9999}, bar, right), [2]i32{3200, 1376})
+
+	// The dead space below the right display is outside the active monitor: the bar stops
+	// at that display's bottom-right corner instead of disappearing.
+	testing.expect_value(t, queue.widget_position_clamp({3400, 1800}, bar, right), [2]i32{3200, 1376})
+
+	// A monitor left of the origin.
+	negative := [4]i32{-1920, 0, 1920, 1080}
+	testing.expect_value(t, queue.widget_position_clamp({-3000, -100}, bar, negative), [2]i32{-1920, 0})
+	testing.expect_value(t, queue.widget_position_clamp({-100, 2000}, bar, negative), [2]i32{-440, 1016})
+
+	// An area smaller than the bar pins it to the area's top-left.
+	testing.expect_value(t, queue.widget_position_clamp({200, 200}, bar, {10, 20, 300, 50}), [2]i32{10, 20})
+}

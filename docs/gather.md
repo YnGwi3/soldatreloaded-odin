@@ -211,7 +211,11 @@ status with a quiet "drag to move" hint, then **LEAVE QUEUE** (only a party's le
 unqueue) and **OPEN** on the right. It scales as a whole with `interface.widget_size`
 (70–150%; text, padding and buttons together) and takes `interface.widget_opacity`
 (20–100%), both under **Settings → Graphics → QUEUE WIDGET**; the default is 100%. It is
-dragged by its body (buttons excepted):
+dragged by its body (buttons excepted) and stays on the **active monitor** — the display
+the client is on (the Graphics → Monitor display) — inside its usable area. A drag stops
+at that display's edge instead of entering another monitor or the empty space left by
+displays of different shapes, where the bar used to disappear on dual-monitor desktops;
+its remembered place is clamped the same way when it returns.
 
 - **Hyprland**: its XWayland window manager ignores `SetWindowPosition`, EWMH
   `_NET_WM_MOVERESIZE` and `_NET_WM_STATE_ABOVE`. When `HYPRLAND_INSTANCE_SIGNATURE` names
@@ -222,7 +226,8 @@ dragged by its body (buttons excepted):
   windows, Hyprland's nearest always-on-top (it has no plain always-on-top state) — and is
   unpinned, then focused and raised (`focuswindow`, `alterzorder top`), when it leaves for
   **OPEN** or ACCEPT. The drag follows the pointer through the IPC, and a half-second poll
-  adopts a move made in Hyprland itself so the bar is remembered there;
+  adopts a move made in Hyprland itself so the bar is remembered there; a move outside the
+  active monitor is clamped back to its usable area;
 - **sway/XWayland**: sway ignores `SetWindowPosition`, ignores `_NET_WM_WINDOW_OPACITY`,
   and its plain `move position` is **relative to the workspace** (the output's x plus the
   bar), so all sway placement is done over its IPC socket (`$SWAYSOCK`) with
@@ -240,7 +245,11 @@ dragged by its body (buttons excepted):
   with X11 window opacity through GLFW, and the Win32 restore/raise calls on Windows.
   Windows' borderless window is given `WS_EX_APPWINDOW` (plus a minimize box and system
   menu) so it is a real taskbar and Alt+Tab window with its icon, stays on the taskbar when
-  minimized and can be restored from it. Other X11 window managers use EWMH
+  minimized and can be restored from it. Its drag reads the absolute pointer with
+  `GetCursorPos` and the window with `GetWindowRect` (physical screen pixels), so moving
+  the window never feeds raylib's window-relative mouse back into the drag and makes the
+  bar race toward the corners; the active monitor's work area comes from
+  `GetMonitorInfoW`, excluding the taskbar. Other X11 window managers use EWMH
   `_NET_WM_MOVERESIZE` for the drag when they support it. Other Wayland compositors have
   no common window-positioning protocol for XWayland clients: the client asks through
   EWMH/`SetWindowPosition` and the compositor may keep its own placement, drag or
