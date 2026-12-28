@@ -86,12 +86,12 @@ website_text_helpers :: proc(t: ^testing.T) {
 // are easy to get wrong (the clip's "map" is not Odin's `map`), so keep a sample of each.
 @(test)
 website_api_shapes :: proc(t: ^testing.T) {
-	// Community items come first (newest first), the official items after: they share one
-	// shape, with author/account_id/created_at/official/mine alongside the original five.
+	// Community and official items share one shape, newest first by publication day and
+	// hour, with author/account_id/created_at/official/mine alongside the original five.
 	news := `{
 		"items": [
-			{"id": 12, "title": "My first gather", "tag": "Community", "body": "First line.\n\nSecond line.", "date": "23 Dec 2026", "author": "Alice", "account_id": 3, "created_at": 1767225600, "official": false, "mine": true},
-			{"id": 1000001, "title": "In memory of Nico", "tag": "Memorial", "body": "A memorial.", "date": "23 Dec 2026", "author": "Soldat Reloaded", "account_id": 0, "created_at": 0, "official": true, "mine": false}
+			{"id": 12, "title": "My first gather", "tag": "Community", "body": "First line.\n\nSecond line.", "date": "23 Dec 2026 12:00 UTC", "author": "Alice", "account_id": 3, "created_at": 1798027200, "official": false, "mine": true},
+			{"id": 1000008, "title": "Nico is alive: a correction", "tag": "Mental health", "body": "A correction.", "date": "28 Dec 2026 14:00 UTC", "author": "Soldat Reloaded", "account_id": 0, "created_at": 1798466400, "official": true, "mine": false}
 		],
 		"featured_clip": {"id": 7, "title": "Mint run", "author": "Alice", "account_id": 3, "map": "ctf_Mint", "duration_seconds": 42, "created_at": 1767225600, "week": "2026-W01", "demo_size": 1000, "voice_size": 200, "has_voice": true, "has_video": true, "has_source": true, "has_game_audio": true, "mine": false, "reported": false},
 		"week": "2026-W01"
@@ -101,13 +101,16 @@ website_api_shapes :: proc(t: ^testing.T) {
 	testing.expect_value(t, len(nr.items), 2)
 	testing.expect_value(t, nr.items[0].title, "My first gather")
 	testing.expect_value(t, nr.items[0].tag, "Community")
-	testing.expect_value(t, nr.items[0].date, "23 Dec 2026")
+	testing.expect_value(t, nr.items[0].date, "23 Dec 2026 12:00 UTC")
 	testing.expect_value(t, nr.items[0].author, "Alice")
 	testing.expect_value(t, nr.items[0].account_id, i64(3))
-	testing.expect_value(t, nr.items[0].created_at, i64(1767225600))
+	testing.expect_value(t, nr.items[0].created_at, i64(1798027200))
 	testing.expect_value(t, nr.items[0].official, false)
 	testing.expect_value(t, nr.items[0].mine, true)
-	testing.expect_value(t, nr.items[1].title, "In memory of Nico")
+	testing.expect_value(t, nr.items[1].title, "Nico is alive: a correction")
+	testing.expect_value(t, nr.items[1].tag, "Mental health")
+	testing.expect_value(t, nr.items[1].date, "28 Dec 2026 14:00 UTC")
+	testing.expect_value(t, nr.items[1].created_at, i64(1798466400))
 	testing.expect_value(t, nr.items[1].author, "Soldat Reloaded")
 	testing.expect_value(t, nr.items[1].official, true)
 	testing.expect_value(t, nr.items[1].mine, false)

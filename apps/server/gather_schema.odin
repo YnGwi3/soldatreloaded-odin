@@ -375,7 +375,7 @@ CREATE TABLE IF NOT EXISTS clip_reports (
 	PRIMARY KEY (clip_id, reporter)
 );
 
--- Community-written news. The five official news items stay in the platform's code; rows
+-- Community-written news. The eight official news items stay in the platform's code; rows
 -- here are written by registered players (account_id) and shown first, newest first, on
 -- /news and in the game client's News tab. Text is plain text; paragraphs are separated
 -- by a blank line.

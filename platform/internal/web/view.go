@@ -42,7 +42,7 @@ func mapPool() []MapInfo {
 		{"ctf_Guardian", "Guardian", "The classic gather map: fast, tight routes and a bridge that decides mid."},
 		{"ctf_Hormone", "Hormone", "Tight, twisting passages with sudden close-range ambushes."},
 		{"ctf_IceBeam", "IceBeam", "Open sightlines and a skeleton of routes that rewards coordination."},
-		{"ctf_Mint", "Mint", "A small, slippery map where a single pick can turn a cap. In memory of Nico, best Mint player of all time."},
+		{"ctf_Mint", "Mint", "A small, slippery map where a single pick can turn a cap. Take care of your mental health and check in on your friends; if you're struggling, you are not alone."},
 		{"ctf_newLaos", "newLaos", "A refreshed Laos layout with dense jungle routes and close-quarters gunfights."},
 		{"ctf_newLava", "newLava", "A lava-flow layout where map control and safe escapes matter."},
 		{"ctf_newLavaNB", "newLavaNB", "A faster newLava variant built around quick routes and constant movement."},

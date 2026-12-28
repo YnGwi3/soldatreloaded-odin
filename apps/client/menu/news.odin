@@ -4,8 +4,9 @@ package menu
 //
 // The page reads GET /api/news once when the main menu opens (plus its REFRESH button):
 // the website's news items, and the clip of the week. Community items (written by
-// players, with their author shown and their own items the player may delete) come
-// first, the official Soldat Reloaded items after. The clip is featured in a card on the
+// players, with their author shown and their own items the player may delete) and the
+// official Soldat Reloaded items are merged newest first by publication day and hour.
+// The clip is featured in a card on the
 // page, with a button to the Clips tab; and, once per run, a modal popup about it opens
 // over the main menu at boot unless the player turned popups off or dismissed this
 // week's.
@@ -901,7 +902,7 @@ news_tiny_note :: proc(menu: ^Menu, text: string, color: rl.Color) {
 	if r.shown do site_draw_text(k, ui.TINY, text, r.x + 4, r.y + 1, r.w - 8, color)
 }
 
-// A news item's date: the website's own words for it, or the day it was posted when it
+// A news item's date: the website's own words for it (day and hour, UTC), or the day it was posted when it
 // carries none.
 @(private = "file")
 news_item_date :: proc(item: ^News_Item) -> string {
@@ -1051,8 +1052,8 @@ news_composer :: proc(menu: ^Menu) {
 }
 
 // The news items: one card each, with its tag and date, its title, who wrote it and its
-// wrapped body. Community items come first, as the website sends them, and the bearer's
-// own community items say YOURS and can be deleted (after a confirming second click).
+// wrapped body. Items come newest first, as the website sends them, and the bearer's own
+// community items say YOURS and can be deleted (after a confirming second click).
 @(private = "file")
 news_items :: proc(menu: ^Menu) {
 	k, n := &menu.kit, &news_ui

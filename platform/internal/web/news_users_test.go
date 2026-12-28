@@ -86,7 +86,8 @@ func TestNewsCommunityAPIAndPage(t *testing.T) {
 	bobClient, bob := webRegister(t, ts, "Bob")
 	guestClient := newWebClient(t)
 
-	// The empty database still serves the seven official items with the extended shape.
+	// The empty database still serves the eight official items with the extended shape,
+	// each with its exact UTC publication timestamp and day+hour display date.
 	resp, text := newsRequest(t, ts.Client(), http.MethodGet, base+"/api/news", "", nil)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET /api/news empty: %d %s", resp.StatusCode, text)
@@ -96,7 +97,8 @@ func TestNewsCommunityAPIAndPage(t *testing.T) {
 		t.Fatalf("decode empty news: %v: %s", err, text)
 	}
 	officialIDs := []int64{
-		officialNewsIDBase + 6, // Stryker's Mach return, first (the newest official story)
+		officialNewsIDBase + 7, // Nico correction and mental health note, newest
+		officialNewsIDBase + 6, // Stryker's Mach return
 		officialNewsIDBase + 5, // Aveh's return
 		officialNewsIDBase,
 		officialNewsIDBase + 1,
@@ -109,8 +111,12 @@ func TestNewsCommunityAPIAndPage(t *testing.T) {
 	}
 	for i, item := range empty.Items {
 		if item.ID != officialIDs[i] || !item.Official || item.Author != "Soldat Reloaded" ||
-			item.AccountID != 0 || item.CreatedAt != 0 || item.Mine {
+			item.AccountID != 0 || item.CreatedAt <= 0 || item.Date != formatDateTime(item.CreatedAt) ||
+			!strings.HasSuffix(item.Date, " UTC") || item.Mine {
 			t.Errorf("empty official item %d = %+v", i, item)
+		}
+		if i > 0 && item.CreatedAt >= empty.Items[i-1].CreatedAt {
+			t.Errorf("official news item %d is not older than item %d", i, i-1)
 		}
 	}
 
@@ -144,10 +150,13 @@ func TestNewsCommunityAPIAndPage(t *testing.T) {
 
 	guest, guestText := fetch("")
 	wantTitles := []string{
-		"Alice newest story", "Bob big news", "Alice first story",
+		"Nico is alive: a correction, Mint restored, and a word about mental health",
 		"Mach is here: Soldat legend Stryker returns after 67 years and 70-plus protocols",
 		"Aveh is back: Soldat legend returns after 25 years to test the new game",
-		"In memory of Nico, best Mint player of all time",
+		"Alice newest story",
+		"Bob big news",
+		"Correction: Nico is alive — our earlier memorial was wrong",
+		"Alice first story",
 		"Players are loving the new Soldat, rope and shurikens",
 		"Cappy is back: SCTFL winner returns after 10 years away",
 		"Soldat reaches peak players never seen before",
@@ -160,8 +169,15 @@ func TestNewsCommunityAPIAndPage(t *testing.T) {
 		if guest.Items[i].Title != want {
 			t.Errorf("news item %d title = %q, want %q", i, guest.Items[i].Title, want)
 		}
+		if i > 0 {
+			prev, cur := guest.Items[i-1], guest.Items[i]
+			if cur.CreatedAt > prev.CreatedAt || (cur.CreatedAt == prev.CreatedAt && cur.ID > prev.ID) {
+				t.Errorf("news item %d (%d) is newer than item %d (%d)", i, cur.CreatedAt, i-1, prev.CreatedAt)
+			}
+		}
 	}
-	// Community items: real ids, author, account_id, created_at, UTC display date, no official flag.
+	// Community items: real ids, author, account_id, created_at, UTC day+hour display date,
+	// no official flag. They interleave with official stories by exact publication time.
 	community := []struct {
 		idx       int
 		id        int64
@@ -173,9 +189,9 @@ func TestNewsCommunityAPIAndPage(t *testing.T) {
 		title     string
 		body      string
 	}{
-		{0, aliceNew.ID, "Alice", alice.Account.ID, "Community", "23 Dec 2026", dec23, "Alice newest story", "Newest body."},
-		{1, bobNew.ID, "Bob", bob.Account.ID, "Announcement", "23 Dec 2026", dec23, "Bob big news", "Bob body."},
-		{2, aliceOld.ID, "Alice", alice.Account.ID, "Community", "22 Dec 2026", dec22, "Alice first story", "First paragraph.\n\nSecond paragraph."},
+		{3, aliceNew.ID, "Alice", alice.Account.ID, "Community", "23 Dec 2026 12:00 UTC", dec23, "Alice newest story", "Newest body."},
+		{4, bobNew.ID, "Bob", bob.Account.ID, "Announcement", "23 Dec 2026 12:00 UTC", dec23, "Bob big news", "Bob body."},
+		{6, aliceOld.ID, "Alice", alice.Account.ID, "Community", "22 Dec 2026 09:30 UTC", dec22, "Alice first story", "First paragraph.\n\nSecond paragraph."},
 	}
 	for _, c := range community {
 		it := guest.Items[c.idx]
@@ -185,12 +201,21 @@ func TestNewsCommunityAPIAndPage(t *testing.T) {
 			t.Errorf("community item %d = %+v", c.idx, it)
 		}
 	}
-	// Official items follow the community ones with their fixed ids and static metadata.
-	for i, it := range guest.Items[3:] {
-		if it.ID != officialIDs[i] || !it.Official || it.Author != "Soldat Reloaded" ||
-			it.AccountID != 0 || it.CreatedAt != 0 || it.Mine || it.Date == "" || it.Tag == "" {
-			t.Errorf("official item %d = %+v", i, it)
+	// Official items keep their ids and static metadata, now sorted among community posts.
+	officialSeen := 0
+	for _, it := range guest.Items {
+		if !it.Official {
+			continue
 		}
+		if officialSeen >= len(officialIDs) || it.ID != officialIDs[officialSeen] ||
+			it.Author != "Soldat Reloaded" || it.AccountID != 0 || it.CreatedAt <= 0 ||
+			it.Mine || it.Date != formatDateTime(it.CreatedAt) || it.Tag == "" {
+			t.Errorf("official item %d = %+v", officialSeen, it)
+		}
+		officialSeen++
+	}
+	if officialSeen != len(officialIDs) {
+		t.Errorf("official items = %d, want %d", officialSeen, len(officialIDs))
 	}
 	if guest.Week != store.ISOWeek(time.Now().Unix()) {
 		t.Errorf("news week = %q, want %q", guest.Week, store.ISOWeek(time.Now().Unix()))
@@ -230,8 +255,8 @@ func TestNewsCommunityAPIAndPage(t *testing.T) {
 	aliceView, _ := fetch(alice.Token)
 	bobView, _ := fetch(bob.Token)
 	invalidView, _ := fetch("not-a-real-token")
-	wantAliceMine := []bool{true, false, true, false, false, false, false, false, false, false}
-	wantBobMine := []bool{false, true, false, false, false, false, false, false, false, false}
+	wantAliceMine := []bool{false, false, false, true, false, false, true, false, false, false, false}
+	wantBobMine := []bool{false, false, false, false, true, false, false, false, false, false, false}
 	for i := range wantTitles {
 		if aliceView.Items[i].Mine != wantAliceMine[i] {
 			t.Errorf("Alice news item %d mine = %v, want %v", i, aliceView.Items[i].Mine, wantAliceMine[i])
@@ -256,12 +281,13 @@ func TestNewsCommunityAPIAndPage(t *testing.T) {
 		"Alice newest story", "Bob big news", "Alice first story",
 		`href="/player/Alice"`, `href="/player/Bob"`,
 		">Community<", ">Announcement<",
-		"23 Dec 2026", "22 Dec 2026",
+		"23 Dec 2026 12:00 UTC", "22 Dec 2026 09:30 UTC", "28 Dec 2026 14:00 UTC",
 		"Soldat Reloaded",
 		"<p>First paragraph.</p>", "<p>Second paragraph.</p>", "<p>Newest body.</p>",
+		"Nico is alive: a correction, Mint restored, and a word about mental health",
 		"Mach is here: Soldat legend Stryker returns after 67 years and 70-plus protocols",
 		"Aveh is back: Soldat legend returns after 25 years to test the new game",
-		"In memory of Nico, best Mint player of all time",
+		"Correction: Nico is alive — our earlier memorial was wrong",
 		"Clip of the week",
 	} {
 		if !strings.Contains(guestPage, want) {
@@ -277,13 +303,15 @@ func TestNewsCommunityAPIAndPage(t *testing.T) {
 	if strings.Contains(guestPage, "{{") || strings.Contains(guestPage, "%!") {
 		t.Error("guest /news template output looks unfinished")
 	}
-	// Community items render first, newest first, then the official items.
+	// Community and official items render together, newest first by day and hour.
 	last := -1
 	for _, title := range []string{
-		"Alice newest story", "Bob big news", "Alice first story",
+		"Nico is alive: a correction, Mint restored, and a word about mental health",
 		"Mach is here: Soldat legend Stryker returns after 67 years and 70-plus protocols",
 		"Aveh is back: Soldat legend returns after 25 years to test the new game",
-		"In memory of Nico, best Mint player of all time",
+		"Alice newest story", "Bob big news",
+		"Correction: Nico is alive — our earlier memorial was wrong",
+		"Alice first story",
 		"Players are loving the new Soldat, rope and shurikens",
 	} {
 		at := newsTitleIndex(t, guestPage, title)
@@ -401,7 +429,7 @@ func TestNewsAPICreateValidationAndAuth(t *testing.T) {
 	if w1.ID <= 0 || w1.Title != "Hello world" || w1.Tag != "Community" ||
 		w1.Body != "First paragraph.\n\nSecond paragraph." || w1.Author != "Alice" ||
 		w1.AccountID != alice.Account.ID || w1.Official || !w1.Mine || w1.CreatedAt <= 0 ||
-		w1.Date != time.Unix(w1.CreatedAt, 0).UTC().Format("2 Jan 2006") {
+		w1.Date != formatDateTime(w1.CreatedAt) {
 		t.Fatalf("created news = %+v", w1)
 	}
 	var rawEnvelope map[string]json.RawMessage
@@ -467,8 +495,8 @@ func TestNewsAPICreateValidationAndAuth(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &board); err != nil {
 		t.Fatalf("decode news after creates: %v: %s", err, text)
 	}
-	if len(board.Items) != 10 {
-		t.Fatalf("news after creates = %d items, want 10", len(board.Items))
+	if len(board.Items) != 11 {
+		t.Fatalf("news after creates = %d items, want 11", len(board.Items))
 	}
 	if board.Items[0].Title != title100 || board.Items[1].Title != "abc" || board.Items[2].Title != "Hello world" {
 		t.Errorf("news order after creates = %q, %q, %q", board.Items[0].Title, board.Items[1].Title, board.Items[2].Title)
@@ -729,7 +757,7 @@ func TestNewsWebsiteFormAndDelete(t *testing.T) {
 		t.Errorf("owner form delete location = %q, want /news?notice=...", loc)
 	}
 	deletedPage := follow(aliceClient, resp)
-	for _, want := range []string{"News item deleted.", "In memory of Nico, best Mint player of all time"} {
+	for _, want := range []string{"News item deleted.", "Nico is alive: a correction, Mint restored, and a word about mental health"} {
 		if !strings.Contains(deletedPage, want) {
 			t.Errorf("/news after delete missing %q", want)
 		}

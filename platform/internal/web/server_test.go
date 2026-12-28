@@ -224,20 +224,20 @@ func TestMapPoolConfigurationAndDescriptions(t *testing.T) {
 		t.Error("Blade is not in the ten fixed classic maps")
 	}
 	seenNew := map[string]bool{}
-	mintTribute := false
+	mintMentalHealth := false
 	for _, m := range pool {
 		if m.File == "ctf_Chispas" || m.File == "ctf_redshep" {
 			seenNew[m.File] = true
 		}
-		if m.File == "ctf_Mint" && strings.Contains(m.Blurb, "In memory of Nico, best Mint player of all time.") {
-			mintTribute = true
+		if m.File == "ctf_Mint" && strings.Contains(m.Blurb, "mental health") && !strings.Contains(m.Blurb, "In memory of Nico") {
+			mintMentalHealth = true
 		}
 	}
 	if !seenNew["ctf_Chispas"] || !seenNew["ctf_redshep"] {
 		t.Error("the new maps ctf_Chispas and ctf_redshep are not both in the pool")
 	}
-	if !mintTribute {
-		t.Error("Mint's description is missing the Nico tribute")
+	if !mintMentalHealth {
+		t.Error("Mint's description is missing the mental health message or still carries the Nico memorial")
 	}
 
 	ts, _, _ := newTestServer(t)

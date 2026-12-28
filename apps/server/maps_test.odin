@@ -5,11 +5,11 @@ import "core:testing"
 import "../../core/game"
 import "../../core/utils"
 
-// The new Mint ships its own map art folder: the texture, its edge texture and the
-// scenery images (including the rip-nico memorial). The server must offer them with the
-// map so clients render them. The two new random-pool maps must load cleanly too.
+// Mint is the original map again: it draws with the classic mod's textures and scenery
+// and has no map art folder of its own, so the server offers no memorial or custom art
+// for it. The two new random-pool maps must load cleanly too.
 @(test)
-map_art_offers_mint_art_and_pool_maps_load :: proc(t: ^testing.T) {
+map_art_offers_no_mint_memorial_and_pool_maps_load :: proc(t: ^testing.T) {
 	gather_test_enter_assets()
 	g := new(game.Game)
 	defer free(g)
@@ -24,17 +24,10 @@ map_art_offers_mint_art_and_pool_maps_load :: proc(t: ^testing.T) {
 	utils.short_string_set(&sv.map_name, "ctf_Mint")
 	map_identify(sv)
 	defer map_art_clear(sv)
-	has_texture, has_edges, has_nico := false, false, false
+	testing.expect_value(t, len(sv.map_art), 0)
 	for art in sv.map_art {
-		switch art.path {
-		case "textures/mint.png":      has_texture = true
-		case "textures/edges/mint.png": has_edges = true
-		case "scenery-gfx/rip-nico.png": has_nico = true
-		}
+		testing.expect(t, art.path != "scenery-gfx/rip-nico.png", "Mint no longer offers the Nico memorial scenery")
 	}
-	testing.expect(t, has_texture, "Mint offers its own map texture")
-	testing.expect(t, has_edges, "Mint offers its own edge texture")
-	testing.expect(t, has_nico, "Mint offers the Nico memorial scenery")
 
 	for name in ([2]string{"ctf_Chispas", "ctf_redshep"}) {
 		testing.expectf(t, game.game_start_round(g, name, seed = 7), "%s loads", name)
