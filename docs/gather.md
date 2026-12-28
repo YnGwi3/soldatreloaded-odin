@@ -426,14 +426,16 @@ waiting for the minute.
 
 The map picker is a modal, dark settings-like overlay: the map
 is dimmed behind a strong dark panel, and the in-game pointer is shown so clicks are
-visible. Its title says whose pick it is (`MAP 1 OF 3 — ALPHA'S PICK`, `MAP 2 OF 3 —
-BRAVO'S PICK`, or `MAP 3 OF 3 — ALL SIX PLAYERS VOTE`) and the line under it says who
-may vote and how. Every candidate map is a two-line button with a key badge as its
+visible. Its title says whose pick it is (`MAP 1 OF 3 - ALPHA'S PICK`, `MAP 2 OF 3 -
+BRAVO'S PICK`, or `MAP 3 OF 3 - ALL SIX PLAYERS VOTE`) and the line under it says who
+may vote and how. Every candidate map is a compact button with a key badge as its
 hotkey hint (1..9, 0, Q, W, E, R, T in pool order; the list is compacted for later maps,
-keeping badges and keys equal), the map's name, a `YOUR VOTE` or `LEADING` tag, and a
-plain count: `No votes yet`, `1 vote` or `2 votes` on a team's pick, or `Alpha 2 · Bravo 1`
-on the all-six vote. A summary above the list names the voted maps rather than showing
+keeping badges and keys equal), the map's name, and a plain count to the right of the name:
+`No votes yet`, `1 vote` or `2 votes` on a
+team's pick, or `Alpha 2 · Bravo 1` on the all-six vote. A summary above the list names
+the voted maps rather than showing
 code-like numbers (`Alpha: Guardian (2 votes), Mint (1 vote)`). The
+selected map has a bright accent border, so the choice remains clear without a text tag.
 eligible players vote by clicking a map or pressing **1–9**, **0** or
 **Q/W/E/R/T** (keypad digits count too); the vote goes to the displayed map and can be
 changed until the timer runs out. On map 3 the hint says the two played maps are out. The
@@ -792,8 +794,8 @@ other players in the lobby and deathmatch), `Shift+F4` mutes every companion or,
 again, unmutes them all, and `Shift+F5` deafens or restores both your microphone and
 received voices. They are local to your client and print what changed in the console.
 The F1 scoreboard shows a mic/deafen icon for a player's self-reported status in gray;
-your own local mute of someone is red on your screen only. The gather vote screen shows
-each player's team and captain, and a green microphone
+your own local mute of someone is red on your screen only. The gather vote screen shows each player's team and captain: Alpha uses red,
+Bravo uses blue, and only a captain's `(C)` marker uses that team's color. A green microphone
 beside anyone whose voice frames are arriving; activity fades after half a second
 without frames.
 

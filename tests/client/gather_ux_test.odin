@@ -3,6 +3,7 @@ package client_test
 import sa "core:container/small_array"
 import "core:fmt"
 import "core:testing"
+import rl "vendor:raylib"
 
 import "../../apps/client/hud"
 import match "../../apps/client/match"
@@ -35,14 +36,14 @@ gather_vote_labels_explain_the_vote :: proc(t: ^testing.T) {
 	// Map 1: Alpha's pick.
 	state.map_number = 1
 	state.vote_team = .Alpha
-	testing.expect_value(t, match.gather_vote_title(&state), "MAP 1 OF 3 — ALPHA'S PICK")
+	testing.expect_value(t, match.gather_vote_title(&state), "MAP 1 OF 3 - ALPHA'S PICK")
 	testing.expect_value(t, match.gather_vote_rule(&state), "Only Alpha votes. Pick a map; most votes wins.")
 	testing.expect_value(t, match.gather_vote_hint(&state), "Click a map or press its key badge (1-9, 0, Q/W/E/R/T) to vote; you can change it until time runs out.")
 
 	// Map 2: Bravo's pick, and a watcher is told only Bravo's votes count.
 	state.map_number = 2
 	state.vote_team = .Bravo
-	testing.expect_value(t, match.gather_vote_title(&state), "MAP 2 OF 3 — BRAVO'S PICK")
+	testing.expect_value(t, match.gather_vote_title(&state), "MAP 2 OF 3 - BRAVO'S PICK")
 	testing.expect_value(t, match.gather_vote_rule(&state), "Only Bravo votes. Pick a map; most votes wins.")
 	state.my_team = .Alpha
 	testing.expect_value(t, match.gather_vote_hint(&state), "You can follow the count; only Bravo's votes count.")
@@ -51,11 +52,16 @@ gather_vote_labels_explain_the_vote :: proc(t: ^testing.T) {
 	state.map_number = 3
 	state.vote_team = .Alpha
 	state.my_team = .Alpha
-	testing.expect_value(t, match.gather_vote_title(&state), "MAP 3 OF 3 — ALL SIX PLAYERS VOTE")
+	testing.expect_value(t, match.gather_vote_title(&state), "MAP 3 OF 3 - ALL SIX PLAYERS VOTE")
 	testing.expect_value(t, match.gather_vote_rule(&state), "All six players vote. The two played maps are out.")
 	testing.expect_value(t, match.gather_vote_hint(&state), "Click a map or press its key badge (1-9, 0, Q/W/E/R/T) to vote; you can change it until time runs out.")
 	state.my_team = .None
 	testing.expect_value(t, match.gather_vote_hint(&state), "You can follow the count; the six players choose map 3.")
+}
+
+@(test)
+gather_alpha_side_uses_red :: proc(t: ^testing.T) {
+	testing.expect_value(t, match.gather_side_color(.Alpha), rl.Color{251, 67, 53, 255})
 }
 
 // A map button's tally: whole words for a team's vote, both teams named in full and
