@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -47,7 +48,7 @@ func TestProfileSaveValidationAndClanLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != (ProfileDetails{}) {
+	if got != (ProfileDetails{Privacy: PrivacyPublic}) {
 		t.Fatalf("default profile: %+v", got)
 	}
 	if _, err := st.ProfileDetailsFor(ctx, 999); !errors.Is(err, ErrNotFound) {
@@ -64,9 +65,10 @@ func TestProfileSaveValidationAndClanLock(t *testing.T) {
 	if err := st.SaveProfile(ctx, alice.ID, "", "", strings.Repeat("b", MaxHobbiesLength+1), now); !errors.Is(err, ErrHobbiesTooLong) {
 		t.Fatalf("long hobbies: %v", err)
 	}
-	if _, err := st.ProfileDetailsFor(ctx, alice.ID); err != nil || got != (ProfileDetails{}) {
+	if got, err := st.ProfileDetailsFor(ctx, alice.ID); err != nil || got != (ProfileDetails{Privacy: PrivacyPublic}) {
 		t.Fatalf("failed saves wrote a profile: %+v %v", got, err)
 	}
+
 	// The limits count Unicode code points, not bytes: 40 and 200 two-byte runes fit.
 	if err := st.SaveProfile(ctx, alice.ID, "", strings.Repeat("é", MaxGenderLength), strings.Repeat("ü", MaxHobbiesLength), now); err != nil {
 		t.Fatalf("max-length unicode profile: %v", err)
@@ -79,7 +81,7 @@ func TestProfileSaveValidationAndClanLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := ProfileDetails{Faction: FactionCommunists, Gender: "she/her", Hobbies: "gathers, music", UpdatedAt: now + 5}
+	want := ProfileDetails{Faction: FactionCommunists, Gender: "she/her", Hobbies: "gathers, music", Privacy: PrivacyPublic, UpdatedAt: now + 5}
 	if got != want {
 		t.Fatalf("profile: got %+v want %+v", got, want)
 	}
@@ -92,7 +94,7 @@ func TestProfileSaveValidationAndClanLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err = st.ProfileDetailsFor(ctx, bob.ID)
-	if err != nil || got != (ProfileDetails{UpdatedAt: now}) {
+	if err != nil || got != (ProfileDetails{Privacy: PrivacyPublic, UpdatedAt: now}) {
 		t.Fatalf("empty profile: %+v %v", got, err)
 	}
 
@@ -144,12 +146,127 @@ func TestProfileSaveValidationAndClanLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		`"faction":"fascists","gender":"","hobbies":"","avatar_url":"","updated_at":1800000005`,
+		`"faction":"fascists","gender":"","hobbies":"","avatar_url":"","privacy":"public","updated_at":1800000005`,
 		`"clan":null`,
 	} {
 		if !strings.Contains(string(raw), want) {
 			t.Fatalf("profile JSON missing %q: %s", want, raw)
 		}
+	}
+}
+
+func TestProfilePrivacyAccessAndPersistence(t *testing.T) {
+	st := openTest(t)
+	ctx := context.Background()
+	now := int64(1_800_000_000)
+	create := func(name string) Account {
+		t.Helper()
+		account, err := st.CreateAccount(ctx, name, "hash", now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return account
+	}
+	alice, bob, carol := create("Alice"), create("Bob"), create("Carol")
+	check := func(viewerID, targetID int64, want bool) {
+		t.Helper()
+		got, err := st.CanViewProfile(ctx, viewerID, targetID)
+		if err != nil || got != want {
+			t.Fatalf("CanViewProfile(%d, %d) = %v, %v; want %v", viewerID, targetID, got, err, want)
+		}
+	}
+
+	check(0, alice.ID, true)
+	if err := st.SaveProfileWithPrivacy(ctx, alice.ID, "", "", "", PrivacyFriends, now); err != nil {
+		t.Fatal(err)
+	}
+	check(0, alice.ID, false)
+	check(bob.ID, alice.ID, false)
+	check(alice.ID, alice.ID, true)
+
+	if _, err := st.SendFriendRequest(ctx, bob.ID, alice.ID, now+1); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AcceptFriendRequest(ctx, alice.ID, bob.ID, now+2); err != nil {
+		t.Fatal(err)
+	}
+	check(bob.ID, alice.ID, true)
+	check(carol.ID, alice.ID, false)
+
+	for _, account := range []Account{alice, carol} {
+		if err := st.SaveProfile(ctx, account.ID, FactionCommunists, "", "", now+3); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clan, err := st.CreateClan(ctx, alice.ID, "Private Clan", "PC", now+4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.JoinClan(ctx, carol.ID, clan.Tag, now+5); err != nil {
+		t.Fatal(err)
+	}
+	check(carol.ID, alice.ID, true)
+
+	if err := st.SetProfilePrivacy(ctx, alice.ID, PrivacyPrivate); err != nil {
+		t.Fatal(err)
+	}
+	check(bob.ID, alice.ID, false)
+	check(carol.ID, alice.ID, false)
+	check(alice.ID, alice.ID, true)
+	if err := st.SaveProfile(ctx, alice.ID, FactionCommunists, "she/her", "", now+6); err != nil {
+		t.Fatal(err)
+	}
+	details, err := st.ProfileDetailsFor(ctx, alice.ID)
+	if err != nil || details.Privacy != PrivacyPrivate || details.Gender != "she/her" {
+		t.Fatalf("ordinary profile save changed visibility: %+v %v", details, err)
+	}
+	if err := st.SaveProfileWithPrivacy(ctx, alice.ID, "", "", "", "friends-only", now+7); !errors.Is(err, ErrInvalidPrivacy) {
+		t.Fatalf("invalid privacy setting: %v", err)
+	}
+	details, err = st.ProfileDetailsFor(ctx, alice.ID)
+	if err != nil || details.Privacy != PrivacyPrivate {
+		t.Fatalf("invalid privacy changed stored visibility: %+v %v", details, err)
+	}
+}
+
+func TestProfilePrivacyColumnUpgradeDefaultsPublic(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy-profile.db")
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	account, err := st.CreateAccount(ctx, "Legacy", "hash", 1_800_000_000)
+	if err != nil {
+		st.Close()
+		t.Fatal(err)
+	}
+	if err := st.SaveProfile(ctx, account.ID, FactionCommunists, "they/them", "gathers", 1_800_000_001); err != nil {
+		st.Close()
+		t.Fatal(err)
+	}
+	if _, err := st.DB().ExecContext(ctx, `ALTER TABLE account_profiles DROP COLUMN privacy_level`); err != nil {
+		st.Close()
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	st, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	details, err := st.ProfileDetailsFor(ctx, account.ID)
+	if err != nil || details.Privacy != PrivacyPublic || details.Faction != FactionCommunists ||
+		details.Gender != "they/them" || details.Hobbies != "gathers" {
+		t.Fatalf("upgraded existing profile: %+v %v", details, err)
+	}
+
+	var privacy string
+	if err := st.DB().QueryRowContext(ctx, `SELECT privacy_level FROM account_profiles WHERE account_id = ?`, account.ID).Scan(&privacy); err != nil || privacy != PrivacyPublic {
+		t.Fatalf("upgraded stored privacy = %q, %v", privacy, err)
 	}
 }
 

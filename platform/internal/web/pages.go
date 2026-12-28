@@ -14,7 +14,7 @@ import (
 type homeData struct {
 	Base
 	Overview store.Overview
-	Leaders  []store.RatedAccount
+	Leaders  []leaderEntry
 	Recent   []store.GatherSummary
 	Classic  []MapInfo
 	PoolSize int
@@ -34,11 +34,17 @@ func (s *Server) pageHome(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not read the database", http.StatusInternalServerError)
 		return
 	}
+	leaderEntries, err := s.leaderEntries(r.Context(), s.viewerAccountID(r), leaders, store.GatherSortMMR)
+	if err != nil {
+		s.log.Error("home leaderboard privacy", "err", err)
+		http.Error(w, "could not check leaderboard privacy", http.StatusInternalServerError)
+		return
+	}
 	recent, _ := s.store.RecentGathers(r.Context(), 5)
 	data := homeData{
 		Base:     s.baseFor(w, r, "Soldat Reloaded — 3v3 gather matches", "Soldat Reloaded is a fast 2D capture-the-flag shooter. Queue for a 3v3, best-of-three gather, vote on the map with your team and climb the ladder."),
 		Overview: overview,
-		Leaders:  leaders,
+		Leaders:  leaderEntries,
 		Recent:   recent,
 		Classic:  classicPool(),
 		PoolSize: len(mapPool()),
@@ -89,9 +95,11 @@ func (s *Server) pageLeaderboard(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not read the leaderboard", http.StatusInternalServerError)
 		return
 	}
-	entries := make([]leaderEntry, 0, len(rated))
-	for _, e := range rated {
-		entries = append(entries, leaderEntry{Account: e.Account, Stats: e.Stats})
+	entries, err := s.leaderEntries(r.Context(), s.viewerAccountID(r), rated, sortKey)
+	if err != nil {
+		s.log.Error("leaderboard privacy", "err", err)
+		http.Error(w, "could not check leaderboard privacy", http.StatusInternalServerError)
+		return
 	}
 	deathmatch, err := s.store.DeathmatchLeaderboard(r.Context(), 50)
 	if err != nil {
@@ -99,10 +107,20 @@ func (s *Server) pageLeaderboard(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not read the deathmatch leaderboard", http.StatusInternalServerError)
 		return
 	}
+	if err := s.protectDeathmatchEntries(r.Context(), s.viewerAccountID(r), deathmatch); err != nil {
+		s.log.Error("deathmatch leaderboard privacy", "err", err)
+		http.Error(w, "could not check leaderboard privacy", http.StatusInternalServerError)
+		return
+	}
 	ssm, err := s.store.SSMLeaderboard(r.Context(), 50)
 	if err != nil {
 		s.log.Error("Super Soldat Mates leaderboard", "err", err)
 		http.Error(w, "could not read the Super Soldat Mates leaderboard", http.StatusInternalServerError)
+		return
+	}
+	if err := s.protectSSMEntries(r.Context(), s.viewerAccountID(r), ssm); err != nil {
+		s.log.Error("Super Soldat Mates leaderboard privacy", "err", err)
+		http.Error(w, "could not check leaderboard privacy", http.StatusInternalServerError)
 		return
 	}
 	s.render(w, r, "leaderboard", http.StatusOK, leaderboardData{
@@ -121,9 +139,11 @@ func (s *Server) pageLeaderboardExpanded(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "could not read the leaderboard", http.StatusInternalServerError)
 		return
 	}
-	entries := make([]leaderEntry, 0, len(rated))
-	for _, e := range rated {
-		entries = append(entries, leaderEntry{Account: e.Account, Stats: e.Stats})
+	entries, err := s.leaderEntries(r.Context(), s.viewerAccountID(r), rated, store.GatherSortMMR)
+	if err != nil {
+		s.log.Error("expanded leaderboard privacy", "err", err)
+		http.Error(w, "could not check leaderboard privacy", http.StatusInternalServerError)
+		return
 	}
 	s.render(w, r, "leaderboard_expanded", http.StatusOK, leaderboardData{
 		Base:    s.baseFor(w, r, "Expanded stats — Soldat Reloaded", "Every gather player's full stat line: soldat-stats-web score and lanes, MMR, record, and per-round kills, deaths, assists, damage, flags and accuracy."),
@@ -134,6 +154,7 @@ func (s *Server) pageLeaderboardExpanded(w http.ResponseWriter, r *http.Request)
 type playerData struct {
 	Base
 	Profile store.Profile
+	Private bool
 }
 
 type statsData struct {
@@ -168,6 +189,24 @@ func (s *Server) pagePlayer(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.log.Error("profile", "err", err)
 		http.Error(w, "could not read the profile", http.StatusInternalServerError)
+		return
+	}
+	visible, err := s.profileVisible(r.Context(), s.viewerAccountID(r), profile.Account.ID)
+	if err != nil {
+		s.log.Error("profile privacy", "err", err)
+		http.Error(w, "could not check profile privacy", http.StatusInternalServerError)
+		return
+	}
+	if !visible {
+		profile = store.Profile{
+			Account: privateAccount(profile.Account, false),
+			Private: true,
+		}
+		s.render(w, r, "player", http.StatusOK, playerData{
+			Base:    s.baseFor(w, r, profile.Account.Username+" — Soldat Reloaded", "This profile is private."),
+			Profile: profile,
+			Private: true,
+		})
 		return
 	}
 	s.render(w, r, "player", http.StatusOK, playerData{

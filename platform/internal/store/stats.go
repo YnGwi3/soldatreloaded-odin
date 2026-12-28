@@ -140,10 +140,11 @@ type RecentMatch struct {
 }
 
 // Profile is what the account and profile pages show. The public social part (faction,
-// gender, hobbies, avatar_url and updated_at) is flattened into the object; Clan is null
+// gender, hobbies, avatar_url, privacy and updated_at) is flattened into the object; Clan is null
 // when the account is not in a clan.
 type Profile struct {
 	Account    Account         `json:"account"`
+	Private    bool            `json:"private,omitempty"`
 	Stats      Stats           `json:"stats"`
 	Deathmatch DeathmatchStats `json:"deathmatch"`
 	ProfileDetails

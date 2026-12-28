@@ -27,6 +27,7 @@ type authResponse struct {
 type leaderEntry struct {
 	Account store.Account `json:"account"`
 	Stats   store.Stats   `json:"stats"`
+	Private bool          `json:"private,omitempty"`
 }
 
 type leaderboardResponse struct {
@@ -200,6 +201,18 @@ func (s *Server) apiPlayer(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not read the profile")
 		return
 	}
+	visible, err := s.profileVisible(r.Context(), s.viewerAccountID(r), profile.Account.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not check profile privacy")
+		return
+	}
+	if !visible {
+		writeJSON(w, http.StatusOK, store.Profile{
+			Account: privateAccount(profile.Account, false),
+			Private: true,
+		})
+		return
+	}
 	writeJSON(w, http.StatusOK, profile)
 }
 
@@ -211,9 +224,10 @@ func (s *Server) apiLeaderboard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "could not read the leaderboard")
 		return
 	}
-	players := make([]leaderEntry, 0, len(rated))
-	for _, e := range rated {
-		players = append(players, leaderEntry{Account: e.Account, Stats: e.Stats})
+	players, err := s.leaderEntries(r.Context(), s.viewerAccountID(r), rated, sortKey)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not check leaderboard privacy")
+		return
 	}
 	writeJSON(w, http.StatusOK, leaderboardResponse{Players: players, Sort: sortKey})
 }
@@ -222,6 +236,10 @@ func (s *Server) apiDeathmatch(w http.ResponseWriter, r *http.Request) {
 	entries, err := s.store.DeathmatchLeaderboard(r.Context(), 50)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not read the deathmatch leaderboard")
+		return
+	}
+	if err := s.protectDeathmatchEntries(r.Context(), s.viewerAccountID(r), entries); err != nil {
+		writeError(w, http.StatusInternalServerError, "could not check leaderboard privacy")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"entries": entries})
@@ -240,6 +258,10 @@ func (s *Server) apiSSM(w http.ResponseWriter, r *http.Request) {
 	entries, err := s.store.SSMLeaderboard(r.Context(), 50)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not read the Super Soldat Mates leaderboard")
+		return
+	}
+	if err := s.protectSSMEntries(r.Context(), s.viewerAccountID(r), entries); err != nil {
+		writeError(w, http.StatusInternalServerError, "could not check leaderboard privacy")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"entries": entries})
@@ -292,6 +314,21 @@ func (s *Server) apiSocial(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.log.Error("api social outgoing requests", "err", err)
 		writeError(w, http.StatusInternalServerError, "could not read your friend requests")
+		return
+	}
+	if err := s.protectFriendRows(ctx, account.ID, friends); err != nil {
+		s.log.Error("api social friend privacy", "err", err)
+		writeError(w, http.StatusInternalServerError, "could not check friend privacy")
+		return
+	}
+	if err := s.protectFriendRequests(ctx, account.ID, incoming); err != nil {
+		s.log.Error("api social incoming request privacy", "err", err)
+		writeError(w, http.StatusInternalServerError, "could not check friend privacy")
+		return
+	}
+	if err := s.protectFriendRequests(ctx, account.ID, outgoing); err != nil {
+		s.log.Error("api social outgoing request privacy", "err", err)
+		writeError(w, http.StatusInternalServerError, "could not check friend privacy")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

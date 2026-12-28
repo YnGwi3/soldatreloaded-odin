@@ -13,6 +13,7 @@ import (
 type MemberStats struct {
 	AccountID int64
 	Username  string
+	Private   bool
 	Role      string
 	JoinedAt  int64
 	MMR       int

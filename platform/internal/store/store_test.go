@@ -529,9 +529,10 @@ func TestOdinSchemaCopyMatchesSQL(t *testing.T) {
 	for _, col := range []string{
 		"\tsource           BLOB,",
 		"\tgame_audio       BLOB,",
+		"\tprivacy_level TEXT NOT NULL DEFAULT 'public' CHECK (privacy_level IN ('public', 'friends', 'private')),",
 	} {
 		if !containsSchemaLine(col) {
-			t.Fatalf("schema.sql is missing clips column %q", col)
+			t.Fatalf("schema.sql is missing column %q", col)
 		}
 	}
 }

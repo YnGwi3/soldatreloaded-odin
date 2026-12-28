@@ -77,12 +77,12 @@
             <td><a class="player-cell" href="/player/{{$m.Username}}"><span class="avatar">{{initial $m.Username}}</span>{{$m.Username}}</a></td>
             <td><span class="tag">{{clanRole $m.Role}}</span></td>
             <td class="num strong">{{$m.MMR}}</td>
-            <td class="num">{{$m.Gathers}}</td>
-            <td class="num">{{$m.Wins}}–{{$m.Losses}}</td>
-            <td class="num">{{$m.Kills}}</td>
-            <td class="num">{{$m.Deaths}}</td>
-            <td class="num">{{ratio $m.KDRatio}}</td>
-            <td class="num">{{$m.Captures}}</td>
+            <td class="num">{{if $m.Private}}{{template "privacyLock" .}}{{else}}{{$m.Gathers}}{{end}}</td>
+            <td class="num">{{if $m.Private}}{{template "privacyLock" .}}{{else}}{{$m.Wins}}–{{$m.Losses}}{{end}}</td>
+            <td class="num">{{if $m.Private}}{{template "privacyLock" .}}{{else}}{{$m.Kills}}{{end}}</td>
+            <td class="num">{{if $m.Private}}{{template "privacyLock" .}}{{else}}{{$m.Deaths}}{{end}}</td>
+            <td class="num">{{if $m.Private}}{{template "privacyLock" .}}{{else}}{{ratio $m.KDRatio}}{{end}}</td>
+            <td class="num">{{if $m.Private}}{{template "privacyLock" .}}{{else}}{{$m.Captures}}{{end}}</td>
           </tr>
           {{end}}
         </tbody>

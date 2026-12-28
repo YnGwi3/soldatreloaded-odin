@@ -25,6 +25,7 @@ type GatherDetailPlayer struct {
 	AccountID int64
 	Username  string
 	Team      string
+	Private   bool
 	Captain   bool
 	MMRBefore int
 	MMRAfter  *int

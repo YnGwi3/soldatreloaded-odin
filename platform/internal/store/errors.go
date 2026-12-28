@@ -12,6 +12,7 @@ var (
 
 	// Profile customisation.
 	ErrInvalidFaction = errors.New("faction must be empty, communists or fascists")
+	ErrInvalidPrivacy = errors.New("profile visibility must be public, friends or private")
 	ErrGenderTooLong  = errors.New("gender must be at most 40 characters")
 	ErrHobbiesTooLong = errors.New("hobbies must be at most 200 characters")
 	ErrAvatarType     = errors.New("avatar must be a PNG, JPEG or WebP image")

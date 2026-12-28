@@ -35,6 +35,7 @@ type gatherPageMap struct {
 	Players     []gatherPagePlayer
 	HeatPlayers []gatherHeatPlayer
 	Events      []gatherMapEventView
+	HeatPrivate bool
 }
 
 type gatherPagePlayer struct {
@@ -56,6 +57,7 @@ type gatherPagePlayer struct {
 	Accuracy         string
 	Headshot         string
 	Score            string
+	Private          bool
 }
 
 type gatherHeatPlayer struct {
@@ -140,6 +142,20 @@ func (s *Server) pageGather(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not read the gather", http.StatusInternalServerError)
 		return
 	}
+	viewerID := s.viewerAccountID(r)
+	privatePlayers := make(map[int64]bool, len(g.Players))
+	for _, player := range g.Players {
+		visible, err := s.profileVisible(r.Context(), viewerID, player.AccountID)
+		if err != nil {
+			s.log.Error("gather player privacy", "err", err)
+			http.Error(w, "could not check gather privacy", http.StatusInternalServerError)
+			return
+		}
+		privatePlayers[player.AccountID] = !visible
+	}
+	for i := range g.Players {
+		g.Players[i].Private = privatePlayers[g.Players[i].AccountID]
+	}
 	data := gatherPageData{
 		Base: s.baseFor(w, r, fmt.Sprintf("Gather #%d — Soldat Reloaded", g.ID),
 			fmt.Sprintf("Gather #%d results, maps and player stats: %d-%d %s.", g.ID, g.AlphaWins, g.BravoWins, g.Winner)),
@@ -152,6 +168,12 @@ func (s *Server) pageGather(w http.ResponseWriter, r *http.Request) {
 			PickTeam: m.PickTeam, PickKind: m.PickKind, WinnerTeam: m.WinnerTeam,
 			AlphaCaps: m.AlphaCaps, BravoCaps: m.BravoCaps, Duration: gatherDuration(m.DurationSeconds),
 		}
+		for _, player := range g.Players {
+			if privatePlayers[player.AccountID] {
+				vm.HeatPrivate = true
+				break
+			}
+		}
 		if b, ok := bounds[m.Name]; ok && b.Width > 0 && b.Height > 0 {
 			vm.HasMap = true
 			vm.Bounds = b
@@ -163,7 +185,8 @@ func (s *Server) pageGather(w http.ResponseWriter, r *http.Request) {
 		for _, p := range m.Players {
 			vm.Players = append(vm.Players, gatherPagePlayer{
 				AccountID: p.AccountID, Username: p.Username, Team: p.Team,
-				Kills: p.Kills, Deaths: p.Deaths, Assists: p.Assists,
+				Private: privatePlayers[p.AccountID],
+				Kills:   p.Kills, Deaths: p.Deaths, Assists: p.Assists,
 				DamageDealt: p.DamageDealt, DamageTaken: p.DamageTaken,
 				Captures: p.Captures, FlagGrabs: p.FlagGrabs, FlagReturns: p.FlagReturns,
 				Headshots: p.Headshots, CleanCaps: p.CleanCaps, FlagCarrySeconds: p.FlagCarrySeconds,
