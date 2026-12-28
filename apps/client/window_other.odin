@@ -21,14 +21,10 @@ window_position_now :: proc(fallback: [2]i32) -> [2]i32 {
 	return {i32(at.x), i32(at.y)}
 }
 
-window_left_button_down :: proc() -> bool {
-	return rl.IsMouseButtonDown(.LEFT)
-}
-
-window_pointer_pos :: proc(fallback: [2]i32) -> [2]f32 {
+window_pointer :: proc(fallback: [2]i32) -> (pos: [2]f32, down: bool) {
 	at := rl.GetWindowPosition()
 	mouse := rl.GetMousePosition()
-	return {at.x + mouse.x, at.y + mouse.y}
+	return {at.x + mouse.x, at.y + mouse.y}, rl.IsMouseButtonDown(.LEFT)
 }
 
 window_move_os :: proc(pos: [2]i32) {}

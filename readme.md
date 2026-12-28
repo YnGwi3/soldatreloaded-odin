@@ -88,7 +88,7 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   client drags the bar itself rather than relying on an EWMH grab); Windows uses its
   native window calls, and its borderless window is a real taskbar/Alt+Tab window that
   stays on the taskbar when minimized. The hub and widget start in the usable area below
-  top bars.
+  top bars; the widget can be dragged between displays and stays on their usable areas.
   The Gather page puts **JOIN PUBLIC GATHER** first/top (solo, or a Friends party kept
   on one team in the MMR split), followed by **JOIN FRIEND QUEUE** (a party of up to
   three, with friend invites) and **JOIN CLAN QUEUE** (a clan party of three, fighting

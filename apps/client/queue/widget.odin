@@ -10,6 +10,7 @@ package queue
 //   widget_draw    its drawing; the whole bar scales by interface.widget_size
 
 import "core:fmt"
+import "core:slice"
 import "core:strings"
 import "core:unicode/utf8"
 
@@ -43,17 +44,84 @@ widget_window_size :: proc(size_percent: i32) -> [2]i32 {
 	}
 }
 
-// `pos`, the widget's top-left of pixel `size`, kept inside `area` (x, y, width, height):
-// the active monitor's usable rectangle. The bar cannot be dragged onto another display
-// or into the empty space around monitors of different shapes; a bar larger than the
-// area stays at its top-left.
-widget_position_clamp :: proc(pos, size: [2]i32, area: [4]i32) -> [2]i32 {
+// `pos`, the widget's top-left of pixel `size`, kept inside one monitor's usable rectangle
+// `area` (x, y, width, height). A bar larger than the area stays at its top-left.
+widget_position_in_area :: proc(pos, size: [2]i32, area: [4]i32) -> [2]i32 {
 	right := area[0] + max(area[2], 0)
 	bottom := area[1] + max(area[3], 0)
 	return {
 		clamp(pos.x, area[0], max(area[0], right - max(size.x, 0))),
 		clamp(pos.y, area[1], max(area[1], bottom - max(size.y, 0))),
 	}
+}
+
+// Whether the rectangle at `pos` of `size` is entirely covered by the union of the
+// monitors' usable rectangles `areas`. Side-by-side monitors meet at a seam, so a bar
+// straddling that seam is covered; a bar partly in the dead space below a shorter display
+// is not.
+widget_rect_covered :: proc(pos, size: [2]i32, areas: [][4]i32) -> bool {
+	if size.x <= 0 || size.y <= 0 do return true
+	left, top := pos.x, pos.y
+	right, bottom := pos.x + size.x, pos.y + size.y
+	xs := make([dynamic]i32, 0, 2 + 2 * len(areas), context.temp_allocator)
+	defer delete(xs)
+	append(&xs, left, right)
+	for area in areas {
+		if area[2] <= 0 || area[3] <= 0 do continue
+		x0 := max(left, area[0])
+		x1 := min(right, area[0] + area[2])
+		if x0 < x1 do append(&xs, x0, x1)
+	}
+	slice.sort(xs[:])
+	ys := make([dynamic][2]i32, 0, len(areas), context.temp_allocator)
+	defer delete(ys)
+	for i in 0 ..< len(xs) - 1 {
+		x0, x1 := xs[i], xs[i + 1]
+		if x1 <= x0 do continue
+		clear(&ys)
+		for area in areas {
+			if area[2] <= 0 || area[3] <= 0 do continue
+			if area[0] <= x0 && x1 <= area[0] + area[2] {
+				y0 := max(top, area[1])
+				y1 := min(bottom, area[1] + area[3])
+				if y0 < y1 do append(&ys, [2]i32{y0, y1})
+			}
+		}
+		if len(ys) == 0 do return false
+		slice.sort_by(ys[:], proc(a, b: [2]i32) -> bool {
+			return a[0] < b[0] || (a[0] == b[0] && a[1] < b[1])
+		})
+		covered := top
+		for y in ys {
+			if y[0] > covered do return false
+			if y[1] > covered do covered = y[1]
+		}
+		if covered < bottom do return false
+	}
+	return true
+}
+
+// `pos`, the widget's top-left of pixel `size`, kept on the desktop's monitors `areas`
+// (each monitor's usable x, y, width, height). A place whose whole bar is covered by the
+// monitors is kept, so the widget moves 1:1 with the pointer and can cross the seam
+// between displays. A place that would hang off the desktop or fall into the dead space
+// around mismatched displays is clamped into the nearest monitor. With no areas known,
+// `pos` is returned as it is.
+widget_position_clamp :: proc(pos, size: [2]i32, areas: [][4]i32) -> [2]i32 {
+	if len(areas) == 0 do return pos
+	if widget_rect_covered(pos, size, areas) do return pos
+	best := widget_position_in_area(pos, size, areas[0])
+	best_x, best_y := i64(best.x) - i64(pos.x), i64(best.y) - i64(pos.y)
+	best_dist := best_x * best_x + best_y * best_y
+	for area in areas[1:] {
+		cand := widget_position_in_area(pos, size, area)
+		dx, dy := i64(cand.x) - i64(pos.x), i64(cand.y) - i64(pos.y)
+		dist := dx * dx + dy * dy
+		if dist < best_dist {
+			best, best_dist = cand, dist
+		}
+	}
+	return best
 }
 
 Widget_Action :: enum {
