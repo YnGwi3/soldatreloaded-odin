@@ -70,21 +70,25 @@ window_position_now :: proc(fallback: [2]i32) -> [2]i32 {
 	return {i32(at.x), i32(at.y)}
 }
 
-// The pointer in screen pixels, for the drag's offset.
-window_left_button_down :: proc() -> bool {
-	state := u16(win.GetAsyncKeyState(win.VK_LBUTTON))
-	if (state & 0x8000) != 0 do return true
-	return rl.IsMouseButtonDown(.LEFT)
-}
-
-window_pointer_pos :: proc(fallback: [2]i32) -> [2]f32 {
-	// GetCursorPos is absolute and does not depend on where the window was last placed;
-	// raylib's window position plus relative mouse moved with the window and made a drag
-	// accelerate toward the screen's corners.
+// The pointer in screen pixels and whether the left button is down. GetCursorPos is
+// absolute and does not depend on where the window was last placed; raylib's window
+// position plus relative mouse moved with the window and made a drag accelerate toward
+// the screen's corners. GetAsyncKeyState catches the release even if it is delivered
+// elsewhere.
+window_pointer :: proc(fallback: [2]i32) -> (pos: [2]f32, down: bool) {
 	at: win.POINT
-	if bool(win.GetCursorPos(&at)) do return {f32(at.x), f32(at.y)}
-	mouse := rl.GetMousePosition()
-	return {f32(fallback.x) + mouse.x, f32(fallback.y) + mouse.y}
+	if bool(win.GetCursorPos(&at)) {
+		pos = {f32(at.x), f32(at.y)}
+	} else {
+		mouse := rl.GetMousePosition()
+		pos = {f32(fallback.x) + mouse.x, f32(fallback.y) + mouse.y}
+	}
+	// GetAsyncKeyState is the physical button, so a GLFW state left down by a release
+	// delivered while the window was unfocused can't keep the drag alive after the mouse
+	// is let go.
+	state := u16(win.GetAsyncKeyState(win.VK_LBUTTON))
+	down = (state & 0x8000) != 0
+	return
 }
 
 window_move_os :: proc(pos: [2]i32) {}

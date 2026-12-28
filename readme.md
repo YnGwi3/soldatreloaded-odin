@@ -64,9 +64,9 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   player pause auto-unpauses after 45 seconds (admin and waiting-room pauses unchanged).
   Every completed gather has a `/gather/ID` page with its maps, stats and selectable-player
   heatmaps, and `/gathers` lists every completed gather so you can pick one to view.
-  The random pool now includes Chispas and redshep, and Mint's updated map and textures
-  (the reuploaded `ctf_Mint`, with its oversized art corrected) carry the tribute "In
-  memory of Nico, best Mint player of all time." The lobby bar can be hidden with `F7` (or Settings -> Interface); the bar shows its hide key.
+  The random pool now includes Chispas and redshep. `ctf_Mint` is back to its original
+  assets, with no custom memorial art; its description now carries a mental health
+  reminder. The lobby bar can be hidden with `F7` (or Settings -> Interface); the bar shows its hide key.
   The client opens in its **hub** window on the **Gather** page: **100% of the display it is
   on** and **opaque** by default, both configurable (30–100% size, 20–100% opacity) in
   **Settings → Graphics → CLIENT HUB**, keeping the menu's 16:9 layout at any display shape.
@@ -88,7 +88,7 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   client drags the bar itself rather than relying on an EWMH grab); Windows uses its
   native window calls, and its borderless window is a real taskbar/Alt+Tab window that
   stays on the taskbar when minimized. The hub and widget start in the usable area below
-  top bars.
+  top bars; the widget can be dragged between displays and stays on their usable areas.
   The Gather page puts **JOIN PUBLIC GATHER** first/top (solo, or a Friends party kept
   on one team in the MMR split), followed by **JOIN FRIEND QUEUE** (a party of up to
   three, with friend invites) and **JOIN CLAN QUEUE** (a clan party of three, fighting
@@ -308,8 +308,8 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   one clip: up to about 75 MiB per player, plus the small MP4 and the demo/voice); see
   `docs/deploy.md`.
   Registered accounts can write news (`POST /api/news`,
-  `DELETE /api/news/{id}`, and the CSRF-protected website form); community news appears
-  first, newest first, ahead of the six official items. The clip of the week is chosen
+  `DELETE /api/news/{id}`, and the CSRF-protected website form); community and official
+  news are merged newest first by exact publication day and hour. The clip of the week is chosen
   deterministically from the current ISO week's clips (newest overall when the week has
   none). It also
   has profile settings (faction, gender, hobbies and a picture), a `/social` page for

@@ -289,36 +289,52 @@ queue_widget_is_a_horizontal_bar_that_scales :: proc(t: ^testing.T) {
 	testing.expect(t, l.leave.x >= queue.WIDGET_PAD, "the status text has room on the left")
 }
 
-// The queue widget stays inside the active monitor's usable area. On a mismatched dual
-// desktop (a 1080x1920 portrait display left of a 2560x1440 one) the old union of all
-// displays let the bar be dragged into the dead space below the right display and vanish;
-// clamping to the active display keeps it at that display's edges and corners. Negative
-// monitor origins work too, and a bar larger than the area stays at its top-left.
+// The queue widget can move between monitors but never leaves their usable area. On a
+// mismatched dual desktop (a 1080x1920 portrait display left of a 2560x1440 one, each under
+// a 40 px bar) the old union of all displays let the bar vanish into the dead space below
+// the right display; clamping to one active monitor then kept it from moving to the other.
+// A place covered by the monitors (including across their seam) is kept, so the drag
+// follows the pointer; dead space and the desktop's outer edges clamp to the nearest
+// monitor. Negative monitor origins and areas smaller than the bar work too.
 @(test)
-queue_widget_is_clamped_to_the_active_monitor :: proc(t: ^testing.T) {
+queue_widget_moves_between_monitors_without_entering_dead_space :: proc(t: ^testing.T) {
 	bar := queue.widget_window_size(100)
-	left := [4]i32{0, 0, 1080, 1920}
-	right := [4]i32{1080, 0, 2560, 1440}
+	left := [4]i32{0, 40, 1080, 1880} // portrait: x 0..1080, y 40..1920
+	right := [4]i32{1080, 40, 2560, 1400} // landscape: x 1080..3640, y 40..1440
+	both := [2][4]i32{left, right}
+	areas := both[:]
 
-	// Inside the active display, the remembered place is kept.
-	testing.expect_value(t, queue.widget_position_clamp({1200, 200}, bar, right), [2]i32{1200, 200})
-	testing.expect_value(t, queue.widget_position_clamp({40, 1800}, bar, left), [2]i32{40, 1800})
+	// Places fully covered by a monitor, or straddling the seam between the two, are kept.
+	testing.expect_value(t, queue.widget_position_clamp({1200, 200}, bar, areas), [2]i32{1200, 200})
+	testing.expect_value(t, queue.widget_position_clamp({40, 1800}, bar, areas), [2]i32{40, 1800})
+	testing.expect_value(t, queue.widget_position_clamp({400, 1000}, bar, areas), [2]i32{400, 1000})
+	testing.expect_value(t, queue.widget_position_clamp({900, 300}, bar, areas), [2]i32{900, 300})
 
-	// Corners stop at the active display's edges, not the union's.
-	testing.expect_value(t, queue.widget_position_clamp({-200, -100}, bar, left), [2]i32{0, 0})
-	testing.expect_value(t, queue.widget_position_clamp({2000, 1900}, bar, left), [2]i32{640, 1856})
-	testing.expect_value(t, queue.widget_position_clamp({1000, -50}, bar, right), [2]i32{1080, 0})
-	testing.expect_value(t, queue.widget_position_clamp({9999, 9999}, bar, right), [2]i32{3200, 1376})
+	// The dead space below the right display clamps to that display's bottom-right corner.
+	testing.expect_value(t, queue.widget_position_clamp({3400, 1800}, bar, areas), [2]i32{3200, 1376})
+	// Below the right display but near the seam, the nearer monitor wins.
+	testing.expect_value(t, queue.widget_position_clamp({700, 1500}, bar, areas), [2]i32{640, 1500})
+	testing.expect_value(t, queue.widget_position_clamp({950, 1500}, bar, areas), [2]i32{1080, 1376})
 
-	// The dead space below the right display is outside the active monitor: the bar stops
-	// at that display's bottom-right corner instead of disappearing.
-	testing.expect_value(t, queue.widget_position_clamp({3400, 1800}, bar, right), [2]i32{3200, 1376})
+	// A single monitor's corners stop at its edges.
+	left_only := [1][4]i32{left}
+	right_only := [1][4]i32{right}
+	testing.expect_value(t, queue.widget_position_clamp({-200, -100}, bar, left_only[:]), [2]i32{0, 40})
+	testing.expect_value(t, queue.widget_position_clamp({2000, 1900}, bar, left_only[:]), [2]i32{640, 1856})
+	testing.expect_value(t, queue.widget_position_clamp({1000, -50}, bar, right_only[:]), [2]i32{1080, 40})
+	testing.expect_value(t, queue.widget_position_clamp({9999, 9999}, bar, right_only[:]), [2]i32{3200, 1376})
 
-	// A monitor left of the origin.
+	// Monitors left of the origin and a seam between them.
 	negative := [4]i32{-1920, 0, 1920, 1080}
-	testing.expect_value(t, queue.widget_position_clamp({-3000, -100}, bar, negative), [2]i32{-1920, 0})
-	testing.expect_value(t, queue.widget_position_clamp({-100, 2000}, bar, negative), [2]i32{-440, 1016})
+	primary := [4]i32{0, 0, 1920, 1080}
+	two := [2][4]i32{negative, primary}
+	testing.expect_value(t, queue.widget_position_clamp({-3000, 2000}, bar, two[:]), [2]i32{-1920, 1016})
+	testing.expect_value(t, queue.widget_position_clamp({-200, 200}, bar, two[:]), [2]i32{-200, 200})
+	testing.expect_value(t, queue.widget_position_clamp({-1000, 1200}, bar, two[:]), [2]i32{-1000, 1016})
 
-	// An area smaller than the bar pins it to the area's top-left.
-	testing.expect_value(t, queue.widget_position_clamp({200, 200}, bar, {10, 20, 300, 50}), [2]i32{10, 20})
+	// An area smaller than the bar pins it to the area's top-left; no areas known leaves it.
+	small := [1][4]i32{{10, 20, 300, 50}}
+	testing.expect_value(t, queue.widget_position_clamp({200, 200}, bar, small[:]), [2]i32{10, 20})
+	none: [][4]i32
+	testing.expect_value(t, queue.widget_position_clamp({500, 500}, bar, none), [2]i32{500, 500})
 }

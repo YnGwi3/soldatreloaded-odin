@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -14,9 +15,10 @@ import (
 	"soldatreloaded/platform/internal/store"
 )
 
-// Community news rules. The seven official news items live in newsList below; registered
-// players write rows in the news table. The web layer owns validation so the API and the
-// website form enforce the same limits.
+// Community news rules. The eight official news items live in newsList below; registered
+// players write rows in the news table. Official and community items carry UTC publication
+// timestamps and are merged newest first by day and hour. The web layer owns validation so
+// the API and the website form enforce the same limits.
 const (
 	// officialNewsIDBase is the first id of the official items. Community rows use the
 	// news table's positive ids, so official ids starting at 1000001 never collide with
@@ -37,7 +39,9 @@ const (
 // newsItem is one entry of the news list: the official stories and the community rows
 // share the same JSON contract, which feeds the website's /news page and the game client's
 // GET /api/news. The first five fields are the original contract, kept for compatibility;
-// author/account_id/created_at/official/mine were added with community news.
+// author/account_id/created_at/official/mine were added with community news. Date is the
+// UTC publication day and hour ("28 Dec 2026 14:00 UTC"), and CreatedAt is the exact Unix
+// time both official and community items sort by.
 type newsItem struct {
 	ID        int64  `json:"id"`
 	Title     string `json:"title"`
@@ -55,117 +59,109 @@ type newsItem struct {
 // the blank line to render one <p> per paragraph; the client wraps the plain text itself.
 func newsBody(paragraphs ...string) string { return strings.Join(paragraphs, "\n\n") }
 
-// newsList returns the seven official news items in their fixed order. Their wording is
-// plain text only: both the API and the html/template-rendered page treat it as text, never
-// as markup.
-func newsList() []newsItem {
-	return []newsItem{
-		{
-			ID:       officialNewsIDBase + 6,
-			Tag:      "Mach",
-			Title:    "Mach is here: Soldat legend Stryker returns after 67 years and 70-plus protocols",
-			Date:     "24 Dec 2026",
-			Author:   "Soldat Reloaded",
-			Official: true,
-			Body: newsBody(
-				"Stop everything and recalibrate your calendars. After 67 years away from the game — yes, sixty-seven, we checked the math twice and the math is still ridiculous — the Soldat legend formerly known as Stryker has returned. Sources close to the Belgian scene say he has spent the decades personally testing more than 70 different versions of the game, a number that sounds impossible until you remember this is the man who once argued with a packet-loss counter and won.",
-				"Stryker, now working under the codename Mach, is described by people who definitely exist as a network protocol expert of terrifying calibre. He arrived from Belgium carrying a USB stick, three notebooks and the faint smell of fresh waffles, sat down, and asked one simple question: why should players choose between the past and the future when the server can speak both? Nobody had an answer. The servers simply nodded.",
-				"That question became the Mach protocol: v0.14.0's wire, restored to the byte, living side by side with the current NMS protocol. One gather server speaks Mach, one speaks NMS. In the client's Gather page, a new PROTOCOL row lets players pick NMS (the default) or MACH before joining the public queue, and switching while connected hops to the other server's queue. The legend from Belgium has turned protocol archaeology into a feature.",
-				"Witnesses report that when the first Mach handshake completed, the lobby briefly smelled of Belgian chocolate and every packet arrived exactly on time out of respect. Fan theories claim the number 67 comes from the years of experience, 70 from the protocols, and Belgium from the waffles. We cannot confirm any of these, because the sheer magnitude of the comeback has fried our fact-checking department.",
-				"Welcome back, Stryker. We have prepared the servers, the waffles and the Mach wire. If you see him in game, say hello — he has probably already tested your protocol. This report was produced with maximum AI slop, a suspicious number of exclamation marks, and the journalistic rigour of a 2004 clan forum post that just discovered copy-paste.",
-			),
-		},
-		{
-			ID:       officialNewsIDBase + 5,
-			Tag:      "Legends",
-			Title:    "Aveh is back: Soldat legend returns after 25 years to test the new game",
-			Date:     "23 Dec 2026",
-			Author:   "Soldat Reloaded",
-			Official: true,
-			Body: newsBody(
-				"Stop everything and check the calendar. After 25 years away, Aveh — one of Soldat's original legends, a name whispered in old clan channels and carved into the ancient leaderboards — has returned to the game. Twenty-five years! That is not a comeback, that is an archaeological event.",
-				"Witnesses report that the servers briefly lagged from the sheer aura of a player who predates the modern meta. Aveh didn't just log in to look around: he installed the new Soldat, jumped into a game, and gave feedback. No warm-up, no tutorial, no fear. Just a legend, a mouse, and a quarter-century of muscle memory.",
-				"And the verdict from the ancient one? The new Soldat is worthy. The rope is smooth, the shurikens are spicy, and the old guard approves. That's the official story and we're sticking to it — you don't argue with someone who has been winning fights since before the map pool was young.",
-				"Welcome back, Aveh. You have been away longer than some of our players have been alive, and the lobby is better with you in it. If you see him in a game, say hello — and if you have feedback too, the servers are open and the news box is right here. The legend's seat is always saved.",
-				"This report was produced with maximum AI slop and the journalistic rigour of a 2004 clan forum post. Aveh, we salute you.",
-			),
-		},
-		{
-			ID:       officialNewsIDBase,
-			Tag:      "Memorial",
-			Title:    "In memory of Nico, best Mint player of all time",
-			Date:     "23 Dec 2026",
-			Author:   "Soldat Reloaded",
-			Official: true,
-			Body: newsBody(
-				"We are heartbroken to share that Nico, one of our own and the best Mint player of all time, has passed away. Nico knew Mint like no one else: every route, every flag throw and every clutch retake. His love for the map was infectious, and his name became part of the game's history.",
-				"To honour his memory, the community has reuploaded ctf_Mint with a tribute that now belongs to the map: \"In memory of Nico, best Mint player of all time.\" Every round played on Mint will carry a little of him with it.",
-				"Our thoughts are with Nico's family, his friends and everyone who shared a game with him. Rest easy, Nico. Mint is yours.",
-			),
-		},
-		{
-			ID:       officialNewsIDBase + 1,
-			Tag:      "Community",
-			Title:    "Players are loving the new Soldat, rope and shurikens",
-			Date:     "21 Dec 2026",
-			Author:   "Soldat Reloaded",
-			Official: true,
-			Body: newsBody(
-				"The new Soldat has arrived, and players are loving it. From the first rounds the feedback has been the same: this is the Soldat we fell in love with, only better.",
-				"The rope is smoother and more responsive than ever, opening up routes and escapes that feel incredible to pull off. And the shurikens? Players cannot get enough of them: a fast, satisfying way to finish a fight and change the pace of a round.",
-				"Whether you are swinging across the map or picking off a flag carrier from a distance, there has never been a better time to jump in. See you on the servers.",
-			),
-		},
-		{
-			ID:       officialNewsIDBase + 2,
-			Tag:      "Legends",
-			Title:    "Cappy is back: SCTFL winner returns after 10 years away",
-			Date:     "18 Dec 2026",
-			Author:   "Soldat Reloaded",
-			Official: true,
-			Body: newsBody(
-				"Some legends never really leave. After 10 years of inactivity, Cappy — an SCTFL winner and one of Soldat's true legends — is back in the game.",
-				"What makes it even better? The level is untouched. Ten years without a single competitive round, and Cappy picks up right where he left off. It is as if he never missed a day.",
-				"Welcome back, Cappy. The community is glad to have you home.",
-			),
-		},
-		{
-			ID:       officialNewsIDBase + 3,
-			Tag:      "Milestone",
-			Title:    "Soldat reaches peak players never seen before",
-			Date:     "14 Dec 2026",
-			Author:   "Soldat Reloaded",
-			Official: true,
-			Body: newsBody(
-				"Soldat has reached peak player numbers we have never seen before. The servers are alive, the lobbies are busy, and the community keeps growing.",
-				"It is a testament to everyone who plays: the veterans coming back, the new players discovering the game for the first time, and everyone in between keeping the servers alive. Every match, every gather and every clip shared helps push those numbers higher.",
-				"Thank you to everyone who has been playing. Let's keep it going.",
-			),
-		},
-		{
-			ID:       officialNewsIDBase + 4,
-			Tag:      "Map pool",
-			Title:    "ctf_Mint.zip reuploaded: the old gostek were too big",
-			Date:     "11 Dec 2026",
-			Author:   "Soldat Reloaded",
-			Official: true,
-			Body: newsBody(
-				"A quick fix for Mint, the small, slippery classic: ctf_Mint.zip has been reuploaded. The old archive's gostek were too big, so please replace your copy with the new download.",
-				"The reuploaded ctf_Mint.zip is the one to use from now on. If you grabbed the old file, delete it and download Mint again. It plays exactly as it should, and it still carries the tribute to Nico, the best Mint player of all time.",
-			),
-		},
+// newsTime is an official story's UTC publication time.
+func newsTime(year int, month time.Month, day, hour, minute int) time.Time {
+	return time.Date(year, month, day, hour, minute, 0, 0, time.UTC)
+}
+
+// officialNewsItem builds one official story: its publication time is also its display
+// date and ordering key.
+func officialNewsItem(id int64, published time.Time, tag, title string, paragraphs ...string) newsItem {
+	return newsItem{
+		ID:        id,
+		Title:     title,
+		Tag:       tag,
+		Body:      newsBody(paragraphs...),
+		Date:      formatDateTime(published.Unix()),
+		Author:    "Soldat Reloaded",
+		CreatedAt: published.Unix(),
+		Official:  true,
 	}
 }
 
+// sortNewsItems puts the newest item first by exact publication time (UTC seconds); two
+// items published in the same second are ordered by their higher id first. Community and
+// official items sort together, so two posts on the same day keep their hour order.
+func sortNewsItems(items []newsItem) {
+	sort.SliceStable(items, func(i, j int) bool {
+		if items[i].CreatedAt != items[j].CreatedAt {
+			return items[i].CreatedAt > items[j].CreatedAt
+		}
+		return items[i].ID > items[j].ID
+	})
+}
+
+// newsList returns the eight official news items newest first. Their wording is plain
+// text only: both the API and the html/template-rendered page treat it as text, never as
+// markup.
+func newsList() []newsItem {
+	items := []newsItem{
+		officialNewsItem(officialNewsIDBase+7, newsTime(2026, time.December, 28, 14, 0), "Mental health",
+			"Nico is alive: a correction, Mint restored, and a word about mental health",
+			"We owe you a correction, and an apology. Earlier this month we published a memorial saying that Nico, the Mint player, had passed away. That was wrong. Nico is alive: he attempted suicide and survived. We are deeply sorry for the error and for the hurt it caused Nico, his family, his friends and everyone who read it.",
+			"We have restored ctf_Mint to its original assets and removed the memorial textures and the tribute text from the map and its description. Mint plays as it did before; it is not a memorial. Nico is still here with us.",
+			"This is also a moment to talk about mental health. If you are struggling, please reach out to someone you trust, your doctor or a crisis helpline. If you are in immediate danger, contact your local emergency number. Find A Helpline at findahelpline.com lists crisis services in many countries.",
+			"Check in on your friends and teammates. A message can make a difference, and no one should carry this alone. Take care of yourselves and each other. — Soldat Reloaded",
+		),
+		officialNewsItem(officialNewsIDBase+6, newsTime(2026, time.December, 24, 20, 47), "Mach",
+			"Mach is here: Soldat legend Stryker returns after 67 years and 70-plus protocols",
+			"Stop everything and recalibrate your calendars. After 67 years away from the game — yes, sixty-seven, we checked the math twice and the math is still ridiculous — the Soldat legend formerly known as Stryker has returned. Sources close to the Belgian scene say he has spent the decades personally testing more than 70 different versions of the game, a number that sounds impossible until you remember this is the man who once argued with a packet-loss counter and won.",
+			"Stryker, now working under the codename Mach, is described by people who definitely exist as a network protocol expert of terrifying calibre. He arrived from Belgium carrying a USB stick, three notebooks and the faint smell of fresh waffles, sat down, and asked one simple question: why should players choose between the past and the future when the server can speak both? Nobody had an answer. The servers simply nodded.",
+			"That question became the Mach protocol: v0.14.0's wire, restored to the byte, living side by side with the current NMS protocol. One gather server speaks Mach, one speaks NMS. In the client's Gather page, a new PROTOCOL row lets players pick NMS (the default) or MACH before joining the public queue, and switching while connected hops to the other server's queue. The legend from Belgium has turned protocol archaeology into a feature.",
+			"Witnesses report that when the first Mach handshake completed, the lobby briefly smelled of Belgian chocolate and every packet arrived exactly on time out of respect. Fan theories claim the number 67 comes from the years of experience, 70 from the protocols, and Belgium from the waffles. We cannot confirm any of these, because the sheer magnitude of the comeback has fried our fact-checking department.",
+			"Welcome back, Stryker. We have prepared the servers, the waffles and the Mach wire. If you see him in game, say hello — he has probably already tested your protocol. This report was produced with maximum AI slop, a suspicious number of exclamation marks, and the journalistic rigour of a 2004 clan forum post that just discovered copy-paste.",
+		),
+		officialNewsItem(officialNewsIDBase+5, newsTime(2026, time.December, 23, 15, 0), "Legends",
+			"Aveh is back: Soldat legend returns after 25 years to test the new game",
+			"Stop everything and check the calendar. After 25 years away, Aveh — one of Soldat's original legends, a name whispered in old clan channels and carved into the ancient leaderboards — has returned to the game. Twenty-five years! That is not a comeback, that is an archaeological event.",
+			"Witnesses report that the servers briefly lagged from the sheer aura of a player who predates the modern meta. Aveh didn't just log in to look around: he installed the new Soldat, jumped into a game, and gave feedback. No warm-up, no tutorial, no fear. Just a legend, a mouse, and a quarter-century of muscle memory.",
+			"And the verdict from the ancient one? The new Soldat is worthy. The rope is smooth, the shurikens are spicy, and the old guard approves. That's the official story and we're sticking to it — you don't argue with someone who has been winning fights since before the map pool was young.",
+			"Welcome back, Aveh. You have been away longer than some of our players have been alive, and the lobby is better with you in it. If you see him in a game, say hello — and if you have feedback too, the servers are open and the news box is right here. The legend's seat is always saved.",
+			"This report was produced with maximum AI slop and the journalistic rigour of a 2004 clan forum post. Aveh, we salute you.",
+		),
+		officialNewsItem(officialNewsIDBase, newsTime(2026, time.December, 23, 11, 9), "Correction",
+			"Correction: Nico is alive — our earlier memorial was wrong",
+			"Earlier this month we published a memorial saying that Nico, the Mint player, had passed away. That was wrong: Nico is alive. He attempted suicide and survived. We are deeply sorry for the error and for the pain it caused Nico, his friends and family, and everyone who read it.",
+			"We have removed the memorial from ctf_Mint and restored the map to its original assets. Our latest news post has the full correction and a message about mental health.",
+		),
+		officialNewsItem(officialNewsIDBase+1, newsTime(2026, time.December, 21, 12, 0), "Community",
+			"Players are loving the new Soldat, rope and shurikens",
+			"The new Soldat has arrived, and players are loving it. From the first rounds the feedback has been the same: this is the Soldat we fell in love with, only better.",
+			"The rope is smoother and more responsive than ever, opening up routes and escapes that feel incredible to pull off. And the shurikens? Players cannot get enough of them: a fast, satisfying way to finish a fight and change the pace of a round.",
+			"Whether you are swinging across the map or picking off a flag carrier from a distance, there has never been a better time to jump in. See you on the servers.",
+		),
+		officialNewsItem(officialNewsIDBase+2, newsTime(2026, time.December, 18, 12, 0), "Legends",
+			"Cappy is back: SCTFL winner returns after 10 years away",
+			"Some legends never really leave. After 10 years of inactivity, Cappy — an SCTFL winner and one of Soldat's true legends — is back in the game.",
+			"What makes it even better? The level is untouched. Ten years without a single competitive round, and Cappy picks up right where he left off. It is as if he never missed a day.",
+			"Welcome back, Cappy. The community is glad to have you home.",
+		),
+		officialNewsItem(officialNewsIDBase+3, newsTime(2026, time.December, 14, 12, 0), "Milestone",
+			"Soldat reaches peak players never seen before",
+			"Soldat has reached peak player numbers we have never seen before. The servers are alive, the lobbies are busy, and the community keeps growing.",
+			"It is a testament to everyone who plays: the veterans coming back, the new players discovering the game for the first time, and everyone in between keeping the servers alive. Every match, every gather and every clip shared helps push those numbers higher.",
+			"Thank you to everyone who has been playing. Let's keep it going.",
+		),
+		officialNewsItem(officialNewsIDBase+4, newsTime(2026, time.December, 11, 12, 0), "Map pool",
+			"ctf_Mint.zip reuploaded: the old gostek were too big",
+			"A quick fix for Mint, the small, slippery classic: ctf_Mint.zip has been reuploaded. The old archive's gostek were too big, so please replace your copy with the new download.",
+			"The reuploaded ctf_Mint.zip is the one to use from now on. If you grabbed the old file, delete it and download Mint again. It plays exactly as it should.",
+			"Update: ctf_Mint has since been restored to its original assets. The custom memorial textures were removed and the map is back to its original version; see our latest news for the correction and our message about mental health.",
+		),
+	}
+	sortNewsItems(items)
+	return items
+}
+
 // communityNewsItem turns a database row into the shared news item shape. created_at is
-// rendered in UTC as "2 Jan 2006", matching the official items' date style.
+// rendered in UTC as "2 Jan 2006 15:04 UTC", matching the official items' date style.
 func communityNewsItem(row store.NewsItem) newsItem {
 	return newsItem{
 		ID:        row.ID,
 		Title:     row.Title,
 		Tag:       row.Tag,
 		Body:      row.Body,
-		Date:      formatDate(row.CreatedAt),
+		Date:      formatDateTime(row.CreatedAt),
 		Author:    row.Author,
 		AccountID: row.AccountID,
 		CreatedAt: row.CreatedAt,
@@ -174,9 +170,10 @@ func communityNewsItem(row store.NewsItem) newsItem {
 	}
 }
 
-// newsItems returns the merged list: community items first (newest first, as ListNews
-// orders them) followed by the seven official items in their fixed order. Mine is filled
-// for the viewer (the bearer account on the API, the session account on the website).
+// newsItems returns the merged list newest first by exact publication time, mixing
+// community rows with the eight official items so same-day posts keep their hour order.
+// Mine is filled for the viewer (the bearer account on the API, the session account on
+// the website).
 func (s *Server) newsItems(ctx context.Context, account *store.Account) ([]newsItem, error) {
 	viewerID := int64(0)
 	if account != nil {
@@ -192,6 +189,7 @@ func (s *Server) newsItems(ctx context.Context, account *store.Account) ([]newsI
 		items = append(items, communityNewsItem(row))
 	}
 	items = append(items, official...)
+	sortNewsItems(items)
 	return items, nil
 }
 
@@ -236,10 +234,10 @@ type newsPageData struct {
 	Error    string
 }
 
-// apiNews is GET /api/news: community news (newest first) then the seven official items,
-// plus the featured clip of the week and the current ISO week. The bearer token is
-// optional; when present, community items' mine and the featured clip's mine/reported
-// fields reflect that account.
+// apiNews is GET /api/news: community and official news newest first by exact publication
+// time (day and hour), plus the featured clip of the week and the current ISO week. The
+// bearer token is optional; when present, community items' mine and the featured clip's
+// mine/reported fields reflect that account.
 func (s *Server) apiNews(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().Unix()
 	week := store.ISOWeek(now)
@@ -262,9 +260,9 @@ func (s *Server) apiNews(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, newsResponse{Items: items, FeaturedClip: featured, Week: week})
 }
 
-// pageNews is GET /news: community news (with author links and the owner's delete form),
-// the seven official items, the featured clip card and the write-news form or sign-in link.
-// It is open to guests.
+// pageNews is GET /news: community news (with author links and the owner's delete form)
+// and the eight official items, newest first by exact publication time, the featured clip
+// card and the write-news form or sign-in link. It is open to guests.
 func (s *Server) pageNews(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().Unix()
 	week := store.ISOWeek(now)
@@ -283,7 +281,7 @@ func (s *Server) pageNews(w http.ResponseWriter, r *http.Request) {
 		items = newsList()
 	}
 	s.render(w, r, "news", http.StatusOK, newsPageData{
-		Base:     s.baseFor(w, r, "News — Soldat Reloaded", "News and updates from Soldat Reloaded: community posts from players, a memorial for Nico, the new Soldat with rope and shurikens, Cappy's return, record player numbers and the ctf_Mint.zip reupload."),
+		Base:     s.baseFor(w, r, "News — Soldat Reloaded", "News and updates from Soldat Reloaded: community posts from players, a correction about Nico and a message about mental health, the new Soldat with rope and shurikens, Cappy's return, record player numbers and the original ctf_Mint."),
 		Items:    newsViews(items),
 		Featured: featuredClipView{Clip: featured, Week: week},
 		Notice:   truncate(r.URL.Query().Get("notice"), 300),

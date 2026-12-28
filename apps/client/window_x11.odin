@@ -412,7 +412,7 @@ window_desktop_tick :: proc(window: ^Window, purpose: Window_Purpose, dragging: 
 		if !client.floating do _ = hypr.set_floating(client.address)
 		if !client.pinned do _ = hypr.toggle_pin(client.address)
 		if client.at != window.widget_pos {
-			clamped := queue.widget_position_clamp(client.at, window.size, window.widget_area)
+			clamped := queue.widget_position_clamp(client.at, window.size, window.widget_areas[:window.widget_area_count])
 			window.widget_pos = clamped
 			hypr_sync.pos = clamped
 			if clamped != client.at do _ = hypr.move_window(client.address, clamped.x, clamped.y)
@@ -534,11 +534,15 @@ x11_window_origin :: proc() -> (pos: [2]i32, ok: bool) {
 	return
 }
 
-// Whether the left mouse button is down, from the X server's pointer mask when there is
-// an X display. During an EWMH compositor-owned drag the release event can go to the
-// compositor instead of the client, leaving raylib's button state stuck down; the mask
-// clears either way, so the drag ends and the widget buttons work again.
-window_left_button_down :: proc() -> bool {
+// The pointer in screen pixels and whether the left button is down, queried from the X
+// server whenever there is an X display (moving the window through sway/Hyprland doesn't
+// move it under raylib's mouse). During an EWMH compositor-owned drag the release event
+// can go to the compositor instead of the client, leaving raylib's button state stuck
+// down; the X mask clears either way, so the drag ends and the widget buttons work again.
+// Without an X display (a native Wayland backend) it is `fallback` plus raylib's
+// window-relative mouse under Hyprland, and raylib's window position plus the mouse
+// elsewhere.
+window_pointer :: proc(fallback: [2]i32) -> (pos: [2]f32, down: bool) {
 	d := xlib.OpenDisplay(nil)
 	if d != nil {
 		defer xlib.CloseDisplay(d)
@@ -548,35 +552,19 @@ window_left_button_down :: proc() -> bool {
 			root_x, root_y, win_x, win_y: i32
 			mask: xlib.KeyMask
 			if bool(xlib.QueryPointer(d, root, &root_return, &child, &root_x, &root_y, &win_x, &win_y, &mask)) {
-				return (u32(mask) & (1 << 8)) != 0 // Button1Mask
-			}
-		}
-	}
-	return rl.IsMouseButtonDown(.LEFT)
-}
-
-// The pointer in screen pixels, queried from the X server whenever there is an X display
-// (moving the window through sway/Hyprland doesn't move it under raylib's mouse). Without
-// one (a native Wayland backend) it is `fallback` plus raylib's window-relative mouse
-// under Hyprland, and raylib's window position plus the mouse elsewhere.
-window_pointer_pos :: proc(fallback: [2]i32) -> [2]f32 {
-	d := xlib.OpenDisplay(nil)
-	if d != nil {
-		defer xlib.CloseDisplay(d)
-		root := xlib.DefaultRootWindow(d)
-		if root != 0 {
-			root_return, child: xlib.Window
-			root_x, root_y, win_x, win_y: i32
-			mask: xlib.KeyMask
-			if bool(xlib.QueryPointer(d, root, &root_return, &child, &root_x, &root_y, &win_x, &win_y, &mask)) {
-				return {f32(root_x), f32(root_y)}
+				return {f32(root_x), f32(root_y)}, (u32(mask) & (1 << 8)) != 0
 			}
 		}
 	}
 	mouse := rl.GetMousePosition()
-	if hypr_is_active() do return {f32(fallback.x) + mouse.x, f32(fallback.y) + mouse.y}
-	at := rl.GetWindowPosition()
-	return {at.x + mouse.x, at.y + mouse.y}
+	if hypr_is_active() {
+		pos = {f32(fallback.x) + mouse.x, f32(fallback.y) + mouse.y}
+	} else {
+		at := rl.GetWindowPosition()
+		pos = {at.x + mouse.x, at.y + mouse.y}
+	}
+	down = rl.IsMouseButtonDown(.LEFT)
+	return
 }
 
 // Ask sway to put the window at `pos`, when under sway; Hyprland gets movewindowpixel.

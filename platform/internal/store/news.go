@@ -6,7 +6,7 @@ import (
 	"errors"
 )
 
-// Community news rules. The five official news items live in the web package; players
+// Community news rules. The eight official news items live in the web package; players
 // write rows in the news table. Text is stored as plain text with paragraphs separated by
 // a blank line, and the web layer validates the lengths before calling CreateNews.
 const (

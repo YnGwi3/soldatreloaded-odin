@@ -211,11 +211,12 @@ status with a quiet "drag to move" hint, then **LEAVE QUEUE** (only a party's le
 unqueue) and **OPEN** on the right. It scales as a whole with `interface.widget_size`
 (70–150%; text, padding and buttons together) and takes `interface.widget_opacity`
 (20–100%), both under **Settings → Graphics → QUEUE WIDGET**; the default is 100%. It is
-dragged by its body (buttons excepted) and stays on the **active monitor** — the display
-the client is on (the Graphics → Monitor display) — inside its usable area. A drag stops
-at that display's edge instead of entering another monitor or the empty space left by
-displays of different shapes, where the bar used to disappear on dual-monitor desktops;
-its remembered place is clamped the same way when it returns.
+dragged by its body (buttons excepted) and can be moved between displays. It stays on the
+desktop's usable monitor areas: a place covered by the monitors is kept, so it follows
+the pointer across the seam between side-by-side displays, while a place that would hang
+off the desktop or fall into the empty space left by displays of different shapes clamps
+to the nearest monitor's usable area. Its remembered place is clamped the same way when
+it returns.
 
 - **Hyprland**: its XWayland window manager ignores `SetWindowPosition`, EWMH
   `_NET_WM_MOVERESIZE` and `_NET_WM_STATE_ABOVE`. When `HYPRLAND_INSTANCE_SIGNATURE` names
@@ -227,7 +228,7 @@ its remembered place is clamped the same way when it returns.
   unpinned, then focused and raised (`focuswindow`, `alterzorder top`), when it leaves for
   **OPEN** or ACCEPT. The drag follows the pointer through the IPC, and a half-second poll
   adopts a move made in Hyprland itself so the bar is remembered there; a move outside the
-  active monitor is clamped back to its usable area;
+  monitors is clamped back to the nearest usable area;
 - **sway/XWayland**: sway ignores `SetWindowPosition`, ignores `_NET_WM_WINDOW_OPACITY`,
   and its plain `move position` is **relative to the workspace** (the output's x plus the
   bar), so all sway placement is done over its IPC socket (`$SWAYSOCK`) with
@@ -248,8 +249,8 @@ its remembered place is clamped the same way when it returns.
   minimized and can be restored from it. Its drag reads the absolute pointer with
   `GetCursorPos` and the window with `GetWindowRect` (physical screen pixels), so moving
   the window never feeds raylib's window-relative mouse back into the drag and makes the
-  bar race toward the corners; the active monitor's work area comes from
-  `GetMonitorInfoW`, excluding the taskbar. Other X11 window managers use EWMH
+  bar race toward the corners; each monitor's work area comes from `GetMonitorInfoW`,
+  excluding the taskbar. Other X11 window managers use EWMH
   `_NET_WM_MOVERESIZE` for the drag when they support it. Other Wayland compositors have
   no common window-positioning protocol for XWayland clients: the client asks through
   EWMH/`SetWindowPosition` and the compositor may keep its own placement, drag or
@@ -406,8 +407,9 @@ Each gather draws a 15-map vote pool: the ten fixed classic maps (Guardian, Rott
 IceBeam, Wretch, newLava, Mint, Pod, Spark, Campeche and Blade) plus five randomly chosen
 from the rest of the competitive CTF map pool (45 maps in total, including Chispas and
 redshep). The maps' `.pms` files live under `assets/data/maps`; a map's own textures and
-scenery live in a folder of its name beside them (`assets/data/maps/<map>/...`). Mint's
-description reads "In memory of Nico, best Mint player of all time."
+scenery live in a folder of its name beside them (`assets/data/maps/<map>/...`). Mint uses
+its original map and the classic mod's textures; its description carries a mental health
+reminder.
 
 1. **Map 1 — Alpha's turn.** All fifteen maps in this gather's pool are candidates. Only
    Alpha's three players can vote. They have 60 seconds and can change their vote while
@@ -1336,7 +1338,7 @@ the website's tutorial for the full default key list.
 | `platform/internal/web/clips.go` | `/api/clips` (list, featured, upload of a JSON request up to 128 MiB carrying an MJPEG AVI of at most 64 MiB, demo/voice/video/source/game-audio download, report, delete) and the website `/clips` page and its forms |
 | `platform/internal/web/transcode.go` | ffmpeg transcoding of an uploaded MJPEG AVI (at most 30 s, up to 1920 px wide at 30 fps), game-audio WAV and voice WAV into a web-playable H.264/AAC MP4 (both audio tracks mixed and trimmed by `video_start_ms`; 120 s timeout; best-effort) |
 | `platform/internal/store/news.go` | community news rows: create, list (newest first), owner-aware delete |
-| `platform/internal/web/news.go` | the six official news items, community news merge, `/api/news` create/delete and the website `/news` page and form |
+| `platform/internal/web/news.go` | the eight official news items, community news merge and newest-first ordering by exact publication time, `/api/news` create/delete and the website `/news` page and form |
 | `platform/internal/store/social.go` | profile, avatar, clan and friend data and queries |
 | `platform/internal/store/chat.go` | social chat messages and validation |
 | `platform/internal/store/clanstats.go` | clan and faction stats aggregates |

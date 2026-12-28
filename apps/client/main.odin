@@ -654,8 +654,9 @@ widget_restore_for_accept :: proc(client: ^Client, now: f64) {
 // window follows the pointer and its position is kept in window.widget_pos. Under a
 // window manager that owns the drag (EWMH _NET_WM_MOVERESIZE on other X11 window managers)
 // the manager moves it, and window.widget_pos follows the window as the manager moves it.
-// Either way the bar stays on the active monitor: every placement and drag is clamped to
-// window.widget_area, that display's usable rectangle.
+// Either way the bar stays on the desktop's monitors: every placement and drag is clamped
+// to window.widget_areas, their usable rectangles, while a place covered by the monitors
+// (including across a seam) is kept so the drag follows the pointer.
 widget_update :: proc(client: ^Client, now: f64) {
 	online.line_poll(&client.line, nil) // only the queue's state: the frozen world is left as it was
 	if !online.line_live(&client.line) {
@@ -676,27 +677,25 @@ widget_update :: proc(client: ^Client, now: f64) {
 	}
 	size := queue.widget_window_size(client.config.interface.widget_size)
 	scale := queue.widget_scale(client.config.interface.widget_size)
+	areas := client.window.widget_areas[:client.window.widget_area_count]
 	if !client.widget.dragging && client.window.purpose == .Widget {
 		client.window.widget_pos = window_position_now(client.window.widget_pos)
 	}
 	m := queue.widget_model(&client.line)
 	l := queue.widget_layout()
-	// Hit-test from the X pointer and the window's real origin rather than raylib's
-	// window position and relative mouse: after a compositor-owned EWMH drag (or a move
-	// the window manager made itself) raylib's idea of where the window is can lag.
-	win := window_position_now(client.window.widget_pos)
-	pointer := window_pointer_pos(win)
-	mouse := [2]f32{pointer.x - f32(win.x), pointer.y - f32(win.y)} / scale // in the bar's design units
 	if client.widget.dragging {
-		if !window_left_button_down() { // X11 mask too: a compositor-owned EWMH drag can swallow the release event
+		// One pointer query gives both where the pointer is and whether the button is still
+		// held; the window's own position is not needed while it follows the pointer.
+		pointer, down := window_pointer(client.window.widget_pos)
+		if !down { // X11 mask too: a compositor-owned EWMH drag can swallow the release event
 			was_os := client.widget.os_dragging
 			client.widget.dragging = false
 			client.widget.os_dragging = false
 			// Where the window actually ended (the window manager moved it in an EWMH drag,
-			// or the compositor moved it itself under Hyprland): keep it on the active
-			// monitor, and remember that place for the next visit.
+			// or the compositor moved it itself under Hyprland): keep it on the monitors,
+			// and remember that place for the next visit.
 			actual := window_position_now(client.window.widget_pos)
-			clamped := queue.widget_position_clamp(actual, size, client.window.widget_area)
+			clamped := queue.widget_position_clamp(actual, size, areas)
 			client.window.widget_pos = clamped
 			if was_os || clamped != actual {
 				window_drag_move(clamped)
@@ -706,13 +705,19 @@ widget_update :: proc(client: ^Client, now: f64) {
 		}
 		if client.widget.os_dragging do return // the window manager is moving the window with the pointer
 		target := [2]i32{i32(pointer.x - client.widget.drag_offset.x), i32(pointer.y - client.widget.drag_offset.y)}
-		target = queue.widget_position_clamp(target, size, client.window.widget_area)
+		target = queue.widget_position_clamp(target, size, areas)
 		if target != client.window.widget_pos {
 			window_drag_move(target)
 			client.window.widget_pos = target
 		}
 		return
 	}
+	// Hit-test from the pointer and the window's real origin rather than raylib's window
+	// position and relative mouse: after a compositor-owned EWMH drag (or a move the window
+	// manager made itself) raylib's idea of where the window is can lag.
+	win := window_position_now(client.window.widget_pos)
+	pointer, _ := window_pointer(win)
+	mouse := [2]f32{pointer.x - f32(win.x), pointer.y - f32(win.y)} / scale // in the bar's design units
 	if !rl.IsMouseButtonPressed(.LEFT) do return
 	switch queue.widget_action_at(&m, &l, mouse) {
 	case .Open:
@@ -722,6 +727,9 @@ widget_update :: proc(client: ^Client, now: f64) {
 		widget_leave(client, now, OPEN_ATTENTION_SECONDS)
 	case .None:
 		if !queue.widget_on_button(&l, mouse) {
+			// Read the monitors again as the drag starts: displays may have been plugged in,
+			// unplugged or rearranged since the widget opened.
+			widget_monitors_refresh(&client.window)
 			client.widget.dragging = true
 			client.widget.drag_offset = {pointer.x - f32(win.x), pointer.y - f32(win.y)}
 			client.widget.os_dragging = window_drag_begin(i32(pointer.x), i32(pointer.y))
@@ -789,6 +797,10 @@ Window_Purpose :: enum {
 	Widget,
 }
 
+// The most monitors whose usable areas the queue widget keeps while it is up. More
+// monitors than this are ignored for clamping (the widget still runs on any of them).
+WIDGET_MONITORS_MAX :: 16
+
 // The window's settings as they were last applied.
 Window :: struct {
 	purpose:          Window_Purpose,
@@ -798,7 +810,8 @@ Window :: struct {
 	size:             [2]i32, // the hub's, a windowed game's, or the widget's pixel size
 	widget_pos:       [2]i32, // the queue widget's place on the desktop, kept between visits
 	widget_pos_known: bool,
-	widget_area:      [4]i32, // the active monitor's usable area while the widget is up (x, y, width, height)
+	widget_areas:      [WIDGET_MONITORS_MAX][4]i32, // every monitor's usable area while the widget is up
+	widget_area_count: int,
 	vsync:            bool,
 	fps:              i32, // the frames a second at most; 0 for no limit
 	topmost:          bool, // over everything else, as the purpose and the settings ask
@@ -890,17 +903,18 @@ window_follow :: proc(window: ^Window, config: ^res.Client_Config, purpose: Wind
 	case .Widget:
 		// Entering it: at its last place, or the active display's top right the first time;
 		// then widget_update moves it with the mouse, keeping window.widget_pos in step. The
-		// bar stays inside the active display's usable area, so monitors of different shapes
-		// can't strand it in a dead zone or on another display.
+		// bar may move between displays, but every placement stays on a monitor's usable
+		// area, so monitors of different shapes can't strand it in a dead zone.
 		size := queue.widget_window_size(iface.widget_size)
 		if purpose != window.purpose {
-			ax, ay, aw, ah := monitor_area(monitor)
-			window.widget_area = {ax, ay, aw, ah}
+			widget_monitors_refresh(window)
+			areas := window.widget_areas[:window.widget_area_count]
 			if !window.widget_pos_known {
-				window.widget_pos = widget_default_position(window.widget_area, size)
+				ax, ay, aw, ah := monitor_area(monitor)
+				window.widget_pos = widget_default_position({ax, ay, aw, ah}, size)
 				window.widget_pos_known = true
 			}
-			window.widget_pos = queue.widget_position_clamp(window.widget_pos, size, window.widget_area)
+			window.widget_pos = queue.widget_position_clamp(window.widget_pos, size, areas)
 			window_widget_apply(window.widget_pos, size)
 			window.pos = window.widget_pos
 			window.mode, window.monitor, window.size = .Windowed, monitor, size
@@ -964,6 +978,26 @@ monitor_area :: proc(monitor: i32) -> (x, y, width, height: i32) {
 	}
 	at := rl.GetMonitorPosition(monitor)
 	return i32(at.x), i32(at.y), rl.GetMonitorWidth(monitor), rl.GetMonitorHeight(monitor)
+}
+
+// Every monitor's usable rectangle, in raylib's monitor order: the widget may move between
+// displays, and clamping against all of them keeps it out of the dead space around
+// mismatched monitors. Read once as the widget opens (not per frame: on sway and Hyprland
+// a work area is a compositor query).
+widget_monitors_refresh :: proc(window: ^Window) {
+	window.widget_area_count = 0
+	count := rl.GetMonitorCount()
+	for i in 0 ..< min(count, WIDGET_MONITORS_MAX) {
+		ax, ay, aw, ah := monitor_area(i32(i))
+		if aw > 0 && ah > 0 {
+			window.widget_areas[window.widget_area_count] = {ax, ay, aw, ah}
+			window.widget_area_count += 1
+		}
+	}
+	if window.widget_area_count == 0 {
+		window.widget_areas[0] = {0, 0, max(rl.GetScreenWidth(), 1), max(rl.GetScreenHeight(), 1)}
+		window.widget_area_count = 1
+	}
 }
 
 // The queue widget's first place: the top right of the active display's usable area, a

@@ -264,8 +264,8 @@ func TestNewsAPIAndPage(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &news); err != nil {
 		t.Fatalf("decode news: %v: %s", err, text)
 	}
-	if len(news.Items) != 7 {
-		t.Fatalf("news items = %d, want 7", len(news.Items))
+	if len(news.Items) != 8 {
+		t.Fatalf("news items = %d, want 8", len(news.Items))
 	}
 	if news.FeaturedClip != nil {
 		t.Errorf("empty database: featured_clip = %+v, want null", news.FeaturedClip)
@@ -287,7 +287,7 @@ func TestNewsAPIAndPage(t *testing.T) {
 	if string(rawNews.FeaturedClip) != "null" {
 		t.Errorf("featured_clip raw = %s, want null", rawNews.FeaturedClip)
 	}
-	if len(rawNews.Items) != 7 {
+	if len(rawNews.Items) != 8 {
 		t.Fatalf("raw news items = %d", len(rawNews.Items))
 	}
 	for i, item := range rawNews.Items {
@@ -301,7 +301,8 @@ func TestNewsAPIAndPage(t *testing.T) {
 		}
 	}
 
-	// The seven supplied stories, including Stryker's Mach return, Aveh's return, the warm Nico memorial and the ctf_Mint.zip fix.
+	// The eight supplied stories, including the Nico correction and mental health note,
+	// Stryker's Mach return, Aveh's return and the ctf_Mint.zip fix.
 	combined := strings.ToLower(func() string {
 		var b strings.Builder
 		for _, item := range news.Items {
@@ -310,9 +311,11 @@ func TestNewsAPIAndPage(t *testing.T) {
 		return b.String()
 	}())
 	for _, want := range []string{
+		"nico is alive", "attempted suicide", "mental health", "findahelpline.com",
+		"restored ctf_mint to its original assets", "not a memorial",
 		"stryker", "belgium", "67 years", "more than 70", "mach protocol",
 		"aveh", "25 years", "feedback", "ai slop",
-		"nico", "passed away", "in memory of nico, best mint player of all time",
+		"our earlier memorial was wrong", "message about mental health",
 		"reuploaded ctf_mint", "rope", "shuriken", "cappy", "sctfl", "10 years",
 		"inactivity", "level is untouched", "peak player", "never seen before",
 		"ctf_mint.zip", "gostek were too big",
@@ -321,11 +324,12 @@ func TestNewsAPIAndPage(t *testing.T) {
 			t.Errorf("news content is missing %q", want)
 		}
 	}
-	if news.Items[0].Title != "Mach is here: Soldat legend Stryker returns after 67 years and 70-plus protocols" {
+	if news.Items[0].Title != "Nico is alive: a correction, Mint restored, and a word about mental health" {
 		t.Errorf("first news title = %q", news.Items[0].Title)
 	}
-	// The official ids keep the older stories' numbers; Stryker's new item is 1000007.
-	officialIDs := []int64{1000007, 1000006, 1000001, 1000002, 1000003, 1000004, 1000005}
+	// The official ids keep the older stories' numbers; the newest items are 1000008
+	// (Nico correction and mental health), 1000007 (Mach) and 1000006 (Aveh).
+	officialIDs := []int64{1000008, 1000007, 1000006, 1000001, 1000002, 1000003, 1000004, 1000005}
 	seenIDs := make(map[int64]bool, len(news.Items))
 	for i, item := range news.Items {
 		if item.ID != officialIDs[i] {
@@ -356,12 +360,14 @@ func TestNewsAPIAndPage(t *testing.T) {
 	for _, want := range []string{
 		"<title>News — Soldat Reloaded</title>",
 		`<a href="/news" aria-current="page">News</a>`,
-		"In memory of Nico, best Mint player of all time",
+		"Nico is alive: a correction, Mint restored, and a word about mental health",
+		"Correction: Nico is alive — our earlier memorial was wrong",
+		"28 Dec 2026 14:00 UTC",
+		"<p>We owe you a correction",
 		"Players are loving the new Soldat, rope and shurikens",
 		"Cappy is back: SCTFL winner returns after 10 years away",
 		"Soldat reaches peak players never seen before",
 		"ctf_Mint.zip reuploaded: the old gostek were too big",
-		"<p>We are heartbroken",
 		`href="/clips"`,
 		"Browse all clips",
 		"Clip of the week",
