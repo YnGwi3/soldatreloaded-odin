@@ -574,7 +574,7 @@ voice_gather_lobby_and_teams :: proc(t: ^testing.T) {
 	vtest_clear_voices(live)
 	vtest_voice_deliver(sv, live, alpha[0], 14, 14, u8(spec.slot), vote_alpha[:])
 	vtest_check_voice(t, live, vote_alpha[:], 14, alpha[0], 14, "gather vote")
-	sender_slot := clients[0].slot
+	sender_slot := alpha[0].slot // the client whose frame was just delivered, not clients[0]
 	testing.expect(t, vtest_voice_shown(&alpha[1].state, sender_slot),
 		"the voting roster marks a sender as active on voice")
 	vtest_pump(sv, live, 40)
