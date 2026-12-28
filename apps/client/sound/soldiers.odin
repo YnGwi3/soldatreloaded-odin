@@ -141,7 +141,10 @@ soldier_sounds :: proc(s: ^Sound, game: ^sim.Game, id: sim.Soldier_Id) {
 		if began(body_was, body, .Change) || began(body_was, body, .Throw) do reserved_pause(s, &voices[.Reload], true)
 		if began(body_was, body, .Throw_Weapon) do reserved_stop(s, &voices[.Reload])
 	}
-	if crossed(body_was, body, .Reload, 7) do play_at(s, "spas12-reload.wav", at)
+	if crossed(body_was, body, .Reload, 7) {
+		reserved_stop(s, &voices[.Reload])
+		reserved_play(s, &voices[.Reload], "spas12-reload.wav", at)
+	}
 
 	// the weapon change: the sound of the one being drawn; and a gun thrown
 	if crossed(body_was, body, .Change, 2) {
