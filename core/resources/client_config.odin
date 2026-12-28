@@ -230,8 +230,8 @@ Interface_Settings :: struct {
 	discord:            bool `jsoncomment:"Playing Soldat Reloaded on your Discord profile, with the map and the server, while the Discord app runs here"`,
 	clip_popup:         bool `jsoncomment:"the clip of the week popup as the game starts, when there is one; off never shows it"`,
 	dismissed_clip_week: string `jsoncomment:"the week whose clip-of-the-week popup has been dismissed (\"Don't show me this again\"); empty for none. The client sets it itself"`,
-	hub_size:           i32 `jsoncomment:"the client hub window's size, percent of the display it is on, keeping the menu's 16:9 shape: 60 is 60% (768x432 on a 1280x720 display); the game window still follows Graphics"`,
-	hub_opacity:        i32 `jsoncomment:"the client hub window's opacity, percent: 100 is solid, 80 lets the desktop show through; the game window stays opaque"`,
+	hub_size:           i32 `jsoncomment:"the client hub window's size, percent of the display it is on, keeping the menu's 16:9 shape: 100 fills the display, 60 is 60% (768x432 on a 1280x720 display); the game window still follows Graphics"`,
+	hub_opacity:        i32 `jsoncomment:"the client hub window's opacity, percent: 100 is solid and the default, 80 lets the desktop show through; the game window stays opaque"`,
 	widget_size:        i32 `jsoncomment:"the queue widget bar's size, percent: 100 is its 440x64 bar, smaller shrinks the whole bar and its text"`,
 	widget_opacity:     i32 `jsoncomment:"the queue widget bar's opacity, percent: 100 is solid, 80 lets the desktop show through"`,
 }
