@@ -39,6 +39,7 @@ import rl "vendor:raylib"
 import "vendor:x11/xlib"
 
 import "hypr"
+import "queue"
 import "sway"
 
 @(private = "file")
@@ -411,7 +412,7 @@ window_desktop_tick :: proc(window: ^Window, purpose: Window_Purpose, dragging: 
 		if !client.floating do _ = hypr.set_floating(client.address)
 		if !client.pinned do _ = hypr.toggle_pin(client.address)
 		if client.at != window.widget_pos {
-			clamped := window_position_clamp(client.at, window.size)
+			clamped := queue.widget_position_clamp(client.at, window.size, window.widget_area)
 			window.widget_pos = clamped
 			hypr_sync.pos = clamped
 			if clamped != client.at do _ = hypr.move_window(client.address, clamped.x, clamped.y)

@@ -44,14 +44,14 @@
           <tr>
             <td class="rank">{{add $i 1}}</td>
             <td><a class="player-cell" href="/player/{{$e.Account.Username}}"><span class="avatar">{{initial $e.Account.Username}}</span>{{$e.Account.Username}}</a></td>
-            <td>{{if $e.Stats.Rating.Rounds}}<span class="tag">{{$e.Stats.Rating.Profile}}</span>{{else}}—{{end}}</td>
-            <td class="num">{{$e.Stats.Matches}}</td>
+            <td>{{if $e.Private}}{{template "privacyLock" .}}{{else if $e.Stats.Rating.Rounds}}<span class="tag">{{$e.Stats.Rating.Profile}}</span>{{else}}—{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{$e.Stats.Matches}}{{end}}</td>
             <td class="num strong">{{$e.Account.MMR}}</td>
-            <td class="num strong">{{if $e.Stats.Rating.Rounds}}{{one $e.Stats.Rating.Score}}{{else}}—{{end}}</td>
+            <td class="num strong">{{if $e.Private}}{{template "privacyLock" .}}{{else if $e.Stats.Rating.Rounds}}{{one $e.Stats.Rating.Score}}{{else}}—{{end}}</td>
             <td class="num">{{$e.Account.HonourScore}}</td>
-            <td class="num">{{$e.Stats.MatchWins}}–{{$e.Stats.MatchDraws}}–{{$e.Stats.MatchLosses}}</td>
-            <td class="num">{{if $e.Stats.Rating.Rounds}}{{one $e.Stats.Rating.DamageLane}}{{else}}—{{end}}</td>
-            <td class="num">{{if $e.Stats.Rating.Rounds}}{{one $e.Stats.Rating.ObjectiveLane}}{{else}}—{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{$e.Stats.MatchWins}}–{{$e.Stats.MatchDraws}}–{{$e.Stats.MatchLosses}}{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else if $e.Stats.Rating.Rounds}}{{one $e.Stats.Rating.DamageLane}}{{else}}—{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else if $e.Stats.Rating.Rounds}}{{one $e.Stats.Rating.ObjectiveLane}}{{else}}—{{end}}</td>
           </tr>
           {{end}}
         </tbody>
@@ -98,12 +98,12 @@
             <td class="rank">{{add $i 1}}</td>
             <td><a class="player-cell" href="/player/{{$e.Account.Username}}"><span class="avatar">{{initial $e.Account.Username}}</span>{{$e.Account.Username}}</a></td>
             <td class="num strong">{{$e.MMR}}</td>
-            <td class="num strong">{{$e.Wins}}</td>
-            <td class="num">{{$e.Rounds}}</td>
-            <td class="num">{{pct $e.WinRate}}</td>
-            <td class="num strong">{{$e.Kills}}</td>
-            <td class="num">{{$e.Deaths}}</td>
-            <td class="num">{{ratio $e.KDRatio}}</td>
+            <td class="num strong">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{$e.Wins}}{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{$e.Rounds}}{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{pct $e.WinRate}}{{end}}</td>
+            <td class="num strong">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{$e.Kills}}{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{$e.Deaths}}{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{ratio $e.KDRatio}}{{end}}</td>
           </tr>
           {{end}}
         </tbody>
@@ -147,12 +147,12 @@
             <td class="rank">{{add $i 1}}</td>
             <td><a class="player-cell" href="/player/{{$e.Account.Username}}"><span class="avatar">{{initial $e.Account.Username}}</span>{{$e.Account.Username}}</a></td>
             <td class="num strong">{{$e.MMR}}</td>
-            <td class="num strong">{{$e.Wins}}</td>
-            <td class="num">{{$e.Rounds}}</td>
-            <td class="num">{{pct $e.WinRate}}</td>
-            <td class="num strong">{{$e.Kills}}</td>
-            <td class="num">{{$e.Deaths}}</td>
-            <td class="num">{{ratio $e.KDRatio}}</td>
+            <td class="num strong">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{$e.Wins}}{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{$e.Rounds}}{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{pct $e.WinRate}}{{end}}</td>
+            <td class="num strong">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{$e.Kills}}{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{$e.Deaths}}{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{ratio $e.KDRatio}}{{end}}</td>
           </tr>
           {{end}}
         </tbody>

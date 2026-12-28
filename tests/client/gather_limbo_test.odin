@@ -230,7 +230,7 @@ queue_widget_shows_the_queue_and_its_buttons :: proc(t: ^testing.T) {
 
 // The menu's design layout is 960x540 (16:9, 853 units across at a view 480 tall), so
 // every page lays out as before; the hub window itself is a share of its display at that
-// shape, 60% by default.
+// shape, 100% by default.
 @(test)
 client_hub_keeps_its_16_by_9_design_layout :: proc(t: ^testing.T) {
 	testing.expect_value(t, menu.HUB_WINDOW, [2]i32{960, 540})
@@ -238,10 +238,10 @@ client_hub_keeps_its_16_by_9_design_layout :: proc(t: ^testing.T) {
 	testing.expect(t, abs(f32(menu.HUB_WINDOW.x) / f32(menu.HUB_WINDOW.y) - 16.0 / 9.0) < 0.001, "16:9")
 }
 
-// The hub is interface.hub_size percent of the display it is on (60% by default): 60% of a
-// 1280x720 screen is 768x432; of a 1920x1080, 1152x648. A display of another shape keeps
-// the menu's 16:9 shape fitted inside that share (so the layout is never squeezed): on
-// 1920x1200 it is 60% wide and 54% tall, on 1024x768 60% wide and 45% tall.
+// The hub is interface.hub_size percent of the display it is on (100% by default): 100% of
+// a 1280x720 screen is 1280x720; of a 1920x1080, 1920x1080. A display of another shape
+// keeps the menu's 16:9 shape fitted inside that share (so the layout is never squeezed):
+// on 1920x1200 it is 100% wide and 90% tall, on 1024x768 100% wide and 75% tall.
 @(test)
 client_hub_sizes_to_its_share_of_the_display :: proc(t: ^testing.T) {
 	testing.expect_value(t, menu.hub_window_size(1280, 720, 60), [2]i32{768, 432})
@@ -257,15 +257,16 @@ client_hub_sizes_to_its_share_of_the_display :: proc(t: ^testing.T) {
 	}
 }
 
-// The hub's and the widget's size and opacity are the player's settings: 60% and 80% for
-// the hub, the 440x64 bar at full size and opacity for the widget, by default.
+// The hub's and the widget's size and opacity are the player's settings: 100% and opaque
+// for the hub, the 440x64 bar at full size and opacity for the widget, by default.
 @(test)
 client_hub_and_queue_widget_appearance_are_configurable :: proc(t: ^testing.T) {
 	iface := res.DEFAULT_CLIENT_CONFIG.interface
-	testing.expect_value(t, iface.hub_size, i32(60))
-	testing.expect_value(t, iface.hub_opacity, i32(80))
+	testing.expect_value(t, iface.hub_size, i32(100))
+	testing.expect_value(t, iface.hub_opacity, i32(100))
 	testing.expect_value(t, iface.widget_size, i32(100))
 	testing.expect_value(t, iface.widget_opacity, i32(100))
+	testing.expect_value(t, menu.hub_window_size(1920, 1080, iface.hub_size), [2]i32{1920, 1080})
 	testing.expect(t, res.CLIENT_HUB_SIZE_LOWEST < 60 && res.CLIENT_HUB_SIZE_HIGHEST >= 100, "the hub size allows 60 and the whole display")
 	testing.expect(t, res.QUEUE_WIDGET_SIZE_LOWEST < 100 && res.QUEUE_WIDGET_SIZE_HIGHEST > 100, "the widget can shrink and grow from its 100% bar")
 }
@@ -286,4 +287,38 @@ queue_widget_is_a_horizontal_bar_that_scales :: proc(t: ^testing.T) {
 	testing.expect(t, l.open.x > l.leave.x + l.leave.width, "OPEN sits right of LEAVE QUEUE")
 	testing.expect(t, l.open.x + l.open.width <= queue.WIDGET_W, "the buttons fit the bar")
 	testing.expect(t, l.leave.x >= queue.WIDGET_PAD, "the status text has room on the left")
+}
+
+// The queue widget stays inside the active monitor's usable area. On a mismatched dual
+// desktop (a 1080x1920 portrait display left of a 2560x1440 one) the old union of all
+// displays let the bar be dragged into the dead space below the right display and vanish;
+// clamping to the active display keeps it at that display's edges and corners. Negative
+// monitor origins work too, and a bar larger than the area stays at its top-left.
+@(test)
+queue_widget_is_clamped_to_the_active_monitor :: proc(t: ^testing.T) {
+	bar := queue.widget_window_size(100)
+	left := [4]i32{0, 0, 1080, 1920}
+	right := [4]i32{1080, 0, 2560, 1440}
+
+	// Inside the active display, the remembered place is kept.
+	testing.expect_value(t, queue.widget_position_clamp({1200, 200}, bar, right), [2]i32{1200, 200})
+	testing.expect_value(t, queue.widget_position_clamp({40, 1800}, bar, left), [2]i32{40, 1800})
+
+	// Corners stop at the active display's edges, not the union's.
+	testing.expect_value(t, queue.widget_position_clamp({-200, -100}, bar, left), [2]i32{0, 0})
+	testing.expect_value(t, queue.widget_position_clamp({2000, 1900}, bar, left), [2]i32{640, 1856})
+	testing.expect_value(t, queue.widget_position_clamp({1000, -50}, bar, right), [2]i32{1080, 0})
+	testing.expect_value(t, queue.widget_position_clamp({9999, 9999}, bar, right), [2]i32{3200, 1376})
+
+	// The dead space below the right display is outside the active monitor: the bar stops
+	// at that display's bottom-right corner instead of disappearing.
+	testing.expect_value(t, queue.widget_position_clamp({3400, 1800}, bar, right), [2]i32{3200, 1376})
+
+	// A monitor left of the origin.
+	negative := [4]i32{-1920, 0, 1920, 1080}
+	testing.expect_value(t, queue.widget_position_clamp({-3000, -100}, bar, negative), [2]i32{-1920, 0})
+	testing.expect_value(t, queue.widget_position_clamp({-100, 2000}, bar, negative), [2]i32{-440, 1016})
+
+	// An area smaller than the bar pins it to the area's top-left.
+	testing.expect_value(t, queue.widget_position_clamp({200, 200}, bar, {10, 20, 300, 50}), [2]i32{10, 20})
 }

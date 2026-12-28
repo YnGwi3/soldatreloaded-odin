@@ -67,8 +67,8 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   The random pool now includes Chispas and redshep, and Mint's updated map and textures
   (the reuploaded `ctf_Mint`, with its oversized art corrected) carry the tribute "In
   memory of Nico, best Mint player of all time." The lobby bar can be hidden with `F7` (or Settings -> Interface); the bar shows its hide key.
-  The client opens in its **hub** window on the **Gather** page: **60% of the display it is
-  on** and **80% opaque** by default, both configurable (30–100% size, 20–100% opacity) in
+  The client opens in its **hub** window on the **Gather** page: **100% of the display it is
+  on** and **opaque** by default, both configurable (30–100% size, 20–100% opacity) in
   **Settings → Graphics → CLIENT HUB**, keeping the menu's 16:9 layout at any display shape.
   A game (offline, online, a mini-game or the gather) opens the same window at the
   Graphics settings (windowed or fullscreen) and is opaque. Joining the public gather from
@@ -321,9 +321,9 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   derives the historical flag stats from saved map events.
 - **Releases** are built and published by tagging (docs/git.md), each package with a
   manifest of its files. **The launcher** keeps a player's install at the newest
-  release by them, then starts the client in its **hub** window (60% of the display by
-  default) on the **Gather** page; there is no launcher page prompt, and every page is on
-  the client's own rail.
+  release by them, then starts the client in its **hub** window (100% of the display and
+  opaque by default) on the **Gather** page; there is no launcher page prompt, and every
+  page is on the client's own rail.
 
 The game has capture the flag and a teamless deathmatch waiting room; the C game's
 other modes, the bonus kits, the flamer and the bows are left out. The **shuriken**
@@ -583,8 +583,8 @@ keeps their seat and team for that account to reconnect; no other account can jo
 running gather. A running gather is cancelled only by `!cancel` from a majority of each
 team (two of three); all three players of a team can concede the gather with `!ff` or the
 current map with `!ffr` after one minute of round play. Accounts
-are required for gathers and optional for the public lobby. The client opens in its hub window (60% of the display and
-80% opaque by default, configurable under Settings → Graphics → CLIENT HUB) on its
+are required for gathers and optional for the public lobby. The client opens in its hub window (100% of the display and
+opaque by default, configurable under Settings → Graphics → CLIENT HUB) on its
 **Gather** page; the launcher starts it there without a page prompt, and every page is on
 the client's own rail. A game (offline, online, a mini-game or the gather) opens the
 window at the Graphics settings, and the queue widget is the compact always-on-top 440×64

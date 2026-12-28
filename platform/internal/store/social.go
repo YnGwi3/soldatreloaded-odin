@@ -20,6 +20,12 @@ const (
 	FactionFascists   = "fascists"
 )
 
+const (
+	PrivacyPublic  = "public"
+	PrivacyFriends = "friends"
+	PrivacyPrivate = "private"
+)
+
 // Profile limits. Lengths are counted in Unicode code points after trimming spaces.
 const (
 	MaxGenderLength  = 40
@@ -47,6 +53,7 @@ type ProfileDetails struct {
 	Gender    string `json:"gender"`
 	Hobbies   string `json:"hobbies"`
 	AvatarURL string `json:"avatar_url"`
+	Privacy   string `json:"privacy"`
 	UpdatedAt int64  `json:"updated_at"`
 }
 
@@ -131,13 +138,13 @@ func (s *Store) ProfileDetailsFor(ctx context.Context, accountID int64) (Profile
 	err := s.db.QueryRowContext(ctx, `
 		SELECT a.username,
 		       COALESCE(p.faction, ''), COALESCE(p.gender, ''),
-		       COALESCE(p.hobbies, ''), COALESCE(p.updated_at, 0),
+		       COALESCE(p.hobbies, ''), COALESCE(p.privacy_level, 'public'), COALESCE(p.updated_at, 0),
 		       COALESCE(av.updated_at, 0)
 		FROM accounts a
 		LEFT JOIN account_profiles p ON p.account_id = a.id
 		LEFT JOIN account_avatars av ON av.account_id = a.id
 		WHERE a.id = ?`, accountID).Scan(
-		&username, &p.Faction, &p.Gender, &p.Hobbies, &p.UpdatedAt, &avatarAt)
+		&username, &p.Faction, &p.Gender, &p.Hobbies, &p.Privacy, &p.UpdatedAt, &avatarAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ProfileDetails{}, ErrNotFound
@@ -146,6 +153,64 @@ func (s *Store) ProfileDetailsFor(ctx context.Context, accountID int64) (Profile
 	}
 	p.AvatarURL = avatarURL(username, avatarAt)
 	return p, nil
+}
+
+// SetProfilePrivacy stores who may see an account's stats and profile details.
+func (s *Store) SetProfilePrivacy(ctx context.Context, accountID int64, privacy string) error {
+	privacy = strings.ToLower(strings.TrimSpace(privacy))
+	switch privacy {
+	case PrivacyPublic, PrivacyFriends, PrivacyPrivate:
+	default:
+		return ErrInvalidPrivacy
+	}
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO account_profiles (account_id, privacy_level)
+		VALUES (?, ?)
+		ON CONFLICT(account_id) DO UPDATE SET privacy_level = excluded.privacy_level`,
+		accountID, privacy)
+	if isForeignKeyErr(err) {
+		return ErrNotFound
+	}
+	return err
+}
+
+// CanViewProfile reports whether viewerID may see targetID's profile and statistics.
+// A zero viewerID represents a guest.
+func (s *Store) CanViewProfile(ctx context.Context, viewerID, targetID int64) (bool, error) {
+	var privacy string
+	var isSelf, isFriend, sameClan int
+	err := s.db.QueryRowContext(ctx, `
+		SELECT COALESCE(p.privacy_level, 'public'),
+		       CASE WHEN a.id = ? THEN 1 ELSE 0 END,
+		       CASE WHEN ? > 0 AND EXISTS (
+		           SELECT 1 FROM friends f
+		           WHERE f.account_id = ? AND f.friend_account_id = a.id
+		       ) THEN 1 ELSE 0 END,
+		       CASE WHEN ? > 0 AND EXISTS (
+		           SELECT 1 FROM clan_members mine
+		           JOIN clan_members target ON target.clan_id = mine.clan_id
+		           WHERE mine.account_id = ? AND target.account_id = a.id
+		       ) THEN 1 ELSE 0 END
+		FROM accounts a
+		LEFT JOIN account_profiles p ON p.account_id = a.id
+		WHERE a.id = ?`, viewerID, viewerID, viewerID, viewerID, viewerID, targetID).
+		Scan(&privacy, &isSelf, &isFriend, &sameClan)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, ErrNotFound
+	}
+	if err != nil {
+		return false, err
+	}
+	switch privacy {
+	case PrivacyPublic:
+		return true, nil
+	case PrivacyFriends:
+		return isSelf != 0 || isFriend != 0 || sameClan != 0, nil
+	case PrivacyPrivate:
+		return isSelf != 0, nil
+	default:
+		return false, ErrInvalidPrivacy
+	}
 }
 
 func normalizeFaction(faction string) (string, error) {
@@ -160,9 +225,26 @@ func normalizeFaction(faction string) (string, error) {
 // SaveProfile validates and upserts an account's profile. A player in a clan cannot change
 // faction (not even clear it) until they leave or disband the clan.
 func (s *Store) SaveProfile(ctx context.Context, accountID int64, faction, gender, hobbies string, now int64) error {
+	return s.saveProfile(ctx, accountID, faction, gender, hobbies, "", now)
+}
+
+// SaveProfileWithPrivacy atomically saves editable profile fields and their visibility.
+func (s *Store) SaveProfileWithPrivacy(ctx context.Context, accountID int64, faction, gender, hobbies, privacy string, now int64) error {
+	return s.saveProfile(ctx, accountID, faction, gender, hobbies, privacy, now)
+}
+
+func (s *Store) saveProfile(ctx context.Context, accountID int64, faction, gender, hobbies, privacy string, now int64) error {
 	f, err := normalizeFaction(faction)
 	if err != nil {
 		return err
+	}
+	if privacy != "" {
+		privacy = strings.ToLower(strings.TrimSpace(privacy))
+		switch privacy {
+		case PrivacyPublic, PrivacyFriends, PrivacyPrivate:
+		default:
+			return ErrInvalidPrivacy
+		}
 	}
 	gender = strings.TrimSpace(gender)
 	hobbies = strings.TrimSpace(hobbies)
@@ -184,15 +266,28 @@ func (s *Store) SaveProfile(ctx context.Context, accountID int64, faction, gende
 	if inClan && f != current {
 		return ErrClanFactionLocked
 	}
-	if _, err := tx.ExecContext(ctx, `
+	query := `
 		INSERT INTO account_profiles (account_id, faction, gender, hobbies, updated_at)
 		VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT(account_id) DO UPDATE SET
 			faction = excluded.faction,
 			gender = excluded.gender,
 			hobbies = excluded.hobbies,
-			updated_at = excluded.updated_at`,
-		accountID, f, gender, hobbies, now); err != nil {
+			updated_at = excluded.updated_at`
+	args := []any{accountID, f, gender, hobbies, now}
+	if privacy != "" {
+		query = `
+			INSERT INTO account_profiles (account_id, faction, gender, hobbies, privacy_level, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?)
+			ON CONFLICT(account_id) DO UPDATE SET
+				faction = excluded.faction,
+				gender = excluded.gender,
+				hobbies = excluded.hobbies,
+				privacy_level = excluded.privacy_level,
+				updated_at = excluded.updated_at`
+		args = []any{accountID, f, gender, hobbies, privacy, now}
+	}
+	if _, err := tx.ExecContext(ctx, query, args...); err != nil {
 		if isForeignKeyErr(err) {
 			return ErrNotFound
 		}

@@ -1,6 +1,6 @@
 package menu
 
-// The client hub: the first screen, a small window (60% of the display by default, see
+// The client hub: the first screen, a window (100% of the display by default, see
 // hub_window_size) between games.
 // A rail down the left picks the page (Gather first, the game's name written at its top,
 // in the menu's own faces), and the page beside it has its header (the title and a line
@@ -192,15 +192,16 @@ FIRST_MAP :: "ctf_Ash"
 
 // The client hub's design size: 16:9 and half the 1600x900 default, so the menu's layout
 // (853 units across at a view 480 tall) is exactly what it was. The hub window is a share
-// of the display it is on (interface.hub_size, 60% by default) at this 16:9 shape, so the
+// of the display it is on (interface.hub_size, 100% by default) at this 16:9 shape, so the
 // layout scales as a whole and is never squeezed; games use the Graphics settings instead
 // (main.odin's window).
 HUB_WINDOW :: [2]i32{960, 540}
 
 // The hub window's pixel size on a display `width` by `height`: `percent` percent of that
 // display's width and height, fitted at the menu's 16:9 design shape (so the menu's layout
-// is never squeezed on a screen that isn't 16:9). 60 on 1280x720 is 768x432; 60 on
-// 1920x1080 is 1152x648; 60 on 1920x1200 is 1152x648 (60% wide, 54% tall).
+// is never squeezed on a screen that isn't 16:9). 100 on 1280x720 is 1280x720; 60 on
+// 1280x720 is 768x432; 60 on 1920x1080 is 1152x648; 60 on 1920x1200 is 1152x648 (60% wide,
+// 54% tall; 100 on 1920x1200 is 1920x1080, 100% wide and 90% tall).
 hub_window_size :: proc(width, height: i32, percent: i32) -> [2]i32 {
 	pct := clamp(percent, res.CLIENT_HUB_SIZE_LOWEST, res.CLIENT_HUB_SIZE_HIGHEST)
 	if width <= 0 || height <= 0 do return HUB_WINDOW

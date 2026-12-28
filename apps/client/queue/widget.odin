@@ -43,6 +43,19 @@ widget_window_size :: proc(size_percent: i32) -> [2]i32 {
 	}
 }
 
+// `pos`, the widget's top-left of pixel `size`, kept inside `area` (x, y, width, height):
+// the active monitor's usable rectangle. The bar cannot be dragged onto another display
+// or into the empty space around monitors of different shapes; a bar larger than the
+// area stays at its top-left.
+widget_position_clamp :: proc(pos, size: [2]i32, area: [4]i32) -> [2]i32 {
+	right := area[0] + max(area[2], 0)
+	bottom := area[1] + max(area[3], 0)
+	return {
+		clamp(pos.x, area[0], max(area[0], right - max(size.x, 0))),
+		clamp(pos.y, area[1], max(area[1], bottom - max(size.y, 0))),
+	}
+}
+
 Widget_Action :: enum {
 	None,
 	Open,

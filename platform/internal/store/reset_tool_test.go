@@ -100,7 +100,7 @@ func capturePreservedRows(t *testing.T, db *sql.DB) []string {
 	}
 	appendQuery("accounts", `SELECT id, username, password_hash, created_at, last_seen_at FROM accounts ORDER BY id`)
 	appendQuery("sessions", `SELECT token_hash, account_id, created_at, expires_at, user_agent FROM sessions ORDER BY token_hash`)
-	appendQuery("account_profiles", `SELECT account_id, faction, gender, hobbies, updated_at FROM account_profiles ORDER BY account_id`)
+	appendQuery("account_profiles", `SELECT account_id, faction, gender, hobbies, privacy_level, updated_at FROM account_profiles ORDER BY account_id`)
 	appendQuery("account_avatars", `SELECT account_id, mime, data, updated_at FROM account_avatars ORDER BY account_id`)
 	appendQuery("clans", `SELECT id, name, tag, owner_account_id, faction, created_at FROM clans ORDER BY id`)
 	appendQuery("clan_members", `SELECT clan_id, account_id, role, joined_at FROM clan_members ORDER BY clan_id, account_id`)

@@ -229,6 +229,7 @@ CREATE TABLE IF NOT EXISTS account_profiles (
 	faction    TEXT NOT NULL DEFAULT '' CHECK (faction IN ('', 'communists', 'fascists')),
 	gender     TEXT NOT NULL DEFAULT '',
 	hobbies    TEXT NOT NULL DEFAULT '',
+	privacy_level TEXT NOT NULL DEFAULT 'public' CHECK (privacy_level IN ('public', 'friends', 'private')),
 	updated_at INTEGER NOT NULL DEFAULT 0
 );
 
