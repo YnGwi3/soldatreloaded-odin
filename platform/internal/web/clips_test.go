@@ -483,19 +483,20 @@ func TestNewsAPIAndPage(t *testing.T) {
 // Clip API: upload validation, max 1, listing, featured, downloads and the /clips page
 
 // TestClipUploadLimits pins the upload limits and checks that the worst-case request (a
-// 64 MiB video, 10 MiB of game audio, 8 MiB of voice and a 6 MiB demo, all base64-encoded)
-// still fits under the 128 MiB request body cap.
+// 128 MiB video, a 32 MiB MP4, 10 MiB of game audio, 8 MiB of voice and a 6 MiB demo, all
+// base64-encoded) still fits under the 256 MiB request body cap.
 func TestClipUploadLimits(t *testing.T) {
-	if maxClipVideoBytes != 64<<20 {
-		t.Errorf("maxClipVideoBytes = %d, want 64 MiB", maxClipVideoBytes)
+	if maxClipVideoBytes != 128<<20 {
+		t.Errorf("maxClipVideoBytes = %d, want 128 MiB", maxClipVideoBytes)
 	}
-	if maxClipUploadBody != 128<<20 {
-		t.Errorf("maxClipUploadBody = %d, want 128 MiB", maxClipUploadBody)
+	if maxClipUploadBody != 256<<20 {
+		t.Errorf("maxClipUploadBody = %d, want 256 MiB", maxClipUploadBody)
 	}
-	if clipUploadDeadline != 5*time.Minute {
-		t.Errorf("clipUploadDeadline = %s, want 5m", clipUploadDeadline)
+	if clipUploadDeadline != 10*time.Minute {
+		t.Errorf("clipUploadDeadline = %s, want 10m", clipUploadDeadline)
 	}
 	encoded := base64.StdEncoding.EncodedLen(maxClipVideoBytes) +
+		base64.StdEncoding.EncodedLen(maxClipMP4Bytes) +
 		base64.StdEncoding.EncodedLen(maxClipGameAudioBytes) +
 		base64.StdEncoding.EncodedLen(maxClipVoiceBytes) +
 		base64.StdEncoding.EncodedLen(maxClipDemoBytes)
@@ -560,7 +561,7 @@ func TestClipAPIUploadListAndDownload(t *testing.T) {
 		}
 	}
 
-	// Oversized decoded payloads and the 128 MiB request cap.
+	// Oversized decoded payloads and the 256 MiB request cap.
 	bigDemo := make([]byte, maxClipDemoBytes+1)
 	bigDemo[0] = 'R'
 	resp, text = clipRequest(t, http.MethodPost, base+"/api/clips", aliceAuth.Token, clipJSONPayload(t, "Big demo", "", 10, bigDemo, nil))
@@ -585,7 +586,7 @@ func TestClipAPIUploadListAndDownload(t *testing.T) {
 	}
 	copy(huge[len(huge)-len(hugeSuffix):], hugeSuffix)
 	resp, text = clipRequest(t, http.MethodPost, base+"/api/clips", aliceAuth.Token, huge)
-	if resp.StatusCode != http.StatusRequestEntityTooLarge || !strings.Contains(text, "128 MiB") {
+	if resp.StatusCode != http.StatusRequestEntityTooLarge || !strings.Contains(text, "256 MiB") {
 		t.Errorf("oversized request body: %d %s", resp.StatusCode, text)
 	}
 	if got := clipList(t, base, aliceAuth.Token, ""); len(got.Clips) != 0 || got.Uploaded != 0 {
@@ -1871,7 +1872,7 @@ func TestClipVideoValidationAndFallback(t *testing.T) {
 		t.Errorf("oversized game audio: status %d: %s", resp.StatusCode, text)
 	}
 
-	// Decoded video over 64 MiB is rejected (the request is under the 128 MiB body cap).
+	// Decoded video over 128 MiB is rejected (the request is under the 256 MiB body cap).
 	bigVideo := make([]byte, maxClipVideoBytes+1)
 	copy(bigVideo, "RIFF")
 	copy(bigVideo[8:12], "AVI ")
@@ -1998,8 +1999,8 @@ func TestClipVideoValidationAndFallback(t *testing.T) {
 }
 
 // TestClipVideoAtDecodedCapAccepted checks the boundary the other way: a video of exactly
-// the 64 MiB decoded cap is accepted and stored whole. Its base64 is about 85 MiB, so it
-// must also pass the 128 MiB request body cap; one byte more is rejected in
+// the 128 MiB decoded cap is accepted and stored whole. Its base64 is about 171 MiB, so it
+// must also pass the 256 MiB request body cap; one byte more is rejected in
 // TestClipVideoValidationAndFallback.
 func TestClipVideoAtDecodedCapAccepted(t *testing.T) {
 	ts, _, st := newTestServer(t)
@@ -2014,7 +2015,7 @@ func TestClipVideoAtDecodedCapAccepted(t *testing.T) {
 		return []byte("FAKEMP4"), nil
 	}
 
-	// A fake 1080p-sized MJPEG AVI at the 64 MiB decoded limit: a valid RIFF/AVI header
+	// A fake 1080p-sized MJPEG AVI at the 128 MiB decoded limit: a valid RIFF/AVI header
 	// and filler up to the cap. The stub transcoder does not parse the contents.
 	avi := make([]byte, maxClipVideoBytes)
 	copy(avi, "RIFF")
@@ -2025,7 +2026,7 @@ func TestClipVideoAtDecodedCapAccepted(t *testing.T) {
 	}
 	resp, text := clipRequest(t, http.MethodPost, base+"/api/clips", alice.Token, payload)
 	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("upload at the 64 MiB video cap: status %d: %s", resp.StatusCode, text)
+		t.Fatalf("upload at the 128 MiB video cap: status %d: %s", resp.StatusCode, text)
 	}
 	var upload clipUploadResponse
 	if err := json.Unmarshal([]byte(text), &upload); err != nil {
@@ -2033,7 +2034,7 @@ func TestClipVideoAtDecodedCapAccepted(t *testing.T) {
 	}
 	clip := upload.Clip
 	if !clip.HasVideo || clip.VideoSize != len("FAKEMP4") || !clip.HasSource || clip.SourceSize != maxClipVideoBytes {
-		t.Errorf("clip at the video cap = %+v, want a fake MP4 and the full 64 MiB source", clip)
+		t.Errorf("clip at the video cap = %+v, want a fake MP4 and the full 128 MiB source", clip)
 	}
 	if gotAVI != maxClipVideoBytes {
 		t.Errorf("transcoder got %d AVI bytes, want %d", gotAVI, maxClipVideoBytes)

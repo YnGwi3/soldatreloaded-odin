@@ -168,10 +168,13 @@ Clip_Render_Then :: enum {
 // The local clip `name` rendered offline: its demo replayed and captured as the AVI, the
 // game's own sounds mixed, and both turned into the website's MP4. `then` is carried out
 // when it succeeds (EDIT and UPLOAD ask for the render themselves when their video is
-// missing). The client owns the render; the Clips page waits for clips_render_finished.
+// missing). `force` recaptures an unedited clip from its demo even when its AVI and MP4
+// already exist (RE-RENDER). The client owns the render; the Clips page waits for
+// clips_render_finished.
 Render_Clip :: struct {
 	name: string,
 	then: Clip_Render_Then,
+	force: bool,
 }
 
 // The match opened on the live line, whose map is in hand: the limbo popup's mini-game

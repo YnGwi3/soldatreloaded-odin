@@ -54,9 +54,9 @@ CLIP_TITLE_MAX :: 80 // characters the website takes
 CLIP_DEMO_MAX_BYTES :: 6 << 20
 CLIP_VOICE_MAX_BYTES :: 8 << 20
 CLIP_GAME_AUDIO_MAX_BYTES :: 10 << 20 // the platform's game WAV cap
-CLIPS_VIDEO_MAX_BYTES :: 64 << 20 // the platform's decoded MJPEG AVI cap
+CLIPS_VIDEO_MAX_BYTES :: 128 << 20 // the platform's decoded MJPEG AVI cap
 CLIPS_MP4_MAX_BYTES :: 32 << 20 // the client-encoded MP4's cap in an upload
-CLIPS_REQUEST_MAX_BYTES :: 128 << 20 // the platform's whole JSON request cap
+CLIPS_REQUEST_MAX_BYTES :: 256 << 20 // the platform's whole JSON request cap
 CLIPS_WEEK_MAX :: 16
 LCLIP_ROW_H :: 44
 CLIP_CARD_H :: 96
@@ -232,6 +232,7 @@ Clips_Page :: struct {
 	render_wanted: bool,
 	render_name:   utils.Short_String(96),
 	render_then:   Clip_Render_Then,
+	render_force:  bool,
 	// an older community clip's demo download (the full-screen replay) on its way
 	demo_pending:    bool,
 	demo_name:       utils.Short_String(96),
@@ -669,9 +670,10 @@ clips_local_reload :: proc(k: ^ui.Kit, c: ^Clips_Page) {
 
 // Ask the client to render `name`'s video offline; the Clips page's next update hands
 // Render_Clip to main, and clips_render_finished carries out `then` when it succeeds.
-clips_request_render :: proc(c: ^Clips_Page, name: string, then: Clip_Render_Then) {
+clips_request_render :: proc(c: ^Clips_Page, name: string, then: Clip_Render_Then, force := false) {
 	utils.short_string_set(&c.render_name, name)
 	c.render_then = then
+	c.render_force = force
 	c.render_wanted = true
 	switch then {
 	case .None:   clips_set_status(c, fmt.tprintf("Rendering video for \"%s\"...", name), false)
@@ -870,7 +872,7 @@ clips_build_upload :: proc(lc: ^Clips_Local, title: string) -> (body: string, ok
 		raw, jerr = json.marshal(payload, allocator = context.allocator)
 	}
 	if jerr != nil do return "", false, "The client couldn't build the upload request."
-	if len(raw) > CLIPS_REQUEST_MAX_BYTES do return "", false, "The clip is too large to upload in one request (the website takes 128 MiB). Try a lower clip video setting or a shorter clip length."
+	if len(raw) > CLIPS_REQUEST_MAX_BYTES do return "", false, fmt.tprintf("The clip is too large to upload in one request (the website takes %d MiB). Try a lower clip video setting or a shorter clip length.", CLIPS_REQUEST_MAX_BYTES >> 20)
 	return string(raw), true, ""
 }
 
@@ -1176,7 +1178,7 @@ clips_update :: proc(menu: ^Menu) {
 	}
 	if c.render_wanted && menu.request == nil {
 		c.render_wanted = false
-		menu.request = Render_Clip{utils.short_string_text(&c.render_name), c.render_then}
+		menu.request = Render_Clip{utils.short_string_text(&c.render_name), c.render_then, c.render_force}
 	}
 	if c.fetch == nil && c.list_wanted && !c.demo_pending {
 		c.list_wanted = false
@@ -1826,14 +1828,15 @@ clips_local_row :: proc(menu: ^Menu, c: ^Clips_Page, index: int) {
 	edit_caption := "EDIT"
 	delete_caption := "CONFIRM" if confirming else "DELETE"
 	needs_render := !lc.has_video || !lc.has_mp4
+	can_rerender := lc.has_video && lc.has_mp4 && !lc.edited
 	captions: [4]string
 	count := 0
 	captions[count] = play_caption
 	count += 1
 	render_index := -1
-	if needs_render {
+	if needs_render || can_rerender {
 		render_index = count
-		captions[count] = "RENDER VIDEO"
+		captions[count] = "RENDER VIDEO" if needs_render else "RE-RENDER"
 		count += 1
 	}
 	// EDIT is always offered: a clip without its AVI is rendered first, then opens.
@@ -1865,7 +1868,7 @@ clips_local_row :: proc(menu: ^Menu, c: ^Clips_Page, index: int) {
 	x += widths[0] + 5
 	action_render := false
 	if render_index >= 0 {
-		action_render = ui.button_at(k, x, r.y + 4, widths[render_index], 20, "RENDER VIDEO", false, busy)
+		action_render = ui.button_at(k, x, r.y + 4, widths[render_index], 20, captions[render_index], false, busy)
 		x += widths[render_index] + 5
 	}
 	action_edit := false
@@ -1876,7 +1879,7 @@ clips_local_row :: proc(menu: ^Menu, c: ^Clips_Page, index: int) {
 	action_delete := ui.button_at(k, x, r.y + 4, widths[delete_index], 20, delete_caption, false, busy)
 
 	if action_render {
-		clips_request_render(c, lc.listing.name, .None)
+		clips_request_render(c, lc.listing.name, .None, force = can_rerender)
 	}
 	if action_edit {
 		// A clip without its AVI is rendered first, then the editor opens; one with it

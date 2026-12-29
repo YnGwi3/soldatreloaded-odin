@@ -198,10 +198,11 @@ clip_render_cancel :: proc(client: ^Client) {
 	clip_render_done(client, false, true)
 }
 
-// Start the render of clip `name` for the Clips page: from its demo when it has no AVI,
-// else the MP4 pass over the AVI and WAVs. `then` is carried out by the menu when it
-// succeeds. False (with menu.clips_render_finished already told) when it couldn't start.
-clip_render_start :: proc(client: ^Client, name: string, then: menu.Clip_Render_Then) -> bool {
+// Start the render of clip `name` for the Clips page: from its demo when it has no AVI or
+// when `force` recaptures an unedited clip, else the MP4 pass over the AVI and WAVs.
+// `then` is carried out by the menu when it succeeds. False (with
+// menu.clips_render_finished already told) when it couldn't start.
+clip_render_start :: proc(client: ^Client, name: string, then: menu.Clip_Render_Then, force := false) -> bool {
 	r := &client.clip_render
 	if r.active {
 		log.warn("clip render: one is already running")
@@ -218,6 +219,13 @@ clip_render_start :: proc(client: ^Client, name: string, then: menu.Clip_Render_
 	rl.HideCursor()
 
 	avi_path := demo.avi_path(r.name)
+	if force && !utils.file_exists(demo.edit_path(r.name)) {
+		// RE-RENDER on an unedited clip: drop the old capture and replay the demo under
+		// the current preset and size cap. An edited clip keeps its cut AVI.
+		_ = os.remove(avi_path)
+		_ = os.remove(demo.mp4_path(r.name))
+		_ = os.remove(demo.game_audio_path(r.name))
+	}
 	if utils.file_exists(avi_path) {
 		// The video exists: only the web MP4 has to be made from it.
 		r.mp4_tmp = strings.concatenate({demo.mp4_path(r.name), ".tmp"})
@@ -320,7 +328,7 @@ clip_render_finish_capture :: proc(client: ^Client) {
 	drop := 0
 	for len(r.frames) - drop > 1 && match.clip_avi_size(r.frames[drop:]) > match.CLIP_VIDEO_MAX_BYTES do drop += 1
 	if match.clip_avi_size(r.frames[drop:]) > match.CLIP_VIDEO_MAX_BYTES {
-		clip_render_fail(client, "the clip's video is too large to write (over 36 MiB); render a lower video quality or a shorter clip")
+		clip_render_fail(client, fmt.tprintf("the clip's video is too large to write (over %d MiB); render a lower video quality or a shorter clip", match.CLIP_VIDEO_MAX_BYTES >> 20))
 		return
 	}
 	kept := len(r.frames) - drop

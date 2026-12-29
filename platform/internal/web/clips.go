@@ -18,16 +18,16 @@ import (
 
 // Upload limits for clips. The request cap covers the JSON envelope (base64 expands the
 // binary payloads). New clients render the website's MP4 themselves: their AVI is at
-// most 36 MiB and the MP4 at most 32 MiB, with 10 MiB of game audio, 8 MiB of voice and
-// a 6 MiB demo, under 121 MiB once base64-encoded. Older clients send only the AVI
-// (up to 64 MiB) and the platform transcodes it. The decoded caps apply to the actual
+// most 128 MiB and the MP4 at most 32 MiB, with 10 MiB of game audio, 8 MiB of voice and
+// a 6 MiB demo, under 246 MiB once base64-encoded. Older clients send only the AVI
+// (up to 128 MiB) and the platform transcodes it. The decoded caps apply to the actual
 // demo, voice, audio, AVI and MP4 bytes.
 const (
-	maxClipUploadBody     = 128 << 20 // JSON request body at most 128 MiB
+	maxClipUploadBody     = 256 << 20 // JSON request body at most 256 MiB
 	maxClipDemoBytes      = 6 << 20   // decoded demo (.srdm) at most 6 MiB
 	maxClipVoiceBytes     = 8 << 20   // decoded voice (WAV) at most 8 MiB
 	maxClipGameAudioBytes = 10 << 20  // decoded game audio (WAV) at most 10 MiB
-	maxClipVideoBytes     = 64 << 20  // decoded uploaded video (MJPEG AVI) at most 64 MiB
+	maxClipVideoBytes     = 128 << 20 // decoded uploaded video (MJPEG AVI) at most 128 MiB
 	maxClipMP4Bytes       = 32 << 20  // decoded client-encoded web video (MP4) at most 32 MiB
 	maxClipVideoStartMS   = 120000    // video_start_ms: where in the clip the video starts
 	maxClipTitleRunes     = 80
@@ -36,8 +36,8 @@ const (
 	maxClipDuration       = 120
 	// clipUploadDeadline is how long a clip upload request may take to arrive and be
 	// transcoded. It replaces the server's default 10 s read / 30 s write deadlines for
-	// POST /api/clips only, so a 128 MiB body and up to 120 s of ffmpeg still finish.
-	clipUploadDeadline = 5 * time.Minute
+	// POST /api/clips only, so a 256 MiB body and up to 120 s of ffmpeg still finish.
+	clipUploadDeadline = 10 * time.Minute
 	// clipMediaCacheControl marks the raw source AVI and game-audio WAV immutable: a clip's
 	// bytes never change once uploaded, so clients and proxies may cache them for a year.
 	clipMediaCacheControl = "public, max-age=31536000, immutable"
@@ -350,7 +350,7 @@ func (s *Server) apiClipUpload(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "sign in first")
 		return
 	}
-	// A 128 MiB body plus up to two minutes of ffmpeg can outlast the server's default
+	// A 256 MiB body plus up to two minutes of ffmpeg can outlast the server's default
 	// per-connection deadlines; extend them for this request only. ResponseController
 	// reports ErrNotSupported on writers that cannot set deadlines (e.g. tests), which is
 	// harmless here.

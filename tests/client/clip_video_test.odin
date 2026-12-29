@@ -747,3 +747,16 @@ clip_render_preset_turns_old_off_into_medium :: proc(t: ^testing.T) {
 	testing.expect_value(t, match.clip_render_preset(.Ultra).max_width, 1920)
 	testing.expect(t, medium.video_kbps > 0 && match.clip_video_preset(.Ultra).video_kbps > medium.video_kbps, "higher presets have higher MP4 rate targets")
 }
+
+// The export/render and upload limits allow a full 30 s Ultra clip: the source AVI cap
+// is above 100 MiB, matching the in-game player, and the JSON request cap leaves room for
+// the AVI, MP4 and audio in one base64-encoded upload.
+@(test)
+clip_size_limits_cover_full_ultra_clip :: proc(t: ^testing.T) {
+	testing.expect_value(t, match.CLIP_VIDEO_MAX_BYTES, 128 << 20)
+	testing.expect(t, match.CLIP_VIDEO_MAX_BYTES > 100 << 20, "the rendered AVI cap is over 100 MiB")
+	testing.expect_value(t, match.CLIP_REQUEST_MAX_BYTES, 256 << 20)
+	testing.expect_value(t, menu.CLIPS_VIDEO_MAX_BYTES, 128 << 20)
+	testing.expect_value(t, menu.CLIPS_REQUEST_MAX_BYTES, 256 << 20)
+	testing.expect_value(t, menu.CLIPS_MP4_MAX_BYTES, 32 << 20)
+}

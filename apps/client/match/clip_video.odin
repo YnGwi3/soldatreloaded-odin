@@ -54,8 +54,8 @@ import "../online"
 // video_start_ms from the demo's length.
 
 CLIP_VIDEO_MAX_SECONDS :: 30
-CLIP_VIDEO_MAX_BYTES :: 36 << 20 // decoded AVI a rendered clip writes (leaving room for its MP4)
-CLIP_REQUEST_MAX_BYTES :: 128 << 20 // the platform's whole upload request cap
+CLIP_VIDEO_MAX_BYTES :: 128 << 20 // decoded AVI a rendered clip writes (matches the in-game player and upload caps)
+CLIP_REQUEST_MAX_BYTES :: 256 << 20 // the platform's whole upload request cap
 CLIP_VIDEO_BUFFER_MAX_BYTES :: 64 << 20 // rolling frames kept in memory at most
 
 // The High preset's values, and the JPEG encoder's default quality.

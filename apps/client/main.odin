@@ -336,7 +336,7 @@ update :: proc(client: ^Client, dt: f32) {
 			demo_play(client, request.name)
 		case menu.Render_Clip:
 			waiting_drop(client)
-			clip_render_start(client, request.name, request.then)
+			clip_render_start(client, request.name, request.then, request.force)
 		case menu.Play_Ssm:
 			online.line_disconnect(&client.line)
 			waiting_drop(client)

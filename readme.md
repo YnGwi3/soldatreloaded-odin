@@ -268,9 +268,11 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   on the loading screen and the window title; Escape cancels it. The MP4 is written to a
   temporary file and renamed when whole, so a canceled or failed render never leaves a
   broken `.mp4`. The original MJPEG AVI and WAVs stay beside the demo for the editor and
-  the in-game player; the AVI is trimmed from the start if it would exceed 36 MiB, and a
+  the in-game player; the AVI is trimmed from the start if it would exceed 128 MiB, and a
   rendered MP4 over 32 MiB is refused with a request to choose a lower quality or a
-  shorter clip. **Clip length** is **Off** and **Video quality** is **Medium** by default.
+  shorter clip. An unedited clip with both files shows **RE-RENDER**, which replays the
+  demo at the current quality and replaces the AVI and MP4; an edited clip keeps its cut
+  AVI. **Clip length** is **Off** and **Video quality** is **Medium** by default.
   An old config's live-capture **Off** is carried to Medium. Clips from before on-demand
   rendering still open, and one with an AVI but no MP4 gets its MP4 from that AVI on
   EDIT/UPLOAD. The website plays the uploaded MP4; an older client's AVI-only upload is
@@ -323,13 +325,13 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   (`FFMPEG_PATH`, default `ffmpeg`; a missing/failing ffmpeg still keeps the clip and its
   source, just without web video). The website uses the MP4; the game downloads
   `/api/clips/{id}/source`, `/game` and `/voice` to play the windowed video, and caches
-  them in `demos/`. A clip upload may be a JSON request of up to 128 MiB (base64 expands
-  the payloads): a new client sends at most a 36 MiB rendered AVI and a 32 MiB MP4, and
+  them in `demos/`. A clip upload may be a JSON request of up to 256 MiB (base64 expands
+  the payloads): a new client sends at most a 128 MiB rendered AVI and a 32 MiB MP4, and
   the platform enforces those caps, the 10 MiB game-audio cap and the 6 MiB demo cap (an
-  older AVI alone may be up to 64 MiB). Because source and game audio are kept, the
-  database grows with video clips (up to 64 MiB of source AVI plus 10 MiB of game audio
-  and 32 MiB of client MP4 per clip, and a player keeps one clip); see
-  `docs/deploy.md`.
+  older AVI alone may be up to 128 MiB). Because source and game audio are kept, the
+  database grows with video clips (up to 128 MiB of source AVI, 32 MiB of client MP4,
+  10 MiB of game audio, 8 MiB of voice and 6 MiB of demo per clip, and a player keeps one
+  clip); see `docs/deploy.md`.
   Registered accounts can write news (`POST /api/news`,
   `DELETE /api/news/{id}`, and the CSRF-protected website form); community and official
   news are merged newest first by exact publication day and hour. The clip of the week is chosen
