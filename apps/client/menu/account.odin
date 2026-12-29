@@ -421,7 +421,7 @@ account_request_take :: proc(menu: ^Menu, request: Request) {
 	case Disconnect:
 		a.stay_in_hub = false
 		a.limbo_open = false
-	case Play, Play_Demo, Play_Ssm, Refresh, Use_Mod, Quit, Back, Enter_Match, Wait_Widget, Open_Limbo:
+	case Play, Play_Demo, Render_Clip, Play_Ssm, Refresh, Use_Mod, Quit, Back, Enter_Match, Wait_Widget, Open_Limbo:
 	}
 }
 

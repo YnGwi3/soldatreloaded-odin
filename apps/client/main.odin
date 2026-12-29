@@ -87,6 +87,7 @@ Client :: struct {
 	showing_since: i64, // and since when, Unix seconds
 	window_hold_until: f64, // a gather redirect keeps the game window while the worker is joined
 	accept_seen:       bool, // the accept window was on screen last frame (to raise for its start)
+	clip_render:       Clip_Render, // a local clip's video being rendered from the Clips page
 }
 
 // The queue widget: the client turned into the compact always-on-top bar while a public
@@ -162,7 +163,7 @@ main :: proc() {
 		update(&client, rl.GetFrameTime())
 		// The minimize key: the queue widget while the public gather queue fills, else the
 		// taskbar (as before).
-		if !client.widget.active && input.bound_pressed(client.config, "minimize") {
+		if !client.widget.active && !client.clip_render.active && input.bound_pressed(client.config, "minimize") {
 			if online.line_gather_limbo(&client.line) {
 				widget_enter(&client)
 			} else {
@@ -182,14 +183,12 @@ main :: proc() {
 		rl.BeginDrawing()
 		draw(&client)
 		rl.EndDrawing()
-		// a clip's video: the frame just put on the window, for a clip being recorded
-		if playing, is_match := client.screen.(^match.Match); is_match && client.settings == nil {
-			match.clip_video_capture(playing)
-		}
+		clip_render_after_draw(&client)
 		if shot do screenshot_take()
 		free_all(context.temp_allocator)
 	}
 
+	clip_render_abort(&client)
 	screen_switch(&client, nil)
 	online.discord_close(&client.discord)
 	online.browser_close(&client.browser)
@@ -281,6 +280,11 @@ update :: proc(client: ^Client, dt: f32) {
 			config_save(client.config)
 		}
 	}
+	if client.clip_render.active {
+		clip_render_update(client, dt)
+		online.line_flush(&client.line)
+		return
+	}
 	switch screen in client.screen {
 	case ^menu.Menu:
 		online.browser_pump(&client.browser)
@@ -305,6 +309,8 @@ update :: proc(client: ^Client, dt: f32) {
 			client.window_hold_until = 0
 		case menu.Play_Demo:
 			demo_play(client, request.name)
+		case menu.Render_Clip:
+			clip_render_start(client, request.name, request.then)
 		case menu.Play_Ssm:
 			online.line_disconnect(&client.line)
 			client.window_hold_until = 0
@@ -376,6 +382,10 @@ draw :: proc(client: ^Client) {
 	if client.widget.active {
 		rl.ClearBackground(rl.Color{10, 13, 21, 255})
 		widget_draw_client(client)
+		return
+	}
+	if client.clip_render.active {
+		clip_render_draw(client)
 		return
 	}
 	switch screen in client.screen {
@@ -823,6 +833,7 @@ Window :: struct {
 // is on screen (or a gather's redirect is connecting the worker), the hub otherwise.
 window_purpose :: proc(client: ^Client, now: f64) -> Window_Purpose {
 	if client.widget.active do return .Widget
+	if client.clip_render.active do return .Game
 	if client.window_hold_until > now do return .Game
 	#partial switch _ in client.screen {
 	case ^match.Match: return .Game

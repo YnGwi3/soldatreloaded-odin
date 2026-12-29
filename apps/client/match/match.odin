@@ -129,6 +129,7 @@ Match :: struct {
 	recorder:   demo.Recorder, // online: the game recorded
 	clips:      Clips, // online: the last seconds kept in memory, for the clip key
 	record:     Record_Asked,
+	render:     bool, // a clip is being rendered offline: demo bar hidden, game audio mixed for its MP4
 	request:    Request, // what a command asked of the client, handed over at the frame's end
 	settings:   bool, // the escape menu's Settings chosen: the settings asked of the client at the frame's end
 	in_settings: bool, // the settings are over the match (match_update's held): my typing dots go up, so the others see I am away
@@ -348,7 +349,7 @@ match_update :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.S
 		if match.mode == .Demo && !demo_tick_ready(match) do return Leave{} // the demo is over
 		tick(match, config, sounds)
 	}
-	if match.mode == .Demo do clip_audio_follow(match) // its voice, in step after its ticks
+	if match.mode == .Demo && !match.render do clip_audio_follow(match) // its voice, in step after its ticks
 	if match.mode != .Offline do line_second(match, dt)
 
 	offsets: ^[sim.MAX_PLAYERS][2]f32
@@ -593,9 +594,9 @@ shown :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.Sound) {
 		}
 		// heard from whom the camera follows: me, the player I watch, or the free camera.
 		// my own sounds are the point of view's, so a demo hears the watched player's
-		// the clip's game audio is mixed up to this tick's start, before this tick's
-		// sounds; only while clip video is on (Off keeps the demo and voice, no game audio)
-		if match.mode == .Online && clip_video_on(match) && sounds != nil do sound.clip_audio_advance(sounds, match.clips.ticks)
+		// while rendering a clip, its game audio is mixed up to this tick's start, before
+		// this tick's sounds; live play no longer mixes a rolling clip soundtrack
+		if match.render && sounds != nil do sound.clip_audio_advance(sounds, match.clips.ticks)
 		sound.sound_tick(sounds, game, point_of_view(match), watched(match), match.camera.pos, &match.sparks)
 	}
 	match.hud.feed.var_color = rl.Color(config.interface.taunt_var_color)

@@ -50,6 +50,20 @@ edit_path :: proc(name: string) -> string {
 	return sidecar_path(name, ".edit")
 }
 
+// The client-encoded MP4 beside a clip's demo `name`: the stem with .mp4. It is made on
+// demand from the .avi and WAVs (RENDER VIDEO, EDIT, UPLOAD) and is what the website
+// plays; the game's own windowed player still uses the .avi.
+mp4_path :: proc(name: string) -> string {
+	return sidecar_path(name, ".mp4")
+}
+
+// The clip's render hint beside its demo `name`: the stem with .clip, holding the number
+// of seconds of video to render from the demo. Written by clip_save so a later render
+// knows how much of the demo the clip wanted, even if the config's clip length changes.
+clip_meta_path :: proc(name: string) -> string {
+	return sidecar_path(name, ".clip")
+}
+
 // A tick of mine, as recorded.
 Tick :: struct {
 	using head: Tick_Head,

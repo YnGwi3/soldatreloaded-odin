@@ -439,8 +439,9 @@ classic_mouse_setting :: proc(t: ^testing.T) {
 	testing.expect(t, !kept.controls.classic_mouse, "classic mouse off reads back off")
 }
 
-// The clip's screen video preset: Off by default, written and read by name; a config
-// without it keeps Off, and a value it doesn't take keeps Off and is reported.
+// The clip's render quality: Medium by default, written and read by name; an old Off is
+// carried to Medium, a config without the field keeps Medium, and a value it doesn't take
+// keeps Medium and is reported.
 @(test)
 clip_video_quality_setting :: proc(t: ^testing.T) {
 	dir := scratch(t, "clipvideo")
@@ -450,11 +451,10 @@ clip_video_quality_setting :: proc(t: ^testing.T) {
 	fresh := res.client_config_load(path)
 	defer res.client_config_destroy(fresh)
 	testing.expect_value(t, fresh.demos.clip_seconds, i32(0))
-	testing.expect_value(t, fresh.demos.clip_video_quality, res.Clip_Video_Quality.Off)
+	testing.expect_value(t, fresh.demos.clip_video_quality, res.Clip_Video_Quality.Medium)
 	text := read(path)
-	testing.expect(t, strings.contains(text, "  // the clip's screen video: off saves only the demo and voice, with no screen capture or web video"), "the file explains what Off keeps")
-	testing.expect(t, strings.contains(text, "  clip_video_quality: \"off\"\n"), "Off is the default, written by name")
-	fresh.demos.clip_video_quality = .Medium
+	testing.expect(t, strings.contains(text, "  // the video's quality when rendered on demand"), "the file explains that video is rendered on demand")
+	testing.expect(t, strings.contains(text, "  clip_video_quality: \"medium\"\n"), "Medium is the default, written by name")
 	testing.expect(t, res.client_config_save(fresh, path), "saved")
 	testing.expect(t, strings.contains(read(path), "  clip_video_quality: \"medium\"\n"), "a preset is written by its name")
 	kept := res.client_config_load(path)
@@ -462,8 +462,8 @@ clip_video_quality_setting :: proc(t: ^testing.T) {
 	testing.expect_value(t, kept.demos.clip_video_quality, res.Clip_Video_Quality.Medium)
 
 	// every preset reads and writes as its lower-case name
-	names := [6]string{"off", "low", "medium", "high", "very_high", "ultra"}
-	qualities := [6]res.Clip_Video_Quality{.Off, .Low, .Medium, .High, .Very_High, .Ultra}
+	names := [5]string{"low", "medium", "high", "very_high", "ultra"}
+	qualities := [5]res.Clip_Video_Quality{.Low, .Medium, .High, .Very_High, .Ultra}
 	for name, i in names {
 		write(path, strings.concatenate({"demos: {clip_video_quality: \"", name, "\"}\n"}, context.temp_allocator))
 		config := res.client_config_load(path)
@@ -471,17 +471,24 @@ clip_video_quality_setting :: proc(t: ^testing.T) {
 		res.client_config_destroy(config)
 	}
 
-	// a config without the field keeps Off
+	// the old live-capture Off is carried to the default render quality, Medium
+	write(path, "demos: {clip_video_quality: \"off\"}\n")
+	carried := res.client_config_load(path)
+	testing.expect(t, !carried.broken && carried.demos.clip_video_quality == .Medium, "an old Off becomes Medium")
+	testing.expect(t, strings.contains(read(path), "clip_video_quality: \"medium\""), "the carried value is saved")
+	res.client_config_destroy(carried)
+
+	// a config without the field keeps Medium
 	write(path, "demos: {clip_seconds: 30}\n")
 	missing := res.client_config_load(path)
 	defer res.client_config_destroy(missing)
-	testing.expect(t, !missing.broken && missing.demos.clip_seconds == 30 && missing.demos.clip_video_quality == .Off, "a config without the field keeps Off")
+	testing.expect(t, !missing.broken && missing.demos.clip_seconds == 30 && missing.demos.clip_video_quality == .Medium, "a config without the field keeps Medium")
 
-	// a value this version doesn't know keeps Off and is reported
+	// a value this version doesn't know keeps Medium and is reported
 	write(path, "demos: {clip_video_quality: \"extreme\"}\n")
 	bad := res.client_config_load(path)
 	defer res.client_config_destroy(bad)
-	testing.expect(t, !bad.broken && bad.demos.clip_video_quality == .Off, "a value it doesn't take keeps Off")
+	testing.expect(t, !bad.broken && bad.demos.clip_video_quality == .Medium, "a value it doesn't take keeps Medium")
 	testing.expect(t, strings.has_prefix(bad.problem, "1 setting"), "and the menu is told")
 }
 

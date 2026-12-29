@@ -17,8 +17,11 @@ import "../../../core/utils"
 import "../clipvideo"
 import "../online"
 
-// Clip video: the last seconds of what was on screen, as an MJPEG AVI beside the clip's
-// demo and voice, for the website to transcode to MP4.
+// Clip video: the offline renderer's presets and its JPEG/AVI helpers. The rolling live
+// capture these helpers once drove is no longer started by a match: F5 saves only the
+// demo and voice, and the Clips page renders the video from that demo on demand
+// (clip_render.odin). The old capture machinery below stays for the tests and its
+// frame-sampling helpers.
 //
 // While online in a round with clips enabled, and while the Clips page's Clip video
 // choice is not Off, the rendered window is read back after EndDrawing, resized to at
@@ -51,7 +54,7 @@ import "../online"
 // video_start_ms from the demo's length.
 
 CLIP_VIDEO_MAX_SECONDS :: 30
-CLIP_VIDEO_MAX_BYTES :: 64 << 20 // decoded AVI the platform takes
+CLIP_VIDEO_MAX_BYTES :: 36 << 20 // decoded AVI a rendered clip writes (leaving room for its MP4)
 CLIP_REQUEST_MAX_BYTES :: 128 << 20 // the platform's whole upload request cap
 CLIP_VIDEO_BUFFER_MAX_BYTES :: 64 << 20 // rolling frames kept in memory at most
 
@@ -69,6 +72,7 @@ Clip_Video_Preset :: struct {
 	fps:       int,
 	quality:   int,
 	step:      u32,
+	video_kbps: int, // the offline MP4 encoder's rate-control target
 }
 
 // demos.clip_video_quality's presets: Low 480 wide at 15 fps and JPEG 80; Medium 720 at
@@ -78,17 +82,24 @@ Clip_Video_Preset :: struct {
 @(rodata)
 CLIP_VIDEO_PRESETS := [res.Clip_Video_Quality]Clip_Video_Preset {
 	.Off       = {enabled = false},
-	.Low       = {enabled = true, max_width = 480, fps = 15, quality = 80, step = sim.TICK_RATE / 15},
-	.Medium    = {enabled = true, max_width = 720, fps = 20, quality = 82, step = sim.TICK_RATE / 20},
-	.High      = {enabled = true, max_width = CLIP_VIDEO_WIDTH_MAX, fps = CLIP_VIDEO_FPS, quality = CLIP_VIDEO_QUALITY, step = CLIP_VIDEO_STEP},
-	.Very_High = {enabled = true, max_width = 1280, fps = 30, quality = 82, step = sim.TICK_RATE / 30},
-	.Ultra     = {enabled = true, max_width = 1920, fps = 30, quality = 80, step = sim.TICK_RATE / 30},
+	.Low       = {enabled = true, max_width = 480, fps = 15, quality = 80, step = sim.TICK_RATE / 15, video_kbps = 600},
+	.Medium    = {enabled = true, max_width = 720, fps = 20, quality = 82, step = sim.TICK_RATE / 20, video_kbps = 1400},
+	.High      = {enabled = true, max_width = CLIP_VIDEO_WIDTH_MAX, fps = CLIP_VIDEO_FPS, quality = CLIP_VIDEO_QUALITY, step = CLIP_VIDEO_STEP, video_kbps = 2200},
+	.Very_High = {enabled = true, max_width = 1280, fps = 30, quality = 82, step = sim.TICK_RATE / 30, video_kbps = 3200},
+	.Ultra     = {enabled = true, max_width = 1920, fps = 30, quality = 80, step = sim.TICK_RATE / 30, video_kbps = 4200},
 }
 
 // The preset of a demos.clip_video_quality choice; High for a value that isn't one.
 clip_video_preset :: proc(quality: res.Clip_Video_Quality) -> Clip_Video_Preset {
 	if int(quality) < 0 || int(quality) >= len(CLIP_VIDEO_PRESETS) do return CLIP_VIDEO_PRESETS[.High]
 	return CLIP_VIDEO_PRESETS[quality]
+}
+
+// The preset an on-demand render uses: the configured choice, or Medium for Off (Off
+// was the live-capture setting; no rendering happens unless the player asks for it).
+clip_render_preset :: proc(quality: res.Clip_Video_Quality) -> Clip_Video_Preset {
+	if quality == .Off do return CLIP_VIDEO_PRESETS[.Medium]
+	return clip_video_preset(quality)
 }
 
 Clip_Video_Frame :: struct {
@@ -198,8 +209,8 @@ clip_video_configure :: proc(v: ^Clip_Video, quality: res.Clip_Video_Quality) ->
 	return
 }
 
-// Whether the config's clip video choice is any preset but Off: with it Off, clips keep
-// the demo and voice alone, with no screen capture and no game audio for a web video.
+// Whether the config's clip video choice is any preset but Off (the legacy live-capture
+// check; on-demand renders treat Off as Medium).
 clip_video_quality_on :: proc(match: ^Match) -> bool {
 	if match.config == nil do return false
 	return clip_video_preset(match.config.demos.clip_video_quality).enabled

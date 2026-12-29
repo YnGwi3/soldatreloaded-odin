@@ -241,40 +241,44 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   **Honour**, Deathmatch, Super Soldat Mates — and player profile statistics; it is also
   available in-game under Esc → Settings → Leaderboards. The clip
   key saves the last `demos.clip_seconds` of a match as a demo with its **voice track**
-  (your microphone and the voice you hear) as a WAV beside it, plus a **MJPEG video** of
-  the last min(clip length, 30) seconds on screen and the **game's own sounds** as a
-  separate WAV. The **Clips** tab's **Clip length** chips (Off / 15s / 30s / 1m / 2m)
-  and **Clip video** choice set how much is recorded and how: **Off**, **Low** (480 px
-  wide, 15 fps, JPEG 80), **Medium** (720 px, 20 fps, JPEG 82), **High** (960 px, 30 fps,
-  JPEG 85), **Very high** (1280 px, 30 fps, JPEG 82) or **Ultra** (1920 px /
-  1080p at 16:9, 30 fps, JPEG 80); height follows the window's shape. **Clip length**
-  and **Clip video** are **Off** by default (the Demos tab keeps demo playback and
-  "Record every game"). Off skips the screen capture and game-audio
-  capture entirely, saving and uploading only the demo and
-  voice (for weak computers); higher settings capture sharper video and create larger
-  files, and the video is trimmed from the start if its AVI would exceed 64 MiB. The game
-  thread only reads the screen back; resizing and JPEG encoding run on a worker thread
-  with a fast box/bilinear resampler, so capture does not hold up play. The platform mixes
-  the game audio under the voice and transcodes the video to H.264/AAC MP4, so the website
-  plays clips in a normal web video player with game sound and voice. In the game, a clip
-  with video plays in a **windowed video player** — the clip-of-the-week boot popup shows
-  its video with CLOSE / DON'T SHOW AGAIN THIS WEEK / TURN OFF POPUPS, and Play on the
-  Clips tab opens the same player (local clips from their own .avi, community clips
-  downloaded once and cached in `demos/` as
-  `community_<id>.avi`, `.game.wav` and `.wav`, so they are not fetched again). Clips
-  without a video (older clips, or recorded with Clip video Off) fall back to the
-  full-screen demo replay with synced voice. On the Clips tab, **EDIT** on a local clip
-  with a video opens an editor: the original plays as a preview above a timeline bar
-  where several ranges can be selected (drag empty space to add a segment, drag its
-  edges to trim, drag it to move, right-click or Delete to remove one, ALL resets to the
+  (your microphone and the voice you hear) as a WAV beside it; it does not capture or
+  encode video during play. The **Clips** tab's **Clip length** chips (Off / 15s / 30s /
+  1m / 2m) choose how much F5 keeps. A clip's video is made **on demand** from its demo:
+  **RENDER VIDEO** on a local clip replays the demo at the chosen **Video quality**
+  (**Low** 480 px wide/15 fps, **Medium** 720/20, **High** 960/30, **Very high** 1280/30
+  or **Ultra** 1920/30; height follows the window's shape), captures the frames as an
+  MJPEG AVI, rewrites the game's own sounds into a game-audio WAV, and encodes an
+  H.264/AAC MP4 in the client itself (no ffmpeg on a player's machine). **EDIT** renders
+  the video first when the clip doesn't have one, and **UPLOAD** renders or re-encodes it
+  first when its video is missing or stale (as after an edit). A render shows its progress
+  on the loading screen and the window title; Escape cancels it. The MP4 is written to a
+  temporary file and renamed when whole, so a canceled or failed render never leaves a
+  broken `.mp4`. The original MJPEG AVI and WAVs stay beside the demo for the editor and
+  the in-game player; the AVI is trimmed from the start if it would exceed 36 MiB, and a
+  rendered MP4 over 32 MiB is refused with a request to choose a lower quality or a
+  shorter clip. **Clip length** is **Off** and **Video quality** is **Medium** by default.
+  An old config's live-capture **Off** is carried to Medium. Clips from before on-demand
+  rendering still open, and one with an AVI but no MP4 gets its MP4 from that AVI on
+  EDIT/UPLOAD. The website plays the uploaded MP4; an older client's AVI-only upload is
+  still transcoded by the platform's optional ffmpeg. In the game, a clip with video
+  plays in a **windowed video player** — the clip-of-the-week boot popup shows its video
+  with CLOSE / DON'T SHOW AGAIN THIS WEEK / TURN OFF POPUPS, and Play on the Clips tab opens
+  the same player (local clips from their own `.avi`, community clips downloaded once and
+  cached in `demos/` as `community_<id>.avi`, `.game.wav` and `.wav`, so they are not
+  fetched again). Clips without a video keep the full-screen demo replay with synced
+  voice. On the Clips tab, **EDIT** on a local clip opens an editor: the original plays
+  as a preview above a timeline bar where several ranges can be selected (drag empty
+  space to add a segment, drag its edges to trim, drag it to move, right-click or Delete
+  to remove one, ALL resets to the
   whole clip), and **SAVE** asks for confirmation before overwriting the current local
   clip's `.avi`, voice `.wav` and game `.wav` with the selected ranges joined in order
   (the gaps cut out; the original `.srdm` demo stays full, and a copy already uploaded
-  isn't changed). An edited clip is marked `edited` in the list, shows its edited length,
-  and uploads with video and audio starting together and the edited duration. Clips from
-  before the video/game-audio
-  capture still upload and download as demos. The clip of the week is picked from the
-  uploaded clips each ISO week and shown in the boot popup. The **News** page
+  isn't changed); the MP4 made from the old video is removed and is encoded again from
+  the edited files on upload. An edited clip is marked `edited` in the list, shows its
+  edited length, and uploads with video and audio starting together and the edited
+  duration. Older clips with an AVI but no MP4 get one from that AVI when edited or
+  uploaded; older demo-only clips still upload and download as demos. The clip of the
+  week is picked from the uploaded clips each ISO week and shown in the boot popup. The **News** page
   shows the official news and, for registered players, community posts; signed-in players
   can write news from the website's `/news` form or directly from the in-game News page
   (**WRITE NEWS**), and delete their own posts. Games are recorded as demos and played
@@ -296,20 +300,21 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   server-list lobby. The `/news` and `/clips` pages show the game's news and the
   community clips; the API (`/api/news`, `/api/clips`, `/api/clips/featured`, upload,
   demo/voice/video/source/game-audio download, report and delete) stores each clip's
-  demo, voice, transcoded MP4 video, original MJPEG AVI (`source`) and game-audio WAV
+  demo, voice, web MP4 video, original MJPEG AVI (`source`) and game-audio WAV
   (`game_audio`) in the shared database, lets a player keep at most 1 clip, and removes a
-  clip automatically once 3 distinct players report it. The website uses the MP4; the game
-  downloads `/api/clips/{id}/source`, `/game` and `/voice` to play the windowed video, and
-  caches them in `demos/`. Uploading a clip runs **ffmpeg** to turn the client's MJPEG AVI
-  (Low 480/15 fps, Medium 720/20 fps, High 960/30 fps, Very high 1280/30 fps or Ultra
-  1920/30 fps — the file records which, and the height follows the window's shape),
-  game-audio WAV and voice WAV into a web-playable H.264/AAC MP4 (`FFMPEG_PATH`, default
-  `ffmpeg`; a missing/failing ffmpeg still keeps the clip and its source, just without web
-  video). A clip upload may be a JSON request of up to 128 MiB (base64 expands the
-  payloads) carrying an MJPEG AVI of up to 64 MiB; the client reports a clear error above
-  either limit. Because source and game audio are kept, the database grows with video
-  clips (up to 64 MiB of source AVI plus 10 MiB of game audio per clip, and a player keeps
-  one clip: up to about 75 MiB per player, plus the small MP4 and the demo/voice); see
+  clip automatically once 3 distinct players report it. New clients encode the H.264/AAC
+  MP4 themselves and upload it as `mp4_base64`; the platform stores it as the website's
+  video and the AVI as the in-game source, without running ffmpeg. An AVI-only upload
+  from an older client still goes through the platform's optional **ffmpeg**
+  (`FFMPEG_PATH`, default `ffmpeg`; a missing/failing ffmpeg still keeps the clip and its
+  source, just without web video). The website uses the MP4; the game downloads
+  `/api/clips/{id}/source`, `/game` and `/voice` to play the windowed video, and caches
+  them in `demos/`. A clip upload may be a JSON request of up to 128 MiB (base64 expands
+  the payloads): a new client sends at most a 36 MiB rendered AVI and a 32 MiB MP4, and
+  the platform enforces those caps, the 10 MiB game-audio cap and the 6 MiB demo cap (an
+  older AVI alone may be up to 64 MiB). Because source and game audio are kept, the
+  database grows with video clips (up to 64 MiB of source AVI plus 10 MiB of game audio
+  and 32 MiB of client MP4 per clip, and a player keeps one clip); see
   `docs/deploy.md`.
   Registered accounts can write news (`POST /api/news`,
   `DELETE /api/news/{id}`, and the CSRF-protected website form); community and official
@@ -568,8 +573,13 @@ The platform runs a website, account API, player profiles and server-list lobby:
 cd platform && go run ./cmd/platform
 ```
 
-Uploading a clip with web video runs `ffmpeg` (H.264 + AAC; libx264). It is installed in
-the platform's Docker image; for a host run install it or point `FFMPEG_PATH` at it.
+The client encodes its clip videos itself with the static `clipmp4` library
+(`third_party/clipmp4`, built from minih264, minimp4 and vo-aacenc on every platform by
+CI's setup action and linked into the game), so players install no codec. For a local
+build, `scripts/build-clipmp4.sh` builds the library and prints the linker flag to pass
+to Odin. The platform's Docker image still carries `ffmpeg`, but only for the fallback
+transcode of AVI-only uploads from older clients; set `FFMPEG_PATH` if you run the
+platform outside the image.
 
 The gather server shares its SQLite database:
 

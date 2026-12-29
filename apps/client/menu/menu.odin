@@ -120,6 +120,7 @@ Request :: union {
 	Connect,
 	Disconnect,
 	Play_Demo,
+	Render_Clip,
 	Play_Ssm,
 	Refresh,
 	Use_Mod,
@@ -150,6 +151,23 @@ Disconnect :: struct {}
 // The demo `name`, from demos/, played.
 Play_Demo :: struct {
 	name: string,
+}
+
+// What follows a local clip's offline video render: nothing (the explicit RENDER VIDEO
+// button), opening the editor on the freshly rendered AVI, or uploading the clip.
+Clip_Render_Then :: enum {
+	None,
+	Edit,
+	Upload,
+}
+
+// The local clip `name` rendered offline: its demo replayed and captured as the AVI, the
+// game's own sounds mixed, and both turned into the website's MP4. `then` is carried out
+// when it succeeds (EDIT and UPLOAD ask for the render themselves when their video is
+// missing). The client owns the render; the Clips page waits for clips_render_finished.
+Render_Clip :: struct {
+	name: string,
+	then: Clip_Render_Then,
 }
 
 // The match opened on the live line, whose map is in hand: the limbo popup's mini-game

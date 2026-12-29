@@ -735,3 +735,15 @@ clip_video_off_writes_no_video :: proc(t: ^testing.T) {
 	testing.expect(t, !ok, "Off writes no video")
 	testing.expect(t, !os.exists(PATH), "and writes no file")
 }
+
+@(test)
+clip_render_preset_turns_old_off_into_medium :: proc(t: ^testing.T) {
+	medium := match.clip_video_preset(.Medium)
+	off := match.clip_render_preset(.Off)
+	testing.expect_value(t, off.max_width, medium.max_width)
+	testing.expect_value(t, off.fps, medium.fps)
+	testing.expect_value(t, off.video_kbps, medium.video_kbps)
+	testing.expect(t, off.enabled, "rendering from an old Off still has a preset")
+	testing.expect_value(t, match.clip_render_preset(.Ultra).max_width, 1920)
+	testing.expect(t, medium.video_kbps > 0 && match.clip_video_preset(.Ultra).video_kbps > medium.video_kbps, "higher presets have higher MP4 rate targets")
+}

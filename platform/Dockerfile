@@ -1,6 +1,7 @@
 # The Soldat Reloaded website, account API and lobby. One static Go binary: the SQLite
 # driver is pure Go and the site's templates and assets are embedded. The runtime image
-# carries ffmpeg so uploaded clip video can be transcoded to web-playable MP4.
+# carries ffmpeg for the fallback transcode of AVI-only clip uploads from older clients;
+# new clients upload their own H.264/AAC MP4.
 FROM golang:1.27-bookworm AS build
 
 WORKDIR /src

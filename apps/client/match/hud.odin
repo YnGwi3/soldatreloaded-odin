@@ -194,7 +194,7 @@ hud_data :: proc(match: ^Match, config: ^res.Client_Config) -> (data: hud.Hud_Da
 	}
 	data.recording = demo.recording(&match.recorder)
 	data.demo_name = match.recorder.name
-	if match.mode == .Demo {
+	if match.mode == .Demo && !match.render {
 		p := &match.playback
 		caps := make([]hud.Demo_Cap, len(p.caps), context.temp_allocator)
 		for cap, i in p.caps do caps[i] = {cap.tick, cap.team}
