@@ -141,7 +141,7 @@ soldier_sounds :: proc(s: ^Sound, game: ^sim.Game, id: sim.Soldier_Id) {
 		if began(body_was, body, .Change) || began(body_was, body, .Throw) do reserved_pause(s, &voices[.Reload], true)
 		if began(body_was, body, .Throw_Weapon) do reserved_stop(s, &voices[.Reload])
 	}
-	if crossed(body_was, body, .Reload, 7) {
+	if spas_shell_loaded(was.arsenal.primary, weapon) {
 		reserved_stop(s, &voices[.Reload])
 		reserved_play(s, &voices[.Reload], "spas12-reload.wav", at)
 	}
@@ -243,6 +243,12 @@ soldier_sounds :: proc(s: ^Sound, game: ^sim.Game, id: sim.Soldier_Id) {
 		if fall > 2.2 && fall < 3.4 do play_at(s, "fall.wav", at)
 		if fall > 3.5 do play_at(s, "fall-hard.wav", at)
 	}
+}
+
+// One shell loaded: the ammo rising by a real state change, rather than a reload
+// animation frame that network smoothing or a resync may cross more than once.
+spas_shell_loaded :: proc(was, now: sim.Weapon_State) -> bool {
+	return now.weapon == .Spas12 && was.weapon == now.weapon && now.ammo > was.ammo
 }
 
 // Whether an animation went past `frame` between two ticks. A restart of the same
