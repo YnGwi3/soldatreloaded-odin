@@ -39,7 +39,7 @@ the same game. A Mach server runs standalone: `-lobby` and `-gather-worker` are 
 only.
 
 This tree carries the **glide-roll movement** and the **Super Soldat Mates** combat rewrite
-(SSM), and uses wire **VERSION 56** (wire 55 and older clients cannot
+(SSM), and uses wire **VERSION 57** (wire 56 and older clients cannot
 connect). Wire 56 adds reliable self-reported voice mute/deafen status to
 the player roster; wire 54 adds each gather roster entry's live voice activity to
 `Msg_Gather_State` and the soldat-stats-web rating and counted rounds to
@@ -439,7 +439,8 @@ selected map has a bright accent border, so the choice remains clear without a t
 eligible players vote by clicking a map or pressing **1–9**, **0** or
 **Q/W/E/R/T** (keypad digits count too); the vote goes to the displayed map and can be
 changed until the timer runs out. On map 3 the hint says the two played maps are out. The
-other players follow the count. The old top-centre
+other players follow the count. The last five seconds of map voting play the map
+countdown signal. The old top-centre
 `GATHER #… · MAP #… · ALPHA x - y BRAVO` score box is gone; the series score is on the
 scoreboard (`F1`) and the gather screens. The footer reads "Most votes wins. A tied team
 vote goes to its captain's pick; an all-six tie is random."
@@ -827,7 +828,7 @@ console line ("Only your teammates can hear you now."), and when the gather ends
 the room is all-chat again it shows **WAITING ROOM VOICE** ("Everyone in the lobby can
 hear you again."). The same notice appears on a public CTF round's start and end.
 
-The wire is **VERSION 56** (this tree): wire 55 and older clients are incompatible and
+The wire is **VERSION 57** (this tree): wire 56 and older clients are incompatible and
 must update. Wire 56 adds reliable self-reported voice mute/deafen status to the roster;
 wire 54 adds each gather roster entry's live voice activity to
 `Msg_Gather_State` and the rating/counted rounds to `Msg_Gather_Summary`; wire 53 adds
@@ -1198,7 +1199,7 @@ server, the Mach and NMS standalone gather servers and Caddy, with SQLite in the
 
 ### Compatibility
 
-This tree uses wire **VERSION 56** (`core/network/message.odin`); wire 55 and older clients
+This tree uses wire **VERSION 57** (`core/network/message.odin`); wire 56 and older clients
 cannot join and must update; the launcher fetches the matching release. Wire 56 adds
 reliable self-reported voice mute/deafen status to the roster. Wire 54 adds each gather
 roster entry's live voice activity to `Msg_Gather_State` and the soldat-stats-web
@@ -1265,7 +1266,9 @@ On any game server:
   **auto-unpauses after 45 seconds** (the pause overlay says so, and the server
   announces why it resumed). A pauser's `!up` starts a **4-second resume countdown**
   (the overlay shows `RESUMING IN N` and the server announces it); admin unpause is
-  immediate. Spectators and bots cannot pause. Admin `/pause` and
+  immediate. The last five seconds of this resume countdown and the last five seconds of
+  a player's 45-second !p auto-unpause window play the map countdown signal.
+  Spectators and bots cannot pause. Admin `/pause` and
   `/unpause` still work and override a player pause; admin pauses and the
   waiting-room deathmatch's automatic pause have no 45-second limit. While paused, the
   server freezes the round and shows a pause overlay to everyone, including a player
