@@ -3,14 +3,10 @@
 package main
 
 // Outside Windows and Linux: raylib's own restore and focus; the widget's drag is the
-// caller's SetWindowPosition drag, and there is no sway or Hyprland to move a window for.
+// client's SetWindowPosition drag, and there is no sway or Hyprland to move a window for.
 // (macOS is not a release target; this keeps the tree building.)
 
 import rl "vendor:raylib"
-
-window_drag_begin :: proc(x, y: i32) -> bool {
-	return false
-}
 
 window_drag_move :: proc(pos: [2]i32) {
 	rl.SetWindowPosition(pos.x, pos.y)
@@ -19,6 +15,11 @@ window_drag_move :: proc(pos: [2]i32) {
 window_position_now :: proc(fallback: [2]i32) -> [2]i32 {
 	at := rl.GetWindowPosition()
 	return {i32(at.x), i32(at.y)}
+}
+
+// The window's own answer, for the `-widgettest` drag trace in main.odin.
+window_origin_probe :: proc() -> (pos: [2]i32, ok: bool) {
+	return window_position_now({0, 0}), false
 }
 
 window_pointer :: proc(fallback: [2]i32) -> (pos: [2]f32, down: bool) {
