@@ -142,3 +142,33 @@ func (s *Server) protectSSMEntries(ctx context.Context, viewerID int64, entries 
 	}
 	return nil
 }
+
+func (s *Server) protectRunTimes(ctx context.Context, viewerID int64, entries []store.RunMapTime) error {
+	for i := range entries {
+		visible, err := s.profileVisible(ctx, viewerID, entries[i].Account.ID)
+		if err != nil {
+			return err
+		}
+		if !visible {
+			entries[i].Private = true
+			entries[i].Account = privateAccount(entries[i].Account, true)
+			entries[i].Ticks, entries[i].AchievedAt = 0, 0
+		}
+	}
+	return nil
+}
+
+func (s *Server) protectRunRanks(ctx context.Context, viewerID int64, entries []store.RunRankingEntry) error {
+	for i := range entries {
+		visible, err := s.profileVisible(ctx, viewerID, entries[i].Account.ID)
+		if err != nil {
+			return err
+		}
+		if !visible {
+			entries[i].Private = true
+			entries[i].Account = privateAccount(entries[i].Account, true)
+			entries[i].Points, entries[i].Gold, entries[i].Silver, entries[i].Bronze = 0, 0, 0, 0
+		}
+	}
+	return nil
+}

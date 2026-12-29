@@ -43,6 +43,8 @@ Mini_Game_Info :: struct {
 @(rodata)
 MINI_GAMES := [?]Mini_Game_Info{
 	{.Deathmatch, "PLAY DEATHMATCH"},
+	{.Run, "PLAY RUN"},
+	{.Rope, "PLAY ROPE RUN"},
 	{.Ssm, "PLAY SUPER SOLDAT MATES"},
 }
 
@@ -133,22 +135,13 @@ limbo_model :: proc(line: ^online.Line, in_game, map_ready: bool) -> (m: Limbo_M
 		switch info.game {
 		case .None:
 			continue
-		case .Deathmatch:
-			dm_map := utils.short_string_text(&state.dm_map)
-			title := queue_map_title(dm_map)
-			what := "Free-for-all deathmatch"
-			if title != "" do what = fmt.tprintf("%s · %s", what, title)
-			players := int(state.dm_count)
+		case .Deathmatch, .Run, .Rope:
+			what := "Dedicated deathmatch" if info.game == .Deathmatch else "Dedicated Run" if info.game == .Run else "Dedicated Rope Run"
 			switch {
 			case !signed_in:
-				c.note = "Sign in to join the deathmatch."
-			case !map_ready:
-				c.note = "Loading the map..."
-			case players == 0:
-				c.note = fmt.tprintf("%s · be the first in", what)
-				c.enabled = true
+				c.note = "Sign in to join this waiting-room server."
 			case:
-				c.note = fmt.tprintf("%s · %d player%s in", what, players, "" if players == 1 else "s")
+				c.note = fmt.tprintf("%s · up to 5 players · queue stays", what)
 				c.enabled = true
 			}
 		case .Ssm:

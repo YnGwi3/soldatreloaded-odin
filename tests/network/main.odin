@@ -838,7 +838,7 @@ gather_redirect_wire :: proc(t: ^testing.T) {
 // Training Dummy challenger (slot SSM_NO_SLOT) and practice=false.
 @(test)
 ssm_practice_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 57)
+	testing.expect_value(t, net.VERSION, 58)
 	buf: [net.MTU]u8
 
 	action := net.Msg_SSM_Action{action = .Practice, fighter = .Dhalsim, primary_power = .Yoga_Fire, secondary_power = .Yoga_Flame}
@@ -904,7 +904,7 @@ ssm_practice_wire :: proc(t: ^testing.T) {
 // state fits one packet.
 @(test)
 gather_state_queue_players_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 57)
+	testing.expect_value(t, net.VERSION, 58)
 	state: net.Msg_Gather_State
 	state.phase = .Accept
 	state.queue_count = 2
@@ -972,7 +972,7 @@ gather_state_queue_players_wire :: proc(t: ^testing.T) {
 // counted rounds its averages divide by.
 @(test)
 gather_summary_rating_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 57)
+	testing.expect_value(t, net.VERSION, 58)
 	m: net.Msg_Gather_Summary
 	m.count = 1
 	m.mvp_slot = 2
@@ -1042,7 +1042,7 @@ ssm_state_fits_mtu :: proc(t: ^testing.T) {
 // per-fighter frame.jetting flag round-trip.
 @(test)
 ssm_jet_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 57)
+	testing.expect_value(t, net.VERSION, 58)
 	testing.expect_value(t, net.SSM_INPUT_JET, u8(1 << 0))
 	testing.expect_value(t, net.SSM_INPUT_PRONE, u8(1 << 1))
 	buf: [net.MTU]u8

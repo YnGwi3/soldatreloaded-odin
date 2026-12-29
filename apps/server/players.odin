@@ -328,6 +328,12 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 		deny(sv, peer, fmt.tprintf("You have been banned on this server. Reason: %s", utils.short_string_text(&ban.reason)))
 		return
 	}
+	occupied := 0
+	for &other in sv.players do if player_present(&other) do occupied += 1
+	if occupied >= int(sv.max_players) {
+		deny(sv, peer, "the server is full")
+		return
+	}
 	reconnecting := false
 	slot: game.Soldier_Id
 	if sv.gather.enabled {
@@ -376,6 +382,11 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 		name = utils.short_string(net.NAME_LEN, gather_display_name(account))
 	}
 	player.name = unique_name(sv, slot, name)
+	if game.mode_is_run(sv.game.settings.mode) {
+		// A run has no opposing team: everyone runs together and cannot hurt anyone.
+		player.chose_team = true
+		player.team = .Alpha
+	}
 	net.server_stream_init(&sv.streams[slot], sv.round, sv.options.protocol)
 	sv.streams[slot].event_ack = net.wire_queue_present(&sv.words) // what happened before it came is nobody's news
 	soldier := &sv.game.world.soldiers[slot]
@@ -389,6 +400,9 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 	server_send_message(sv, peer, .Welcome, net.msg_welcome, &welcome)
 	tell_weapons(sv, peer) // the weapons as this server has them, before the world they are used in
 	tell_map(sv, peer)     // joining is hearing of the round
+	if game.mode_is_run(sv.game.settings.mode) && sv.gather.stats_enabled && !account_ok {
+		tell(sv, slot, "Sign in on the Gather page to have your run times entered on the global leaderboards.")
+	}
 	if _, ended := sv.game.round.phase.(game.Ended); ended do tell_map_change(sv, peer) // and of its end, if it is ending
 	sv.vote.answer[slot] = false
 	sv.vote_cooldown[slot] = VOTE_COOLDOWN_TICKS // no votes for two minutes after joining
@@ -429,7 +443,9 @@ player_place :: proc(sv: ^Server, slot: game.Soldier_Id, team: res.Team) {
 // The team a player is placed on: what it chose, and a spectator until it has.
 place :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	player := &sv.players[slot]
-	player_place(sv, slot, player.team if player.chose_team else .Spectator)
+	team := player.team if player.chose_team else .Spectator
+	if game.mode_is_run(sv.game.settings.mode) && team == .Bravo do team = .Alpha
+	player_place(sv, slot, team)
 }
 
 // A soldier leaving the world, as the original's TSprite.Kill has it: the flag it

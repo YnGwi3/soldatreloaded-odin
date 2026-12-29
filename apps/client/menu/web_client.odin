@@ -296,6 +296,27 @@ Site_Profile_Reply :: struct {
 	ssm:        Site_SSM_Stats        `json:"ssm"`,
 }
 
+Site_Run_Map :: struct {
+	mode:     string `json:"mode"`,
+	map_name: string `json:"map_name"`,
+	revision: int    `json:"revision"`,
+}
+
+Site_Run_Rank :: struct {
+	account:    Site_Account `json:"account"`,
+	points:     int          `json:"points"`,
+	gold:       int          `json:"gold"`,
+	silver:     int          `json:"silver"`,
+	bronze:     int          `json:"bronze"`,
+	is_private: bool         `json:"private"`,
+}
+
+Site_Run_Reply :: struct {
+	mode:        string          `json:"mode"`,
+	maps:        []Site_Run_Map  `json:"maps"`,
+	leaderboard: []Site_Run_Rank `json:"leaderboard"`,
+}
+
 // ---------------------------------------------------------------------------------
 // Wrapped text: paragraphs, measured the same way they are drawn
 

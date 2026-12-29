@@ -66,6 +66,9 @@ Options :: struct {
 	stats:       bool,   // a public deathmatch server: authenticated accounts and saved deathmatch stats, no gather queue
 	lobby:       bool,   // public deathmatch server that also owns the gather queue and redirects it to a worker
 	deathmatch:  bool,   // host a free-for-all deathmatch, over the config
+	run:         bool,   // host Run mode, over the config
+	rope_run:    bool,   // host Rope Run mode, over the config and Run
+	max_players: i32,    // how many players may be in the server at once, over the config; 0 for the config's
 	time_limit_minutes: i32, // minutes per round, over the config; 0 for the config's
 	maps:        []string, // a rotation over the config's maps
 	gather_db:   string, // the shared SQLite database, gather or stats mode
@@ -93,6 +96,7 @@ Hooks :: struct {
 Server :: struct {
 	options:     Options,
 	settings:    game.Game_Settings,           // what the config makes of the game's
+	max_players: u8,                          // how many players may be in the server at once
 	game:        ^Game,                   // large; on the heap
 	link:        net.Link,
 	players:     [MAX_PLAYERS]Player,
@@ -157,12 +161,27 @@ server_init :: proc(sv: ^Server, options: Options) -> bool {
 	runtime.mem_zero(sv, size_of(Server))
 	sv.options = options
 	sv.rng = {u64(time.now()._nsec) | 1}
+	if options.run && options.rope_run {
+		log.error("-run and -rope are two different modes: choose one")
+		return false
+	}
 	if options.protocol == .Mach && (options.lobby || options.gather_worker != "") {
 		log.error("a Mach server runs standalone: -lobby and -gather-worker are for the current NMS protocol")
 		return false
 	}
 	sv.settings = settings_from(config, options.weapons)
 	if options.deathmatch do sv.settings.mode = .Deathmatch
+	if options.run do sv.settings.mode = .Run
+	if options.rope_run do sv.settings.mode = .Rope_Run
+	sv.max_players = u8(clamp(options.max_players if options.max_players > 0 else config.server.max_players, 1, game.MAX_PLAYERS))
+	if options.protocol == .Mach && game.mode_is_run(sv.settings.mode) {
+		log.error("Run and Rope Run need the current NMS protocol")
+		return false
+	}
+	if game.mode_is_run(sv.settings.mode) && (options.gather || options.lobby) {
+		log.error("Run and Rope Run host their own mini-game server: -gather and -lobby don't combine with them")
+		return false
+	}
 	if options.time_limit_minutes > 0 do sv.settings.time_limit = options.time_limit_minutes * 60 * game.TICK_RATE
 	if options.gather do gather_tune_settings(&sv.settings)
 	protocol_tune_settings(&sv.settings, options.protocol)
@@ -176,6 +195,10 @@ server_init :: proc(sv: ^Server, options: Options) -> bool {
 	first := options.first_map
 	if sv.settings.mode == .Deathmatch && first != "" && !deathmatch_map_allowed(first) {
 		log.warnf("deathmatch server: %s is not a deathmatch map; starting on the rotation instead", first)
+		first = ""
+	}
+	if game.mode_is_run(sv.settings.mode) && first != "" && !run_map_allowed(sv, first) {
+		log.warnf("run server: %s has no route for this mode; starting on the rotation instead", first)
 		first = ""
 	}
 	if file, found := map_file_name(sv, first); found do first = file
@@ -230,12 +253,18 @@ server_init :: proc(sv: ^Server, options: Options) -> bool {
 				return false
 			}
 			public_dm_round_started(sv)
-		} else if options.stats {
+		} else if options.stats || game.mode_is_run(sv.settings.mode) {
 			if !gather_stats_init(sv) {
 				server_destroy(sv)
 				return false
 			}
-			public_dm_round_started(sv)
+			if options.stats do public_dm_round_started(sv)
+			if game.mode_is_run(sv.settings.mode) {
+				if !run_rank_init(sv) {
+					server_destroy(sv)
+					return false
+				}
+			}
 		}
 	}
 
@@ -267,7 +296,11 @@ server_destroy :: proc(sv: ^Server) {
 @(private = "file")
 settings_from :: proc(config: ^res.Server_Config, weapons: res.Weapon_Table) -> game.Game_Settings {
 	s := game.DEFAULT_GAME_SETTINGS
-	if config.server.deathmatch do s.mode = .Deathmatch
+	switch {
+	case config.server.rope_run: s.mode = .Rope_Run
+	case config.server.run:      s.mode = .Run
+	case config.server.deathmatch: s.mode = .Deathmatch
+	}
 	if config.server.time_limit > 0 do s.time_limit = config.server.time_limit * 60 * game.TICK_RATE
 	if config.server.capture_limit > 0 do s.capture_limit = config.server.capture_limit
 	// the waves: no minimum is a wait for the wave alone; a maximum under it, none at all
@@ -299,6 +332,7 @@ server_pump :: proc(sv: ^Server, dt: f64) -> bool {
 			asked = nil
 		}
 		game.game_tick(sv.game, &commands)
+		run_after_tick(sv)
 		if sv.hooks.ticked != nil do sv.hooks.ticked(sv.hooks.user)
 		bots.bots_hear(&sv.bots, sv.game)
 		gather_observe_tick(sv)
@@ -472,8 +506,14 @@ protocol_tune_settings :: proc(settings: ^game.Game_Settings, protocol: net.Prot
 @(private = "file")
 answer_query :: proc(user: rawptr, info: ^net.Server_Info) {
 	sv := (^Server)(user)
-	mode: u8 = net.QUERY_MODE_DEATHMATCH if sv.game.settings.mode == .Deathmatch else net.QUERY_MODE_CTF
-	info^ = {protocol = net.protocol_version(sv.options.protocol), max_players = game.MAX_PLAYERS, mode = mode, password = server_password(sv) != ""}
+	mode: u8
+	switch sv.game.settings.mode {
+	case .Deathmatch: mode = net.QUERY_MODE_DEATHMATCH
+	case .Run:        mode = net.QUERY_MODE_RUN
+	case .Rope_Run:   mode = net.QUERY_MODE_ROPE_RUN
+	case .CTF:        mode = net.QUERY_MODE_CTF
+	}
+	info^ = {protocol = net.protocol_version(sv.options.protocol), max_players = sv.max_players, mode = mode, password = server_password(sv) != ""}
 	for &player in sv.players {
 		if player.bot do info.bots += 1
 		else if player.joined do info.players += 1
@@ -498,11 +538,14 @@ deathmatch_map_allowed :: proc(name: string) -> bool {
 // The server's list of maps: the config's rotation, or every map under data/maps when
 // there is none; the map window pages it, a vote picks from it. A map of the rotation
 // the server hasn't got is passed over, in the rotation too: it would stop the server at
-// the round that came to it. A deathmatch server only takes the five deathmatch maps.
+// the round that came to it. A deathmatch server only takes the five deathmatch maps; a
+// run server only takes maps with a route for its mode, and its own default rotation is
+// the ten default CTF maps.
 @(private = "file")
 maps_list :: proc(sv: ^Server) {
 	rotation := sv.options.maps if len(sv.options.maps) > 0 else sv.options.config.maps
 	deathmatch := sv.settings.mode == .Deathmatch
+	run := game.mode_is_run(sv.settings.mode)
 	for name in rotation {
 		if len(sv.maps) == MAX_MAPS do break
 		if deathmatch && !deathmatch_map_allowed(name) {
@@ -512,6 +555,10 @@ maps_list :: proc(sv: ^Server) {
 		file, found := map_file_name(sv, name)
 		if !found {
 			log.warnf("the rotation's %s isn't in %s/maps: passed over", name, sv.options.data_dir)
+			continue
+		}
+		if run && !run_map_allowed(sv, file) {
+			log.warnf("run server: %s has no %s route: passed over", file, game.run_route_mode_name(sv.settings.mode))
 			continue
 		}
 		append(&sv.maps, strings.clone(file))
@@ -527,8 +574,17 @@ maps_list :: proc(sv: ^Server) {
 			if found do append(&sv.maps, strings.clone(file))
 		}
 	}
+	if run && len(sv.maps) == 0 {
+		// No rotation (or one with no route maps): the ten default CTF maps that ship
+		// with routes for both run modes.
+		for name in RUN_DEFAULT_MAPS {
+			if len(sv.maps) == MAX_MAPS do break
+			file, found := map_file_name(sv, name)
+			if found && run_map_allowed(sv, file) do append(&sv.maps, strings.clone(file))
+		}
+	}
 	sv.in_turn = len(sv.maps) > 0
-	if !sv.in_turn && !deathmatch {
+	if !sv.in_turn && !deathmatch && !run {
 		for name in utils.list_files(utils.temp_path(sv.options.data_dir, "maps"), ".pms", context.temp_allocator) {
 			if len(sv.maps) == MAX_MAPS do break
 			append(&sv.maps, strings.clone(name))

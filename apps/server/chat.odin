@@ -48,6 +48,12 @@ chat :: proc(sv: ^Server, slot: game.Soldier_Id, e: ^net.Event) {
 	// relayed. Any other '!' line falls through to ordinary chat (and to scripts, which
 	// heard it above).
 	if strings.has_prefix(text, "!") {
+		if game.mode_is_run(sv.game.settings.mode) && text == "!fail" {
+			// The run mini-game's quick retry, as the old runmode script had: a fresh
+			// start without a chat line reaching anyone.
+			sv.suicides[slot] = false
+			return
+		}
 		if gather_cancel_command(sv, slot, text[1:]) do return
 		if gather_forfeit_command(sv, slot, text[1:]) do return
 		if pause_command(sv, slot, text[1:]) do return
@@ -183,10 +189,12 @@ team_command :: proc(sv: ^Server, slot: game.Soldier_Id, rest: string) {
 // on it, and announced. False if it was already there.
 player_set_team :: proc(sv: ^Server, slot: game.Soldier_Id, team: res.Team) -> bool {
 	player := &sv.players[slot]
-	if player.chose_team && player.team == team do return false
+	want := team
+	if game.mode_is_run(sv.game.settings.mode) && want == .Bravo do want = .Alpha
+	if player.chose_team && player.team == want do return false
 	player.chose_team = true
-	player.team = team
-	player_place(sv, slot, team)
+	player.team = want
+	player_place(sv, slot, want)
 	announce_join(sv, slot)
 	return true
 }

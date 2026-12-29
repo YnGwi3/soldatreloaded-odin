@@ -69,6 +69,12 @@ Resources :: struct {
 Rules :: struct {
 	frozen:           bool, // between rounds and while paused nothing moves
 	flags:            bool, // the map's flags are placed: capture the flag, not deathmatch
+	run:              bool, // pass a run course against the clock, with no combat
+	run_rope:         bool, // the rope gear is forced instead of the jets
+	run_start:        utils.Vec2, // where a run starts; ignored unless run_start_set
+	run_start_set:    bool,
+	force_rope:       bool, // place every soldier with the rope gear
+	pickups:          bool, // guns, kits and flags may be had from the map
 	kits_collide:     bool, // bullets and blasts knock kits about; flags always
 	guns_collide:     bool, // and dropped guns
 	respawn_time:     i32,  // ticks

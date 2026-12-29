@@ -29,7 +29,7 @@ var templateFiles embed.FS
 var staticFiles embed.FS
 
 var pageNames = []string{
-	"home", "news", "clips", "guide", "tutorial", "leaderboard", "leaderboard_expanded", "clans", "clan", "player", "stats", "gather", "gathers", "social", "settings", "downloads", "login", "register", "notfound",
+	"home", "news", "clips", "guide", "tutorial", "leaderboard", "leaderboard_expanded", "run_leaderboard", "clans", "clan", "player", "stats", "gather", "gathers", "social", "settings", "downloads", "login", "register", "notfound",
 }
 
 type Server struct {
@@ -117,6 +117,8 @@ func New(cfg Config, st *store.Store, log *slog.Logger) (*Server, error) {
 		"initial":      initial,
 		"add":          func(a, b int) int { return a + b },
 		"seq":          seq,
+		"runTime":      runTimeText,
+		"summarizeRun": summarizeRun,
 		"mapPool":      mapPool,
 		"outcome":      outcome,
 		"outcomeClass": outcomeClass,
@@ -173,6 +175,8 @@ func (s *Server) routes(static http.Handler) {
 	s.mux.HandleFunc("GET /tutorial", s.pageTutorial)
 	s.mux.HandleFunc("GET /leaderboard", s.pageLeaderboard)
 	s.mux.HandleFunc("GET /leaderboard/expanded", s.pageLeaderboardExpanded)
+	s.mux.HandleFunc("GET /leaderboard/run", s.pageRunLeaderboard)
+	s.mux.HandleFunc("GET /leaderboard/rope", s.pageRunLeaderboard)
 	s.mux.HandleFunc("GET /gathers", s.pageGathers)
 	s.mux.HandleFunc("GET /gather/{id}", s.pageGather)
 	s.mux.HandleFunc("GET /stats", s.pageStats)
@@ -216,6 +220,7 @@ func (s *Server) routes(static http.Handler) {
 	s.mux.HandleFunc("GET /api/me", s.apiMe)
 	s.mux.HandleFunc("GET /api/players/{username}", s.apiPlayer)
 	s.mux.HandleFunc("GET /api/leaderboard", s.apiLeaderboard)
+	s.mux.HandleFunc("GET /api/run", s.apiRun)
 	s.mux.HandleFunc("GET /api/stats", s.apiStats)
 	s.mux.HandleFunc("GET /api/deathmatch", s.apiDeathmatch)
 	s.mux.HandleFunc("GET /api/ssm", s.apiSSM)

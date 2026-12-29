@@ -53,8 +53,10 @@ things_place :: proc(world: ^World, resources: ^Resources) {
 		if alpha_spot do thing_create(world, resources, .Alpha_Flag, alpha)
 		if bravo_spot do thing_create(world, resources, .Bravo_Flag, bravo)
 	}
-	kits_spawn(world, resources, .Medical_Kit, int(world.polymap.medikits))
-	if world.rules.max_grenades > 0 do kits_spawn(world, resources, .Grenade_Kit, int(world.polymap.grenade_packs))
+	if world.rules.pickups {
+		kits_spawn(world, resources, .Medical_Kit, int(world.polymap.medikits))
+		if world.rules.max_grenades > 0 do kits_spawn(world, resources, .Grenade_Kit, int(world.polymap.grenade_packs))
+	}
 }
 
 // A new thing of `kind` at `pos`, in `slot` or else the first free one; none if the pool

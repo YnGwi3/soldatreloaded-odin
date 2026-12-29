@@ -421,7 +421,7 @@ account_request_take :: proc(menu: ^Menu, request: Request) {
 	case Disconnect:
 		a.stay_in_hub = false
 		a.limbo_open = false
-	case Play, Play_Demo, Render_Clip, Play_Ssm, Refresh, Use_Mod, Quit, Back, Enter_Match, Wait_Widget, Open_Limbo:
+	case Play, Play_Demo, Render_Clip, Play_Ssm, Play_Run, Refresh, Use_Mod, Quit, Back, Enter_Match, Wait_Widget, Open_Limbo:
 	}
 }
 
@@ -1154,6 +1154,10 @@ page_gather :: proc(menu: ^Menu) {
 	ui.text_row(k, "Mach address", &menu.config.network.gather_mach, 63, "soldat.c0ns.gripe:23074", config_allocator(menu))
 	ui.text_row(k, "NMS backup", &menu.config.network.gather_backup, 63, "empty for none", config_allocator(menu))
 	ui.text_row(k, "Account website", &menu.config.network.platform, 95, "https://soldat.c0ns.gripe", config_allocator(menu))
+	ui.section(k, "WAITING-ROOM SERVERS")
+	ui.text_row(k, "Deathmatch", &menu.config.network.waiting_deathmatch, 63, "host:port", config_allocator(menu))
+	ui.text_row(k, "Run", &menu.config.network.waiting_run, 63, "host:port", config_allocator(menu))
+	ui.text_row(k, "Rope Run", &menu.config.network.waiting_rope, 63, "host:port", config_allocator(menu))
 	account_note(menu, "Each team votes on its opening map for one minute; a tied series goes to an all-six map-3 vote.", ui.MUTED)
 	account_note(menu, "Three maps at most, 10 minutes and 10 captures each.", ui.MUTED)
 	account_note(menu, "At 6 the gather starts. In-game, Esc > Settings > Gather manages the queue.", ui.MUTED)

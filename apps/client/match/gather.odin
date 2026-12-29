@@ -912,8 +912,10 @@ gather_limbo_input :: proc(match: ^Match) {
 	case .Play_Mini_Game:
 		match.gather_limbo.open = false
 		switch c.game {
-		case .Deathmatch: online.line_gather_action(match.line, .Join_Deathmatch)
-		case .Ssm:        ssm_join(match)
+		case .Deathmatch, .Run, .Rope:
+			match.request = Play_Waiting{game = c.game}
+		case .Ssm:
+			ssm_join(match)
 		case .None:
 		}
 	case .Dismiss:

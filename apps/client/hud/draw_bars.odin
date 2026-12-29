@@ -75,6 +75,7 @@ draw_bars :: proc(u: ^ui.Ui, art: ^Art, mine: ^Mine, by: f32 = 1) {
 // The rounds left and the weapon's name, alive; and always the place, the kills against
 // the leader's, and the limit of whoever I am watching (me, unless I follow a player).
 draw_bar_texts :: proc(u: ^ui.Ui, data: ^Hud_Data) {
+	if run_mode(data) do return // the run panel is the whole readout: no weapon, kills or limit
 	mine := &data.mine
 	by := shrink_of(u, data)
 	if !mine.dead {

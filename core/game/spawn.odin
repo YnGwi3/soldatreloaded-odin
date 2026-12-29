@@ -29,6 +29,7 @@ spawn_point :: proc(polymap: ^res.Poly_Map, team: res.Team, rng: ^Rng) -> utils.
 // Where the soldier `id` of `team` is placed: where the host has set it (spawns_set), else
 // one of its team's spawn points.
 soldier_spawn_point :: proc(world: ^World, id: Soldier_Id, team: res.Team) -> utils.Vec2 {
+	if world.rules.run && world.rules.run_start_set do return world.rules.run_start
 	if pos, set := world.spawns_set[id].?; set do return pos
 	return spawn_point(world.polymap, team, &world.rng)
 }
@@ -39,7 +40,8 @@ soldier_spawn_point :: proc(world: ^World, id: Soldier_Id, team: res.Team) -> ut
 // one is played elsewhere: its keys move it here, but fire nothing.
 soldier_place :: proc(g: ^Game, slot: Soldier_Id, team: res.Team, remote: bool) {
 	soldier := &g.world.soldiers[slot]
-	loadout := loadout_allowed(soldier.loadout, g.settings.guns_off)
+	loadout := loadout_allowed(soldier.loadout, g.world.rules.guns_off)
+	if g.world.rules.force_rope do loadout.gear = .Rope
 	respawn := Respawn {
 		target    = slot,
 		life      = soldier.vitals.life + 1,

@@ -76,6 +76,8 @@ Client :: struct {
 	screen:        Screen,
 	accumulator:   f64, // seconds not yet ticked
 	line:          online.Line, // the line to a server, or a demo's
+	waiting_line:  online.Line, // a queued player's waiting-room server (deathmatch, Run or Rope Run)
+	waiting_join:  online.Mini_Game, // the waiting-room server being joined, None otherwise
 	browser:       online.Browser, // the server browser's list
 	catalog:       online.Catalog, // the mods' catalogue, and the mod being installed from it
 	settings:      ^menu.Menu, // the settings over a match, while they are up (the escape menu's Settings)
@@ -131,6 +133,7 @@ main :: proc() {
 	client.last_map = strings.clone(menu.FIRST_MAP)
 	client.start_page = menu.page_from_args(os.args[1:])
 	if !online.line_init(&client.line) do log.error("ENet wouldn't start: there is no playing online")
+	online.line_init_extra(&client.waiting_line)
 	window_open(&client.window, client.config)
 	ui.ui_init(&client.ui, client.mod) // first: the loading screen is written in its faces
 	for step, i in START_STEPS {
@@ -193,6 +196,7 @@ main :: proc() {
 	online.discord_close(&client.discord)
 	online.browser_close(&client.browser)
 	online.catalog_close(&client.catalog)
+	online.line_shutdown_extra(&client.waiting_line)
 	online.line_shutdown(&client.line)
 	ui.ui_destroy(&client.ui)
 	sound.sound_destroy(&client.sound)
@@ -268,9 +272,11 @@ update :: proc(client: ^Client, dt: f32) {
 		widget_update(client, now)
 		accept_tick(client, now)
 		online.line_flush(&client.line)
+		online.line_flush(&client.waiting_line)
 		return
 	}
-	online.line_poll(&client.line, line_game(client))
+	online.line_poll(&client.line, line_game(client, &client.line))
+	online.line_poll(&client.waiting_line, line_game(client, &client.waiting_line))
 	if client.window_hold_until > 0 && client.window_hold_until <= now do client.window_hold_until = 0
 	// Keep the gather server a reconnect returns to on disk, not just until this run ends.
 	if online.line_live(&client.line) && client.line.gather_known {
@@ -283,6 +289,15 @@ update :: proc(client: ^Client, dt: f32) {
 	if client.clip_render.active {
 		clip_render_update(client, dt)
 		online.line_flush(&client.line)
+		online.line_flush(&client.waiting_line)
+		return
+	}
+	// A waiting-room join opens its match when the server's map is in hand, and a gather
+	// starting on the queue line takes a waiting-room player back to the gather.
+	if waiting_match_tick(client) {
+		accept_tick(client, now)
+		online.line_flush(&client.line)
+		online.line_flush(&client.waiting_line)
 		return
 	}
 	switch screen in client.screen {
@@ -294,6 +309,7 @@ update :: proc(client: ^Client, dt: f32) {
 			// An offline match takes the client from the gather queue: the line closes, so
 			// the server drops the queue place.
 			online.line_disconnect(&client.line)
+			waiting_drop(client)
 			client.window_hold_until = 0
 			playing := new(match.Match)
 			if match.match_start(playing, request.maps, client.config, client.mod, &client.sound) {
@@ -302,17 +318,22 @@ update :: proc(client: ^Client, dt: f32) {
 				free(playing)
 			}
 		case menu.Connect:
+			waiting_drop(client)
 			if request.redirected do client.window_hold_until = now + REDIRECT_HOLD_SECONDS
 			connect(client, request.address, request.queue_only, request.protocol)
 		case menu.Disconnect:
 			online.line_disconnect(&client.line)
+			waiting_drop(client)
 			client.window_hold_until = 0
 		case menu.Play_Demo:
+			waiting_drop(client)
 			demo_play(client, request.name)
 		case menu.Render_Clip:
+			waiting_drop(client)
 			clip_render_start(client, request.name, request.then)
 		case menu.Play_Ssm:
 			online.line_disconnect(&client.line)
+			waiting_drop(client)
 			client.window_hold_until = 0
 			playing := new(match.Match)
 			if match.match_start_ssm(playing, client.last_map, client.config, client.mod, &client.sound, .Ryu, request.bots) {
@@ -320,8 +341,24 @@ update :: proc(client: ^Client, dt: f32) {
 			} else {
 				free(playing)
 			}
+		case menu.Play_Run:
+			online.line_disconnect(&client.line)
+			waiting_drop(client)
+			client.window_hold_until = 0
+			playing := new(match.Match)
+			if match.match_start_run(playing, request.mode, request.map_name, client.config, client.mod, &client.sound) {
+				screen_switch(client, playing)
+			} else {
+				free(playing)
+			}
 		case menu.Enter_Match:
-			enter_match_on_line(client, request.mini_game, screen)
+			switch request.mini_game {
+			case .Deathmatch, .Run, .Rope:
+				waiting_join_begin(client, request.mini_game, screen)
+			case .Ssm, .None:
+				waiting_drop(client)
+				enter_match_on_line(client, request.mini_game, screen)
+			}
 		case menu.Wait_Widget:
 			widget_enter(client)
 		case menu.Open_Limbo: // the in-game Gather tab's; the hub's popup is already open
@@ -337,6 +374,7 @@ update :: proc(client: ^Client, dt: f32) {
 		// in hand; the public queue's idle limbo waits in the hub for its popup's choice,
 		// while the accept window opens the match (account_take_match).
 		if _, still := client.screen.(^menu.Menu); still && !client.widget.active && menu.account_take_match(screen) {
+			waiting_drop(client)
 			enter_match_on_line(client, .None, screen)
 		}
 		// A redirect that couldn't connect lets the game window go back to the hub.
@@ -371,11 +409,18 @@ update :: proc(client: ^Client, dt: f32) {
 				demo_play(client, request.name)
 			case match.Wait_Widget:
 				widget_enter(client)
+			case match.Play_Waiting:
+				// The queue stays connected while the dedicated waiting server plays.
+				leave_to_menu(client, true)
+				if hub, is_menu := client.screen.(^menu.Menu); is_menu {
+					waiting_join_begin(client, request.game, hub)
+				}
 			}
 		}
 	}
 	accept_tick(client, now)
 	online.line_flush(&client.line) // what the ticks said goes out now, not a tick late
+	online.line_flush(&client.waiting_line)
 }
 
 draw :: proc(client: ^Client) {
@@ -420,9 +465,8 @@ enter_match_on_line :: proc(client: ^Client, mini_game: online.Mini_Game, menu: 
 	client.window_hold_until = 0
 	screen_switch(client, playing)
 	switch mini_game {
-	case .Deathmatch: online.line_gather_action(&client.line, .Join_Deathmatch)
-	case .Ssm:        online.line_ssm_action(&client.line, .Join)
-	case .None:
+	case .Ssm: online.line_ssm_action(&client.line, .Join)
+	case .Deathmatch, .Run, .Rope, .None:
 	}
 	return true
 }
@@ -466,7 +510,15 @@ settings_update :: proc(client: ^Client) -> bool {
 		return true
 	case menu.Open_Limbo:
 		settings_close(client)
-		if playing, is_match := client.screen.(^match.Match); is_match do playing.gather_limbo.open = true
+		if playing, is_match := client.screen.(^match.Match); is_match {
+			if playing.line == &client.waiting_line {
+				// Over a dedicated waiting server: back to the hub's queue popup, with the
+				// queue place kept, to pick another waiting game.
+				leave(client)
+			} else {
+				playing.gather_limbo.open = true
+			}
+		}
 		return true
 	case menu.Connect:
 		// A gather redirect (or a reconnect) arrived while the settings were over the
@@ -525,25 +577,42 @@ mod_use :: proc(client: ^Client, mods: []string) {
 // The match over, whatever played it: its line closed, and the main menu back, on the
 // map Offline Play last played.
 leave :: proc(client: ^Client) {
+	keep_queue := false
+	if playing, is_match := client.screen.(^match.Match); is_match && playing.line == &client.waiting_line {
+		keep_queue = true
+	}
+	leave_to_menu(client, keep_queue)
+}
+
+// The match over and the main menu back. `keep_queue` leaves the gather queue's own line
+// alone: a waiting-room server match was played beside it and the queue place stays.
+leave_to_menu :: proc(client: ^Client, keep_queue: bool) {
 	if playing, is_match := client.screen.(^match.Match); is_match && playing.mode == .Offline && !playing.ssm_offline.active {
 		delete(client.last_map)
 		client.last_map = strings.clone(playing.map_name)
 	}
-	online.line_disconnect(&client.line)
+	if keep_queue {
+		waiting_drop(client)
+	} else {
+		online.line_disconnect(&client.line)
+		waiting_drop(client)
+	}
 	client.window_hold_until = 0
 	// Close the in-game settings before the new menu is made: its destroy releases the
 	// package-level page state (news, clips, leaderboards) the new menu has just begun.
 	settings_close(client)
-	screen_switch(client, menu_open(client))
+	next := menu_open(client)
+	if keep_queue && online.line_live(&client.line) {
+		if m, is_menu := next.(^menu.Menu); is_menu do m.account.stay_in_hub = true
+	}
+	screen_switch(client, next)
 }
 
-// The line to `target` (host:port, with /password after it if the server asks one: else
-// the config's), saying who I am in the Hello: my name, the password to join with, my
-// look, my secondary; no primary, which the weapons menu picks.
-connect :: proc(client: ^Client, target: string, queue_only := false, protocol := network.Protocol.NMS) {
+// Who I am in the Hello: my name, the password to join with, my look, my secondary; no
+// primary, which the weapons menu picks.
+@(private = "file")
+client_hello :: proc(client: ^Client, password: string, queue_only: bool) -> network.Msg_Hello {
 	config := client.config
-	address, password, has_password := online.target_split(target)
-	if !has_password do password = config.network.password
 	hello := network.Msg_Hello {
 		look      = match.look_of(config),
 		primary   = .Punch,
@@ -554,7 +623,176 @@ connect :: proc(client: ^Client, target: string, queue_only := false, protocol :
 	utils.short_string_set(&hello.name, config.player.name)
 	utils.short_string_set(&hello.password, password)
 	utils.short_string_set(&hello.token, config.account.token) // public servers ignore it; the gather server checks it
-	online.line_connect(&client.line, address, hello, protocol)
+	return hello
+}
+
+// The line to `target` (host:port, with /password after it if the server asks one: else
+// the config's), saying who I am in the Hello.
+connect :: proc(client: ^Client, target: string, queue_only := false, protocol := network.Protocol.NMS) {
+	if !queue_only {
+		// A direct join is not the hub's queue wait: the map as it arrives opens the
+		// match, including after leaving a waiting-room server (which kept the queue).
+		if m, is_menu := client.screen.(^menu.Menu); is_menu {
+			m.account.stay_in_hub = false
+			m.account.limbo_open = false
+			m.account.limbo_was_active = false
+			m.account.limbo_was_accepting = false
+		}
+	}
+	address, password, has_password := online.target_split(target)
+	if !has_password do password = client.config.network.password
+	online.line_connect(&client.line, address, client_hello(client, password, queue_only), protocol)
+}
+
+// The dedicated waiting-room server for `game`, as configured.
+waiting_server_address :: proc(client: ^Client, game: online.Mini_Game) -> string {
+	switch game {
+	case .Deathmatch: return client.config.network.waiting_deathmatch
+	case .Run:        return client.config.network.waiting_run
+	case .Rope:       return client.config.network.waiting_rope
+	case .None, .Ssm:
+	}
+	return ""
+}
+
+waiting_mode_name :: proc(game: online.Mini_Game) -> string {
+	switch game {
+	case .Deathmatch: return "deathmatch"
+	case .Run:        return "Run"
+	case .Rope:       return "Rope Run"
+	case .None, .Ssm:
+	}
+	return "waiting-room"
+}
+
+// Drop the waiting-room server connection and any join to it still pending. The gather
+// queue's line is untouched.
+waiting_drop :: proc(client: ^Client) {
+	online.line_disconnect(&client.waiting_line)
+	client.waiting_join = .None
+}
+
+// A waiting-room join failed: show what the server said (or a fallback) on the hub and
+// put the queue's limbo popup back so another game can be picked.
+waiting_report_failure :: proc(client: ^Client, hub: ^menu.Menu) {
+	reported := false
+	for {
+		said, ok := online.line_take_said(&client.waiting_line)
+		if !ok do break
+		if said.kind != .Warning do continue
+		menu.account_status(hub, utils.short_string_text(&said.text), true)
+		reported = true
+	}
+	if !reported do menu.account_status(hub, "Could not join the waiting-room server.", true)
+	if online.line_gather_limbo(&client.line) || online.line_gather_accepting(&client.line) {
+		hub.account.limbo_open = true
+		hub.account.limbo_was_active = online.line_gather_limbo(&client.line)
+		hub.account.limbo_was_accepting = online.line_gather_accepting(&client.line)
+	}
+}
+
+// Connect the second line to one of the dedicated waiting-room servers. The gather queue
+// line stays connected; the waiting match opens when that line's map is in hand.
+join_waiting_server :: proc(client: ^Client, game: online.Mini_Game) -> bool {
+	online.line_disconnect(&client.waiting_line)
+	client.waiting_join = .None
+	target := waiting_server_address(client, game)
+	if target == "" {
+		log.warnf("no %s waiting-room server is configured", waiting_mode_name(game))
+		return false
+	}
+	address, password, has_password := online.target_split(target)
+	if !has_password do password = client.config.network.password
+	hello := client_hello(client, password, queue_only = false)
+	client.waiting_join = game
+	online.line_connect(&client.waiting_line, address, hello, .NMS)
+	if client.waiting_line.state == .Off {
+		client.waiting_join = .None
+		return false
+	}
+	return true
+}
+
+// Pick a waiting-room server from the hub's limbo popup. On a refused connect, report
+// it and restore the popup; on success, keep the hub open until the map arrives.
+waiting_join_begin :: proc(client: ^Client, game: online.Mini_Game, hub: ^menu.Menu) -> bool {
+	if online.line_gather_enter_now(&client.line) {
+		// The gather started before the waiting server was picked: keep the queue's
+		// ACCEPT path instead of joining a second server.
+		waiting_drop(client)
+		return false
+	}
+	if waiting_server_address(client, game) == "" {
+		menu.account_status(hub, fmt.tprintf("Set the %s waiting-room server address first.", waiting_mode_name(game)), true)
+		return false
+	}
+	if !join_waiting_server(client, game) {
+		waiting_report_failure(client, hub)
+		return false
+	}
+	hub.account.limbo_open = false
+	hub.account.limbo_was_active = true
+	hub.account.limbo_was_accepting = online.line_gather_accepting(&client.line)
+	menu.account_status(hub, fmt.tprintf("Joining %s...", waiting_mode_name(game)), false)
+	return true
+}
+
+// Open the match on one of the client's lines, once its map is in hand. Does not close
+// the line on failure: callers decide whether the line is the queue's, to keep.
+@(private = "file")
+open_match_on :: proc(client: ^Client, n: ^online.Line) -> bool {
+	online.line_hub_clear(n)
+	playing := new(match.Match)
+	if !match.match_join(playing, n, client.config, client.mod, &client.sound) {
+		free(playing)
+		return false
+	}
+	client.window_hold_until = 0
+	screen_switch(client, playing)
+	return true
+}
+
+// The gather queue's ACCEPT while a dedicated waiting-room match is on screen: drop the
+// waiting server and open the gather match on the queue line, keeping its ACCEPT UI.
+// Without the queue's map yet, fall back to the hub where the ACCEPT panel waits for it.
+waiting_accept_switch :: proc(client: ^Client) -> bool {
+	waiting_drop(client)
+	if online.line_live(&client.line) && online.line_has_map(&client.line) {
+		if open_match_on(client, &client.line) do return true
+	}
+	leave(client) // the current match is on the waiting line; the queue line stays
+	return true
+}
+
+// A frame's transition for the dedicated waiting-room connection. Returns true when it
+// opened or closed a match, so the frame's screen switch is skipped.
+waiting_match_tick :: proc(client: ^Client) -> bool {
+	#partial switch screen in client.screen {
+	case ^menu.Menu:
+		if client.waiting_join == .None do return false
+		if online.line_gather_enter_now(&client.line) {
+			waiting_drop(client) // the gather wins; the hub's ACCEPT path takes over
+			return false
+		}
+		if client.waiting_line.state == .Off {
+			waiting_drop(client)
+			waiting_report_failure(client, screen)
+			return true
+		}
+		if online.line_live(&client.waiting_line) && online.line_has_map(&client.waiting_line) {
+			if open_match_on(client, &client.waiting_line) {
+				client.waiting_join = .None
+			} else {
+				waiting_drop(client)
+				waiting_report_failure(client, screen)
+			}
+			return true
+		}
+	case ^match.Match:
+		if screen.mode != .Online || screen.line != &client.waiting_line do return false
+		if online.line_gather_enter_now(&client.line) do return waiting_accept_switch(client)
+	}
+	return false
 }
 
 // The demo `name` played, from the menu; why not, on the menu's demos page, if it can't be.
@@ -571,9 +809,9 @@ demo_play :: proc(client: ^Client, name: string) {
 }
 
 // The world the line's snapshots go into: the match's, while one plays on the line.
-line_game :: proc(client: ^Client) -> ^sim.Game {
+line_game :: proc(client: ^Client, n: ^online.Line) -> ^sim.Game {
 	playing, is_match := client.screen.(^match.Match)
-	return playing.game if is_match && playing.mode != .Offline else nil
+	return playing.game if is_match && playing.mode != .Offline && playing.line == n else nil
 }
 
 // The screen closed and `next` shown in its place, its time starting now, with the
@@ -649,6 +887,7 @@ widget_restore_for_accept :: proc(client: ^Client, now: f64) {
 	widget_leave(client, now, ACCEPT_ATTENTION_SECONDS)
 	if m, is_menu := client.screen.(^menu.Menu); is_menu {
 		if online.line_has_map(&client.line) {
+			waiting_drop(client)
 			enter_match_on_line(client, .None, m)
 		} else {
 			m.account.limbo_open = true // the hub's ACCEPT panel shows until the map is in hand
@@ -669,6 +908,7 @@ widget_restore_for_accept :: proc(client: ^Client, now: f64) {
 // (including across a seam) is kept so the drag follows the pointer.
 widget_update :: proc(client: ^Client, now: f64) {
 	online.line_poll(&client.line, nil) // only the queue's state: the frozen world is left as it was
+	online.line_poll(&client.waiting_line, nil)
 	if !online.line_live(&client.line) {
 		widget_leave(client, now, 0) // the line is gone; the screen under it takes over
 		return

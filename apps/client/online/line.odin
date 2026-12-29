@@ -127,20 +127,40 @@ Line :: struct {
 
 // Once per program; false if ENet wouldn't start.
 line_init :: proc(n: ^Line) -> bool {
-	n^ = {}
-	network.client_stream_init(&n.stream)
-	n.voice_inbox = make([]network.Msg_Voice, VOICE_INBOX)
+	line_init_common(n)
 	return network.net_init()
 }
 
+// A second line beside the main one (a queued player's waiting-room server): the network
+// itself is already up, so only the line's own state is made.
+line_init_extra :: proc(n: ^Line) {
+	line_init_common(n)
+}
+
+@(private = "file")
+line_init_common :: proc(n: ^Line) {
+	n^ = {}
+	network.client_stream_init(&n.stream)
+	n.voice_inbox = make([]network.Msg_Voice, VOICE_INBOX)
+}
+
 line_shutdown :: proc(n: ^Line) {
+	line_shutdown_common(n)
+	network.net_shutdown()
+}
+
+line_shutdown_extra :: proc(n: ^Line) {
+	line_shutdown_common(n)
+}
+
+@(private = "file")
+line_shutdown_common :: proc(n: ^Line) {
 	network.net_close(&n.link)
 	fetch_stop(&n.fetch)
 	network.client_stream_destroy(&n.stream)
 	delete(n.voice_inbox)
 	n.voice_inbox = nil
 	n.voice_head, n.voice_count = 0, 0
-	network.net_shutdown()
 }
 
 // No pause, and no pauser.

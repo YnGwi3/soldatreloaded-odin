@@ -1,8 +1,8 @@
 # Soldat Reloaded's gather stack: Caddy in front, the platform (website, accounts,
 # profiles, lobby), two standalone gather game servers (one Mach / v0.14.0 wire, one
-# current NMS wire) and a public deathmatch server. The gather servers share one SQLite
-# file on the sr-data volume; the platform creates the schema, the servers write matches
-# into it.
+# current NMS wire) and three dedicated waiting-room servers (Deathmatch, Run and Rope
+# Run). The gather servers and waiting-room servers share one SQLite file on the sr-data
+# volume; the platform creates the schema, the servers write matches and runs into it.
 #
 #   cp .env.example .env
 #   docker compose up -d --build
@@ -91,9 +91,11 @@ services:
     expose:
       - "23073/udp"
 
-  # A normal public deathmatch server for guests. PUBLIC_PORT is the host UDP port and is
-  # also what the lobby lists, so it can differ from the port inside the container.
-  public-server:
+  # The three dedicated waiting-room servers. They are ordinary public servers joinable
+  # from the server browser, and a queued player may pick any of them as their
+  # waiting-room game. Each is capped at five players. The *_PORT values are the host UDP
+  # ports and what the lobby lists, so they can differ from the container's 23073.
+  waiting-deathmatch:
     build:
       context: .
       dockerfile: Dockerfile
@@ -105,19 +107,65 @@ services:
     # server's flag parser needs (it refuses an empty -lobby-ip).
     entrypoint: ["/bin/sh", "-c"]
     environment:
-      PUBLIC_PORT: ${PUBLIC_PORT:-23073}
+      WAITING_PORT: ${WAITING_DEATHMATCH_PORT:-23075}
       PUBLIC_IP: ${PUBLIC_IP:-}
       DISCORD_QUEUE_WEBHOOK: ${DISCORD_QUEUE_WEBHOOK:-}
     command:
       - >-
-        exec /app/soldatreloaded-server -port:23073 -lobby-port:$${PUBLIC_PORT:-23073}
-        -hostname:'Gather Lobby Deathmatch' -public -stats -gather-db:/data/gather.db
-        -deathmatch -time:10 -maps:Arena,Arena2,Arena3,Rok,Jungle
+        exec /app/soldatreloaded-server -port:23073 -lobby-port:$${WAITING_PORT:-23075}
+        -hostname:'Soldat Reloaded Deathmatch' -public -stats -gather-db:/data/gather.db
+        -deathmatch -time:10 -maps:Arena,Arena2,Arena3,Rok,Jungle -maxplayers:5
         $${PUBLIC_IP:+-lobby-ip:$$PUBLIC_IP}
     volumes:
       - sr-data:/data
     ports:
-      - "${PUBLIC_PORT:-23073}:23073/udp"
+      - "${WAITING_DEATHMATCH_PORT:-23075}:23073/udp"
+
+  waiting-run:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    environment:
+      WAITING_PORT: ${WAITING_RUN_PORT:-23077}
+      PUBLIC_IP: ${PUBLIC_IP:-}
+    command:
+      - >-
+        exec /app/soldatreloaded-server -port:23073 -lobby-port:$${WAITING_PORT:-23077}
+        -hostname:'Soldat Reloaded Run' -public -gather-db:/data/gather.db
+        -run -maxplayers:5
+        $${PUBLIC_IP:+-lobby-ip:$$PUBLIC_IP}
+    volumes:
+      - sr-data:/data
+    ports:
+      - "${WAITING_RUN_PORT:-23077}:23073/udp"
+
+  waiting-rope:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    environment:
+      WAITING_PORT: ${WAITING_ROPE_PORT:-23078}
+      PUBLIC_IP: ${PUBLIC_IP:-}
+    command:
+      - >-
+        exec /app/soldatreloaded-server -port:23073 -lobby-port:$${WAITING_PORT:-23078}
+        -hostname:'Soldat Reloaded Rope Run' -public -gather-db:/data/gather.db
+        -rope -maxplayers:5
+        $${PUBLIC_IP:+-lobby-ip:$$PUBLIC_IP}
+    volumes:
+      - sr-data:/data
+    ports:
+      - "${WAITING_ROPE_PORT:-23078}:23073/udp"
 
   caddy:
     image: caddy:2-alpine

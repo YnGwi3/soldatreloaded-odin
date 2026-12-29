@@ -40,8 +40,8 @@ the same game. A Mach server runs standalone: `-lobby` and `-gather-worker` are 
 only.
 
 This tree carries the **glide-roll movement** and the **Super Soldat Mates** combat rewrite
-(SSM), and uses wire **VERSION 57** (wire 56 and older clients cannot
-connect). Wire 57 adds `auto_resume_seconds` to `Msg_Pause` for the last five seconds of
+(SSM), and uses wire **VERSION 58** (wire 57 and older clients cannot
+connect). Wire 58 adds the Run and Rope Run game modes to `Msg_Map` (NMS-only); wire 57 adds `auto_resume_seconds` to `Msg_Pause` for the last five seconds of
 a player's 45-second auto-unpause warning; wire 56 adds reliable self-reported voice
 mute/deafen status to
 the player roster; wire 54 adds each gather roster entry's live voice activity to
@@ -199,9 +199,14 @@ the hub (or over the in-match waiting room when the player joined from a match) 
 offers:
 
 - **WAIT & MINIMIZE TO WIDGET** — the window becomes the queue widget;
-- **PLAY DEATHMATCH** and **PLAY SUPER SOLDAT MATES** — the game window opens on the
-  match and joins that mini-game (any later mini-game added to `queue/limbo.odin`'s table
-  is offered here too);
+- **PLAY DEATHMATCH**, **PLAY RUN** and **PLAY ROPE RUN** — join the dedicated waiting-room
+  server for that mode. Each is an ordinary public server, capped at five players and also
+  listed in the server browser. The gather queue's line stays connected, so the player's
+  queue place is kept while they play there; when six are ready, ACCEPT brings them back
+  to the gather;
+- **PLAY SUPER SOLDAT MATES** — the game window opens on the queue's match and joins the
+  gather server's fighting mini-game (any later queue-side mini-game added to
+  `queue/limbo.odin`'s table is offered here too);
 - **NOT NOW** — stay where you are; the queue keeps filling. **QUEUE OPTIONS** on the
   Gather page (out of game, or in game where it closes the settings first) reopens the
   popup, and the minimize key (Ctrl+F7 by default) also goes to the widget while in
@@ -294,55 +299,58 @@ limbo (the widget if it was left there, or the waiting room). A gather redirect 
 lobby to its worker keeps the game window while the worker is joined; a player already
 in a mini-game has the match open, so ACCEPT appears over the game there as before.
 
-Starting Offline Play or offline Super Soldat Mates practice, or connecting to another
-server, leaves the public queue first (the gather line closes). A hub still connected
+Starting Offline Play or offline Super Soldat Mates practice, or connecting the main line
+to another server, leaves the public queue first (the gather line closes). Picking a
+dedicated waiting-room server does not: it uses a second connection while the queue line
+stays open. A hub still connected
 after leaving the queue shows **DISCONNECT** on the Gather page, and the last server
 warning or chat line (a refusal, the accept cooldown, "Gather ready!") is shown there too.
 
 ### Queue, parties and teams
 
-The public server owns **one queue**, stays in deathmatch while it fills, and hands the
-six queued players to a free gather match server; the deployment runs two match workers
-(so two gathers can run at once) and a finished gather returns its players to the public
-lobby. The out-of-game Gather page (account, server addresses and queue) and the in-game **Gather** tab under **Esc → Settings** — a
+The gather server owns **one queue** and runs the 3v3 when six are ready; the deployment
+runs two standalone gather servers (NMS and Mach), each with its own queue. A finished
+gather returns its players to its queue. The three dedicated waiting-room servers run
+beside them for the queue's waiting games. The out-of-game Gather page (account, server
+addresses and queue) and the in-game **Gather** tab under **Esc → Settings** — a
 clean, dark, semi-transparent page over the game like the other Settings pages, with
 **RETURN TO GAME** — put **JOIN PUBLIC GATHER** first/top on its own, with **JOIN
 FRIEND QUEUE** and **JOIN CLAN QUEUE** below it; the main page's account and
 server-address settings sit below those. **JOIN PUBLIC GATHER** joins
 the public queue, as a solo player or as the leader of a Friends party queueing the whole
-party. Outside a connection it connects to the public lobby with `queue_only` and, for a
+party. Outside a connection it connects to the gather server with `queue_only` and, for a
 signed-in player, automatically queues the public gather; the player stays in the hub's
-limbo where the popup offers the widget, the deathmatch, Super Soldat Mates or staying
-in the client (joining the public server directly enters and respawns in the deathmatch
-automatically, and so does PLAY DEATHMATCH; the page notes "Joining the public gather
+limbo where the popup offers the widget, the dedicated Deathmatch/Run/Rope Run waiting
+servers, Super Soldat Mates or staying in the client (the page notes "Joining the public gather
 queue..." while the connection and queue state come up; a full queue or a wait for a free
 gather server is waited out, and CANCEL or sign-out clears the pending join). Once
 connected, **JOIN PUBLIC GATHER** joins the queue directly; a queued solo player or party
 leader sees **LEAVE QUEUE**, and a non-leader party member sees **IN QUEUE**. The first
 six players in the public queue form the next gather (solos, friend parties, or a mix of
 both; at most two friend parties can be in the public queue at once). When six are queued
-and a worker is free, the accept window opens for them. Once all six accept, the lobby
-writes the six accounts to the shared database, sends the six a redirect, and reopens its
-queue straight away; the public deathmatch continues for everyone else. Once the six
-connect to the assigned worker the gather starts there. When its 45-second honour and 30-second
-stats screens end, the worker sends its six players back to the public lobby and becomes
-idle for the next assignment. All six ready on the honour screen ends that wait early.
+and a gather server is free, the accept window opens for them. Once all six accept, the
+gather starts on that server (a standalone server starts it itself; the older lobby
+handoff redirects the six to a worker). A queued player on a dedicated waiting-room
+server is pulled back to the gather; that waiting server stays up for everyone else. When
+the gather's 45-second honour and 30-second stats screens end, its players return to its
+queue. All six ready on the honour screen ends that wait early.
 **JOIN CLAN QUEUE** opens the clan party menu for the clan 3v3 below. The old exclusive
 Open, Clan and Friend queue modes are gone: only one waiting queue exists at a time, and
 parties are how players group up.
 
-Waiting-room **mini-games** — the deathmatch (2 or more players, free-for-all) and
-**Super Soldat Mates** (up-to-six-fighter free-for-all) — are secondary to the queue: they run while the public gather
-queue fills, the queue keeps filling while they run, and when the sixth player arrives
-the accept window opens; they keep running while the six decide and end when all six
-accept and the gather starts. They can run **at the same time**: the
-deathmatch keeps its own map, clock and pause state while Super Soldat Mates has its own fighters and
-arena. Each player plays one at a time — joining Super Soldat Mates leaves that player's deathmatch
-place (and the deathmatch keeps running for everyone else), while joining the
-deathmatch while in Super Soldat Mates is refused with a message; leaving either does not stop the
-other. Playing a mini-game never takes away a queue place. They are joined from the
-limbo popup, the in-match mini-game bar or the in-game **Gather** tab; Super Soldat
-Mates fighters are picked inside the Super Soldat Mates overlay.
+Waiting-room **games** are secondary to the queue: the dedicated **Deathmatch**,
+**Run** and **Rope Run** servers (five players each) and the gather server's
+**Super Soldat Mates** (up-to-six-fighter free-for-all). They run while the public
+gather queue fills, and the queue keeps filling while they run; when the sixth player
+arrives the accept window opens, and when all six accept the gather starts. A queued
+player on a dedicated server leaves it and returns to the gather, while that server stays
+up for everyone else. Super Soldat Mates ends with the gather. The dedicated waiting
+servers are also ordinary public servers, so players may join them directly from the
+server browser. Playing a waiting game never takes away a queue place. The queue's
+limbo popup and the in-game Gather tab choose them; Super Soldat Mates fighters are
+picked inside the Super Soldat Mates overlay. The gather server's older in-match
+deathmatch (`/dm`) still exists, but the client's queue choices use the dedicated
+Deathmatch server.
 
 The server splits the six into teams of three by choosing the split whose two MMR sums
 are closest, **keeping every friend party whole on one team**. The highest-MMR player on
@@ -555,9 +563,36 @@ screen marks the MVP with a banner and highlights the row. Assists are also save
 `player_map_stats`, so the profile and leaderboard show career assists alongside kills
 and deaths; they do not themselves move MMR.
 
-### Waiting-room deathmatch
+### Dedicated waiting-room servers
 
-While the gather is idle (the queue is open), any signed-in player connected to the
+The deployment runs three separate public servers for the queue's waiting games. They
+are ordinary game servers — the same ones players join directly from the server browser
+— and each is capped at five players (`max_players` in `server.config.mjson`, or
+`-maxplayers:5` on the command line):
+
+| Server | Default address | Mode |
+|---|---|---|
+| Deathmatch | `soldat.c0ns.gripe:23075` | `-deathmatch -time:10 -maps:Arena,Arena2,Arena3,Rok,Jungle -maxplayers:5 -stats` |
+| Run | `soldat.c0ns.gripe:23077` | `-run -maxplayers:5 -gather-db:<path>` |
+| Rope Run | `soldat.c0ns.gripe:23078` | `-rope -maxplayers:5 -gather-db:<path>` |
+
+The Run and Rope Run servers use the ten default CTF maps with their routes. A
+signed-in player's finished run is recorded on the global Run or Rope Run leaderboard;
+offline Run/Rope practice stays local and unranked. The Deathmatch server records its
+rounds in the same `deathmatch_rounds`, `deathmatch_stats` and `deathmatch_ratings`
+tables as the gather server's older deathmatch.
+
+A queued player chooses one of the three from the limbo popup. The client connects a
+second line to that server and leaves its gather queue line open, so the queue place is
+kept. When six are ready and the gather starts, the client drops the waiting server and
+opens the gather match (or its ACCEPT panel). Leaving the waiting server normally also
+keeps the queue. The three servers are independent: a player on one never blocks
+another, and the server continues for everyone else when one player returns to a gather.
+
+### Gather-server deathmatch (`/dm`)
+
+The gather server still has its older in-match waiting-room deathmatch. While the gather
+is idle (the queue is open), any signed-in player connected to the
 gather server who is not in Super Soldat Mates can opt into the waiting-room **deathmatch** from the
 in-match mini-game bar or the in-game Gather tab under **Esc → Settings → Gather**.
 Opting in does **not** leave the gather queue. The deathmatch runs alongside Super Soldat Mates: Super Soldat Mates
@@ -630,32 +665,29 @@ list, and `/api/me` and player profiles include a `deathmatch` career block with
 MMR, rounds, wins, win rate and headshot rate. The DM map pool lives under
 `assets/data/maps` and is separate from the 15-map gather pool.
 
-### Public lobby server, gather workers and deathmatch
+### Gather servers and the old lobby handoff
 
-The deployment's public server, **Gather Lobby Deathmatch**, runs a 10-minute free-for-all deathmatch on
-**Arena, Arena2, Arena3, Rok and Jungle** (`-deathmatch -time:10
--maps:Arena,Arena2,Arena3,Rok,Jungle`) and is the gather **lobby** (`-stats -lobby
--gather-db:<path>`). Guests can join and play, but only signed-in players can queue. A
-signed-in player's token identifies their account and their deathmatch rounds are saved
-in the same `deathmatch_rounds`, `deathmatch_stats` and `deathmatch_ratings` tables as the
-waiting-room deathmatch. Only registered participants are recorded in `deathmatch_stats`
-and `deathmatch_weapon_stats`; a round with no registered players writes nothing. A
-registered player who joins mid-round is recorded from that point. Weapon rows are written
-for every weapon with a shot, hit, damage or kill during the map/round in
-`gather_weapon_stats` and `deathmatch_weapon_stats`.
+The deployment's two gather servers are **standalone** (`-gather`): each owns its public,
+friends and clan queue and runs one gather at a time. The NMS server speaks the current
+wire at `soldat.c0ns.gripe:23076`; the Mach server speaks v0.14.0's wire at
+`soldat.c0ns.gripe:23074`. They share the SQLite database with the platform and the three
+dedicated waiting-room servers. Only signed-in players can queue; guests may still join
+the public servers. A signed-in player's token identifies their account and their
+deathmatch and run results are saved in the shared tables. Only registered participants
+are recorded in `deathmatch_stats` and `deathmatch_weapon_stats`; a round with no
+registered players writes nothing. A registered player who joins mid-round is recorded
+from that point. Weapon rows are written for every weapon with a shot, hit, damage or
+kill during the map/round in `gather_weapon_stats` and `deathmatch_weapon_stats`.
 
-The lobby owns the public, friends and clan queues. When six players are ready, the lobby
-picks an idle gather worker, writes the six accounts in roster order to
-`gather_assignments`, and sends each player a redirect (`Msg_Gather_Redirect`). The players
-reconnect to the worker; once all six are connected the worker starts the normal gather
-with the lobby's teams and captains. The public deathmatch and Super Soldat Mates stay
-available while the lobby is idle, and the lobby queue reopens. When the match ends (or is aborted, or its assignment expires), the worker sends
-its six players back to the public lobby and becomes idle again. A worker rejects
-connections from accounts that are not in its assigned six. The two gather servers in the
-deployment are workers: `-gather-worker:<public host:port> -gather-lobby:<lobby address>`.
-Workers advertise themselves in `gather_workers`, heartbeat every second, and the lobby
-only assigns workers whose heartbeat is recent and whose state is idle. The coordination
-rows are transient and are not part of the competitive stats reset.
+The older **lobby** mode (`-lobby`) and **worker** assignment handoff are still supported
+for other deployments. A lobby owns the queue; when six players are ready it writes their
+accounts to `gather_assignments` and sends each a redirect (`Msg_Gather_Redirect`) to an
+idle worker (`-gather-worker:<public host:port> -gather-lobby:<lobby address>`). The six
+reconnect to the worker and it starts the gather with the lobby's teams and captains.
+Workers advertise themselves in `gather_workers`, heartbeat every second, and a lobby
+only assigns a recent, idle worker. When the match ends, or is aborted, or its assignment
+expires, the worker sends its six players back to the lobby and becomes idle. The
+coordination rows are transient and are not part of the competitive stats reset.
 
 ### Super Soldat Mates: waiting-room fighting minigame
 
@@ -855,8 +887,9 @@ console line ("Only your teammates can hear you now."), and when the gather ends
 the room is all-chat again it shows **WAITING ROOM VOICE** ("Everyone in the lobby can
 hear you again."). The same notice appears on a public CTF round's start and end.
 
-The wire is **VERSION 57** (this tree): wire 56 and older clients are incompatible and
-must update. Wire 57 adds `auto_resume_seconds` to `Msg_Pause` for the last five seconds
+The wire is **VERSION 58** (this tree): wire 57 and older clients are incompatible and
+must update. Wire 58 adds the Run and Rope Run game modes to `Msg_Map` (NMS-only);
+wire 57 adds `auto_resume_seconds` to `Msg_Pause` for the last five seconds
 of a player's 45-second auto-unpause warning; wire 56 adds reliable self-reported voice
 mute/deafen status to the roster;
 wire 54 adds each gather roster entry's live voice activity to
@@ -1195,20 +1228,25 @@ The current NMS gather server is the same binary with the default protocol:
 ../build/soldatreloaded-server -gather -protocol:nms -gather-db:../build/gather.db -port:23076
 ```
 
-The public deathmatch server is the same binary without `-gather`:
+The dedicated waiting-room servers are the same binary without `-gather`:
 
 ```bash
 ../build/soldatreloaded-server -public -stats -gather-db:../build/gather.db \
-  -deathmatch -time:10 -maps:Arena,Arena2,Arena3,Rok,Jungle -port:23075
+  -deathmatch -time:10 -maps:Arena,Arena2,Arena3,Rok,Jungle -maxplayers:5 -port:23075
+../build/soldatreloaded-server -public -gather-db:../build/gather.db \
+  -run -maxplayers:5 -port:23077
+../build/soldatreloaded-server -public -gather-db:../build/gather.db \
+  -rope -maxplayers:5 -port:23078
 ```
 
-That is a local three-server setup: one Mach gather server (23074), one NMS gather
-server (23076) and a public deathmatch server (23075). Each gather server owns its
-public queue and runs one gather at a time. `-protocol:nms` is the default;
+That is a local five-server setup: one Mach gather server (23074), one NMS gather
+server (23076) and the dedicated Deathmatch (23075), Run (23077) and Rope Run (23078)
+waiting servers. Each is capped at five players. Each gather server owns its public
+queue and runs one gather at a time. `-protocol:nms` is the default;
 `-protocol:mach` speaks v0.14.0's wire. `-stats` opens the shared account database.
 Signed-in players are identified by their session token, guests may
-still join the public lobby, and registered players' deathmatch rounds are saved. The
-public server's config defaults remain capture-the-flag unless the flags or
+still join the public servers, and registered players' deathmatch rounds and run times
+are saved. The waiting servers' config defaults remain capture-the-flag unless the flags or
 `server.config.mjson` say otherwise. The site's overall `/stats` page and `/api/stats`
 sum these rows for gathers and deathmatch separately, and player profiles carry the
 same map and weapon breakdowns; historical rounds before these tables existed have no
@@ -1216,20 +1254,22 @@ weapon rows.
 
 The client's Gather page defaults to `https://soldat.c0ns.gripe` for accounts,
 `soldat.c0ns.gripe:23076` for the NMS gather server and `soldat.c0ns.gripe:23074` for
-the Mach gather server; all are editable on that page for local testing
-(`http://127.0.0.1:8080`, `127.0.0.1:23076` and `127.0.0.1:23074`). The old official
+the Mach gather server; the **WAITING-ROOM SERVERS** section holds Deathmatch
+(`soldat.c0ns.gripe:23075`), Run (`soldat.c0ns.gripe:23077`) and Rope Run
+(`soldat.c0ns.gripe:23078`). All are editable on that page for local testing. The old official
 defaults are migrated by the client config loader; custom addresses are left alone.
 
 ### Docker
 
-See [deploy.md](deploy.md). The compose stack starts the platform, a public deathmatch
-server, the Mach and NMS standalone gather servers and Caddy, with SQLite in the shared
-`sr-data` volume.
+See [deploy.md](deploy.md). The compose stack starts the platform, the Mach and NMS
+standalone gather servers, the three dedicated waiting-room servers (Deathmatch, Run and
+Rope Run) and Caddy, with SQLite in the shared `sr-data` volume.
 
 ### Compatibility
 
-This tree uses wire **VERSION 57** (`core/network/message.odin`); wire 56 and older clients
-cannot join and must update; the launcher fetches the matching release. Wire 57 adds
+This tree uses wire **VERSION 58** (`core/network/message.odin`); wire 57 and older clients
+cannot join and must update; the launcher fetches the matching release. Wire 58 adds the
+Run and Rope Run game modes to `Msg_Map` (NMS-only); wire 57 adds
 `auto_resume_seconds` to `Msg_Pause` for the last five seconds of a player's 45-second
 auto-unpause warning; wire 56 adds
 reliable self-reported voice mute/deafen status to the roster. Wire 54 adds each gather

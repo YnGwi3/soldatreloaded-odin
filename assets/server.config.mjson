@@ -11,6 +11,12 @@ server: {
   hostname: "Soldat Reloaded server"
   // host a free-for-all deathmatch server instead of capture the flag
   deathmatch: false
+  // host Run mode: a race through each map's run route, with no weapons, rope or damage
+  run: false
+  // host Rope Run mode: the same race with the rope gear forced and no weapons; takes over run and deathmatch when set
+  rope_run: false
+  // how many players may be in the server at once, 1 to 32
+  max_players: 32
   // the UDP port to listen on
   port: 23073
   // the address to listen on; empty for every one

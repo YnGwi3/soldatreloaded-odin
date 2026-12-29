@@ -392,4 +392,44 @@ CREATE TABLE IF NOT EXISTS news (
 CREATE INDEX IF NOT EXISTS news_created ON news(created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS news_account ON news(account_id);
 
+-- Run and Rope Run: official route revisions, every finished run for audit, and each
+-- account's best time on each active route. One active revision exists per mode and map.
+-- Points are derived from the top three of each active map: 1st 3, 2nd 2, 3rd 1.
+CREATE TABLE IF NOT EXISTS run_routes (
+	mode          TEXT NOT NULL CHECK (mode IN ('run', 'rope')),
+	map_name      TEXT NOT NULL,
+	revision      INTEGER NOT NULL,
+	active        INTEGER NOT NULL DEFAULT 1,
+	registered_at INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (mode, map_name, revision)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS run_routes_one_active ON run_routes(mode, map_name) WHERE active = 1;
+
+CREATE TABLE IF NOT EXISTS run_runs (
+	id          INTEGER PRIMARY KEY AUTOINCREMENT,
+	mode        TEXT NOT NULL CHECK (mode IN ('run', 'rope')),
+	map_name    TEXT NOT NULL,
+	revision    INTEGER NOT NULL,
+	account_id  INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+	username    TEXT NOT NULL,
+	ticks       INTEGER NOT NULL,
+	achieved_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS run_runs_account ON run_runs(account_id, achieved_at DESC);
+CREATE INDEX IF NOT EXISTS run_runs_map ON run_runs(mode, map_name, achieved_at DESC);
+
+CREATE TABLE IF NOT EXISTS run_bests (
+	mode        TEXT NOT NULL CHECK (mode IN ('run', 'rope')),
+	map_name    TEXT NOT NULL,
+	revision    INTEGER NOT NULL,
+	account_id  INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+	ticks       INTEGER NOT NULL,
+	achieved_at INTEGER NOT NULL,
+	PRIMARY KEY (mode, map_name, revision, account_id)
+);
+
+CREATE INDEX IF NOT EXISTS run_bests_rank ON run_bests(mode, map_name, revision, ticks, achieved_at);
+
 `

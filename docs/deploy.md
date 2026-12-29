@@ -2,22 +2,27 @@
 
 The stack has **web** (website, accounts, profiles, server-list lobby), **gather-server**
 (the standalone **Mach** gather server, speaking v0.14.0's wire), **gather-server-2**
-(the standalone **NMS** gather server, speaking the current wire), **public-server**
-(the public deathmatch) and **caddy** (TLS and reverse proxy). The website, the public
-server and both gather servers share one SQLite file in the `sr-data` Docker volume.
-Each gather server owns its public queue and runs one 3v3 gather at a time; the client's
-Gather page chooses NMS (default) or Mach before joining.
+(the standalone **NMS** gather server, speaking the current wire), the three dedicated
+waiting-room servers **waiting-deathmatch**, **waiting-run** and **waiting-rope**, and
+**caddy** (TLS and reverse proxy). The website, all three waiting-room servers and both
+gather servers share one SQLite file in the `sr-data` Docker volume. Each gather server
+owns its public queue and runs one 3v3 gather at a time; the client's Gather page chooses
+NMS (default) or Mach before joining. The three waiting-room servers are capped at five
+players each and are also ordinary public servers in the browser.
 
 ## First deploy
 
 Requirements: Docker Engine with Compose v2, DNS for `soldat.c0ns.gripe` pointing at the
-host (an A/AAAA record), and incoming TCP 80/443 plus UDP 23073 reachable.
+host (an A/AAAA record), and incoming TCP 80/443 plus UDP 23073, 23074, 23075, 23076,
+23077 and 23078 reachable. On a host with UFW, allow those six UDP ports (the old stack
+opened 23073, 23074 and 23076 only).
 
 ```bash
 cp .env.example .env
 # edit .env: set SITE_ADDRESS, PUBLIC_URL, GAME_ADDRESS, GATHER_ADDRESS (NMS),
-# GATHER_MACH_ADDRESS (Mach), GITHUB_REPOSITORY, and the ports if
-# something already uses 80/443
+# GATHER_MACH_ADDRESS (Mach), GITHUB_REPOSITORY, WAITING_DEATHMATCH_PORT,
+# WAITING_RUN_PORT, WAITING_ROPE_PORT, and the ports if something already
+# uses 80/443
 docker compose up -d --build
 docker compose ps
 curl -fsS https://soldat.c0ns.gripe/healthz
@@ -56,8 +61,8 @@ voice track. Uploads are capped by the platform itself (a JSON request of at mos
 128 MiB), so Caddy needs no extra request-body limit.
 `scripts/db-report.py` reports the clips table among the rest. The heaviest rows are the match heatmap points
 (`match_map_events`) on the gather side and weapon rows (`deathmatch_weapon_stats`,
-whose indexes roughly double their stored bytes) on the public lobby's continuous
-deathmatch side. A synthetic snapshot of 200 two-map gathers, 2,000 ten-player
+whose indexes roughly double their stored bytes) on the waiting deathmatch's continuous
+side. A synthetic snapshot of 200 two-map gathers, 2,000 ten-player
 deathmatch rounds and 10,000 chat messages came to 10.5 MiB: about **17 KiB per
 gather** (120 heatmap points per map; the server caps a map at 1,024, so a very busy
 map can add roughly 50 KiB) and about **2.9 KiB per deathmatch round**. The gather
@@ -76,10 +81,10 @@ counts, and measured bytes per completed gather map, deathmatch round and chat
 message. If free space runs short, checkpoint and vacuum after a backup:
 
 ```bash
-docker compose stop gather-server gather-server-2 web public-server
+docker compose stop gather-server gather-server-2 waiting-deathmatch waiting-run waiting-rope web
 scripts/db-report.py --vacuum \
   --db /var/lib/docker/volumes/soldat-reloaded_sr-data/_data/gather.db
-docker compose start web gather-server gather-server-2 public-server
+docker compose start web gather-server gather-server-2 waiting-deathmatch waiting-run waiting-rope
 ```
 
 `--vacuum` needs free disk space about the size of the database and locks it; stopping
@@ -133,23 +138,27 @@ at zero, and maps already carrying any non-zero scoring column are skipped (use
 | `GATHER_BACKUP_ADDRESS` | empty | optional fallback NMS gather server |
 | `GATHER2_PORT` | `23076` | host UDP port of the NMS gather server |
 | `GITHUB_REPOSITORY` | `tin0ob/soldatreloaded` | release repository the Download page points at |
-| `GATHER_PORT` | `23074` | host UDP port forwarded to the Mach gather server (the public server keeps 23073) |
-| `PUBLIC_PORT` | `23073` | host UDP port of the public lobby/deathmatch server; the site's public address and the client default use 23075, set externally in `.env` or your proxy/port mapping |
-| `PUBLIC_IP` | empty | optional public IPv4 the guest public server advertises to the lobby; needed when its heartbeat reaches the website from a private Docker address |
+| `GATHER_PORT` | `23074` | host UDP port forwarded to the Mach gather server |
+| `WAITING_DEATHMATCH_PORT` | `23075` | host UDP port of the dedicated waiting-room Deathmatch server (also the client's default waiting deathmatch address) |
+| `WAITING_RUN_PORT` | `23077` | host UDP port of the dedicated waiting-room Run server (also the client's default waiting Run address) |
+| `WAITING_ROPE_PORT` | `23078` | host UDP port of the dedicated waiting-room Rope Run server (also the client's default waiting Rope Run address) |
+| `PUBLIC_IP` | empty | optional public IPv4 the waiting-room servers advertise to the lobby; needed when their heartbeats reach the website from a private Docker address |
 | `WEB_PORT` | `8080` | host loopback-only port for the web service (local debugging) |
 | `DISCORD_QUEUE_WEBHOOK` | empty | incoming Discord webhook for the public gather queue status updates |
 
 The client's **Gather** page has two addresses: **NMS address** defaults to
 `soldat.c0ns.gripe:23076` and **Mach address** to `soldat.c0ns.gripe:23074`; both can be
 edited there. Its **PROTOCOL** row chooses NMS (default) or MACH and is saved in the
-client config. The old official lobby/worker defaults are migrated on load.
+client config. The same page's **WAITING-ROOM SERVERS** section holds the Deathmatch, Run
+and Rope Run addresses (`soldat.c0ns.gripe:23075`, `:23077`, `:23078` by default). The old
+official lobby/worker defaults are migrated on load.
 
 The public web service is not published directly except on `127.0.0.1:8080`; Caddy is
-the public entry point. The public server is listed in the server browser; the two
-gather servers are listed in the game's Gather page by their configured addresses and
-require a signed-in account. A server started with `-protocol:mach` speaks v0.14.0's
-wire; one started with `-protocol:nms` (the default) speaks the current wire. A server
-speaks one protocol; run one of each.
+the public entry point. The three waiting-room servers are listed in the server browser
+through their lobby heartbeats; the two gather servers are listed in the game's Gather
+page by their configured addresses and require a signed-in account. A server started
+with `-protocol:mach` speaks v0.14.0's wire; one started with `-protocol:nms` (the
+default) speaks the current wire. A server speaks one protocol; run one of each.
 
 ## New repository and auto-update
 

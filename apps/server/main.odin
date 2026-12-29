@@ -52,6 +52,9 @@ Arguments :: struct {
 	lobby_port: u16 `args:"name=lobby-port" usage:"the port the lobby lists this server at, when a container publishes it on another port"`,
 	public:   bool `usage:"list this server publicly with its lobby, over the config's lobby.public"`,
 	deathmatch: bool `usage:"host a free-for-all deathmatch server instead of capture the flag"`,
+	run:      bool `usage:"host Run mode: race each map's run route with no weapons, rope or damage"`,
+	rope_run: bool `args:"name=rope" usage:"host Rope Run mode: the run with the rope gear forced and no weapons"`,
+	max_players: i32 `args:"name=maxplayers" usage:"how many players may be in the server at once, over the config's, 1 to 32"`,
 	time:     i32 `args:"name=time" usage:"minutes a round lasts, over the config's time_limit"`,
 	maps:     string `usage:"a comma-separated map rotation, over the config's maps"`,
 	rcon_ip:  string `usage:"the address rcon listens on over TCP; else the game's (on fly.io 0.0.0.0, as TCP comes to the machine's own address, not fly-global-services)"`,
@@ -60,7 +63,7 @@ Arguments :: struct {
 	lobby:    bool `usage:"with -stats, also own the public gather queue and redirect six queued players to a gather match server"`,
 	gather_worker: string `args:"name=gather-worker" usage:"on a gather server: its public host:port, so the public lobby can assign it matches"`,
 	gather_lobby: string `args:"name=gather-lobby" usage:"on a gather worker: the public lobby to return players to when a match ends"`,
-	gather_db: string `args:"name=gather-db" usage:"the shared SQLite database gather or stats mode reads and writes (default gather.db, in the install's root)"`,
+	gather_db: string `args:"name=gather-db" usage:"the shared SQLite database gather, stats or run mode reads and writes (default gather.db, in the install's root)"`,
 	protocol: string `args:"name=protocol" usage:"the wire to speak: nms (the current one, default) or mach (v0.14.0's)"`,
 }
 
@@ -147,6 +150,9 @@ start :: proc(app: ^App, args: Arguments) -> bool {
 		gather_worker = args.gather_worker,
 		gather_lobby = args.gather_lobby,
 		deathmatch  = args.deathmatch,
+		run         = args.run,
+		rope_run    = args.rope_run,
+		max_players = args.max_players,
 		time_limit_minutes = args.time,
 		maps        = strings.split(args.maps, ",", context.allocator) if args.maps != "" else nil,
 		gather_db   = args.gather_db if args.gather_db != "" else "gather.db",

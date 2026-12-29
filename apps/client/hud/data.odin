@@ -4,6 +4,7 @@ import rl "vendor:raylib"
 
 import sim "../../../core/game"
 import res "../../../core/resources"
+import "../../../core/utils"
 
 // What the HUD shows of the game, a frame's facts: the round, everyone in it, my
 // soldier, the view, the chat, the line, and the settings that say what is shown. The
@@ -26,6 +27,16 @@ Hud_Data :: struct {
 	map_start_seconds: i32, // the gather map-start hold: seconds left, 0 when it is not held
 	ended:        bool, // over, its scores standing until the next
 	hostname:     string, // the server's, over the scoreboard
+	run:          bool, // playing Run or Rope Run
+	run_running:  bool, // my current run is under way
+	run_elapsed:  i32, // ticks of the current run
+	run_next:     int, // the route point I'm heading for
+	run_points:   int, // points in the route, start and finish included
+	run_last_ticks: i32, // my last finished run
+	run_last_age: u32, // ticks since it finished
+	run_has_last: bool,
+	run_route:    []utils.Vec2, // the course's points, start first and finish last
+	run_radius:   f32, // how near a point the runner must pass
 
 	// everyone, me among them
 	players:      [sim.MAX_PLAYERS]Player,
@@ -94,10 +105,16 @@ Hud_Data :: struct {
 	tick:         u32, // the world's, which the typing dots step by
 }
 
-// Whether this game is a deathmatch: every soldier for itself, so the HUD leaves out
-// capture the flag's teams, flags and capture limit.
+// Whether this game is a run race: the HUD replaces the round clock with its own timer
+// and checkpoint line and leaves out the weapon and team readouts.
+run_mode :: proc(data: ^Hud_Data) -> bool {
+	return sim.mode_is_run(data.mode)
+}
+
+// Whether this game has no teams or flags, so the HUD leaves out capture the flag's
+// team box, flags and capture limit: a deathmatch, or either run race.
 deathmatch :: proc(data: ^Hud_Data) -> bool {
-	return data.mode == .Deathmatch
+	return data.mode == .Deathmatch || run_mode(data)
 }
 
 // A text a server's script shows at a place in the world, or on the screen.

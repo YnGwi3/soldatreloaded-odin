@@ -23,6 +23,7 @@ Game :: struct {
 	polymap:   res.Poly_Map,  // this round's map, which world.polymap points at
 	world:     World,         // everything that is
 	round:     Round,         // the clock and the captures
+	run:       Run_State,     // the course, when playing a run mode
 	authority: ^Authority,    // the referee's memory; nil where this machine doesn't decide
 	output:    Tick_Output,   // what the last tick produced: its events and rulings
 }
@@ -43,32 +44,56 @@ game_init :: proc(game: ^Game, settings: Game_Settings, authority: bool) -> bool
 // the map's things, the round's clock full. False, with the reason logged, if the map
 // can't be loaded; the last round is left as it was.
 game_start_round :: proc(game: ^Game, map_name: string, seed: u64, data_dir := DATA_DIR) -> bool {
-	polymap := res.map_load(data_dir, map_name) or_return
+	polymap, map_ok := res.map_load(data_dir, map_name)
+	if !map_ok do return false
+	run_route: res.Run_Route
+	run_route_ok := false
+	if mode_is_run(game.settings.mode) {
+		run_route, run_route_ok = res.run_route_load(data_dir, map_name, run_route_mode_name(game.settings.mode))
+		if !run_route_ok {
+			res.map_destroy(&polymap)
+			return false
+		}
+	}
 	res.map_destroy(&game.polymap)
 	game.polymap = polymap
 
 	game.round = round_init(&game.settings)
+	run_state_destroy(&game.run)
+	if run_route_ok do game.run = {route = run_route, has_route = true}
 	if game.authority != nil {
 		game.authority.history = {} // the past was another map's
 	}
 	world_init(&game.world, &game.polymap, game.settings.gravity, seed)
-	game.world.rules = round_rules(&game.round, &game.settings)
+	game.world.rules = game_rules(game)
 	things_place(&game.world, &game.resources)
 	return true
 }
 
+// The round's rules, plus where a run begins when the mode has a course.
+game_rules :: proc(game: ^Game) -> Rules {
+	rules := round_rules(&game.round, &game.settings)
+	if rules.run && game.run.has_route && len(game.run.route.points) > 0 {
+		rules.run_start = game.run.route.points[0]
+		rules.run_start_set = true
+	}
+	return rules
+}
+
 // One tick: the world, judged as it goes where this machine decides; then the round.
 game_tick :: proc(game: ^Game, commands: ^[MAX_PLAYERS]Command) {
-	game.world.rules = round_rules(&game.round, &game.settings)
+	game.world.rules = game_rules(game)
 	world_step(&game.world, &game.resources, commands, &game.output, game.authority)
 
 	if game.authority != nil {
 		round_update(&game.round, &game.settings, &game.world, &game.resources, &game.output)
 		history_record(&game.authority.history, &game.world)
 	}
+	run_update(game)
 }
 
 game_destroy :: proc(game: ^Game) {
+	run_state_destroy(&game.run)
 	res.map_destroy(&game.polymap)
 	resources_destroy(&game.resources)
 	free(game.authority)

@@ -52,6 +52,12 @@ Input :: struct {
 // grenade, the change, the drop and the reload.
 CONFLICTING :: sim.Buttons{.Throw, .Change, .Drop, .Reload}
 
+// Whether the one-shot reload button went down since the last tick. A run mode takes
+// that press as its retry (a self-kill) before the ordinary command is built.
+input_reload_pressed :: proc(input: ^Input) -> bool {
+	return .Reload in input.pressed
+}
+
 // What an open menu takes this frame, before the binds: the left click, a number key and
 // whether Ctrl is held with it.
 Menu_Keys :: struct {

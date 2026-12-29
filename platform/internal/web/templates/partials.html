@@ -25,7 +25,7 @@
         <a href="/clips"{{if eq .Path "/clips"}} aria-current="page"{{end}}>Clips</a>
         <a href="/guide"{{if eq .Path "/guide"}} aria-current="page"{{end}}>Guide</a>
         <a href="/tutorial"{{if eq .Path "/tutorial"}} aria-current="page"{{end}}>How to play</a>
-        <a href="/leaderboard"{{if eq .Path "/leaderboard"}} aria-current="page"{{end}}>Leaderboard</a>
+        <a href="/leaderboard"{{if or (eq .Path "/leaderboard") (hasPrefix .Path "/leaderboard/")}} aria-current="page"{{end}}>Leaderboard</a>
         <a href="/gathers"{{if or (eq .Path "/gathers") (hasPrefix .Path "/gather/")}} aria-current="page"{{end}}>Gathers</a>
         <a href="/stats"{{if eq .Path "/stats"}} aria-current="page"{{end}}>Stats</a>
         <a href="/clans"{{if or (eq .Path "/clans") (hasPrefix .Path "/clans/")}} aria-current="page"{{end}}>Clans &amp; factions</a>

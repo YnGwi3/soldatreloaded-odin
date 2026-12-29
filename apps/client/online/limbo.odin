@@ -19,6 +19,8 @@ import "../../../core/utils"
 Mini_Game :: enum {
 	None,
 	Deathmatch,
+	Run,
+	Rope,
 	Ssm,
 }
 

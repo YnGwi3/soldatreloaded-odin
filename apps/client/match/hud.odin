@@ -75,6 +75,19 @@ hud_data :: proc(match: ^Match, config: ^res.Client_Config) -> (data: hud.Hud_Da
 	data.time_left = round.time_left / sim.TICK_RATE
 	data.time_of_day = time_of_day(match.zone, match.config.interface.clock_24h)
 	data.mode = settings.mode
+	data.run = sim.mode_is_run(settings.mode)
+	if data.run && game.run.has_route {
+		runner := &game.run.runners[match.me]
+		data.run_route = game.run.route.points
+		data.run_radius = game.run.route.radius
+		data.run_points = len(game.run.route.points)
+		data.run_running = runner.active
+		data.run_elapsed = runner.elapsed
+		data.run_next = runner.next
+		data.run_has_last = runner.has_last
+		data.run_last_ticks = runner.last_ticks
+		if runner.has_last do data.run_last_age = world.tick - runner.last_tick
+	}
 	data.limit = settings.capture_limit
 	data.captures = round.captures
 	for &home in data.flags_home do home = true
@@ -206,6 +219,10 @@ hud_data :: proc(match: ^Match, config: ^res.Client_Config) -> (data: hud.Hud_Da
 	data.minimap = interface.minimap
 	data.clock = interface.time_left_position == .Top_Center || interface.time_left_position == .Both
 	data.clock_right = interface.time_left_position == .Top_Right || interface.time_left_position == .Both
+	if data.run {
+		data.clock = false // the run panel has the only clock that matters
+		data.clock_right = false
+	}
 	data.local_time = interface.local_time
 	data.time_color = rl.Color(interface.time_color)
 	data.time_color.a = hud.CLOCK_COLOR.a
@@ -441,6 +458,7 @@ limbo_tick :: proc(match: ^Match) {
 // as I spawn, and isn't put up.
 @(private = "file")
 any_primary :: proc(match: ^Match) -> bool {
+	if sim.mode_is_run(match.game.settings.mode) do return false
 	for weapon in res.Weapon.Desert_Eagles ..= res.Weapon.Minigun do if weapon not_in match.game.settings.guns_off do return true
 	return false
 }

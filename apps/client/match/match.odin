@@ -144,6 +144,7 @@ Request :: union {
 	Play_Demo,
 	Open_Settings,
 	Wait_Widget,
+	Play_Waiting,
 }
 
 // Back to the main menu: the line, if any, closed.
@@ -161,6 +162,12 @@ Open_Settings :: struct {
 
 // The window turns into the draggable queue widget while the public queue fills.
 Wait_Widget :: struct {}
+
+// Join a dedicated waiting-room server from the queued match's in-game popup, keeping
+// the gather queue connection alive.
+Play_Waiting :: struct {
+	game: online.Mini_Game,
+}
 
 // Off to the server at `address` (host:port), from here.
 Connect :: struct {
@@ -199,6 +206,41 @@ match_start :: proc(match: ^Match, maps: []string, config: ^res.Client_Config, m
 		return false
 	}
 	art_reload(match) // the first map's, and the sprites
+	if !match.ssm_art_loaded {
+		draw.ssm_art_load(&match.ssm_art)
+		match.ssm_art_loaded = true
+	}
+	view_open(match, sounds)
+	return true
+}
+
+// Local Run or Rope Run practice: the ordinary offline match machinery on one map with
+// no bots. Its normal world carries the run rules and the course; no server or account
+// is involved, so the result stays local.
+match_start_run :: proc(match: ^Match, mode: sim.Game_Mode, map_name: string, config: ^res.Client_Config, mod: res.Mod, sounds: ^sound.Sound) -> bool {
+	if !sim.mode_is_run(mode) do return false
+	match.mode = .Offline
+	match.config = config
+	match.sounds = sounds
+	match.game = new(sim.Game)
+	settings := settings_from(config.offline)
+	settings.mode = mode
+	if !sim.game_init(match.game, settings, authority = true) {
+		free(match.game)
+		match.game = nil
+		return false
+	}
+	match.game.settings.downroll = config.controls.glide_roll
+	match.maps = make([]string, 1)
+	match.maps[0] = strings.clone(map_name)
+	match.map_name = match.maps[0]
+	match.mod = mod
+	match_open(match)
+	if !round_start(match) {
+		match_end(match)
+		return false
+	}
+	art_reload(match)
 	if !match.ssm_art_loaded {
 		draw.ssm_art_load(&match.ssm_art)
 		match.ssm_art_loaded = true
