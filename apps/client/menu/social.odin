@@ -489,7 +489,7 @@ social_send :: proc(menu: ^Menu) {
 }
 
 // Each frame the menu runs: a request taken when it is done; and while the page is open,
-// the next step scheduled — a refresh if asked, a queued send, or the chat poll.
+// the next step scheduled - a refresh if asked, a queued send, or the chat poll.
 social_update :: proc(menu: ^Menu) {
 	s := &menu.social
 	if s.fetch != nil && sync.atomic_load(&s.fetch.done) {

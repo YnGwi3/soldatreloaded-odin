@@ -8,7 +8,7 @@ import "../hud"
 import "../ui"
 
 // The taunt editor: the modifier every taunt key is held with (Alt, Ctrl or Shift), then
-// the keyboard of taunt keys, then one line for the key picked from it — what it does
+// the keyboard of taunt keys, then one line for the key picked from it - what it does
 // (chat, a radio call or an emote), which (everyone or the team; the call; the emote), and
 // the words it says. Everything binds at once, nothing to save; Delete or Remove unbinds.
 // A radio call left wordless says its own; an emote's words, if any, go to everyone.
@@ -54,7 +54,7 @@ page_taunts :: proc(menu: ^Menu) {
 
 	if editor.slot < 0 {
 		if r := ui.row(k, ui.ROW_H, false); r.shown {
-			ui.text_fit(k, ui.BODY, "Pick a key above, then set what it does below. It binds as you go — nothing to save.", r.x + 10, r.y + r.h / 2, r.w - 20, ui.MUTED)
+			ui.text_fit(k, ui.BODY, "Pick a key above, then set what it does below. It binds as you go - nothing to save.", r.x + 10, r.y + r.h / 2, r.w - 20, ui.MUTED)
 		}
 	} else {
 		ui.section(k, taunt_title(editor.slot, editor.modifier, " + "))

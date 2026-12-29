@@ -70,7 +70,7 @@ soldier_sounds :: proc(s: ^Sound, game: ^sim.Game, id: sim.Soldier_Id) {
 		reserved_stop(s, &voices[.Jets])
 	}
 
-	// the rope: its throw's sound a second in, or as it lands — not on every press, so a
+	// the rope: its throw's sound a second in, or as it lands - not on every press, so a
 	// quick throw and retract stays quiet
 	if now.rope.phase == .Throwing {
 		if was.rope.phase != .Throwing {

@@ -23,7 +23,7 @@ package main
 //     its own: SetWindowPosition per motion. EWMH's _NET_WM_MOVERESIZE was meant to hand
 //     the drag to the window manager, but a manager that advertises it in _NET_SUPPORTED
 //     can still do nothing with the message (Cinnamon's muffin never starts a move, nor
-//     even a pointer grab, for one) — and with the bar not following, the pointer leaves
+//     even a pointer grab, for one) - and with the bar not following, the pointer leaves
 //     it and the button release lands on another window. The client's own drag follows the
 //     pointer everywhere, so the release always comes back to the bar.
 //   - Linux fullscreen is EWMH _NET_WM_STATE_FULLSCREEN (sway's fullscreen command under
@@ -341,7 +341,7 @@ hypr_self_address :: proc() -> (address: string, ok: bool) {
 
 // This process's own window on `d`, under `w`, by `_NET_WM_PID` rather than by its title:
 // GLFW sets the property, and a title match would just as happily return a file manager's
-// window over a folder named like the game — whose position then fed the drag a nonsense
+// window over a folder named like the game - whose position then fed the drag a nonsense
 // offset, so the bar jumped on the first click and followed the pointer from beside it.
 // Found once and kept: the window id doesn't change while the process runs.
 @(private = "file")
@@ -506,8 +506,8 @@ x11_window_origin :: proc() -> (pos: [2]i32, ok: bool) {
 
 // The pointer in screen pixels and whether the left button is down, queried from the X
 // server whenever there is an X display (moving the window through sway/Hyprland doesn't
-// move it under raylib's mouse). A release that lands on another window — the pointer
-// leaving the bar, or a window raised over it — never reaches the client, leaving raylib's
+// move it under raylib's mouse). A release that lands on another window - the pointer
+// leaving the bar, or a window raised over it - never reaches the client, leaving raylib's
 // button state stuck down; the X mask clears either way, so the drag ends and the widget
 // buttons work again.
 // Without an X display (a native Wayland backend) it is `fallback` plus raylib's
