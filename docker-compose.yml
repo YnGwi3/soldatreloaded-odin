@@ -113,7 +113,7 @@ services:
     command:
       - >-
         exec /app/soldatreloaded-server -port:23073 -lobby-port:$${WAITING_PORT:-23075}
-        -hostname:'Soldat Reloaded Deathmatch' -public -stats -gather-db:/data/gather.db
+        -hostname:'Soldat Deathmatch' -public -stats -gather-db:/data/gather.db
         -deathmatch -time:10 -maps:Arena,Arena2,Arena3,Rok,Jungle -maxplayers:5
         $${PUBLIC_IP:+-lobby-ip:$$PUBLIC_IP}
     volumes:
@@ -136,7 +136,7 @@ services:
     command:
       - >-
         exec /app/soldatreloaded-server -port:23073 -lobby-port:$${WAITING_PORT:-23077}
-        -hostname:'Soldat Reloaded Run' -public -gather-db:/data/gather.db
+        -hostname:'Soldat Run' -public -gather-db:/data/gather.db
         -run -maxplayers:5
         $${PUBLIC_IP:+-lobby-ip:$$PUBLIC_IP}
     volumes:
@@ -159,7 +159,7 @@ services:
     command:
       - >-
         exec /app/soldatreloaded-server -port:23073 -lobby-port:$${WAITING_PORT:-23078}
-        -hostname:'Soldat Reloaded Rope Run' -public -gather-db:/data/gather.db
+        -hostname:'Soldat Rope Run' -public -gather-db:/data/gather.db
         -rope -maxplayers:5
         $${PUBLIC_IP:+-lobby-ip:$$PUBLIC_IP}
     volumes:
