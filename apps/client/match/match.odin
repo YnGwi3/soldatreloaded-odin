@@ -423,6 +423,9 @@ match_draw :: proc(match: ^Match, u: ^ui.Ui, config: ^res.Client_Config) {
 	} else {
 		hud.hud_draw(u, &match.hud, &data, &match.minimap)
 		gather_panel_draw(match, u)
+		if match.line != nil && match.line.gather_known && match.line.gather.phase == .Vote && data.prompt.mode != .None {
+			hud.prompt_draw_over(u, &data)
+		}
 	}
 	gather_limbo_draw(match, u) // the queued player's "what next" popup, over the HUD or the SSM screen
 	rlgl.DrawRenderBatchActive()
