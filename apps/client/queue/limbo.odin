@@ -27,7 +27,6 @@ import rl "vendor:raylib"
 import rlgl "vendor:raylib/rlgl"
 
 import network "../../../core/network"
-import "../../../core/utils"
 import "../online"
 import "../ui"
 
