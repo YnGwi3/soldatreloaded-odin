@@ -211,7 +211,7 @@ social_tab_friends :: proc(menu: ^Menu) {
 		}
 	}
 	if s.incoming > 0 || s.outgoing > 0 {
-		social_small_note(menu, fmt.tprintf("Friend requests: %d incoming · %d outgoing — manage on soldat.c0ns.gripe/social", s.incoming, s.outgoing), ui.WARN)
+		social_small_note(menu, fmt.tprintf("Friend requests: %d incoming · %d outgoing - manage on soldat.c0ns.gripe/social", s.incoming, s.outgoing), ui.WARN)
 	} else if len(s.friends) > 0 {
 		social_small_note(menu, "Add or manage friends on the website: soldat.c0ns.gripe/social", ui.MUTED)
 	}

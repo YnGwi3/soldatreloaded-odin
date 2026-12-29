@@ -38,7 +38,7 @@ discord_shows_the_game :: proc(t: ^testing.T) {
 	m.mode, m.game, m.line, m.config, m.me = .Online, g, n, &config, 0
 
 	a := match.discord_activity(m, 1000, 500, "v0.24.0")
-	testing.expect_value(t, utils.short_string_text(&a.details), "ctf_Ash · Alpha 3 – 2 Bravo")
+	testing.expect_value(t, utils.short_string_text(&a.details), "ctf_Ash · Alpha 3 - 2 Bravo")
 	testing.expect_value(t, utils.short_string_text(&a.state), "Soldat Reloaded EU · Alpha team")
 	testing.expect(t, a.party_size == 3 && a.party_max == game.MAX_PLAYERS, "the players in it, of the server's 32")
 	testing.expect_value(t, a.ends, i64(1090))

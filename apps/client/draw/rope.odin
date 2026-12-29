@@ -9,7 +9,7 @@ import "../../../core/utils"
 
 // The ropes, drawn behind the soldiers: a line in the owner's jet colour, from the hand
 // through the corners it is caught around to the anchor, each stretch dipping under its
-// own weight — a rope that curves the way a rope hangs, and never a straight cut through
+// own weight - a rope that curves the way a rope hangs, and never a straight cut through
 // the map. The thrown rope hangs toward its heavy hook, the sag deepening as the throw
 // loses momentum. From the C client's render/render.c.
 
@@ -68,7 +68,7 @@ draw_rope_stretch :: proc(a, b: utils.Vec2, color: utils.Rgba) {
 }
 
 // The rope in flight: a grapple is heavier than the rope, so the line hangs down toward
-// the hook — the more as the throw slows and drops — instead of staying taut. The sag is
+// the hook - the more as the throw slows and drops - instead of staying taut. The sag is
 // biased toward the tip by weighting the midpoint toward it.
 @(private = "file")
 draw_rope_throw :: proc(hand, tip, tip_velocity: utils.Vec2, color: utils.Rgba) {

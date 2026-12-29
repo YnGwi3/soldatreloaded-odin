@@ -40,7 +40,7 @@ draw_pause :: proc(u: ^ui.Ui, data: ^Hud_Data) {
 	ui.rule(u, bx + 24, bx + bw - 24, by + 48, ui.LINE)
 	if data.pause_resume_seconds > 0 {
 		pause_text_mid(u, ui.BOLD, fmt.tprintf("RESUMING IN %d", data.pause_resume_seconds), u.width / 2, by + 64, ui.ACCENT)
-		pause_text_mid(u, ui.BODY, "Get ready — the round resumes when the countdown ends.", u.width / 2, by + 94, ui.TEXT)
+		pause_text_mid(u, ui.BODY, "Get ready - the round resumes when the countdown ends.", u.width / 2, by + 94, ui.TEXT)
 		return
 	}
 

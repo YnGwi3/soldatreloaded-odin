@@ -947,8 +947,8 @@ widget_drag_frame :: proc(client: ^Client) {
 }
 
 // A frame of the widget: the line's gather state, the drag and the two buttons. The client
-// moves the window itself everywhere — SetWindowPosition on Windows and plain X11,
-// movewindowpixel under Hyprland, move absolute position over sway's IPC — so the window
+// moves the window itself everywhere - SetWindowPosition on Windows and plain X11,
+// movewindowpixel under Hyprland, move absolute position over sway's IPC - so the window
 // follows the pointer and its position is kept in window.widget_pos. Either way the bar
 // stays on the desktop's monitors: every placement and drag is clamped to
 // window.widget_areas, their usable rectangles, while a place covered by the monitors

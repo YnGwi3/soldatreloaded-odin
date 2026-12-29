@@ -550,7 +550,7 @@ gather_pick_name :: proc(state: ^net.Msg_Gather_State, pick: u8) -> string {
 	for i in 0 ..< int(state.roster_count) {
 		if state.roster[i].slot == pick do return utils.short_string_text(&state.roster[i].name)
 	}
-	return "—"
+	return "-"
 }
 
 gather_accept_rect :: proc(view_w: f32) -> (x, y, w, h: f32) {
@@ -1136,6 +1136,19 @@ gather_warning_tick :: proc(match: ^Match, sounds: ^sound.Sound) {
 		match.gather_vote_warning_seen = 0
 	}
 
+	map_start_seconds := u8(0)
+	if state.phase == .Playing && match.line.paused &&
+	   match.line.pause_by_slot == net.PAUSE_MAP_START {
+		map_start_seconds = u8(state.vote_seconds)
+	}
+	if map_start_seconds <= 5 && map_start_seconds > 0 &&
+	   match.map_start_warning_seen != map_start_seconds {
+		sound.sound_flat(sounds, "signal.wav")
+		match.map_start_warning_seen = map_start_seconds
+	} else if map_start_seconds > 5 || map_start_seconds == 0 {
+		match.map_start_warning_seen = 0
+	}
+
 	pause_seconds := match.line.pause_resume_seconds
 	if pause_seconds <= 5 && pause_seconds > 0 && match.pause_warning_seen != pause_seconds {
 		sound.sound_flat(sounds, "signal.wav")
@@ -1395,7 +1408,7 @@ gather_draw_between :: proc(match: ^Match, u: ^ui.Ui, view_w: f32) {
 	gather_modal_backdrop(u)
 	gather_modal_box(u, x, y, w, h)
 	gather_text_mid(u, ui.SECTION, fmt.tprintf("DECIDER  ·  STARTS IN %d", state.vote_seconds), view_w / 2, y + 12, ui.WARN)
-	name := "—"
+	name := "-"
 	if state.map_number >= 1 && state.map_number <= 3 {
 		name = gather_map_title(utils.short_string_text(&state.map_names[state.map_number - 1]))
 	}
@@ -1460,7 +1473,7 @@ gather_card_dress :: proc(match: ^Match, slot: u8) -> (dress: draw.Dress, weapon
 @(private = "file")
 gather_weapon_name :: proc(match: ^Match, weapon: res.Weapon) -> string {
 	name := match.game.resources.weapons[weapon].name
-	return name if name != "" else "—"
+	return name if name != "" else "-"
 }
 
 @(private = "file")
@@ -1547,11 +1560,11 @@ gather_draw_honour :: proc(match: ^Match, u: ^ui.Ui, state: ^net.Msg_Gather_Stat
 	subtitle: string
 	switch {
 	case !participating:
-		subtitle = "Spectating — the players are choosing who to honour and dishonour."
+		subtitle = "Spectating - the players are choosing who to honour and dishonour."
 	case state.honour_ready:
-		subtitle = "Ready — waiting for the other players to finish choosing."
+		subtitle = "Ready - waiting for the other players to finish choosing."
 	case:
-		subtitle = "Pick one player to honour and one to dishonour — both optional. Click a pick again to clear."
+		subtitle = "Pick one player to honour and one to dishonour - both optional. Click a pick again to clear."
 	}
 	ui.write(u, ui.BODY, gather_fit(u, ui.BODY, subtitle, view_w - 2 * m), {m, 38}, ui.MUTED)
 
@@ -1662,7 +1675,7 @@ gather_kd_text :: proc(kills, deaths: u32) -> string {
 
 @(private = "file")
 gather_acc_text :: proc(hits, fired: u32) -> string {
-	if fired == 0 do return "—"
+	if fired == 0 do return "-"
 	pct := min(int(f32(hits) * 100 / f32(fired) + 0.5), 100)
 	return fmt.tprintf("%d%%", pct)
 }
@@ -1722,7 +1735,7 @@ gather_stats_cols :: proc(x, w: f32) -> (c: Stats_Cols) {
 
 @(private = "file")
 gather_draw_stats_values :: proc(u: ^ui.Ui, cols: Stats_Cols, y: f32, style: ui.Style, color: rl.Color, s: Gather_Stats) {
-	score := "—"
+	score := "-"
 	if s.rating > 0 do score = fmt.tprintf("%.1f", f32(s.rating) / 10)
 	gather_text_right(u, style, score, cols.score, y, color)
 	gather_text_right(u, style, gather_avg1_text(s.kills, s.rounds), cols.k, y, color)
@@ -1815,7 +1828,7 @@ gather_draw_stats_maps :: proc(u: ^ui.Ui, state: ^net.Msg_Gather_State, x, y, wi
 		ui.write(u, ui.BODY, name, {px, y}, ui.MUTED)
 		px += ui.width_of(u, ui.BODY, name)
 		if result := state.map_results[i]; result != .None {
-			label := fmt.tprintf(" — %s", gather_team_name(result))
+			label := fmt.tprintf(" - %s", gather_team_name(result))
 			ui.write(u, ui.BODY, label, {px, y}, gather_side_color(result))
 			px += ui.width_of(u, ui.BODY, label)
 		}

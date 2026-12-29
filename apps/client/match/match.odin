@@ -105,6 +105,7 @@ Match :: struct {
 	ssm_view: SSM_View, // Super Soldat Mates real-map view, render-only
 	gather_honour_mode: Gather_Honour_Mode, // which pick the Honour screen is making
 	gather_vote_warning_seen: u16, // last map-vote second that played the warning
+	map_start_warning_seen: u8, // last map-start second that played the warning
 	pause_warning_seen: u8, // last pause-resume second that played the warning
 	overlay_phase: net.Gather_Phase, // the gather phase the full-screen overlay fade follows
 	overlay_tick: u32, // world tick when the current full-screen gather overlay appeared

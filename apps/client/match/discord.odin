@@ -25,7 +25,7 @@ discord_activity :: proc(match: ^Match, now, since: i64, version: string) -> (a:
 	utils.short_string_set(&a.icon_text, fmt.tprintf("Soldat Reloaded %s", version))
 	a.since = since
 
-	score := fmt.tprintf("Alpha %d – %d Bravo", round.captures[.Alpha], round.captures[.Bravo])
+	score := fmt.tprintf("Alpha %d - %d Bravo", round.captures[.Alpha], round.captures[.Bravo])
 	switch phase in round.phase {
 	case sim.Playing:
 		utils.short_string_set(&a.details, fmt.tprintf("%s · %s", map_name, score))
