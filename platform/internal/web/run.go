@@ -10,6 +10,7 @@ import (
 
 type runLeaderboardData struct {
 	Base
+	ActiveTab string
 	Mode      string
 	ModeLabel string
 	Rope      bool
@@ -20,10 +21,10 @@ type runLeaderboardData struct {
 }
 
 func runModeOfPath(path string) (mode, label string) {
-	if strings.HasSuffix(path, "/rope") {
-		return store.RopeRunMode, "Rope Run"
+	if strings.HasSuffix(path, "/rope-mode") || strings.HasSuffix(path, "/rope") {
+		return store.RopeRunMode, leaderboardTabRope
 	}
-	return store.RunMode, "Run"
+	return store.RunMode, leaderboardTabRun
 }
 
 func validRunMode(mode string) bool {
@@ -98,12 +99,13 @@ func (s *Server) pageRunLeaderboard(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not check leaderboard privacy", http.StatusInternalServerError)
 		return
 	}
-	description := "The Soldat Reloaded Run mini-game leaderboard: gold, silver and bronze on each CTF map, 3/2/1 points and the global ranking."
+	description := "The Soldat Reloaded run-mode mini-game leaderboard: gold, silver and bronze on each CTF map, 3/2/1 points and the global ranking."
 	if mode == store.RopeRunMode {
-		description = "The Soldat Reloaded Rope Run mini-game leaderboard: gold, silver and bronze on each CTF map, 3/2/1 points and the global ranking."
+		description = "The Soldat Reloaded rope-mode mini-game leaderboard: gold, silver and bronze on each CTF map, 3/2/1 points and the global ranking."
 	}
 	s.render(w, r, "run_leaderboard", http.StatusOK, runLeaderboardData{
 		Base:      s.baseFor(w, r, label+" leaderboard — Soldat Reloaded", description),
+		ActiveTab: label,
 		Mode:      mode,
 		ModeLabel: label,
 		Rope:      mode == store.RopeRunMode,

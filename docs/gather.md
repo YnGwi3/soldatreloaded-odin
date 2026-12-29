@@ -663,7 +663,7 @@ win. The win is stored on the players' `deathmatch_stats.won` rows. The separate
 kills and fewer deaths; `DEATHMATCH` MMR is recalculated for all participants from the
 round's kill order, pairwise against every other participant (ties are draws), and never
 moves gather MMR. Deathmatch kills and deaths do **not** affect gather MMR. The website's
-`/leaderboard` page shows the Deathmatch ranking, `/api/deathmatch` exposes the same
+**`dm`** leaderboard tab (`/leaderboard/dm`) shows the Deathmatch ranking, `/api/deathmatch` exposes the same
 list, and `/api/me` and player profiles include a `deathmatch` career block with its
 MMR, rounds, wins, win rate and headshot rate. The DM map pool lives under
 `assets/data/maps` and is separate from the 15-map gather pool.
@@ -697,8 +697,9 @@ coordination rows are transient and are not part of the competitive stats reset.
 **Super Soldat Mates** (SSM) is the waiting room's
 free-for-all fighting mini-game for signed-in players, and the main menu's offline
 practice mode. The name is **Super Soldat Mates**; SSM is the internal identifier in source, wire
-messages and API/DB names. Its leaderboard is on the website's `/leaderboard` page
-(the `/ssm` and `/super-soldat-mates` URLs redirect there).
+messages and API/DB names. Its leaderboard is the **`ssm`** tab of the website's
+Leaderboards page at `/leaderboard/ssm` (the `/ssm` and `/super-soldat-mates` URLs
+redirect there).
 
 **Format and stage.** Up to **six fighters** share one round on one of six real Soldat
 maps, chosen at random: **Peach's Castle**, **Sector Z**, **Dream Land**, **Hyrule
@@ -804,7 +805,7 @@ and all the same weapons, kits, ragdolls, sounds and rules above; no server, acc
 queue or rating. Practice is continuous: a stock loss respawns after 5 seconds, and a
 fighter who loses all stocks starts another three. **BACK TO MENU** or Escape leaves.
 
-**Rating and website.** `/leaderboard` ranks Super Soldat Mates accounts by
+**Rating and website.** The **`ssm`** leaderboard tab (`/leaderboard/ssm`) ranks Super Soldat Mates accounts by
 Super Soldat Mates TrueSkill MMR, then wins, then kills, then fewer deaths, then username —
 the same ordering and columns as the deathmatch ladder; only accounts with at least one
 finished match appear. `GET /api/ssm` returns the same ladder; player pages and
@@ -1063,7 +1064,8 @@ in-game stats screen and MVP). Older rows saved before the extra columns existed
 as zero for them; availability keeps those missing actions from distorting the score.
 `scripts/backfill-gather-scoring.py` derives the historical flag inputs from
 `match_map_events` (see the deploy notes for its estimate rules).
-The website leaderboard is ordered by **MMR** and compact: `#`, player, gathers, MMR,
+The website's **`ctf-gather`** leaderboard tab (`/leaderboard` and
+`/leaderboard/ctf-gather`) is ordered by **MMR** and compact: `#`, player, gathers, MMR,
 profile, score, honour, W–D–L, damage score and objective score. `/leaderboard/expanded`
 shows every stat per counted map (K/D/A, damage ratio, flag numbers, MVP and profile),
 and the profile carries the same full per-round breakdown. The leaderboard API includes
@@ -1083,7 +1085,7 @@ across players with counted rounds:
 - **objective** — the objective lane is strongest without one role dominating.
 - **balanced** — no role is far enough above average.
 
-The compact `/leaderboard` shows the profile next to each player; profiles also appear
+The compact `ctf-gather` tab shows the profile next to each player; profiles also appear
 on `/leaderboard/expanded` and player pages. The API returns it as `stats.rating.profile`
 with `stats.rating.style` kept as a compatibility alias.
 
@@ -1352,6 +1354,12 @@ On any game server:
 - **Voice chat** works on public and gather servers: set the mode and devices in
   Settings → Voice, and hold the key bound to **Push to talk** (`+voice`, `n` by
   default) to speak in push-to-talk mode (see Voice chat above).
+- On a **run-mode** or **rope-mode** server, `!maps` lists the maps available, `!vote
+  <map>` starts a map vote (the starter's yes is counted; a newly joined player may start
+  one at once, then the usual two-minute vote cooldown applies), and `!top` shows the five
+  fastest signed-in times on the map being played. A passed map vote changes the map
+  after the round countdown; the admin `/map` command still works. These servers have no
+  automatic map clock of their own.
 
 On the gather server, signed-in players also have social chat:
 

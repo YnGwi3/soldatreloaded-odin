@@ -405,7 +405,10 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 	}
 	if _, ended := sv.game.round.phase.(game.Ended); ended do tell_map_change(sv, peer) // and of its end, if it is ending
 	sv.vote.answer[slot] = false
-	sv.vote_cooldown[slot] = VOTE_COOLDOWN_TICKS // no votes for two minutes after joining
+	// Ordinary servers keep the original two-minute wait after joining. A run server has
+	// no clock to change its map, so its first !vote may start at once; starting one still
+	// sets VOTE_COOLDOWN_TICKS below for the next.
+	sv.vote_cooldown[slot] = -1 if game.mode_is_run(sv.game.settings.mode) else VOTE_COOLDOWN_TICKS
 	if sv.vote.kind != .None do tell_vote(sv, peer)
 	sv.last_joined = slot
 	if sv.gather.enabled do gather_hello(sv, slot, m.queue_only)

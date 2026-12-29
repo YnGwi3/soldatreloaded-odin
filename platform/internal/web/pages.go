@@ -79,6 +79,7 @@ func (s *Server) pageRoadmap(w http.ResponseWriter, r *http.Request) {
 
 type leaderboardData struct {
 	Base
+	ActiveTab  string
 	Entries    []leaderEntry
 	Deathmatch []store.DeathmatchEntry
 	SSM        []store.SSMEntry
@@ -86,50 +87,86 @@ type leaderboardData struct {
 	Sort string
 }
 
+const (
+	leaderboardTabCTF  = "ctf-gather"
+	leaderboardTabDM   = "dm"
+	leaderboardTabRun  = "run-mode"
+	leaderboardTabRope = "rope-mode"
+	leaderboardTabSSM  = "ssm"
+)
+
+// leaderboardTabForPath maps the leaderboard URLs to the tab they show.
+func leaderboardTabForPath(path string) string {
+	switch path {
+	case "/leaderboard/dm":
+		return leaderboardTabDM
+	case "/leaderboard/ssm":
+		return leaderboardTabSSM
+	default:
+		return leaderboardTabCTF
+	}
+}
+
 func (s *Server) pageLeaderboard(w http.ResponseWriter, r *http.Request) {
-	query := r.URL.Query()
-	sortKey := store.NormalizeGatherSort(query.Get("sort"))
-	rated, err := s.store.GatherLeaderboardBy(r.Context(), leaderboardLimit(query.Get("limit")), sortKey)
-	if err != nil {
-		s.log.Error("leaderboard", "err", err)
-		http.Error(w, "could not read the leaderboard", http.StatusInternalServerError)
-		return
+	tab := leaderboardTabForPath(r.URL.Path)
+	data := leaderboardData{ActiveTab: tab}
+	switch tab {
+	case leaderboardTabDM:
+		deathmatch, err := s.store.DeathmatchLeaderboard(r.Context(), 50)
+		if err != nil {
+			s.log.Error("deathmatch leaderboard", "err", err)
+			http.Error(w, "could not read the deathmatch leaderboard", http.StatusInternalServerError)
+			return
+		}
+		if err := s.protectDeathmatchEntries(r.Context(), s.viewerAccountID(r), deathmatch); err != nil {
+			s.log.Error("deathmatch leaderboard privacy", "err", err)
+			http.Error(w, "could not check leaderboard privacy", http.StatusInternalServerError)
+			return
+		}
+		data.Deathmatch = deathmatch
+	case leaderboardTabSSM:
+		ssm, err := s.store.SSMLeaderboard(r.Context(), 50)
+		if err != nil {
+			s.log.Error("Super Soldat Mates leaderboard", "err", err)
+			http.Error(w, "could not read the Super Soldat Mates leaderboard", http.StatusInternalServerError)
+			return
+		}
+		if err := s.protectSSMEntries(r.Context(), s.viewerAccountID(r), ssm); err != nil {
+			s.log.Error("Super Soldat Mates leaderboard privacy", "err", err)
+			http.Error(w, "could not check leaderboard privacy", http.StatusInternalServerError)
+			return
+		}
+		data.SSM = ssm
+	default:
+		query := r.URL.Query()
+		sortKey := store.NormalizeGatherSort(query.Get("sort"))
+		rated, err := s.store.GatherLeaderboardBy(r.Context(), leaderboardLimit(query.Get("limit")), sortKey)
+		if err != nil {
+			s.log.Error("leaderboard", "err", err)
+			http.Error(w, "could not read the leaderboard", http.StatusInternalServerError)
+			return
+		}
+		entries, err := s.leaderEntries(r.Context(), s.viewerAccountID(r), rated, sortKey)
+		if err != nil {
+			s.log.Error("leaderboard privacy", "err", err)
+			http.Error(w, "could not check leaderboard privacy", http.StatusInternalServerError)
+			return
+		}
+		data.Entries = entries
+		data.Sort = sortKey
 	}
-	entries, err := s.leaderEntries(r.Context(), s.viewerAccountID(r), rated, sortKey)
-	if err != nil {
-		s.log.Error("leaderboard privacy", "err", err)
-		http.Error(w, "could not check leaderboard privacy", http.StatusInternalServerError)
-		return
+	title := "Leaderboard — Soldat Reloaded"
+	description := "The Soldat Reloaded leaderboards: the gather ladder scored 1–10 from per-round damage and objective play, deathmatch, run-mode, rope-mode and Super Soldat Mates rankings."
+	switch tab {
+	case leaderboardTabDM:
+		title = "Deathmatch leaderboard — Soldat Reloaded"
+		description = "The Soldat Reloaded deathmatch leaderboard: free-for-all TrueSkill MMR, wins, rounds, kills, deaths and win rate, separate from gather MMR."
+	case leaderboardTabSSM:
+		title = "Super Soldat Mates leaderboard — Soldat Reloaded"
+		description = "The Soldat Reloaded Super Soldat Mates leaderboard: free-for-all TrueSkill MMR, wins, rounds, kills, deaths and win rate, separate from gather and deathmatch MMR."
 	}
-	deathmatch, err := s.store.DeathmatchLeaderboard(r.Context(), 50)
-	if err != nil {
-		s.log.Error("deathmatch leaderboard", "err", err)
-		http.Error(w, "could not read the deathmatch leaderboard", http.StatusInternalServerError)
-		return
-	}
-	if err := s.protectDeathmatchEntries(r.Context(), s.viewerAccountID(r), deathmatch); err != nil {
-		s.log.Error("deathmatch leaderboard privacy", "err", err)
-		http.Error(w, "could not check leaderboard privacy", http.StatusInternalServerError)
-		return
-	}
-	ssm, err := s.store.SSMLeaderboard(r.Context(), 50)
-	if err != nil {
-		s.log.Error("Super Soldat Mates leaderboard", "err", err)
-		http.Error(w, "could not read the Super Soldat Mates leaderboard", http.StatusInternalServerError)
-		return
-	}
-	if err := s.protectSSMEntries(r.Context(), s.viewerAccountID(r), ssm); err != nil {
-		s.log.Error("Super Soldat Mates leaderboard privacy", "err", err)
-		http.Error(w, "could not check leaderboard privacy", http.StatusInternalServerError)
-		return
-	}
-	s.render(w, r, "leaderboard", http.StatusOK, leaderboardData{
-		Base:       s.baseFor(w, r, "Leaderboard — Soldat Reloaded", "The Soldat Reloaded gather leaderboard scored 1–10 from per-round damage and objective play, with averages per counted round, plus the deathmatch and Super Soldat Mates rankings."),
-		Entries:    entries,
-		Deathmatch: deathmatch,
-		SSM:        ssm,
-		Sort:       sortKey,
-	})
+	data.Base = s.baseFor(w, r, title, description)
+	s.render(w, r, "leaderboard", http.StatusOK, data)
 }
 
 func (s *Server) pageLeaderboardExpanded(w http.ResponseWriter, r *http.Request) {

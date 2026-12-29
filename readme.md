@@ -305,8 +305,8 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   tutorial, the leaderboards (gather sortable by **MMR**, **Score** or **Honour**, with
   the adapted soldat-stats-web 1–10 score, damage/objective lanes, a CTF role profile,
   record and honour, a compact
-  table plus `/leaderboard/expanded` with every per-round stat, the deathmatch ladder,
-  and the Super Soldat Mates free-for-all ladder on one page), overall `/stats` for
+  table plus `/leaderboard/expanded` with every per-round stat, and the leaderboard tabs
+  `ctf-gather`, `dm`, `run-mode`, `rope-mode` and `ssm`), overall `/stats` for
   gather and deathmatch maps and weapons as averages per round, downloads and the
   server-list lobby. The `/news` and `/clips` pages show the game's news and the
   community clips; the API (`/api/news`, `/api/clips`, `/api/clips/featured`, upload,
@@ -586,7 +586,12 @@ the map files changes. Run disables guns, grenades, kits and flags, keeps player
 same team and puts them at the course's start. Rope Run is the same with the rope gear
 forced instead of the jets. A runner's own timer starts on placement, passes the
 checkpoints in order and resets at the finish, a death, `!fail` or the reload key, which
-self-kills the runner. The finish itself self-kills too, as the old run scripts did.
+self-kills the runner on the server as well as locally now. The finish itself self-kills
+too, as the old run scripts did. On a run server, **`!maps`** lists the maps available,
+**`!vote <map>`** starts a map vote (the starter's yes counts, and a newly joined player
+may start one at once; the usual two-minute cooldown applies after a vote), and **`!top`**
+shows the five fastest signed-in times on the current map. A passed map vote changes the
+map after the countdown; the admin `/map` command still works too.
 
 Each map has one route per mode in `assets/data/routes/<map>.<run|rope>.json`, with the
 start, ordered checkpoints and finish. A route's `revision` is part of the ranked board's
@@ -599,7 +604,7 @@ Start a run server with `-run` or `-rope` (or `server.run` / `server.rope_run` i
 config); `-gather-db:<path>` names the shared account database, default `gather.db`.
 Players may race as guests, but only signed-in accounts are saved. The server registers
 its route revisions and writes `run_runs` and each account's best in `run_bests`; the
-platform's `/leaderboard/run` and `/leaderboard/rope` pages show per-map top threes and
+platform's `/leaderboard/run-mode` and `/leaderboard/rope-mode` pages show per-map top threes and
 the global table. On each active map the current top three earn gold, silver and bronze
 worth 3, 2 and 1 points; the global table sorts by points, then golds, silvers and
 bronzes. Route changes hide the old revision's times from the active board.
@@ -673,7 +678,7 @@ v0.42.0 through v0.48.0 need no new reset unless real data has accumulated.
 
 Profile settings are at `https://soldat.c0ns.gripe/settings/profile`; clans, friends and
 your faction are managed at `https://soldat.c0ns.gripe/social`, with clan and faction
-stats at `https://soldat.c0ns.gripe/clans`, the three ladders on `/leaderboard` and the
+stats at `https://soldat.c0ns.gripe/clans`, the five leaderboard tabs at `/leaderboard` and the
 overall weapon and map breakdowns on `/stats`. In game, `!p`/`!up` pause and resume (once per
 player per map; `!up` shows a 4-second resume countdown; a player pause auto-unpauses after 45 seconds), and voice chat is in the Settings **Voice** tab (hold `n` by default to
 push-to-talk); `/f <message>` broadcasts to online friends,

@@ -246,11 +246,11 @@
       <div class="section-head section-head-split">
         <div>
           <p class="eyebrow">Mini-games</p>
-          <h2>Run mini-games</h2>
+          <h2>run-mode mini-games</h2>
         </div>
-        <div class="heat-group" role="group" aria-label="Run leaderboards">
-          <a class="heat-btn" href="/leaderboard/run">Run board</a>
-          <a class="heat-btn" href="/leaderboard/rope">Rope Run board</a>
+        <div class="heat-group" role="group" aria-label="run-mode and rope-mode leaderboards">
+          <a class="heat-btn" href="/leaderboard/run-mode">run-mode board</a>
+          <a class="heat-btn" href="/leaderboard/rope-mode">rope-mode board</a>
         </div>
       </div>
       {{if or $p.Run $p.RopeRun}}
@@ -258,18 +258,18 @@
       {{$ropeSummary := summarizeRun $p.RopeRun}}
       <div class="metric-grid">
         <article class="metric">
-          <span>Run points</span>
+          <span>run-mode points</span>
           <b>{{$runSummary.Points}}</b>
           <small>{{$runSummary.Gold}} gold · {{$runSummary.Silver}} silver · {{$runSummary.Bronze}} bronze</small>
         </article>
         <article class="metric">
-          <span>Rope Run points</span>
+          <span>rope-mode points</span>
           <b>{{$ropeSummary.Points}}</b>
           <small>{{$ropeSummary.Gold}} gold · {{$ropeSummary.Silver}} silver · {{$ropeSummary.Bronze}} bronze</small>
         </article>
       </div>
       {{if $p.Run}}
-      <h3>Run</h3>
+      <h3>run-mode</h3>
       <div class="table-wrap">
         <table class="data-table compact">
           <thead><tr><th>Map</th><th>Place</th><th class="num">Time</th><th class="num">Points</th></tr></thead>
@@ -287,7 +287,7 @@
       </div>
       {{end}}
       {{if $p.RopeRun}}
-      <h3>Rope Run</h3>
+      <h3>rope-mode</h3>
       <div class="table-wrap">
         <table class="data-table compact">
           <thead><tr><th>Map</th><th>Place</th><th class="num">Time</th><th class="num">Points</th></tr></thead>
@@ -305,7 +305,7 @@
       </div>
       {{end}}
       {{else}}
-      <p class="empty-inline">No ranked Run or Rope Run times yet. Join an official run server and finish a map's route to enter the boards.</p>
+      <p class="empty-inline">No ranked run-mode or rope-mode times yet. Join an official run server and finish a map's route to enter the boards.</p>
       {{end}}
     </section>
 

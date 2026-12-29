@@ -124,7 +124,7 @@ func assertActiveSort(t *testing.T, page, sortKey string) {
 func assertGatherPlayerOrder(t *testing.T, page, label string, names ...string) {
 	t.Helper()
 	start := strings.Index(page, `id="gather"`)
-	end := strings.Index(page, `id="deathmatch"`)
+	end := strings.Index(page, `<footer class="site-footer">`)
 	if start < 0 || end < 0 || end <= start {
 		t.Fatalf("%s: could not find the gather section", label)
 	}
@@ -389,4 +389,212 @@ func TestLeaderboardAPIEmptyBackwardCompatible(t *testing.T) {
 		t.Error("empty leaderboard is missing its empty state")
 	}
 	assertActiveSort(t, page, "score")
+}
+
+// seedSSMWeb writes one Super Soldat Mates rating row for an account.
+func seedSSMWeb(t *testing.T, st *store.Store, accountID int64, mmr int) {
+	t.Helper()
+	if _, err := st.DB().Exec(`INSERT OR REPLACE INTO ssm_ratings (
+		account_id, mmr, mu, sigma, games, wins, losses,
+		kills, deaths, damage_dealt, damage_taken, headshots, shots_fired, shots_hit, updated_at)
+		VALUES (?, ?, 25.0, 8.333333333333334, 3, 2, 1, 12, 5, 900, 400, 2, 40, 15, 1800000010)`,
+		accountID, mmr); err != nil {
+		t.Fatalf("seed SSM: %v", err)
+	}
+}
+
+func TestLeaderboardTabsRoutesAndActiveBoard(t *testing.T) {
+	ts, _, st := newTestServer(t)
+	client := ts.Client()
+	seedWebLeaderboard(t, st)
+
+	// Seed distinct names on each board so a tab showing another board's data is caught.
+	dmAlice := registerAccount(t, ts, "DmAlice", "correct horse battery")
+	dmBob := registerAccount(t, ts, "DmBob", "correct horse battery")
+	seedDeathmatch(t, st, dmAlice.Account.ID, dmBob.Account.ID)
+
+	ssmStar := registerAccount(t, ts, "SsmStar", "correct horse battery")
+	seedSSMWeb(t, st, ssmStar.Account.ID, 1300)
+
+	runStar := registerAccount(t, ts, "RunStar", "correct horse battery")
+	ropeStar := registerAccount(t, ts, "RopeStar", "correct horse battery")
+	if _, err := st.DB().Exec(`INSERT INTO run_routes(mode, map_name, revision, active, registered_at)
+		VALUES ('run', 'ctf_Guardian', 1, 1, 1800000000), ('rope', 'ctf_Guardian', 1, 1, 1800000000)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.DB().Exec(`INSERT INTO run_bests(mode, map_name, revision, account_id, ticks, achieved_at)
+		VALUES ('run', 'ctf_Guardian', 1, ?, 1000, 100), ('rope', 'ctf_Guardian', 1, ?, 1000, 100)`,
+		runStar.Account.ID, ropeStar.Account.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	tabs := []string{"ctf-gather", "dm", "run-mode", "rope-mode", "ssm"}
+	checkTabs := func(t *testing.T, page, active string) {
+		t.Helper()
+		for _, tab := range tabs {
+			want := `href="/leaderboard/` + tab + `"`
+			if !strings.Contains(page, want) {
+				t.Errorf("tab bar missing %q", want)
+			}
+			label := `>` + tab + `</a>`
+			if !strings.Contains(page, label) {
+				t.Errorf("tab bar missing label %q", label)
+			}
+			activeLink := `class="heat-btn is-active" href="/leaderboard/` + tab + `" aria-current="page">` + tab + `</a>`
+			if tab == active {
+				if !strings.Contains(page, activeLink) {
+					t.Errorf("tab %q is not marked active with the active class and aria-current", tab)
+				}
+			} else if strings.Contains(page, activeLink) {
+				t.Errorf("tab %q is marked active while %q is selected", tab, active)
+			}
+		}
+	}
+	// The tab bar must sit above the board section on every view.
+	checkTabAtTop := func(t *testing.T, page, active, boardMarker string) {
+		t.Helper()
+		tabAt := strings.Index(page, `class="leaderboard-tabs`)
+		boardAt := strings.Index(page, boardMarker)
+		if tabAt < 0 || boardAt < 0 || tabAt > boardAt {
+			t.Errorf("tab bar (%d) is not above the %s board (%d)", tabAt, active, boardAt)
+		}
+	}
+
+	// Default /leaderboard is the ctf-gather tab and loads only the gather board.
+	for _, path := range []string{"/leaderboard", "/leaderboard/ctf-gather"} {
+		resp := get(t, client, ts.URL+path)
+		page := body(t, resp)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: %d", path, resp.StatusCode)
+		}
+		checkTabs(t, page, "ctf-gather")
+		checkTabAtTop(t, page, "ctf-gather", `id="gather"`)
+		for _, want := range []string{`id="gather"`, "<h2>Gather</h2>", "/player/Ace"} {
+			if !strings.Contains(page, want) {
+				t.Errorf("%s: gather tab missing %q", path, want)
+			}
+		}
+		for _, gone := range []string{`id="deathmatch"`, `id="super-soldat-mates"`, `id="global"`, "DmAlice", "SsmStar", "RunStar", "RopeStar"} {
+			if strings.Contains(page, gone) {
+				t.Errorf("%s: gather tab also rendered %q", path, gone)
+			}
+		}
+	}
+
+	// dm shows only the deathmatch board.
+	resp := get(t, client, ts.URL+"/leaderboard/dm")
+	page := body(t, resp)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("/leaderboard/dm: %d", resp.StatusCode)
+	}
+	checkTabs(t, page, "dm")
+	checkTabAtTop(t, page, "dm", `id="deathmatch"`)
+	if !strings.Contains(page, `id="deathmatch"`) || !strings.Contains(page, "DmAlice") || !strings.Contains(page, "DmBob") {
+		t.Error("/leaderboard/dm missing the deathmatch board")
+	}
+	for _, gone := range []string{`id="gather"`, `id="super-soldat-mates"`, `id="global"`, "/player/Ace", "SsmStar", "RunStar"} {
+		if strings.Contains(page, gone) {
+			t.Errorf("/leaderboard/dm also rendered %q", gone)
+		}
+	}
+
+	// ssm shows only the Super Soldat Mates board.
+	resp = get(t, client, ts.URL+"/leaderboard/ssm")
+	page = body(t, resp)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("/leaderboard/ssm: %d", resp.StatusCode)
+	}
+	checkTabs(t, page, "ssm")
+	checkTabAtTop(t, page, "ssm", `id="super-soldat-mates"`)
+	if !strings.Contains(page, `id="super-soldat-mates"`) || !strings.Contains(page, "SsmStar") {
+		t.Error("/leaderboard/ssm missing the Super Soldat Mates board")
+	}
+	for _, gone := range []string{`id="gather"`, `id="deathmatch"`, `id="global"`, "/player/Ace", "DmAlice", "RunStar"} {
+		if strings.Contains(page, gone) {
+			t.Errorf("/leaderboard/ssm also rendered %q", gone)
+		}
+	}
+
+	// run-mode and rope-mode share the run page frame but each loads only its own mode.
+	resp = get(t, client, ts.URL+"/leaderboard/run-mode")
+	page = body(t, resp)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("/leaderboard/run-mode: %d", resp.StatusCode)
+	}
+	checkTabs(t, page, "run-mode")
+	checkTabAtTop(t, page, "run-mode", `id="global"`)
+	for _, want := range []string{`id="global"`, "Global ranking", "Maps", "RunStar", `href="/leaderboard/run-mode?map=ctf_Guardian"`, "<h2>run-mode</h2>"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("/leaderboard/run-mode missing %q", want)
+		}
+	}
+	for _, gone := range []string{`id="gather"`, `id="deathmatch"`, `id="super-soldat-mates"`, "RopeStar", ">Run<", "Rope Run"} {
+		if strings.Contains(page, gone) {
+			t.Errorf("/leaderboard/run-mode also rendered %q", gone)
+		}
+	}
+
+	resp = get(t, client, ts.URL+"/leaderboard/rope-mode")
+	page = body(t, resp)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("/leaderboard/rope-mode: %d", resp.StatusCode)
+	}
+	checkTabs(t, page, "rope-mode")
+	checkTabAtTop(t, page, "rope-mode", `id="global"`)
+	for _, want := range []string{`id="global"`, "Global ranking", "Maps", "RopeStar", `href="/leaderboard/rope-mode?map=ctf_Guardian"`, "<h2>rope-mode</h2>"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("/leaderboard/rope-mode missing %q", want)
+		}
+	}
+	for _, gone := range []string{`id="gather"`, `id="deathmatch"`, `id="super-soldat-mates"`, "RunStar", ">Rope Run<", "Run/Rope Run"} {
+		if strings.Contains(page, gone) {
+			t.Errorf("/leaderboard/rope-mode also rendered %q", gone)
+		}
+	}
+
+	// The old run URLs redirect to the clean tab URLs and keep ?map=.
+	for old, newPath := range map[string]string{
+		"/leaderboard/run":  "/leaderboard/run-mode",
+		"/leaderboard/rope": "/leaderboard/rope-mode",
+	} {
+		resp := get(t, client, ts.URL+old+"?map=ctf_Guardian")
+		body(t, resp)
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("%s redirect: %d", old, resp.StatusCode)
+		}
+		if resp.Request == nil || resp.Request.URL.Path != newPath {
+			t.Errorf("%s redirected to %v, want %s", old, resp.Request.URL, newPath)
+		}
+		if got := resp.Request.URL.Query().Get("map"); got != "ctf_Guardian" {
+			t.Errorf("%s redirect dropped the map query: got %q", old, got)
+		}
+	}
+
+	// The old /ssm and /super-soldat-mates URLs land on the ssm tab.
+	for _, old := range []string{"/ssm", "/super-soldat-mates"} {
+		resp := get(t, client, ts.URL+old)
+		body(t, resp)
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("%s redirect: %d", old, resp.StatusCode)
+		}
+		if resp.Request == nil || resp.Request.URL.Path != "/leaderboard/ssm" {
+			t.Errorf("%s redirected to %v, want /leaderboard/ssm", old, resp.Request.URL)
+		}
+	}
+
+	// The tab bar is present with all five labels on the default view even before any
+	// board has data.
+	freshTS, _, _ := newTestServer(t)
+	resp = get(t, freshTS.Client(), freshTS.URL+"/leaderboard")
+	emptyPage := body(t, resp)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("empty default leaderboard: %d", resp.StatusCode)
+	}
+	checkTabs(t, emptyPage, "ctf-gather")
+	if !strings.Contains(emptyPage, "No rated gathers yet.") {
+		t.Error("empty default leaderboard is missing the gather empty state")
+	}
+	if strings.Contains(emptyPage, "No deathmatch rounds yet.") || strings.Contains(emptyPage, "No Super Soldat Mates matches yet.") {
+		t.Error("empty default leaderboard rendered another board's empty state")
+	}
 }

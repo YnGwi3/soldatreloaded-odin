@@ -45,17 +45,17 @@ func TestSSMAPILeaderboardAndProfile(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || strings.TrimSpace(text) != `{"entries":[]}` {
 		t.Fatalf("empty /api/ssm: %d %q", resp.StatusCode, text)
 	}
-	resp = get(t, guest, base+"/leaderboard")
+	resp = get(t, guest, base+"/leaderboard/ssm")
 	empty := body(t, resp)
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("empty leaderboard page: %d", resp.StatusCode)
+		t.Fatalf("empty Super Soldat Mates leaderboard page: %d", resp.StatusCode)
 	}
 	if strings.Contains(empty, "{{") || strings.Contains(empty, "%!") {
-		t.Error("empty leaderboard template output looks unfinished")
+		t.Error("empty Super Soldat Mates leaderboard template output looks unfinished")
 	}
 	for _, want := range []string{"Leaderboards", "Super Soldat Mates", "No Super Soldat Mates matches yet."} {
 		if !strings.Contains(empty, want) {
-			t.Errorf("empty leaderboard missing %q", want)
+			t.Errorf("empty Super Soldat Mates leaderboard missing %q", want)
 		}
 	}
 
@@ -278,7 +278,7 @@ func TestSSMAPILeaderboardAndProfile(t *testing.T) {
 		t.Fatalf("/api/me ssm: %d %s", meResp.StatusCode, meText)
 	}
 
-	// --- Nav, footer and the main leaderboard's SSM ranking ---
+	// --- Nav, footer and the ssm leaderboard tab ---
 	resp = get(t, guest, base+"/")
 	home := body(t, resp)
 	if strings.Contains(home, `href="/super-soldat-mates"`) {
@@ -287,17 +287,20 @@ func TestSSMAPILeaderboardAndProfile(t *testing.T) {
 	if strings.Contains(home, `href="/ssm"`) {
 		t.Error("home page still has an /ssm tab")
 	}
-	resp = get(t, guest, base+"/leaderboard")
+	resp = get(t, guest, base+"/leaderboard/ssm")
 	lbPage := body(t, resp)
 	for _, want := range []string{
 		"Super Soldat Mates", ">1100<", "/player/Eve", "/player/Bob",
 	} {
 		if !strings.Contains(lbPage, want) {
-			t.Errorf("/leaderboard missing Super Soldat Mates entry %q", want)
+			t.Errorf("/leaderboard/ssm missing Super Soldat Mates entry %q", want)
 		}
 	}
-	if strings.Contains(lbPage, `aria-current="page">Super Soldat Mates`) {
-		t.Error("leaderboard page marks Super Soldat Mates as the current page")
+	if !strings.Contains(lbPage, `class="heat-btn is-active" href="/leaderboard/ssm" aria-current="page">ssm</a>`) {
+		t.Error("/leaderboard/ssm does not mark the ssm tab active")
+	}
+	if strings.Contains(lbPage, `id="gather"`) || strings.Contains(lbPage, `id="deathmatch"`) {
+		t.Error("/leaderboard/ssm also rendered another leaderboard board")
 	}
 
 	// --- Existing APIs stay compatible ---

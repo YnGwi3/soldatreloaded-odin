@@ -48,11 +48,14 @@ chat :: proc(sv: ^Server, slot: game.Soldier_Id, e: ^net.Event) {
 	// relayed. Any other '!' line falls through to ordinary chat (and to scripts, which
 	// heard it above).
 	if strings.has_prefix(text, "!") {
-		if game.mode_is_run(sv.game.settings.mode) && text == "!fail" {
-			// The run mini-game's quick retry, as the old runmode script had: a fresh
-			// start without a chat line reaching anyone.
-			sv.suicides[slot] = false
-			return
+		if game.mode_is_run(sv.game.settings.mode) {
+			if text == "!fail" {
+				// The run mini-game's quick retry, as the old runmode script had: a fresh
+				// start without a chat line reaching anyone.
+				sv.suicides[slot] = false
+				return
+			}
+			if run_command(sv, slot, text) do return
 		}
 		if gather_cancel_command(sv, slot, text[1:]) do return
 		if gather_forfeit_command(sv, slot, text[1:]) do return

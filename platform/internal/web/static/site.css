@@ -594,6 +594,7 @@ details p { margin: 10px 0 0; color: var(--muted); font-size: 0.93rem; }
   margin: 8px 0 6px;
 }
 .heat-group { display: flex; flex-wrap: wrap; gap: 6px; }
+.leaderboard-tabs { margin-top: 18px; }
 .heat-btn, .heat-kind {
   appearance: none;
   border: 1px solid var(--line-strong);

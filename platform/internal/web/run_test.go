@@ -91,18 +91,28 @@ func TestRunLeaderboardPageAndAPI(t *testing.T) {
 		t.Fatalf("run map board: %+v", board)
 	}
 
-	resp = get(t, client, ts.URL+"/leaderboard/run")
+	resp = get(t, client, ts.URL+"/leaderboard/run-mode")
 	text = body(t, resp)
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("run page: %d", resp.StatusCode)
+		t.Fatalf("run-mode page: %d", resp.StatusCode)
 	}
-	for _, want := range []string{"Run", "Rope Run", "Global ranking", "Gold", "Alice", "Bob", "Cara", "16.667"} {
+	for _, want := range []string{
+		"Leaderboards", "<h2>run-mode</h2>", ">ctf-gather</a>", ">dm</a>",
+		">run-mode</a>", ">rope-mode</a>", ">ssm</a>",
+		"Global ranking", "Gold", "Alice", "Bob", "Cara", "16.667",
+		`href="/leaderboard/run-mode?map=ctf_Guardian"`,
+	} {
 		if !strings.Contains(text, want) {
-			t.Errorf("run page missing %q", want)
+			t.Errorf("run-mode page missing %q", want)
+		}
+	}
+	for _, gone := range []string{">Run</a>", "Rope Run", `href="/leaderboard/run"`, `href="/leaderboard/rope"`} {
+		if strings.Contains(text, gone) {
+			t.Errorf("run-mode page still has old label or link %q", gone)
 		}
 	}
 	if strings.Contains(text, "{{") || strings.Contains(text, "%!") {
-		t.Error("run page template output looks unfinished")
+		t.Error("run-mode page template output looks unfinished")
 	}
 
 	// The player's profile carries their current medals, place and points.
@@ -111,23 +121,38 @@ func TestRunLeaderboardPageAndAPI(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("run player page: %d", resp.StatusCode)
 	}
-	for _, want := range []string{"Run mini-games", "Run points", "Gold (1st)", "16.667", "Rope Run points"} {
+	for _, want := range []string{
+		"run-mode mini-games", "run-mode points", "Gold (1st)", "16.667", "rope-mode points",
+		`href="/leaderboard/run-mode"`, `href="/leaderboard/rope-mode"`,
+		"<h3>run-mode</h3>",
+	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("run player page missing %q", want)
+		}
+	}
+	for _, gone := range []string{"Run mini-games", "Rope Run", `href="/leaderboard/run"`, `href="/leaderboard/rope"`} {
+		if strings.Contains(text, gone) {
+			t.Errorf("run player page still has old label or link %q", gone)
 		}
 	}
 	if strings.Contains(text, "{{") || strings.Contains(text, "%!") {
 		t.Error("run player template output looks unfinished")
 	}
 
-	// Rope Run has a route but no times yet: the empty state, not the Run board.
-	resp = get(t, client, ts.URL+"/leaderboard/rope")
+	// rope-mode has a route but no times yet: the empty state, not the run-mode board.
+	resp = get(t, client, ts.URL+"/leaderboard/rope-mode")
 	text = body(t, resp)
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("rope page: %d", resp.StatusCode)
+		t.Fatalf("rope-mode page: %d", resp.StatusCode)
 	}
-	if !strings.Contains(text, "No ranked Rope Run times yet.") || !strings.Contains(text, "No times on Guardian yet.") {
-		t.Errorf("rope page should show its empty states: %s", text)
+	if !strings.Contains(text, "<h2>rope-mode</h2>") || !strings.Contains(text, "No ranked rope-mode times yet.") || !strings.Contains(text, "No times on Guardian yet.") {
+		t.Errorf("rope-mode page should show its empty states: %s", text)
+	}
+	if strings.Contains(text, "Alice") || strings.Contains(text, "16.667") {
+		t.Error("rope-mode page rendered the run-mode times")
+	}
+	if !strings.Contains(text, `href="/leaderboard/rope-mode?map=ctf_Guardian"`) {
+		t.Error("rope-mode page map selector does not link to the rope-mode tab")
 	}
 
 	resp = get(t, client, ts.URL+"/api/run?mode=bad")

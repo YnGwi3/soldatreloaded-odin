@@ -1,22 +1,25 @@
 {{template "header" .}}
 <section class="page-head page-head-small">
   <div class="wrap">
-    <p class="eyebrow">Mini-games</p>
-    <h1>{{.ModeLabel}}</h1>
-    <p>Race a CTF map's route against the clock. Every active map has its own top three:
-      <span style="color:#ffd700">●</span> gold earns 3 points,
-      <span style="color:#c0c0c0">●</span> silver 2 and
-      <span style="color:#cd7f32">●</span> bronze 1. Medals and points move as faster times arrive.</p>
-    <div class="heat-group" role="group" aria-label="Run mode">
-      <a class="heat-btn{{if not .Rope}} is-active{{end}}" href="/leaderboard/run"{{if not .Rope}} aria-current="true"{{end}}>Run</a>
-      <a class="heat-btn{{if .Rope}} is-active{{end}}" href="/leaderboard/rope"{{if .Rope}} aria-current="true"{{end}}>Rope Run</a>
-    </div>
+    <p class="eyebrow">The ladder</p>
+    <h1>Leaderboards</h1>
+    {{template "leaderboardTabs" .ActiveTab}}
   </div>
 </section>
 <section class="section section-tight" id="global">
   <div class="wrap">
     <div class="section-head">
-      <h2>Global ranking</h2>
+      <div>
+        <p class="eyebrow">Mini-games</p>
+        <h2>{{.ModeLabel}}</h2>
+      </div>
+    </div>
+    <p>Race a CTF map's route against the clock. Every active map has its own top three:
+      <span style="color:#ffd700">●</span> gold earns 3 points,
+      <span style="color:#c0c0c0">●</span> silver 2 and
+      <span style="color:#cd7f32">●</span> bronze 1. Medals and points move as faster times arrive.</p>
+    <div class="section-head">
+      <h3>Global ranking</h3>
       <p>Total current podium points across every active map. Ties go to more golds, then silvers, then bronzes.</p>
     </div>
     {{if .Ranking}}
@@ -64,7 +67,7 @@
     <div class="heat-group" role="group" aria-label="Choose a map" style="margin-bottom: 18px;">
       {{range .Maps}}
       <a class="heat-btn{{if eq .Map $.Selected}} is-active{{end}}"
-         href="/leaderboard/{{if $.Rope}}rope{{else}}run{{end}}?map={{.Map}}"
+         href="/leaderboard/{{$.ModeLabel}}?map={{.Map}}"
          {{if eq .Map $.Selected}}aria-current="true"{{end}}>{{mapName .Map}}</a>
       {{end}}
     </div>

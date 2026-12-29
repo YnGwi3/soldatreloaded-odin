@@ -70,9 +70,17 @@ line_poll :: proc(sv: ^Server) {
 // The command each player's soldier steps on this tick: its last keys, or none once
 // quiet. (The suicides asked for are pressed after the bots', in server_pump.)
 line_commands :: proc(sv: ^Server, commands: ^[game.MAX_PLAYERS]game.Command) {
+	run := game.mode_is_run(sv.game.settings.mode)
 	for &player, i in sv.players {
 		if !player.joined do continue
 		soldier := &sv.game.world.soldiers[i]
+		// The run client turns a reload press into the self-kill button in the owned
+		// controls. Soldier commands clear one-shot buttons below, so take this one out
+		// here and let the server's own suicide queue hand it to the world this tick.
+		if run && soldier.active && !soldier.vitals.dead && .Suicide in soldier.controls.buttons {
+			sv.suicides[i] = false
+			soldier.controls.buttons -= {.Suicide}
+		}
 		commands[i] = game.soldier_last_command(soldier, net.server_stream_quiet(&sv.streams[i], sv.game.world.tick))
 	}
 }

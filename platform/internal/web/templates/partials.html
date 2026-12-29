@@ -8,7 +8,7 @@
   <meta name="description" content="{{.Description}}">
   <meta name="theme-color" content="#0b1220">
   <link rel="icon" type="image/png" href="/static/icon.png">
-  <link rel="stylesheet" href="/static/site.css?v=5">
+  <link rel="stylesheet" href="/static/site.css?v=6">
   <script src="/static/site.js?v=2" defer></script>
 </head>
 <body>
@@ -81,6 +81,16 @@
 {{end}}
 
 {{define "privacyLock"}}<span class="privacy-lock" role="img" aria-label="Private" title="This information is private">🔒</span>{{end}}
+
+{{define "leaderboardTabs"}}
+<nav class="leaderboard-tabs heat-group" role="group" aria-label="Leaderboard tabs">
+  <a class="heat-btn{{if eq . "ctf-gather"}} is-active{{end}}" href="/leaderboard/ctf-gather"{{if eq . "ctf-gather"}} aria-current="page"{{end}}>ctf-gather</a>
+  <a class="heat-btn{{if eq . "dm"}} is-active{{end}}" href="/leaderboard/dm"{{if eq . "dm"}} aria-current="page"{{end}}>dm</a>
+  <a class="heat-btn{{if eq . "run-mode"}} is-active{{end}}" href="/leaderboard/run-mode"{{if eq . "run-mode"}} aria-current="page"{{end}}>run-mode</a>
+  <a class="heat-btn{{if eq . "rope-mode"}} is-active{{end}}" href="/leaderboard/rope-mode"{{if eq . "rope-mode"}} aria-current="page"{{end}}>rope-mode</a>
+  <a class="heat-btn{{if eq . "ssm"}} is-active{{end}}" href="/leaderboard/ssm"{{if eq . "ssm"}} aria-current="page"{{end}}>ssm</a>
+</nav>
+{{end}}
 
 {{define "featuredClipCard"}}
 {{if .Clip}}
