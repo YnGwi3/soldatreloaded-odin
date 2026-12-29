@@ -1,5 +1,6 @@
 package game
 
+import sa "core:container/small_array"
 import "core:math"
 
 import res "../resources"
@@ -24,6 +25,7 @@ CORPSE_BLAST_POINTS :: 16 // the corpse's points a blast throws about
 // Bullet `id` goes off where it is, and ends. `hit_soldier` and `hit_part` name a
 // soldier it struck directly, and the pose point whose circle it struck; else nil and -1.
 // `hit_label`, the part of the drawn body it struck (hit_label), whose modifier it takes.
+// `told`, on a client, the server's word that it went off (bullet_shot_end).
 explode :: proc(
 	world: ^World,
 	resources: ^Resources,
@@ -34,10 +36,13 @@ explode :: proc(
 	authority: ^Authority,
 	out: ^Tick_Output,
 	hit_label := -1,
+	told: Maybe(Shot_End) = nil,
 ) {
 	bullet := &world.bullets[id]
 	radius := explosion_radius(kind)
-	shot_end_tell(authority, bullet, bullet.pos, kind, nil, out) // where it went off, for the clients' own flights of it
+	struck: Maybe(Soldier_Id) // whom it struck, for the clients' measure of it (blast_soldier)
+	if hit_part >= 0 do struck = hit_soldier
+	shot_end_tell(authority, bullet, bullet.pos, kind, struck, out) // where it went off, for the clients' own flights of it
 	emit(out, Explosion{owner = bullet.owner, weapon = explosion_weapon(kind), pos = bullet.pos, velocity = bullet.velocity, radius = radius})
 
 	for &soldier, i in world.soldiers {
@@ -45,7 +50,7 @@ explode :: proc(
 		if soldier.vitals.dead {
 			blast_corpse(world, resources, bullet, Soldier_Id(i), kind, out)
 		} else {
-			blast_soldier(world, resources, bullet, Soldier_Id(i), bullet_target(world, authority, bullet, i), kind, hit_soldier, hit_part, hit_label, out) // as the thrower saw it
+			blast_soldier(world, resources, bullet, Soldier_Id(i), bullet_target(world, authority, bullet, i), kind, hit_soldier, hit_part, hit_label, told, out) // as the thrower saw it
 		}
 	}
 
@@ -110,6 +115,7 @@ blast_soldier :: proc(
 	hit_soldier: Maybe(Soldier_Id),
 	hit_part: int,
 	hit_label: int,
+	told: Maybe(Shot_End),
 	out: ^Tick_Output,
 ) {
 	stats := &resources.weapons[explosion_weapon(kind)].stats
@@ -152,6 +158,19 @@ blast_soldier :: proc(
 	// off as the sprites sit, so the part struck takes the same blast every time
 	center := joints[part]
 	if direct && frag do center.x -= 2.0 * hit_scale
+	// A blast the server told of is measured from the pose point the server measured it to,
+	// which the soldier's wound brings in the same step (told_wound), as the server measured
+	// it: two pixels off for a frag that struck the soldier, which the word names. The server
+	// measured the soldier where the thrower saw it; a client plays it further on, by the
+	// round trips and the view's delay. Measured against the soldier as it is here, one
+	// running at the thrower had often already passed the point the blast went off at, and
+	// was thrown on, at the thrower, by a blast that had struck it in front and wounded it.
+	if end, is_told := told.?; is_told && id != bullet.owner {
+		if at, wounded := told_wound(world, end, id); wounded {
+			center = at
+			if target, named := end.target.?; named && target == id && frag do center.x -= 2.0 * hit_scale
+		}
+	}
 	a := bullet.pos - center
 	distance2 := a.x * a.x + a.y * a.y
 	if distance2 >= radius * radius do return
@@ -162,6 +181,26 @@ blast_soldier :: proc(
 
 	amount: f32 = (1.0 / (distance + 1.0)) * stats.damage * modifier if soldier.vitals.cease_fire < 0 else 0
 	emit(out, Hit{shooter = bullet.owner, target = id, weapon = bullet.weapon, amount = amount, part = 0, pos = joints[part], push = a * -1.0, impact = a, spray = true})
+}
+
+// The pose point the server measured the blast `end` to on soldier `id`: its wound's,
+// heard with the word of the blast, to be judged later in this step (word.odin). Of two
+// such wounds from the same thrower, the one nearest the blast.
+@(private = "file")
+told_wound :: proc(world: ^World, end: Shot_End, id: Soldier_Id) -> (at: utils.Vec2, wounded: bool) {
+	best := max(f32)
+	for hearing in sa.slice(&world.heard) {
+		ruling, is_ruling := hearing.word.(Ruling)
+		if !is_ruling do continue
+		damage, is_damage := ruling.(Damage)
+		if !is_damage || damage.target != id || damage.attacker != end.owner || damage.weapon != end.weapon do continue
+		d := damage.pos - end.pos
+		if distance := d.x * d.x + d.y * d.y; distance < best {
+			best = distance
+			at, wounded = damage.pos, true
+		}
+	}
+	return
 }
 
 // The dead: every point in reach is thrown, and the body takes a wound by the last of

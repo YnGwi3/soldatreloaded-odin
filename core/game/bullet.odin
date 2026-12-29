@@ -146,7 +146,7 @@ bullet_shot_end :: proc(world: ^World, resources: ^Resources, end: Shot_End, out
 		bullet.pos = end.pos
 		bullet.old_pos = end.pos
 		if kind, blast := end.blast.?; blast {
-			explode(world, resources, Bullet_Id(i), kind, nil, -1, nil, out)
+			explode(world, resources, Bullet_Id(i), kind, nil, -1, nil, out, told = end)
 			return
 		}
 		if target, told := end.target.?; told && bullet.last_hit != target {
