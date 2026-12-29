@@ -29,6 +29,7 @@ draw_prompt :: proc(u: ^ui.Ui, data: ^Hud_Data) {
 	case .Team:    prefix, color = "Team:", TEAM_CHAT_COLOR
 	case .Command: prefix, color = "Cmd: ", ENTER_COLOR
 	}
+
 	line := fmt.tprintf("%s%s", prefix, prompt.text)
 	font := SMALL_FONT if text_width(u, line, SMALL_FONT) < u.width - 80 else SMALLEST_FONT
 	write(u, line, {5, PROMPT_BASELINE}, font, color, vertical = .Baseline)
@@ -43,6 +44,15 @@ draw_prompt :: proc(u: ^ui.Ui, data: ^Hud_Data) {
 	x := align(u, 5 + text_width(u, before, font)) + 2 * pixel
 	y := align(u, PROMPT_BASELINE - height)
 	fill(u, {x, y, pixel, align(u, 1.4 * height)}, CARET_COLOR)
+}
+
+// Redraw the chat prompt over a full-screen gather overlay, where the HUD's normal
+// prompt would be covered by the map picker.
+prompt_draw_over :: proc(u: ^ui.Ui, data: ^Hud_Data) {
+	by := shrink_of(u, data)
+	z := zoom_around(u, {5, PROMPT_BASELINE}, by)
+	draw_prompt(u, data)
+	zoom_end(z)
 }
 
 // What each player said, over their head, and the dots while they type: over a corpse's

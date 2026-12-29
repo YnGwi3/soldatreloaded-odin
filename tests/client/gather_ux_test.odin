@@ -38,7 +38,7 @@ gather_vote_labels_explain_the_vote :: proc(t: ^testing.T) {
 	state.vote_team = .Alpha
 	testing.expect_value(t, match.gather_vote_title(&state), "MAP 1 OF 3 - ALPHA'S PICK")
 	testing.expect_value(t, match.gather_vote_rule(&state), "Only Alpha votes. Pick a map; most votes wins.")
-	testing.expect_value(t, match.gather_vote_hint(&state), "Click a map or press its key badge (1-9, 0, Q/W/E/R/T) to vote; you can change it until time runs out.")
+	testing.expect_value(t, match.gather_vote_hint(&state), "Press key badge to vote; change until time runs out.")
 
 	// Map 2: Bravo's pick, and a watcher is told only Bravo's votes count.
 	state.map_number = 2
@@ -54,14 +54,16 @@ gather_vote_labels_explain_the_vote :: proc(t: ^testing.T) {
 	state.my_team = .Alpha
 	testing.expect_value(t, match.gather_vote_title(&state), "MAP 3 OF 3 - ALL SIX PLAYERS VOTE")
 	testing.expect_value(t, match.gather_vote_rule(&state), "All six players vote. The two played maps are out.")
-	testing.expect_value(t, match.gather_vote_hint(&state), "Click a map or press its key badge (1-9, 0, Q/W/E/R/T) to vote; you can change it until time runs out.")
+	testing.expect_value(t, match.gather_vote_hint(&state), "Press key badge to vote; change until time runs out.")
 	state.my_team = .None
 	testing.expect_value(t, match.gather_vote_hint(&state), "You can follow the count; the six players choose map 3.")
 }
 
 @(test)
 gather_alpha_side_uses_red :: proc(t: ^testing.T) {
-	testing.expect_value(t, match.gather_side_color(.Alpha), rl.Color{251, 67, 53, 255})
+	testing.expect_value(t, match.gather_side_color(.Alpha), rl.Color{222, 54, 54, 255})
+	testing.expect_value(t, match.gather_side_hot_color(.Alpha), rl.Color{255, 96, 96, 255})
+	testing.expect_value(t, match.gather_side_hot_color(.Bravo), rl.Color{128, 190, 255, 255})
 }
 
 // A map button's tally: whole words for a team's vote, both teams named in full and

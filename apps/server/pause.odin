@@ -158,6 +158,10 @@ pause_current_message :: proc(sv: ^Server) -> net.Msg_Pause {
 		remaining := (sv.pause_resume_deadline - sv.ticks + game.TICK_RATE - 1) / game.TICK_RATE
 		m.resume_seconds = u8(clamp(remaining, 1, 255))
 	}
+	if m.paused && sv.pause_deadline != 0 && i64(sv.ticks) < i64(sv.pause_deadline) {
+		remaining := (sv.pause_deadline - sv.ticks + game.TICK_RATE - 1) / game.TICK_RATE
+		if remaining <= 5 do m.auto_resume_seconds = u8(clamp(remaining, 1, 255))
+	}
 	return m
 }
 
@@ -268,7 +272,15 @@ pause_tick :: proc(sv: ^Server) {
 	if sv.pause_deadline == 0 || sv.pause_owner == nil do return
 	if sv.gather.enabled && sv.gather.map_start_hold do return
 	if !server_paused(sv) do return
-	if i64(sv.ticks) < i64(sv.pause_deadline) do return
+	if i64(sv.ticks) < i64(sv.pause_deadline) {
+		remaining := (sv.pause_deadline - sv.ticks + game.TICK_RATE - 1) / game.TICK_RATE
+		seconds := u8(clamp(remaining, 1, 255))
+		if seconds <= 5 && seconds != sv.pause_resume_sent {
+			sv.pause_resume_sent = seconds
+			pause_broadcast_current(sv)
+		}
+		return
+	}
 	if !game.round_pause(&sv.game.round, false) do return
 	sv.pause_owner = nil
 	sv.pause_dm = false

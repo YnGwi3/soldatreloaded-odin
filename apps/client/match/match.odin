@@ -104,6 +104,8 @@ Match :: struct {
 	ssm_offline: Ssm_Offline, // local offline training against the Training Dummy
 	ssm_view: SSM_View, // Super Soldat Mates real-map view, render-only
 	gather_honour_mode: Gather_Honour_Mode, // which pick the Honour screen is making
+	gather_vote_warning_seen: u16, // last map-vote second that played the warning
+	pause_warning_seen: u8, // last pause-resume second that played the warning
 	overlay_phase: net.Gather_Phase, // the gather phase the full-screen overlay fade follows
 	overlay_tick: u32, // world tick when the current full-screen gather overlay appeared
 	gather_limbo: Gather_Limbo, // the public queue's "what next" popup in the waiting room
@@ -323,6 +325,7 @@ match_update :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.S
 			protocol := net.Protocol.Mach if config.network.gather_protocol_mach else .NMS
 			return Connect{strings.clone(utils.short_string_text(&redirect.address), context.temp_allocator), protocol}
 		}
+		gather_warning_tick(match, sounds)
 	}
 	if match.mode != .Offline {
 		if !online.line_joined(match.line) do return Leave{} // the line is lost, or the demo over
@@ -423,6 +426,9 @@ match_draw :: proc(match: ^Match, u: ^ui.Ui, config: ^res.Client_Config) {
 	} else {
 		hud.hud_draw(u, &match.hud, &data, &match.minimap)
 		gather_panel_draw(match, u)
+		if match.line != nil && match.line.gather_known && match.line.gather.phase == .Vote && data.prompt.mode != .None {
+			hud.prompt_draw_over(u, &data)
+		}
 	}
 	gather_limbo_draw(match, u) // the queued player's "what next" popup, over the HUD or the SSM screen
 	rlgl.DrawRenderBatchActive()
