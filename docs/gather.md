@@ -258,8 +258,11 @@ it returns.
   `GetCursorPos` and the window with `GetWindowRect` (physical screen pixels), so moving
   the window never feeds raylib's window-relative mouse back into the drag and makes the
   bar race toward the corners; each monitor's work area comes from `GetMonitorInfoW`,
-  excluding the taskbar. Other X11 window managers use EWMH
-  `_NET_WM_MOVERESIZE` for the drag when they support it. Other Wayland compositors have
+  excluding the taskbar. On X11 the drag is the client's own everywhere: EWMH
+  `_NET_WM_MOVERESIZE` was meant to hand it to the window manager, but a manager can list
+  it in `_NET_SUPPORTED` and still do nothing with the message (Cinnamon's muffin starts
+  neither a move nor a pointer grab for one), and with the bar not following, the pointer
+  leaves it and the release lands on another window. Other Wayland compositors have
   no common window-positioning protocol for XWayland clients: the client asks through
   EWMH/`SetWindowPosition` and the compositor may keep its own placement, drag or
   top-most choice.
@@ -1458,7 +1461,7 @@ the website's tutorial for the full default key list.
 | `apps/client/main.odin` | the client loop, the screen switch, the window's three purposes (hub sized as `interface.hub_size` of its display with `hub_opacity`, game per Graphics settings, queue bar scaled by `widget_size` with `widget_opacity`), the bar's drag and auto-restore to ACCEPT, the gather redirect's game-window hold |
 | `apps/client/hypr/` | Hyprland's IPC socket: `j/clients` and `j/monitors` parsed into the client's address/place/size/float/pin state and the monitors' reserved areas, and the dispatchers the window code sends (`movewindowpixel`, `resizewindowpixel`, `setfloating`, `pin`, `focuswindow`, `alterzorder`); unit-tested in `tests/client/hypr_test.odin` |
 | `apps/client/sway/` | sway's i3-ipc socket: `RUN_COMMAND` (placement, opacity, sticky, fullscreen, drag moves) and simple queries, with command-reply parsing; unit-tested in `tests/client/sway_test.odin` |
-| `apps/client/window_x11.odin`, `window_windows.odin`, `window_other.odin` | window-manager helpers raylib doesn't wrap: the Hyprland path (float/move/resize/pin/focus/raise, reserved area, pointer drag), the sway path (`move absolute position`, resize, sticky, opacity, fullscreen, usable workspace area, pointer drag over sway IPC), EWMH `_NET_WM_MOVERESIZE` for other X11 window managers, restore-and-raise for ACCEPT/OPEN, Linux fullscreen via EWMH/sway, platform drag/opacity/work-area hooks, and the Windows taskbar style (`WS_EX_APPWINDOW`) |
+| `apps/client/window_x11.odin`, `window_windows.odin`, `window_other.odin` | window-manager helpers raylib doesn't wrap: the Hyprland path (float/move/resize/pin/focus/raise, reserved area, pointer drag), the sway path (`move absolute position`, resize, sticky, opacity, fullscreen, usable workspace area, pointer drag over sway IPC), the client's own `SetWindowPosition` drag on other X11 window managers, the client's own X window found by `_NET_WM_PID` (a title match would return a file manager's window over a like-named folder and feed the drag a nonsense offset), restore-and-raise for ACCEPT/OPEN, Linux fullscreen via EWMH/sway, platform drag/opacity/work-area hooks, and the Windows taskbar style (`WS_EX_APPWINDOW`) |
 | `apps/client/online/ssm.odin` | client Super Soldat Mates state (including `practice`), fighter data (including secondary powers), roles, status, fighter-picker rules and button state |
 | `apps/client/match/gather.odin` | in-match mini-game bar (public queue state, waiting-room and deathmatch controls with hover labels, F7 hide/show), dark modal map picker with readable map names, full team-name vote counts, key badges and 1-9-0/Q-W-E-R-T hotkeys, voice-channel notice, honour grid and post-gather stats/MVP overlays (full-screen overlays fade in capped at 90% opacity) |
 | `apps/client/match/voice_channel.odin` | detects the waiting-room ↔ team voice channel change and shows the transient banner and console line |

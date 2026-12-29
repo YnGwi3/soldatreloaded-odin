@@ -97,7 +97,6 @@ Client :: struct {
 Widget :: struct {
 	active:      bool,
 	dragging:    bool,
-	os_dragging: bool, // the window manager owns the drag (EWMH _NET_WM_MOVERESIZE)
 	drag_offset: [2]f32, // the pointer's offset from the window's top left, in pixels
 }
 
@@ -117,6 +116,11 @@ Screen :: union {
 	^match.Match,
 }
 
+// `-widgettest`: the queue widget without a gather line, with the drag's numbers on
+// stderr. For reproducing the drag on a real desktop; nothing else reads it.
+@(private = "file")
+widget_test: bool
+
 main :: proc() {
 	context.logger = log.create_console_logger(.Info, {.Level, .Time})
 
@@ -132,6 +136,7 @@ main :: proc() {
 	client.mod = res.mod_make(res.MODS_DIR, client.config.graphics.mods)
 	client.last_map = strings.clone(menu.FIRST_MAP)
 	client.start_page = menu.page_from_args(os.args[1:])
+	for a in os.args[1:] do if a == "-widgettest" do widget_test = true
 	if !online.line_init(&client.line) do log.error("ENet wouldn't start: there is no playing online")
 	online.line_init_extra(&client.waiting_line)
 	window_open(&client.window, client.config)
@@ -156,6 +161,7 @@ main :: proc() {
 	if name, asked := demo_arg(os.args[1:]); asked {
 		demo_play(&client, name)
 	}
+	if widget_test do widget_enter(&client)
 
 	for client.screen != nil && !rl.WindowShouldClose() {
 		now := rl.GetTime()
@@ -875,7 +881,6 @@ widget_leave :: proc(client: ^Client, now, raise_seconds: f64) {
 	if !client.widget.active do return
 	client.widget.active = false
 	client.widget.dragging = false
-	client.widget.os_dragging = false
 	if raise_seconds > 0 do window_raise(&client.window, now, raise_seconds)
 	cursor_follow(client.screen)
 }
@@ -898,15 +903,61 @@ widget_restore_for_accept :: proc(client: ^Client, now: f64) {
 	}
 }
 
-// A frame of the widget: the line's gather state, the drag and the two buttons. Where the
-// client moves the window itself (Windows, other X11, and Hyprland through its IPC) the
-// window follows the pointer and its position is kept in window.widget_pos. Under a
-// window manager that owns the drag (EWMH _NET_WM_MOVERESIZE on other X11 window managers)
-// the manager moves it, and window.widget_pos follows the window as the manager moves it.
-// Either way the bar stays on the desktop's monitors: every placement and drag is clamped
-// to window.widget_areas, their usable rectangles, while a place covered by the monitors
+// One widget frame for `-widgettest`: the drag and its numbers on stderr, no gather line.
+widget_drag_frame :: proc(client: ^Client) {
+	size := queue.widget_window_size(client.config.interface.widget_size)
+	scale := queue.widget_scale(client.config.interface.widget_size)
+	areas := client.window.widget_areas[:client.window.widget_area_count]
+	if client.widget.dragging {
+		pointer, down := window_pointer(client.window.widget_pos)
+		if !down {
+			client.widget.dragging = false
+			fmt.eprintf("wtest: RELEASE pointer=%.0f,%.0f\n", pointer.x, pointer.y)
+			actual := window_position_now(client.window.widget_pos)
+			clamped := queue.widget_position_clamp(actual, size, areas)
+			client.window.widget_pos = clamped
+			if clamped != actual do window_drag_move(clamped)
+			return
+		}
+		target := [2]i32{i32(pointer.x - client.widget.drag_offset.x), i32(pointer.y - client.widget.drag_offset.y)}
+		target = queue.widget_position_clamp(target, size, areas)
+		if target != client.window.widget_pos {
+			window_drag_move(target)
+			client.window.widget_pos = target
+		}
+		truth, ok := window_origin_probe()
+		shown := truth
+		if !ok do shown = {-1, -1}
+		fmt.eprintf("wtest: drag pointer=%.0f,%.0f target=%d,%d x_truth=%d,%d\n", pointer.x, pointer.y, target.x, target.y, shown.x, shown.y)
+		return
+	}
+	win := window_position_now(client.window.widget_pos)
+	if client.window.purpose == .Widget do client.window.widget_pos = win
+	pointer, _ := window_pointer(win)
+	l := queue.widget_layout()
+	mouse := [2]f32{pointer.x - f32(win.x), pointer.y - f32(win.y)} / scale
+	fmt.eprintf("wtest: idle win=%d,%d pointer=%.0f,%.0f mouse=%.0f,%.0f | raylib %dx%d at %.0f,%.0f\n", win.x, win.y, pointer.x, pointer.y, mouse.x, mouse.y, i32(rl.GetScreenWidth()), i32(rl.GetScreenHeight()), rl.GetWindowPosition().x, rl.GetWindowPosition().y)
+	if !rl.IsMouseButtonPressed(.LEFT) do return
+	if !queue.widget_on_button(&l, mouse) {
+		widget_monitors_refresh(&client.window)
+		client.widget.dragging = true
+		client.widget.drag_offset = {pointer.x - f32(win.x), pointer.y - f32(win.y)}
+		fmt.eprintf("wtest: DRAG START win=%d,%d pointer=%.0f,%.0f drag_offset=%.0f,%.0f\n", win.x, win.y, pointer.x, pointer.y, client.widget.drag_offset.x, client.widget.drag_offset.y)
+	}
+}
+
+// A frame of the widget: the line's gather state, the drag and the two buttons. The client
+// moves the window itself everywhere — SetWindowPosition on Windows and plain X11,
+// movewindowpixel under Hyprland, move absolute position over sway's IPC — so the window
+// follows the pointer and its position is kept in window.widget_pos. Either way the bar
+// stays on the desktop's monitors: every placement and drag is clamped to
+// window.widget_areas, their usable rectangles, while a place covered by the monitors
 // (including across a seam) is kept so the drag follows the pointer.
 widget_update :: proc(client: ^Client, now: f64) {
+	if widget_test {
+		widget_drag_frame(client)
+		return
+	}
 	online.line_poll(&client.line, nil) // only the queue's state: the frozen world is left as it was
 	online.line_poll(&client.waiting_line, nil)
 	if !online.line_live(&client.line) {
@@ -928,32 +979,20 @@ widget_update :: proc(client: ^Client, now: f64) {
 	size := queue.widget_window_size(client.config.interface.widget_size)
 	scale := queue.widget_scale(client.config.interface.widget_size)
 	areas := client.window.widget_areas[:client.window.widget_area_count]
-	if !client.widget.dragging && client.window.purpose == .Widget {
-		client.window.widget_pos = window_position_now(client.window.widget_pos)
-	}
-	m := queue.widget_model(&client.line)
-	l := queue.widget_layout()
 	if client.widget.dragging {
 		// One pointer query gives both where the pointer is and whether the button is still
 		// held; the window's own position is not needed while it follows the pointer.
 		pointer, down := window_pointer(client.window.widget_pos)
-		if !down { // X11 mask too: a compositor-owned EWMH drag can swallow the release event
-			was_os := client.widget.os_dragging
+		if !down { // the X mask too: a release that lands on another window never reaches the client
 			client.widget.dragging = false
-			client.widget.os_dragging = false
-			// Where the window actually ended (the window manager moved it in an EWMH drag,
-			// or the compositor moved it itself under Hyprland): keep it on the monitors,
-			// and remember that place for the next visit.
+			// Where the window actually ended (the compositor moved it itself under Hyprland):
+			// keep it on the monitors, and remember that place for the next visit.
 			actual := window_position_now(client.window.widget_pos)
 			clamped := queue.widget_position_clamp(actual, size, areas)
 			client.window.widget_pos = clamped
-			if was_os || clamped != actual {
-				window_drag_move(clamped)
-				if was_os do window_move_os(clamped)
-			}
+			if clamped != actual do window_drag_move(clamped)
 			return
 		}
-		if client.widget.os_dragging do return // the window manager is moving the window with the pointer
 		target := [2]i32{i32(pointer.x - client.widget.drag_offset.x), i32(pointer.y - client.widget.drag_offset.y)}
 		target = queue.widget_position_clamp(target, size, areas)
 		if target != client.window.widget_pos {
@@ -962,11 +1001,14 @@ widget_update :: proc(client: ^Client, now: f64) {
 		}
 		return
 	}
-	// Hit-test from the pointer and the window's real origin rather than raylib's window
-	// position and relative mouse: after a compositor-owned EWMH drag (or a move the window
-	// manager made itself) raylib's idea of where the window is can lag.
+	// One window position read a frame: where the bar is remembered, and where the hit test
+	// below measures from. The window's real origin rather than raylib's window position,
+	// which lags behind a move the window manager made itself.
 	win := window_position_now(client.window.widget_pos)
+	if client.window.purpose == .Widget do client.window.widget_pos = win
 	pointer, _ := window_pointer(win)
+	m := queue.widget_model(&client.line)
+	l := queue.widget_layout()
 	mouse := [2]f32{pointer.x - f32(win.x), pointer.y - f32(win.y)} / scale // in the bar's design units
 	if !rl.IsMouseButtonPressed(.LEFT) do return
 	switch queue.widget_action_at(&m, &l, mouse) {
@@ -982,7 +1024,6 @@ widget_update :: proc(client: ^Client, now: f64) {
 			widget_monitors_refresh(&client.window)
 			client.widget.dragging = true
 			client.widget.drag_offset = {pointer.x - f32(win.x), pointer.y - f32(win.y)}
-			client.widget.os_dragging = window_drag_begin(i32(pointer.x), i32(pointer.y))
 		}
 	}
 }

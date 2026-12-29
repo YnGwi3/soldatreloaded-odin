@@ -49,12 +49,7 @@ window_native_setup :: proc() {
 	}
 }
 
-// False: the caller's SetWindowPosition drag moves the widget (window_drag_move).
-window_drag_begin :: proc(x, y: i32) -> bool {
-	return false
-}
-
-// Move the window during the caller's own drag.
+// Move the window during the widget's drag.
 window_drag_move :: proc(pos: [2]i32) {
 	rl.SetWindowPosition(pos.x, pos.y)
 }
@@ -68,6 +63,11 @@ window_position_now :: proc(fallback: [2]i32) -> [2]i32 {
 	}
 	at := rl.GetWindowPosition()
 	return {i32(at.x), i32(at.y)}
+}
+
+// The window's own answer, for the `-widgettest` drag trace in main.odin.
+window_origin_probe :: proc() -> (pos: [2]i32, ok: bool) {
+	return window_position_now({0, 0}), true
 }
 
 // The pointer in screen pixels and whether the left button is down. GetCursorPos is
