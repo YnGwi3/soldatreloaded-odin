@@ -30,6 +30,7 @@ DEATHMATCH_TIME_LIMIT :: 5 * 60 * TICK_RATE
 Game_Settings :: struct {
 	mode:             Game_Mode,
 	time_limit:       i32,  // ticks
+	deathmatch_time_limit: i32, // ticks; free-for-all Deathmatch's own clock (five minutes unless configured)
 	capture_limit:    i32,  // captures that win a round
 	respawn_time:     i32,  // ticks: sv_respawntime, which only a medikit's timeout is reckoned from, and it never runs out
 	respawn_min_wave: i32,  // ticks every death waits, besides its wave (sv_respawntime_minwave)
@@ -48,6 +49,7 @@ Game_Settings :: struct {
 DEFAULT_GAME_SETTINGS :: Game_Settings {
 	mode             = .CTF,
 	time_limit       = 15 * 60 * TICK_RATE,
+	deathmatch_time_limit = DEATHMATCH_TIME_LIMIT,
 	capture_limit    = 10,
 	respawn_time     = 180,
 	respawn_min_wave = 120,

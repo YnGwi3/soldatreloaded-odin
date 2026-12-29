@@ -417,7 +417,10 @@ limbo_tick :: proc(match: ^Match) {
 		}
 		if .Team in menus.open do hud.menus_show(menus, .Team, false)
 	}
-	if match.mode != .Demo && me.active && me.team == .Spectator && !limbo.team_asked && .Escape not_in menus.open && !server_paused && !(match.mode == .Online && match.line != nil && match.line.gather_known) {
+	// A deathmatch has no alpha/bravo choice: the server places every player in the
+	// free-for-all, and a dedicated SSM server's spectators stay off the team menu too.
+	if match.mode != .Demo && me.active && me.team == .Spectator && !limbo.team_asked && .Escape not_in menus.open && !server_paused &&
+	   match.game.settings.mode != .Deathmatch && !(match.mode == .Online && match.line != nil && match.line.gather_known) {
 		hud.menus_show(menus, .Team, true)
 		limbo.team_asked = true
 	}

@@ -9,11 +9,12 @@ import net "../../core/network"
 import res "../../core/resources"
 import "../../core/utils"
 
-// The Super Soldat Mates (SSM): the waiting room's stock
+// The Super Soldat Mates (SSM): the dedicated server's stock
 // free-for-all for up to six fighters, played on one of six real Soldat fight maps
 // (game.FIGHT_MAPS), picked at random each match, with core soldier movement and weapons.
 //
-// The gather server runs one lobby while the gather phase is Idle. Joining puts a signed-in
+// The dedicated SSM server runs the lobby; a legacy gather/lobby with the waiting-games
+// switch runs it only while the gather phase is Idle. Joining puts a signed-in
 // player in the roster (up to six; the rest wait in the queue). The first round starts when
 // two are in, and later joiners enter the live round. The fight opens with everyone under
 // parachutes and some guns already on the floor. A round is 1:30 with 3 stocks; deaths
@@ -24,10 +25,10 @@ import "../../core/utils"
 // rejoin). The ~4-second Match_End holds the result.
 //
 // Leaving during a live match forfeits the leaver's stocks; the others carry on until one
-// remains. If the lobby empties it goes inactive. SSM runs independently of the
-// waiting-room deathmatch: they share the idle waiting room and can run at the same time.
-// A player joins one or the other, but a gather starting cancels the unfinished SSM match
-// and ends the deathmatch without rating them.
+// remains. If the lobby empties it goes inactive on a gather/lobby; the dedicated SSM
+// server keeps an empty waiting lobby active so it can be joined again. On the legacy
+// waiting room, SSM can run alongside the waiting-room deathmatch; a gather starting
+// cancels the unfinished SSM match without rating it.
 //
 // Separate from gather MMR, ssm_ratings is written in one transaction per finished
 // match: every participant's kills, deaths, damage, shots and win are added and their
@@ -1282,12 +1283,13 @@ ssm_promote_champion :: proc(sv: ^Server) {
 
 // ── Deactivation, cancellation and reset ──────────────────────────────────────────
 
-// SSM has no participants left: it goes inactive. The deathmatch keeps its own round
+// SSM has no participants left: it goes inactive, except a dedicated SSM server keeps an
+// empty waiting lobby open so a player can join again. The deathmatch keeps its own round
 // and pause state untouched; gather_dm_tick continues it independently.
 ssm_deactivate :: proc(sv: ^Server) {
 	s := &sv.gather.ssm
-	s.active = false
-	s.phase = .Inactive
+	s.active = sv.gather.ssm_only
+	s.phase = .Waiting if sv.gather.ssm_only else .Inactive
 	s.practice = false
 	s.round = 1
 	ssm_clear_roles(s)
@@ -1611,8 +1613,8 @@ ssm_player_left :: proc(sv: ^Server, slot: game.Soldier_Id) {
 
 // .SSM_Action from the line: join, leave or pick a fighter while the gather is idle.
 ssm_action :: proc(sv: ^Server, slot: game.Soldier_Id, e: ^net.Event) {
-	if !sv.gather.enabled {
-		tell(sv, slot, "The Super Soldat Mates is the gather server's waiting room.")
+	if !sv.gather.enabled || !gather_ssm_available(&sv.gather) {
+		tell(sv, slot, "The Super Soldat Mates has its own server now.")
 		return
 	}
 	b := net.buffer_reader(e.data[:e.size])

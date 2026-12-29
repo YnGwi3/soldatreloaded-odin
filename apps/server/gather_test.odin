@@ -962,7 +962,7 @@ gather_deathmatch_waiting_room :: proc(t: ^testing.T) {
 	defer free(sv)
 	testing.expect(t, server_init(sv, Options{
 		config = &config, data_dir = game.DATA_DIR, first_map = "ctf_Guardian",
-		weapons = res.GATHER_WEAPONS, gather = true, gather_db = db_path,
+		weapons = res.GATHER_WEAPONS, gather = true, waiting_games = true, gather_db = db_path,
 	}))
 	defer server_destroy(sv)
 

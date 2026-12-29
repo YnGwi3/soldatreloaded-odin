@@ -270,7 +270,7 @@ social_faction_chat :: proc(sv: ^Server, slot: game.Soldier_Id, rest: string) {
 // social_messages row and delivered by the poll to the target and the sender's echo. The
 // target is found by username in any case; self, unknown accounts, non-friends and an
 // empty target or message are refused with a clear word. An offline target still gets the
-// row, to read on the Social page. (/dm stays the waiting-room deathmatch toggle.)
+// row, to read on the Social page.
 social_dm_chat :: proc(sv: ^Server, slot: game.Soldier_Id, rest: string) {
 	player := &sv.players[slot]
 	if !social_chat_ready(sv, player) {

@@ -7,7 +7,7 @@ import sim "../../../core/game"
 import network "../../../core/network"
 import "../../../core/utils"
 
-// The gather waiting room's SSM minigame, as the client's screens see it.
+// The dedicated Super Soldat Mates server's SSM, as the client's screens see it.
 //
 // The Super Soldat Mates (SSM) is a free-for-all for up to six
 // fighters on six real Soldat maps picked at random. The server steps them with the

@@ -36,10 +36,11 @@ Ended :: struct {
 // ---------------------------------------------------------------------------------
 // A round's life
 
-// A round about to start: no captures, the clock full. A deathmatch is five minutes;
-// capture the flag keeps the server's limit.
+// A round about to start: no captures, the clock full. A deathmatch keeps its own clock
+// (five minutes by default, or the server's configured Deathmatch time); capture the flag
+// keeps the server's limit.
 round_init :: proc(settings: ^Game_Settings) -> Round {
-	return {phase = Playing{}, time_left = DEATHMATCH_TIME_LIMIT if settings.mode == .Deathmatch else settings.time_limit}
+	return {phase = Playing{}, time_left = settings.deathmatch_time_limit if settings.mode == .Deathmatch else settings.time_limit}
 }
 
 // Every tick, after the world's: the soldiers' lives, this tick's captures, the clock,

@@ -1,8 +1,9 @@
 # Soldat Reloaded's gather stack: Caddy in front, the platform (website, accounts,
 # profiles, lobby), two standalone gather game servers (one Mach / v0.14.0 wire, one
-# current NMS wire) and three dedicated waiting-room servers (Deathmatch, Run and Rope
-# Run). The gather servers and waiting-room servers share one SQLite file on the sr-data
-# volume; the platform creates the schema, the servers write matches and runs into it.
+# current NMS wire) and four dedicated waiting-room servers (Deathmatch, Run, Rope Run
+# and Super Soldat Mates). The gather servers and waiting-room servers share one SQLite
+# file on the sr-data volume; the platform creates the schema, the servers write matches,
+# runs and SSM ratings into it.
 #
 #   cp .env.example .env
 #   docker compose up -d --build
@@ -91,10 +92,12 @@ services:
     expose:
       - "23073/udp"
 
-  # The three dedicated waiting-room servers. They are ordinary public servers joinable
+  # The four dedicated waiting-room servers. They are ordinary public servers joinable
   # from the server browser, and a queued player may pick any of them as their
-  # waiting-room game. Each is capped at five players. The *_PORT values are the host UDP
-  # ports and what the lobby lists, so they can differ from the container's 23073.
+  # waiting-room game. Deathmatch, Run and Rope Run are capped at five players; Super
+  # Soldat Mates holds six fighters plus its eight-player challenger queue. The *_PORT
+  # values are the host UDP ports and what the lobby lists, so they can differ from the
+  # container's 23073.
   waiting-deathmatch:
     build:
       context: .
@@ -166,6 +169,31 @@ services:
       - sr-data:/data
     ports:
       - "${WAITING_ROPE_PORT:-23078}:23073/udp"
+
+  # The dedicated Super Soldat Mates server: signed-in players join the free-for-all
+  # directly; no gather queue or waiting deathmatch runs here.
+  waiting-ssm:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    environment:
+      WAITING_PORT: ${WAITING_SSM_PORT:-23079}
+      PUBLIC_IP: ${PUBLIC_IP:-}
+    command:
+      - >-
+        exec /app/soldatreloaded-server -port:23073 -lobby-port:$${WAITING_PORT:-23079}
+        -hostname:'Soldat Super Mates' -public -gather-db:/data/gather.db
+        -ssm -maxplayers:14
+        $${PUBLIC_IP:+-lobby-ip:$$PUBLIC_IP}
+    volumes:
+      - sr-data:/data
+    ports:
+      - "${WAITING_SSM_PORT:-23079}:23073/udp"
 
   caddy:
     image: caddy:2-alpine

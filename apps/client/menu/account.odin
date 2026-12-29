@@ -993,15 +993,15 @@ account_invite_subview :: proc(menu: ^Menu, in_game: bool) {
 	}
 }
 
-// The in-game Gather tab's mini-game controls: JOIN/LEAVE DEATHMATCH, JOIN/LEAVE SSM
-// and the custom SSM power loadout, always available while connected and the gather is
-// idle. The same two power rows live in the SSM overlay during a match/waiting room.
+// The in-game Gather tab's shortcuts to the dedicated waiting servers. They no longer
+// run inside the gather server: each opens its own server while the queue line (and the
+// player's place) stays connected.
 @(private = "file")
 account_minigame_block :: proc(menu: ^Menu) {
 	k := &menu.kit
-	ui.section(k, "MINI-GAMES")
-	account_note(menu, "Deathmatch (2+ players) and the Super Soldat Mates (up to 6 players) are mini-games while the queue fills; they can run together.", ui.MUTED)
-	account_note(menu, "A gather at 6 starts and ends them. Joining one leaves the other for you. The Super Soldat Mates is a free-for-all on six real Soldat maps, with weapon drops and kits.", ui.MUTED)
+	ui.section(k, "WAITING SERVERS")
+	account_note(menu, "Deathmatch, Run, Rope Run and Super Soldat Mates each have their own public server; the gather queue keeps filling while you play there.", ui.MUTED)
+	account_note(menu, "At six the gather starts and brings you back. Run and Rope Run are in QUEUE OPTIONS and the server browser.", ui.MUTED)
 	live, known, signed_in, pui := account_gather_live(menu)
 	_ = pui
 	if !live || !known {
@@ -1014,55 +1014,19 @@ account_minigame_block :: proc(menu: ^Menu) {
 		}
 		return
 	}
-	state := &menu.line.gather
-	ssm := &menu.line.ssm
-	ssm_known := menu.line.ssm_known
-	my_slot := u8(menu.line.slot)
-	role: online.SSM_Role = .None
-	if ssm_known do role, _ = online.ssm_role_of(ssm, my_slot)
-	can_join, join_note := online.ssm_can_join(ssm, ssm_known, my_slot, signed_in)
-	ssm_on := ssm_known && ssm.active
-	gather_idle := state.phase == .Idle
-	dm_open := gather_idle && role == .None
-	dm_joined := state.dm_joined
+	gather_idle := menu.line.gather.phase == .Idle
 	row := ui.row(k, ui.CTRL_H + 8, false)
 	if row.shown {
 		bw := (row.w - 28) / 2
-		dm_caption := "LEAVE DEATHMATCH" if dm_joined else "JOIN DEATHMATCH"
-		dm_enabled := dm_joined || dm_open
-		if ui.button_at(k, row.x + 10, row.y + 4, bw, ui.CTRL_H, dm_caption, !dm_joined, !dm_enabled) && dm_enabled {
-			online.line_gather_action(menu.line, .Leave_Deathmatch if dm_joined else .Join_Deathmatch)
+		if ui.button_at(k, row.x + 10, row.y + 4, bw, ui.CTRL_H, "JOIN DEATHMATCH", false, !gather_idle) && gather_idle {
+			menu.request = Enter_Match{mini_game = .Deathmatch}
 		}
-		if role != .None {
-			if ui.button_at(k, row.x + 10 + bw + 8, row.y + 4, bw, ui.CTRL_H, "LEAVE SUPER SOLDAT MATES", false, false) {
-				online.line_ssm_action(menu.line, .Leave)
-			}
-		} else {
-			ssm_enabled := gather_idle && can_join
-			if ui.button_at(k, row.x + 10 + bw + 8, row.y + 4, bw, ui.CTRL_H, "JOIN SUPER SOLDAT MATES", ssm_enabled, !ssm_enabled) && ssm_enabled {
-				online.line_ssm_action(menu.line, .Join)
-			}
+		ssm_enabled := gather_idle && signed_in
+		if ui.button_at(k, row.x + 10 + bw + 8, row.y + 4, bw, ui.CTRL_H, "JOIN SUPER SOLDAT MATES", ssm_enabled, !ssm_enabled) && ssm_enabled {
+			menu.request = Enter_Match{mini_game = .Ssm}
 		}
 	}
-	switch {
-	case !gather_idle:
-		account_small_note(menu, "A gather is under way; the mini-games open when it ends.", ui.MUTED)
-	case dm_joined:
-		if ssm_on {
-			account_small_note(menu, "You are in the deathmatch; Super Soldat Mates is running too. Leave either mini-game independently.", ui.ACCENT)
-		} else {
-			account_small_note(menu, "You are in the deathmatch; leave it here or with Esc > Leave deathmatch.", ui.ACCENT)
-		}
-	case ssm_on && role == .None:
-		account_small_note(menu, "Super Soldat Mates is running; the deathmatch opens independently while the gather is idle.", ui.MUTED)
-	}
-	if role != .None {
-		account_small_note(menu, "You are in Super Soldat Mates; leave it here or with Esc > Leave Super Soldat Mates.", ui.ACCENT)
-	} else if !ssm_known {
-		account_small_note(menu, "Waiting for the Super Soldat Mates state...", ui.MUTED)
-	} else if !can_join && join_note != "" && gather_idle {
-		account_small_note(menu, join_note, ui.WARN)
-	}
+	if !gather_idle do account_small_note(menu, "A gather is under way; the waiting servers open when it ends.", ui.MUTED)
 }
 
 @(private = "file")
@@ -1158,6 +1122,7 @@ page_gather :: proc(menu: ^Menu) {
 	ui.text_row(k, "Deathmatch", &menu.config.network.waiting_deathmatch, 63, "host:port", config_allocator(menu))
 	ui.text_row(k, "Run", &menu.config.network.waiting_run, 63, "host:port", config_allocator(menu))
 	ui.text_row(k, "Rope Run", &menu.config.network.waiting_rope, 63, "host:port", config_allocator(menu))
+	ui.text_row(k, "Super Soldat Mates", &menu.config.network.waiting_ssm, 63, "host:port", config_allocator(menu))
 	account_note(menu, "Each team votes on its opening map for one minute; a tied series goes to an all-six map-3 vote.", ui.MUTED)
 	account_note(menu, "Three maps at most, 10 minutes and 10 captures each.", ui.MUTED)
 	account_note(menu, "At 6 the gather starts. In-game, Esc > Settings > Gather manages the queue.", ui.MUTED)

@@ -255,6 +255,13 @@ deny :: proc(sv: ^Server, peer: net.Peer, reason: string) {
 	log.infof("denied a join: %s", reason)
 }
 
+// Whether this is a pure free-for-all deathmatch: every player joins the free-for-all
+// team, and alpha/bravo selection has no meaning. Gathers and the old public lobby keep
+// their own team flow.
+free_for_all_server :: proc(sv: ^Server) -> bool {
+	return sv.settings.mode == .Deathmatch && !sv.gather.enabled && !sv.gather.lobby
+}
+
 // The team a newcomer joins: the emptier of alpha and bravo.
 team_for :: proc(sv: ^Server) -> res.Team {
 	alpha, bravo := 0, 0
@@ -299,7 +306,9 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 	token := utils.short_string_text(&m.token)
 	if sv.gather.enabled && !sv.gather.lobby {
 		if !gather_authenticate(sv, token, &account) {
-			deny(sv, peer, "this is the gather server: sign in to your Soldat Reloaded account first")
+			reason := "this is the gather server: sign in to your Soldat Reloaded account first"
+			if sv.gather.ssm_only do reason = "this is the Super Soldat Mates server: sign in to your Soldat Reloaded account first"
+			deny(sv, peer, reason)
 			return
 		}
 		account_ok = true
@@ -386,6 +395,10 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 		// A run has no opposing team: everyone runs together and cannot hurt anyone.
 		player.chose_team = true
 		player.team = .Alpha
+	} else if free_for_all_server(sv) {
+		// A deathmatch has no alpha/bravo choice: join the free-for-all at once.
+		player.chose_team = true
+		player.team = .None
 	}
 	net.server_stream_init(&sv.streams[slot], sv.round, sv.options.protocol)
 	sv.streams[slot].event_ack = net.wire_queue_present(&sv.words) // what happened before it came is nobody's news
@@ -412,6 +425,13 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 	if sv.vote.kind != .None do tell_vote(sv, peer)
 	sv.last_joined = slot
 	if sv.gather.enabled do gather_hello(sv, slot, m.queue_only)
+	if sv.gather.ssm_only {
+		// The dedicated Super Soldat Mates server puts every signed-in joiner straight
+		// into the free-for-all; leaving through the SSM screen keeps the empty lobby
+		// joinable again (ssm_deactivate).
+		ssm_join(sv, slot, .Hadouken, .Shoryuken)
+		ssm_tell_state(sv, peer)
+	}
 	if sv.gather.lobby && account_ok {
 		if redirect_address, found := gather_lobby_reconnect_redirect(sv, account.id); found {
 			m: net.Msg_Gather_Redirect
@@ -446,6 +466,10 @@ player_place :: proc(sv: ^Server, slot: game.Soldier_Id, team: res.Team) {
 // The team a player is placed on: what it chose, and a spectator until it has.
 place :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	player := &sv.players[slot]
+	if free_for_all_server(sv) {
+		player.chose_team = true
+		player.team = .None
+	}
 	team := player.team if player.chose_team else .Spectator
 	if game.mode_is_run(sv.game.settings.mode) && team == .Bravo do team = .Alpha
 	player_place(sv, slot, team)
@@ -533,7 +557,11 @@ player_ban :: proc(sv: ^Server, slot: game.Soldier_Id, seconds: i64, reason: str
 player_add_bot :: proc(sv: ^Server, profile: ^res.Bot_Profile, team: res.Team) -> (slot: game.Soldier_Id, ok: bool) {
 	slot = free_slot(sv) or_return
 	team := team
-	if team != .Alpha && team != .Bravo do team = team_for(sv)
+	if free_for_all_server(sv) {
+		team = .None
+	} else if team != .Alpha && team != .Bravo {
+		team = team_for(sv)
+	}
 
 	player := &sv.players[slot]
 	player^ = {bot = true, chose_team = true, team = team, name = utils.short_string(net.NAME_LEN, utils.short_string_text(&profile.name))}

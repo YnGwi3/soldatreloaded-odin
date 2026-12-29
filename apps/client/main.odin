@@ -359,9 +359,9 @@ update :: proc(client: ^Client, dt: f32) {
 			}
 		case menu.Enter_Match:
 			switch request.mini_game {
-			case .Deathmatch, .Run, .Rope:
+			case .Deathmatch, .Run, .Rope, .Ssm:
 				waiting_join_begin(client, request.mini_game, screen)
-			case .Ssm, .None:
+			case .None:
 				waiting_drop(client)
 				enter_match_on_line(client, request.mini_game, screen)
 			}
@@ -471,8 +471,7 @@ enter_match_on_line :: proc(client: ^Client, mini_game: online.Mini_Game, menu: 
 	client.window_hold_until = 0
 	screen_switch(client, playing)
 	switch mini_game {
-	case .Ssm: online.line_ssm_action(&client.line, .Join)
-	case .Deathmatch, .Run, .Rope, .None:
+	case .Ssm, .Deathmatch, .Run, .Rope, .None:
 	}
 	return true
 }
@@ -533,6 +532,14 @@ settings_update :: proc(client: ^Client) -> bool {
 		leave(client)
 		client.window_hold_until = rl.GetTime() + REDIRECT_HOLD_SECONDS
 		connect(client, request.address, request.queue_only, request.protocol)
+		return true
+	case menu.Enter_Match:
+		// A dedicated waiting server picked from the in-game Gather tab: leave the current
+		// match while keeping the gather queue, then open the waiting server's line.
+		leave_to_menu(client, true)
+		if hub, is_menu := client.screen.(^menu.Menu); is_menu {
+			waiting_join_begin(client, request.mini_game, hub)
+		}
 		return true
 	}
 	return false
@@ -656,7 +663,8 @@ waiting_server_address :: proc(client: ^Client, game: online.Mini_Game) -> strin
 	case .Deathmatch: return client.config.network.waiting_deathmatch
 	case .Run:        return client.config.network.waiting_run
 	case .Rope:       return client.config.network.waiting_rope
-	case .None, .Ssm:
+	case .Ssm:        return client.config.network.waiting_ssm
+	case .None:
 	}
 	return ""
 }
@@ -666,7 +674,8 @@ waiting_mode_name :: proc(game: online.Mini_Game) -> string {
 	case .Deathmatch: return "deathmatch"
 	case .Run:        return "Run"
 	case .Rope:       return "Rope Run"
-	case .None, .Ssm:
+	case .Ssm:        return "Super Soldat Mates"
+	case .None:
 	}
 	return "waiting-room"
 }

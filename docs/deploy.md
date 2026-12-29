@@ -2,27 +2,30 @@
 
 The stack has **web** (website, accounts, profiles, server-list lobby), **gather-server**
 (the standalone **Mach** gather server, speaking v0.14.0's wire), **gather-server-2**
-(the standalone **NMS** gather server, speaking the current wire), the three dedicated
-waiting-room servers **waiting-deathmatch**, **waiting-run** and **waiting-rope**, and
-**caddy** (TLS and reverse proxy). The website, all three waiting-room servers and both
-gather servers share one SQLite file in the `sr-data` Docker volume. Each gather server
-owns its public queue and runs one 3v3 gather at a time; the client's Gather page chooses
-NMS (default) or Mach before joining. The three waiting-room servers are capped at five
-players each and are also ordinary public servers in the browser.
+(the standalone **NMS** gather server, speaking the current wire), the four dedicated
+waiting-room servers **waiting-deathmatch**, **waiting-run**, **waiting-rope** and
+**waiting-ssm**, and **caddy** (TLS and reverse proxy). The website, all four waiting-room
+servers and both gather servers share one SQLite file in the `sr-data` Docker volume. Each
+gather server owns its public queue and runs one 3v3 gather at a time; the client's Gather
+page chooses NMS (default) or Mach before joining. The gather servers no longer host the
+waiting deathmatch or Super Soldat Mates: those run only on their own servers. The
+waiting servers are ordinary public servers in the browser; Deathmatch, Run and Rope Run
+hold five players each, and Super Soldat Mates holds six fighters plus its challenger
+queue.
 
 ## First deploy
 
 Requirements: Docker Engine with Compose v2, DNS for `soldat.c0ns.gripe` pointing at the
 host (an A/AAAA record), and incoming TCP 80/443 plus UDP 23073, 23074, 23075, 23076,
-23077 and 23078 reachable. On a host with UFW, allow those six UDP ports (the old stack
+23077, 23078 and 23079 reachable. On a host with UFW, allow those seven UDP ports (the old stack
 opened 23073, 23074 and 23076 only).
 
 ```bash
 cp .env.example .env
 # edit .env: set SITE_ADDRESS, PUBLIC_URL, GAME_ADDRESS, GATHER_ADDRESS (NMS),
 # GATHER_MACH_ADDRESS (Mach), GITHUB_REPOSITORY, WAITING_DEATHMATCH_PORT,
-# WAITING_RUN_PORT, WAITING_ROPE_PORT, and the ports if something already
-# uses 80/443
+# WAITING_RUN_PORT, WAITING_ROPE_PORT, WAITING_SSM_PORT, and the ports if
+# something already uses 80/443
 docker compose up -d --build
 docker compose ps
 curl -fsS https://soldat.c0ns.gripe/healthz
@@ -81,10 +84,10 @@ counts, and measured bytes per completed gather map, deathmatch round and chat
 message. If free space runs short, checkpoint and vacuum after a backup:
 
 ```bash
-docker compose stop gather-server gather-server-2 waiting-deathmatch waiting-run waiting-rope web
+docker compose stop gather-server gather-server-2 waiting-deathmatch waiting-run waiting-rope waiting-ssm web
 scripts/db-report.py --vacuum \
   --db /var/lib/docker/volumes/soldat-reloaded_sr-data/_data/gather.db
-docker compose start web gather-server gather-server-2 waiting-deathmatch waiting-run waiting-rope
+docker compose start web gather-server gather-server-2 waiting-deathmatch waiting-run waiting-rope waiting-ssm
 ```
 
 `--vacuum` needs free disk space about the size of the database and locks it; stopping
@@ -142,6 +145,7 @@ at zero, and maps already carrying any non-zero scoring column are skipped (use
 | `WAITING_DEATHMATCH_PORT` | `23075` | host UDP port of the dedicated waiting-room Deathmatch server (also the client's default waiting deathmatch address) |
 | `WAITING_RUN_PORT` | `23077` | host UDP port of the dedicated waiting-room Run server (also the client's default waiting Run address) |
 | `WAITING_ROPE_PORT` | `23078` | host UDP port of the dedicated waiting-room Rope Run server (also the client's default waiting Rope Run address) |
+| `WAITING_SSM_PORT` | `23079` | host UDP port of the dedicated Super Soldat Mates server (also the client's default SSM address) |
 | `PUBLIC_IP` | empty | optional public IPv4 the waiting-room servers advertise to the lobby; needed when their heartbeats reach the website from a private Docker address |
 | `WEB_PORT` | `8080` | host loopback-only port for the web service (local debugging) |
 | `DISCORD_QUEUE_WEBHOOK` | empty | incoming Discord webhook for the public gather queue status updates |
@@ -149,12 +153,13 @@ at zero, and maps already carrying any non-zero scoring column are skipped (use
 The client's **Gather** page has two addresses: **NMS address** defaults to
 `soldat.c0ns.gripe:23076` and **Mach address** to `soldat.c0ns.gripe:23074`; both can be
 edited there. Its **PROTOCOL** row chooses NMS (default) or MACH and is saved in the
-client config. The same page's **WAITING-ROOM SERVERS** section holds the Deathmatch, Run
-and Rope Run addresses (`soldat.c0ns.gripe:23075`, `:23077`, `:23078` by default). The old
+client config. The same page's **WAITING-ROOM SERVERS** section holds the Deathmatch, Run,
+Rope Run and Super Soldat Mates addresses (`soldat.c0ns.gripe:23075`, `:23077`, `:23078`
+and `:23079` by default). The old
 official lobby/worker defaults are migrated on load.
 
 The public web service is not published directly except on `127.0.0.1:8080`; Caddy is
-the public entry point. The three waiting-room servers are listed in the server browser
+the public entry point. The four waiting-room servers are listed in the server browser
 through their lobby heartbeats; the two gather servers are listed in the game's Gather
 page by their configured addresses and require a signed-in account. A server started
 with `-protocol:mach` speaks v0.14.0's wire; one started with `-protocol:nms` (the

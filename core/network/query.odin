@@ -39,6 +39,7 @@ QUERY_MODE_DEATHMATCH :: 0 // every soldier for itself, as the C game numbers de
 QUERY_MODE_CTF :: 1 // capture the flag, as the C server and the lobby number the modes
 QUERY_MODE_RUN :: 2 // the server's Run mini-game: no weapons, rope or damage
 QUERY_MODE_ROPE_RUN :: 3 // the server's Rope Run mini-game: rope only, no weapons
+QUERY_MODE_SSM :: 4 // the server's dedicated Super Soldat Mates free-for-all
 
 #assert(QUERY_REPLY_MAX <= QUERY_REQUEST_SIZE, "a reply is never longer than the request it answers")
 

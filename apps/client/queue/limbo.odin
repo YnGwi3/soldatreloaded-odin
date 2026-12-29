@@ -7,7 +7,8 @@ package queue
 // The player is queued and in neither mini-game. The popup offers:
 //   - WAIT & MINIMIZE TO WIDGET: turn the window into the always-on-top, draggable queue
 //     widget and use the desktop; the game returns when six are ready.
-//   - PLAY DEATHMATCH / PLAY SUPER SOLDAT MATES: join that waiting-room mini-game.
+//   - PLAY DEATHMATCH / PLAY RUN / PLAY ROPE RUN / PLAY SUPER SOLDAT MATES: join that
+//     dedicated waiting server.
 //   - NOT NOW: stay where they are; the Gather page's QUEUE OPTIONS reopens it.
 // The mini-game rows come from MINI_GAMES below: add an online.Mini_Game there to offer
 // another one.
@@ -144,15 +145,12 @@ limbo_model :: proc(line: ^online.Line, in_game, map_ready: bool) -> (m: Limbo_M
 				c.enabled = true
 			}
 		case .Ssm:
-			can_join, note := online.ssm_can_join(&line.ssm, line.ssm_known, u8(line.slot), signed_in)
 			switch {
-			case !map_ready:
-				c.note = "Loading the map..."
-			case !can_join:
-				c.note = note
+			case !signed_in:
+				c.note = "Sign in to join this waiting-room server."
 			case:
 				c.enabled = true
-				c.note = online.ssm_status(&line.ssm, line.ssm_frame_known, &line.ssm_frame)
+				c.note = "Dedicated Super Soldat Mates · up to 6 fighters · queue stays"
 			}
 		}
 		m.games[m.game_count] = c

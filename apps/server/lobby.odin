@@ -30,6 +30,7 @@ gather_lobby_init :: proc(sv: ^Server) -> bool {
 	g := &sv.gather
 	g.enabled = true
 	g.lobby = true
+	g.waiting_games = true // legacy public lobby: its own waiting deathmatch and SSM
 	g.phase = .Idle
 	g.last_phase = .Idle
 	g.last_second = -1

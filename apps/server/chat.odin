@@ -156,12 +156,16 @@ player_command :: proc(sv: ^Server, slot: game.Soldier_Id, text: string) {
 	}
 }
 
-// /dm: opt in to or out of the gather server's waiting-room deathmatch. A shorthand for
-// the Gather page's toggle, usable from chat while playing or spectating.
+// /dm: the legacy gather waiting-room deathmatch toggle. The deployed servers refuse it
+// and point at the dedicated Deathmatch server.
 @(private = "file")
 deathmatch_command :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	if !sv.gather.enabled {
-		tell(sv, slot, "Deathmatch is the gather server's waiting room.")
+		tell(sv, slot, "Deathmatch is on the dedicated Deathmatch server now.")
+		return
+	}
+	if sv.gather.ssm_only {
+		tell(sv, slot, "This server hosts Super Soldat Mates only; join the dedicated Deathmatch server.")
 		return
 	}
 	if sv.players[slot].dm_joined {
@@ -175,6 +179,14 @@ deathmatch_command :: proc(sv: ^Server, slot: game.Soldier_Id) {
 // watch. The soldier is placed anew on it.
 @(private = "file")
 team_command :: proc(sv: ^Server, slot: game.Soldier_Id, rest: string) {
+	if sv.gather.ssm_only {
+		tell(sv, slot, "Teams are disabled on the Super Soldat Mates server.")
+		return
+	}
+	if free_for_all_server(sv) {
+		tell(sv, slot, "This is a deathmatch; everyone plays for themselves.")
+		return
+	}
 	if sv.gather.enabled {
 		tell(sv, slot, "Teams are set by the gather.")
 		return
@@ -191,6 +203,7 @@ team_command :: proc(sv: ^Server, slot: game.Soldier_Id, rest: string) {
 // The player in `slot` on `team`, as its /team or an admin's setteam asks: placed anew
 // on it, and announced. False if it was already there.
 player_set_team :: proc(sv: ^Server, slot: game.Soldier_Id, team: res.Team) -> bool {
+	if sv.gather.ssm_only || free_for_all_server(sv) do return false
 	player := &sv.players[slot]
 	want := team
 	if game.mode_is_run(sv.game.settings.mode) && want == .Bravo do want = .Alpha

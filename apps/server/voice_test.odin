@@ -398,6 +398,7 @@ vtest_start_gather :: proc(t: ^testing.T, config: ^res.Server_Config, port: u16,
 		first_map = "ctf_Guardian",
 		weapons   = res.GATHER_WEAPONS,
 		gather    = true,
+		waiting_games = true, // legacy waiting-room deathmatch/SSM tests
 		gather_db = db_path,
 	})
 	testing.expectf(t, ok, "the gather server starts on port %d", port)

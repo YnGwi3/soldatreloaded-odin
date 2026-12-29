@@ -34,13 +34,15 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   commands, bans and mutes, a listing in the server browser and Lua scripts. Its
   **gather mode** (`-gather`) hosts one account-only 3v3 best-of-three at a time, with
   MMR-balanced teams (TrueSkill for 3v3), one-minute team map votes, a random decider and full per-map
-  stats in SQLite. The deployment runs two standalone gather servers and three dedicated
-  waiting-room servers — **Deathmatch**, **Run** and **Rope Run** — each capped at five
-  players, listed in the server browser, and selectable from the gather queue's limbo
-  popup. The client keeps its queue connection while it plays on one of them; when six
-  are ready, ACCEPT brings it back to the gather. Super Soldat Mates stays on the gather
-  server as the queue-side mini-game. A signed-in player's Run or Rope Run finish on
-  those servers goes to the global leaderboards; offline practice stays unranked. The
+  stats in SQLite. The deployment runs two standalone gather servers and four dedicated
+  waiting servers — **Deathmatch**, **Run**, **Rope Run** and **Super Soldat Mates** —
+  listed in the server browser and selectable from the gather queue's limbo popup.
+  Deathmatch, Run and Rope Run hold five players each; Super Soldat Mates requires an
+  account and holds six fighters plus its challenger queue. The gather servers own only
+  the public queue and the 3v3; they no longer host the waiting deathmatch or SSM. The
+  client keeps its queue connection while it plays on a waiting server; when six are
+  ready, ACCEPT brings it back to the gather. A signed-in player's Run or Rope Run finish
+  on those servers goes to the global leaderboards; offline practice stays unranked. The
   Deathmatch server runs a 10-minute free-for-all on Arena, Arena2, Arena3, Rok and
   Jungle; guests may join, and registered players' rounds, map stats and weapon stats
   are saved to the deathmatch tables.
@@ -54,13 +56,13 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   from the queue and cannot queue again for 30 seconds. Map votes show every candidate by name with its vote
   count, and the all-six decider shows each team's count by name (Alpha 2 · Bravo 1) and
   a summary using map names; a tie is decided at random. While the queue is open, signed-in players
-  can also choose the dedicated Deathmatch, Run or Rope Run waiting-room server, or play
-  Super Soldat Mates on the gather server. The Deathmatch server's rotation is the
+  can also choose the dedicated Deathmatch, Run, Rope Run or Super Soldat Mates waiting
+  server. The Deathmatch server's rotation is the
   ten-minute Arena, Arena2, Arena3, Rok and Jungle maps, with no kill limit, teamless,
   the top killer winning each map, rounds won, and a
   separate deathmatch TrueSkill MMR; each gather
   map starts with a 10-second `MAP STARTS IN N` countdown; weapon damage is unchanged
-  (M79/LAW still one-shot a 150-health soldier), and gather and waiting-room deathmatch
+  (M79/LAW still one-shot a 150-health soldier), and gather and dedicated Deathmatch
   damage stats count effective damage (each hit counts at most the victim's health before
   it, so overkill is not recorded). The rope boots are available in the gather weapon
   selection. After a gather
@@ -71,7 +73,7 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   damage; a unanimous map vote starts the map at once; and full-screen gather screens fade
   in capped at 90% opacity. Players can pause once per map with `!p` and only the pauser
   can `!up`; `!up` shows a 4-second resume countdown before the round resumes, and a
-  player pause auto-unpauses after 45 seconds (admin and waiting-room pauses unchanged).
+  player pause auto-unpauses after 45 seconds (admin pauses unchanged).
   Every completed gather has a `/gather/ID` page with its maps, stats and selectable-player
   heatmaps, and `/gathers` lists every completed gather so you can pick one to view.
   The random pool now includes Chispas and redshep. `ctf_Mint` is back to its original
@@ -86,9 +88,8 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   turns the window into a compact always-on-top **queue bar** — a horizontal status line
   (queue, count, players) with **LEAVE QUEUE** and **OPEN** below it, 440×64 at 100% with
   its own size and opacity settings under **Settings → Graphics → QUEUE WIDGET**, dragged
-  anywhere on the desktop; **PLAY DEATHMATCH**, **PLAY RUN** and **PLAY ROPE RUN** connect
-  to the dedicated waiting-room servers while keeping the queue; **PLAY SUPER SOLDAT MATES**
-  opens the queue's match and joins that mini-game; **NOT NOW** stays in the client. When six are queued the game
+  anywhere on the desktop; **PLAY DEATHMATCH**, **PLAY RUN**, **PLAY ROPE RUN** and **PLAY SUPER SOLDAT MATES**
+  connect to the dedicated waiting servers while keeping the queue; **NOT NOW** stays in the client. When six are queued the game
   window returns by itself at the Graphics settings and shows ACCEPT; all six must accept
   before the gather starts. The queue widget
   replaces minimize-to-tray, and its system-tray icon is gone too (Ctrl+F7: the widget
@@ -105,13 +106,13 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   on one team in the MMR split), followed by **JOIN FRIEND QUEUE** (a party of up to
   three, with friend invites) and **JOIN CLAN QUEUE** (a clan party of three, fighting
   another clan's three in a 3v3); social chat covers friends, clan and faction, with
-  `/f`, `/c`, `/faction`, `/w` in game and a shared Social page. It also relays native
-  voice chat and hosts the queue-side waiting-room mini-game **Super Soldat
-  Mates** (SSM), an up-to-six-player free-for-all on six real
-  Soldat maps with real Soldat movement at native 60Hz speed, a 0.75% jet tank, 1.5×-smaller
-  fight maps with native-size gosteks, weapon drops and bonus kits, mouse aim, offline practice against
-  1–3 bots and its own MMR. (The older in-match gather-server deathmatch remains available
-  through `/dm`; the queue's PLAY DEATHMATCH choice joins the dedicated server.)
+  `/f`, `/c`, `/faction`, `/w` in game and a shared Social page. Native voice chat is
+  relayed too. **Super Soldat Mates** (SSM) has its own dedicated server: an
+  up-to-six-player free-for-all on six real Soldat maps with real Soldat movement at
+  native 60Hz speed, a 0.75% jet tank, 1.5×-smaller fight maps with native-size gosteks,
+  weapon drops and bonus kits, mouse aim, offline practice against 1–3 bots and its own
+  MMR. (The old gather-server waiting deathmatch and its `/dm` toggle are gone; the
+  dedicated Deathmatch server replaces them.)
 - **The client** has its main menu (including a **Super Soldat Mates** offline-practice entry below
   **Customize**), Offline Play against bots, and online play: the
   server browser, joining by address or by a link
@@ -121,8 +122,8 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   to an account, shows the player's record and puts **JOIN PUBLIC GATHER** first/top, with
   **JOIN FRIEND QUEUE** and **JOIN CLAN QUEUE** below it; JOIN PUBLIC GATHER connects when
   needed and, for a signed-in player, automatically queues the public gather and shows the
-  limbo popup (wait in the queue widget, join the dedicated Deathmatch, Run or Rope Run
-  waiting-room server, play Super Soldat Mates, or stay in the client); those dedicated
+  limbo popup (wait in the queue widget, join the dedicated Deathmatch, Run, Rope Run or
+  Super Soldat Mates waiting server, or stay in the client); those dedicated
   choices keep the queue place and open their server once its map is in hand, and a
   gather ACCEPT returns the client to the gather. The other two buttons open friend and
   clan invite subviews (parties of
@@ -130,22 +131,23 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   subviews live in the in-game **Gather** tab under **Esc → Settings →
   Gather** — a clean, dark settings-style page over the game with **RETURN TO GAME**,
   also opened by **GATHER MENU** on the mini-game bar; the out-of-game Gather page has no
-  mini-game controls: the limbo popup and the in-game Gather tab's MINI-GAMES section hold
-  them, and while queued in limbo the Gather page also has **WAIT IN WIDGET**, **QUEUE
+  waiting-server controls: the limbo popup and the in-game Gather tab's WAITING SERVERS
+  section hold them, and while queued in limbo the Gather page also has **WAIT IN WIDGET**, **QUEUE
   OPTIONS** and **DISCONNECT**. The gather panel over a match runs the dark
   modal map picker (numbered maps, `1`–`9`/`0` hotkeys, visible pointer), the 10-second
   `MAP STARTS IN N` countdown before each map, the honour grid and the post-gather stats
-  screen; the old top-centre gather score box is gone. The queue's **waiting-room games**
+  screen; the old top-centre gather score box is gone. The **waiting games**
   are secondary to the gather: the dedicated Deathmatch, Run and Rope Run servers (five
-  players each, also in the server browser) and the gather-server **Super Soldat Mates**
-  (up to six fighters) stay playable while the public gather queue fills — at six the
-  gather's ACCEPT pulls the client back and the gather starts. In game an
-  always-visible mini-game bar shows
+  players each, also in the server browser) and the dedicated **Super Soldat Mates**
+  server (up to six fighters) stay playable while the public gather queue fills — at six
+  the gather's ACCEPT pulls the client back and the gather starts. In game an
+  always-visible mini-game bar headed `GATHER QUEUE` shows
   `PUBLIC GATHER QUEUE X/6 · N left` (or `you're in`), the queue player names separated by
-  ` - `, and solid JOIN/LEAVE DEATHMATCH (Alt+1), JOIN/LEAVE QUEUE (Alt+2), JOIN MATES
-  (Alt+3) and GATHER MENU (Alt+4) buttons (F7 hides/shows the whole bar); a
-  pending invite shows below it. The Escape menu offers Leave deathmatch / Leave Super Soldat Mates
-  (forfeit during a rated fight). **Super Soldat Mates** is a Smash-style free-for-all for
+  ` - `, and solid JOIN DEATHMATCH (Alt+1), JOIN MATES (Alt+3) and GATHER MENU (Alt+4)
+  buttons (F7 hides/shows the whole bar); the first two open the dedicated waiting servers,
+  and a pending invite shows below it. The Escape menu offers Leave Super Soldat Mates
+  (forfeit during a rated fight), and Exit to menu leaves any dedicated waiting server
+  while keeping the queue. **Super Soldat Mates** is a Smash-style free-for-all for
   **up to six fighters** on six real Soldat maps —
   **Peach's Castle, Sector Z, Dream Land, Hyrule Castle, Planet Zebes and Saffron City** —
   picked at random for every match and practice. The core fight simulation runs at **native
@@ -217,7 +219,7 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   landings play at **5% volume**; shielded hits play a quiet shield tick instead of the
   loud hit samples. **Shield** (Block key, rebindable) blocks attack damage for 0.5s with
   a 2s cooldown, uses the electric_ring spark and is drawn at 0.25× its previous rendered size. The
-  server waiting room has solo **PRACTICE** against an idle Training Dummy (unrated,
+  SSM server has solo **PRACTICE** against an idle Training Dummy (unrated,
   continuous, no round end). Online matches record every participant's kills, deaths,
   damage and shots and rate all of them with free-for-all TrueSkill from their kills — the
   same ladder mechanic as deathmatch — in a separate Super Soldat Mates MMR.
@@ -229,14 +231,15 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   primary/secondary, R reload/charge (LAW loads its rocket), F drop/throw; WASD/arrows move
   and jump, S crouch, X prone; the shield is on the Super Soldat Mates Block key (Mouse 5 / L by
   default). All rebindable on that page and in **Settings → Keybinds**.
-  Super Soldat Mates and deathmatch can run concurrently; joining one leaves the other for
-  that player. Native **voice chat** is configured in the Settings **Voice**
+  The dedicated Super Soldat Mates and Deathmatch servers are separate; a player plays
+  one at a time while the gather queue stays open. Native **voice chat** is configured in the Settings **Voice**
   tab (off, listen-only, push-to-talk or open mic, microphone and voice output devices, mic gain,
   sensitivity gate and voice volume, and a **Test microphone** button that plays your
   microphone back through the voice output locally — even with voice chat Off — so you
   can check it works; push-to-talk is `n` by default; `Shift+F1`–`Shift+F5` toggle your
-  microphone, companion mutes, all-companion mute and deafen): in the lobby, waiting room and
-  deathmatch everyone joined hears you, while in team games and active gathers only your
+  microphone, companion mutes, all-companion mute and deafen): in the gather waiting room
+  and on the dedicated waiting servers (Super Soldat Mates and deathmatch) everyone joined
+  hears you, while in team games and active gathers only your
   teammates do, and the game's own sound stays on the system default output. A transient
   mic/deafen icon appears beside each player's name in F1; your own local mute shows red,
   while a player's self-reported mute/deafen shows gray.
@@ -345,13 +348,13 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   opaque by default) on the **Gather** page; there is no launcher page prompt, and every
   page is on the client's own rail.
 
-The game has capture the flag and a teamless deathmatch waiting room; the C game's
+The game has capture the flag and a dedicated teamless deathmatch server; the C game's
 other modes, the bonus kits, the flamer and the bows are left out. The **shuriken**
 secondary and the **rope** are in the game and enabled in gathers and on the public
 server: the weapons menu's Movement section selects **Jets** or **Rope** with their own
 icons (jetpack and hook) and hover explanations, and the shuriken secondary
 is allowed and selectable with USSOCOM, Combat Knife, Chainsaw and LAW in the Gostek
-page's Secondary loadout list. The waiting room also has **Super Soldat Mates** (SSM): a Smash-style free-for-all for **up to six fighters** on six real Soldat
+page's Secondary loadout list. The dedicated **Super Soldat Mates** (SSM) server has a Smash-style free-for-all for **up to six fighters** on six real Soldat
 maps — **Peach's Castle, Sector Z, Dream Land, Hyrule Castle, Planet Zebes and Saffron City** —
 chosen at random each match. Each map's real polygons, texture and scenery are drawn
 full-screen by the ordinary world renderer, with normal Soldat movement and stock gravity,
@@ -373,24 +376,26 @@ main menu's **Super Soldat Mates** page and in Settings → Keybinds. There are 
 starting guns, powers, grenades or map pickups. The waiting champion can also run solo **PRACTICE** against the idle
 **Training Dummy** on a random fight map (unrated, no stats, continuous; **STOP
 PRACTICE** returns, and a real join ends practice and starts a match). It has its own
-MMR and leaderboard entry using the same free-for-all TrueSkill mechanic as deathmatch,
-and can run concurrently with the gather server's older in-match deathmatch (joining one
-leaves the other for that player); a gather starting cancels Super Soldat Mates.
- The waiting-room games are secondary to the gather queue:
+MMR and leaderboard entry using the same free-for-all TrueSkill mechanic as deathmatch.
+The dedicated Super Soldat Mates server is independent of the gather queue and of the
+dedicated Deathmatch server.
+ The waiting games are secondary to the gather queue:
 **JOIN PUBLIC GATHER** connects and queues you automatically, and its limbo popup offers
 the dedicated **Deathmatch**, **Run** and **Rope Run** servers (five players each, also
-in the server browser) and **Super Soldat Mates**; picking a dedicated server keeps your
-queue place, and at six **ACCEPT** brings you back to the gather, while that server keeps
-running for everyone else. The client keeps the queue line open while it plays there, an
-always-visible mini-game bar shows the queue and server state (JOIN/LEAVE QUEUE, JOIN
-MATES, GATHER MENU; F7 hides/shows it), Super Soldat Mates keeps its own queue strip and
-chat over the overlay, the in-game **Gather** tab (Esc → Settings → Gather) holds the
-queue, friend/clan invites and mini-game controls, and the Escape menu can leave the
-waiting game while preserving the queue. **Voice chat** is native in the game on public and gather servers:
-configure off, push-to-talk or open mic, devices, mic gain and voice volume in the
-Settings **Voice** tab; push-to-talk holds `n` by default. Everyone joined hears you in
-the lobby, waiting room and deathmatch, while in team games and active gathers only your
-teammates do. Normal game sound still uses the system default output, and voice is live
+in the server browser) and the dedicated **Super Soldat Mates** server; picking a
+dedicated server keeps your queue place, and at six **ACCEPT** brings you back to the
+gather, while that server keeps running for everyone else. The client keeps the queue
+line open while it plays there, an always-visible mini-game bar headed `GATHER QUEUE`
+shows the queue and server state (JOIN DEATHMATCH, JOIN MATES, GATHER MENU; F7
+hides/shows it), Super Soldat Mates keeps its own queue strip and chat over the overlay,
+the in-game **Gather** tab (Esc → Settings → Gather) holds the queue, friend/clan invites
+and the WAITING SERVERS shortcuts, and Escape → Exit to menu leaves a dedicated waiting
+server while preserving the queue. **Voice chat** is native in the game on public and
+gather servers: configure off, push-to-talk or open mic, devices, mic gain and voice
+volume in the Settings **Voice** tab; push-to-talk holds `n` by default. Everyone joined
+hears you in the gather waiting room and on the dedicated waiting servers (Super Soldat
+Mates and deathmatch), while in team games and active gathers only your teammates do.
+Normal game sound still uses the system default output, and voice is live
 only. Gathers use the **WM-v4** weapon mod (`docs/wm-v4.weapons.ini`; the active numbers
 are `res.GATHER_WEAPONS` and `assets/weapons.ini`).
 
@@ -571,7 +576,7 @@ setting with a comment saying what it does. The server's weapons are `weapons.in
 Soldat's are. `assets/` holds the server's two at their defaults. The server takes
 `-map:<name>`, `-port:<port>`, `-ip:<address>`, `-hostname:<name>`, `-lobby-ip:<IPv4>`,
 `-rcon-ip:<address>`, `-deathmatch`, `-run`, `-rope`, `-time:<minutes>`, `-maxplayers:<n>` and `-maps:<csv>` over its config,
-plus `-gather` and `-gather-db:<path>` for a gather match server, `-gather-worker:<host:port>`
+plus `-ssm` with `-gather-db:<path>` for the dedicated Super Soldat Mates server, `-gather` and `-gather-db:<path>` for a gather match server, `-gather-worker:<host:port>`
 to make that server a lobby match worker, `-gather-lobby:<host:port>` for the public lobby
 it returns players to, `-stats` with `-gather-db:<path>` for a public server that records
 registered players' deathmatch rounds, `-lobby` to make it also own the gather queue and
@@ -656,21 +661,20 @@ The client also takes `-playdemo:<name>` to open a demo from `demos/` immediatel
 for replaying or capturing a saved clip without clicking through the Demos page).
 On the Gather page, **JOIN PUBLIC GATHER** connects and, when you are signed in,
 automatically queues you in the public gather and shows the limbo popup (wait in the queue
-widget, join the dedicated Deathmatch, Run or Rope Run waiting-room server, play Super
-Soldat Mates, or stay in the client); it sits
-first/top, with **JOIN FRIEND QUEUE** and **JOIN CLAN QUEUE** below it opening the friend
+  widget, join the dedicated Deathmatch, Run, Rope Run or Super Soldat Mates server, or
+  stay in the client); it sits
+  first/top, with **JOIN FRIEND QUEUE** and **JOIN CLAN QUEUE** below it opening the friend
 and clan invite subviews. While the queue
-fills, join those dedicated servers or play **Super Soldat Mates** from the limbo popup
+fills, join the dedicated Deathmatch, Run, Rope Run or Super Soldat Mates server from the
+limbo popup
 or the in-match mini-game bar; **QUEUE OPTIONS** on the
 Gather page reopens the limbo popup; **GATHER MENU** or Esc → Settings → Gather opens the
 in-game Gather tab, and at six the game window returns for ACCEPT; the gather starts once
 all six accept. The public queue strip, chat, invite bar and Escape-menu
 leave keep the queue visible; your queue place is kept and at six the accept window opens.
-Super Soldat Mates closes the deathmatch until it empties; its **PRACTICE** mode fights an idle
-Training Dummy, its movement is the real Soldat movement with 2x horizontal motion, 6x
-gravity and 4x side-jump lift (the jet is the no-fuel Soldat jet/backflip trigger with
-its speed burst, no flying), and its stage uses the supplied Soldat map background,
-shown whole and bottom-aligned to the floor. The v0.39.0 ladder reset was
+The dedicated Super Soldat Mates and Deathmatch servers are independent. On the SSM
+server, **PRACTICE** fights an idle Training Dummy, and its movement is the real Soldat
+movement on the real fight maps. The v0.39.0 ladder reset was
 `scripts/reset-gather-stats.sh`: dry-run by default; `--apply` takes a timestamped
 backup, clears gather/deathmatch/Super Soldat Mates history and ratings, resets MMR/rated games, and
 keeps accounts, sessions, profiles, clans, friends and chat. v0.39.1, v0.40.0, v0.41.0,

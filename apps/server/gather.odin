@@ -147,6 +147,8 @@ Gather :: struct {
 	enabled:        bool,
 	stats_enabled:  bool, // public server account/stats DB, without the gather queue
 	lobby:          bool, // public deathmatch lobby: queue here, redirect the six to a worker
+	ssm_only:       bool, // dedicated Super Soldat Mates server: no gather queue; SSM is the whole server
+	waiting_games:  bool, // legacy in-gather waiting deathmatch/SSM; tests and the old -lobby handoff only
 	worker:         bool, // dedicated gather match server awaiting/playing the lobby's assignment
 	worker_address: string, // this worker's public host:port
 	lobby_address:  string, // where this worker sends its players back after a match
@@ -282,6 +284,8 @@ gather_tune_settings :: proc(settings: ^game.Game_Settings) {
 gather_init :: proc(sv: ^Server) -> bool {
 	g := &sv.gather
 	g.enabled = true
+	g.ssm_only = sv.options.ssm
+	g.waiting_games = sv.options.waiting_games && !g.ssm_only
 	g.last_second = -1
 	g.last_phase = .Idle
 	g.rng = {(u64(time.now()._nsec) ~ 0x9E3779B97F4A7C15) | 1}
@@ -339,7 +343,11 @@ gather_init :: proc(sv: ^Server) -> bool {
 		g.enabled = false
 		return false
 	}
-	log.infof("gather: hosting one 3v3 at a time, account database %s, %d maps (%d selectable per gather), %d deathmatch maps", g.db.path, g.all_map_count, g.map_count, g.dm_map_count)
+	if g.ssm_only {
+		log.infof("Super Soldat Mates server: account database %s", g.db.path)
+	} else {
+		log.infof("gather: hosting one 3v3 at a time, account database %s, %d maps (%d selectable per gather), %d deathmatch maps", g.db.path, g.all_map_count, g.map_count, g.dm_map_count)
+	}
 	return true
 }
 
@@ -443,6 +451,12 @@ gather_round_held :: proc(sv: ^Server) -> bool {
 	return sv.gather.enabled && !sv.gather.lobby
 }
 
+// Whether the Super Soldat Mates may run here: the dedicated SSM server, or an old
+// gather/lobby built with the legacy waiting-games switch.
+gather_ssm_available :: proc(g: ^Gather) -> bool {
+	return g.ssm_only || g.waiting_games
+}
+
 // ---------------------------------------------------------------------------------
 // Joining, queueing and leaving
 
@@ -459,6 +473,11 @@ gather_reserved_slot :: proc(sv: ^Server, account_id: i64) -> (game.Soldier_Id, 
 gather_hello :: proc(sv: ^Server, slot: game.Soldier_Id, queue_only := false) {
 	player := &sv.players[slot]
 	if player.peer == nil do return
+	if sv.gather.ssm_only {
+		// A dedicated SSM server sends no gather queue or pool: each player is put into
+		// the free-for-all by the Hello handler, and the SSM state follows from that.
+		return
+	}
 	if sv.gather.lobby {
 		sv.gather.lobby_redirecting[slot] = false
 		// JOIN PUBLIC GATHER connects with queue_only: it queues without joining the
@@ -471,7 +490,7 @@ gather_hello :: proc(sv: ^Server, slot: game.Soldier_Id, queue_only := false) {
 	gather_tell_state(sv, player.peer, slot)
 	gather_tell_party(sv, player.peer, slot)
 	if !sv.gather.lobby do gather_tell_pool(sv, player.peer)
-	ssm_tell_state(sv, player.peer)
+	if gather_ssm_available(&sv.gather) do ssm_tell_state(sv, player.peer)
 	if sv.gather.phase == .Results do gather_tell_summary(sv, player.peer)
 	// A new online player changes the leaders' candidate lists; broadcast to everyone.
 	sv.gather.dirty = true
@@ -488,6 +507,10 @@ gather_tell_pool :: proc(sv: ^Server, peer: net.Peer) {
 // here (the Hello check has already refused guests).
 gather_action :: proc(sv: ^Server, slot: game.Soldier_Id, e: ^net.Event) {
 	if !sv.gather.enabled do return
+	if sv.gather.ssm_only {
+		tell(sv, slot, "This server hosts Super Soldat Mates only.")
+		return
+	}
 	b := net.buffer_reader(e.data[:e.size])
 	kind: net.Msg_Kind
 	m: net.Msg_Gather_Action
@@ -1446,6 +1469,10 @@ gather_dm_add_player :: proc(g: ^Gather, player: ^Player) {
 gather_dm_join :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	g := &sv.gather
 	player := &sv.players[slot]
+	if !g.waiting_games {
+		tell(sv, slot, "The gather server no longer has a waiting-room deathmatch; use the dedicated Deathmatch server.")
+		return
+	}
 	if g.active || g.phase != .Idle {
 		tell(sv, slot, "Deathmatch opens while the gather is idle.")
 		return
@@ -2277,10 +2304,15 @@ gather_tick :: proc(sv: ^Server) {
 			g.dirty = true
 		}
 	}
+	if g.ssm_only {
+		social_poll(sv)
+		ssm_tick(sv)
+		return
+	}
 	if g.lobby {
 		gather_lobby_tick(sv)
 		gather_discord_queue_check(sv)
-		ssm_tick(sv)
+		if gather_ssm_available(g) do ssm_tick(sv)
 		lobby_seconds := gather_seconds_left(g, sv.ticks)
 		if g.phase == .Accept && (lobby_seconds != g.last_second || g.phase != g.last_phase) do g.dirty = true
 		if g.dirty {
@@ -2295,10 +2327,10 @@ gather_tick :: proc(sv: ^Server) {
 	if g.phase == .Accept && i64(sv.ticks) >= i64(g.accept_deadline) do gather_accept_timeout(sv)
 	gather_discord_queue_check(sv)
 	social_poll(sv) // new social_messages rows, delivered as Chat
-	ssm_tick(sv) // the waiting room's Super Soldat Mates free-for-all
+	if gather_ssm_available(g) do ssm_tick(sv) // legacy waiting-room SSM (the dedicated server ticks above)
 	// Both waiting-room mini-games tick independently: the deathmatch keeps its own map,
 	// clock and pause state whether or not SSM is also running.
-	if !g.active do gather_dm_tick(sv)
+	if !g.active && g.waiting_games do gather_dm_tick(sv)
 	if g.active {
 		switch g.phase {
 		case .Idle:

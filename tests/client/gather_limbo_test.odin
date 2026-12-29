@@ -149,7 +149,7 @@ gather_worker_is_not_the_lobby :: proc(t: ^testing.T) {
 }
 
 // The limbo popup's content and clicks: the queue count and names, WAIT & MINIMIZE TO
-// WIDGET, the three dedicated waiting-room servers, PLAY SUPER SOLDAT MATES and NOT NOW.
+// WIDGET, the four dedicated waiting servers, PLAY SUPER SOLDAT MATES and NOT NOW.
 // The pack's own `live` state is the server's; only its choices are tested here.
 @(test)
 limbo_popup_offers_widget_waiting_servers_and_mates :: proc(t: ^testing.T) {
@@ -191,27 +191,30 @@ limbo_popup_offers_widget_waiting_servers_and_mates :: proc(t: ^testing.T) {
 	testing.expect_value(t, queue.limbo_click(&m, &l, {5, 5}).action, queue.Limbo_Action.None)
 }
 
-// The dedicated waiting-room servers can be joined before the hub's map is ready; only
-// Super Soldat Mates needs the queue line's map. Without the Super Soldat Mates state
-// its row says why it is off.
+// All four waiting servers are dedicated now: every row works before the hub's map and
+// without the gather server's local SSM state. Only the SSM server needs an account.
 @(test)
-limbo_choices_wait_for_the_map_and_the_mates_state :: proc(t: ^testing.T) {
+limbo_choices_are_dedicated_servers :: proc(t: ^testing.T) {
 	line := queued_line()
 	m := queue.limbo_model(&line, false, false)
 	testing.expect(t, m.games[0].enabled, "the deathmatch server needs no queue map")
 	testing.expect(t, m.games[1].enabled, "the Run server needs no queue map")
 	testing.expect(t, m.games[2].enabled, "the Rope Run server needs no queue map")
-	testing.expect(t, !m.games[3].enabled)
-	testing.expect(t, strings.contains(m.games[3].note, "Loading"), "the mates row waits for the map")
+	testing.expect(t, m.games[3].enabled, "the Super Soldat Mates server needs no queue map or local SSM state")
+	testing.expect(t, strings.contains(m.games[3].note, "Dedicated Super Soldat Mates"), "the mates row names its dedicated server")
 	l := queue.limbo_layout(&m, 853)
 	testing.expect_value(t, queue.limbo_click(&m, &l, {l.games[0].x + 4, l.games[0].y + 4}).game, online.Mini_Game.Deathmatch)
 	testing.expect_value(t, queue.limbo_click(&m, &l, {l.wait.x + 4, l.wait.y + 4}).action, queue.Limbo_Action.Wait_Widget)
 
 	line.ssm_known = false
 	m = queue.limbo_model(&line, false, true)
-	testing.expect(t, !m.games[3].enabled)
-	testing.expect(t, strings.contains(m.games[3].note, "Waiting for the Super Soldat Mates"), "the mates row says why it is off")
+	testing.expect(t, m.games[3].enabled, "the mates row no longer depends on the gather server's SSM state")
 	testing.expect(t, m.games[0].enabled, "the deathmatch row is ready without it")
+
+	line.hello.token = {}
+	m = queue.limbo_model(&line, false, true)
+	testing.expect(t, !m.games[3].enabled, "the dedicated SSM server still needs an account")
+	testing.expect(t, strings.contains(m.games[3].note, "Sign in"), "the mates row says sign-in is needed")
 }
 
 // The accept fallback panel the hub shows while its map is still coming: the countdown,

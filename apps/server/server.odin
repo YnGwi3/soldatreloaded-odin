@@ -65,6 +65,8 @@ Options :: struct {
 	gather:      bool,   // host one gather at a time: accounts, queue, votes, Bo3 and stats
 	stats:       bool,   // a public deathmatch server: authenticated accounts and saved deathmatch stats, no gather queue
 	lobby:       bool,   // public deathmatch server that also owns the gather queue and redirects it to a worker
+	ssm:         bool,   // host Super Soldat Mates as its own server (accounts required, no gather queue)
+	waiting_games: bool, // legacy in-gather waiting deathmatch/SSM; tests and old deployments only
 	deathmatch:  bool,   // host a free-for-all deathmatch, over the config
 	run:         bool,   // host Run mode, over the config
 	rope_run:    bool,   // host Rope Run mode, over the config and Run
@@ -165,6 +167,15 @@ server_init :: proc(sv: ^Server, options: Options) -> bool {
 		log.error("-run and -rope are two different modes: choose one")
 		return false
 	}
+	if options.ssm && (options.gather || options.stats || options.lobby || options.gather_worker != "" ||
+	   options.gather_lobby != "" || options.deathmatch || options.run || options.rope_run) {
+		log.error("-ssm hosts Super Soldat Mates only: don't combine it with gather, lobby, stats, deathmatch or run modes")
+		return false
+	}
+	if options.ssm && options.protocol == .Mach {
+		log.error("Super Soldat Mates needs the current NMS protocol")
+		return false
+	}
 	if options.protocol == .Mach && (options.lobby || options.gather_worker != "") {
 		log.error("a Mach server runs standalone: -lobby and -gather-worker are for the current NMS protocol")
 		return false
@@ -182,7 +193,10 @@ server_init :: proc(sv: ^Server, options: Options) -> bool {
 		log.error("Run and Rope Run host their own mini-game server: -gather and -lobby don't combine with them")
 		return false
 	}
-	if options.time_limit_minutes > 0 do sv.settings.time_limit = options.time_limit_minutes * 60 * game.TICK_RATE
+	if options.time_limit_minutes > 0 {
+		sv.settings.time_limit = options.time_limit_minutes * 60 * game.TICK_RATE
+		sv.settings.deathmatch_time_limit = sv.settings.time_limit
+	}
 	if options.gather do gather_tune_settings(&sv.settings)
 	protocol_tune_settings(&sv.settings, options.protocol)
 	sv.game = new(game.Game)
@@ -229,12 +243,12 @@ server_init :: proc(sv: ^Server, options: Options) -> bool {
 	net.net_answer_queries(&sv.link, answer_query, sv)
 	lists.lists_load(&sv.lists, config, options.config_path)
 
-	if options.gather {
+	if options.gather || options.ssm {
 		if !gather_init(sv) {
 			server_destroy(sv)
 			return false
 		}
-		if options.gather_worker != "" {
+		if options.gather && options.gather_worker != "" {
 			sv.gather.worker = true
 			sv.gather.worker_address = options.gather_worker
 			sv.gather.lobby_address = options.gather_lobby
@@ -302,6 +316,7 @@ settings_from :: proc(config: ^res.Server_Config, weapons: res.Weapon_Table) -> 
 	case config.server.deathmatch: s.mode = .Deathmatch
 	}
 	if config.server.time_limit > 0 do s.time_limit = config.server.time_limit * 60 * game.TICK_RATE
+	if config.server.deathmatch do s.deathmatch_time_limit = s.time_limit
 	if config.server.capture_limit > 0 do s.capture_limit = config.server.capture_limit
 	// the waves: no minimum is a wait for the wave alone; a maximum under it, none at all
 	s.respawn_min_wave = max(config.server.respawn_min_wave, 0) * game.TICK_RATE
@@ -503,15 +518,17 @@ protocol_tune_settings :: proc(settings: ^game.Game_Settings, protocol: net.Prot
 }
 
 // What a query is told: the game being played and who is in it.
-@(private = "file")
-answer_query :: proc(user: rawptr, info: ^net.Server_Info) {
-	sv := (^Server)(user)
+server_query_info :: proc(sv: ^Server, info: ^net.Server_Info) {
 	mode: u8
-	switch sv.game.settings.mode {
-	case .Deathmatch: mode = net.QUERY_MODE_DEATHMATCH
-	case .Run:        mode = net.QUERY_MODE_RUN
-	case .Rope_Run:   mode = net.QUERY_MODE_ROPE_RUN
-	case .CTF:        mode = net.QUERY_MODE_CTF
+	if sv.options.ssm {
+		mode = net.QUERY_MODE_SSM
+	} else {
+		switch sv.game.settings.mode {
+		case .Deathmatch: mode = net.QUERY_MODE_DEATHMATCH
+		case .Run:        mode = net.QUERY_MODE_RUN
+		case .Rope_Run:   mode = net.QUERY_MODE_ROPE_RUN
+		case .CTF:        mode = net.QUERY_MODE_CTF
+		}
 	}
 	info^ = {protocol = net.protocol_version(sv.options.protocol), max_players = sv.max_players, mode = mode, password = server_password(sv) != ""}
 	for &player in sv.players {
@@ -520,6 +537,11 @@ answer_query :: proc(user: rawptr, info: ^net.Server_Info) {
 	}
 	utils.short_string_set(&info.hostname, server_hostname(sv))
 	info.map_name = sv.map_name
+}
+
+@(private = "file")
+answer_query :: proc(user: rawptr, info: ^net.Server_Info) {
+	server_query_info((^Server)(user), info)
 }
 
 // ---------------------------------------------------------------------------------

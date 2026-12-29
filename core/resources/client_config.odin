@@ -391,6 +391,7 @@ Network_Settings :: struct {
 	waiting_deathmatch: string `jsoncomment:"the dedicated waiting-room deathmatch server, host:port"`,
 	waiting_run: string `jsoncomment:"the dedicated waiting-room Run server, host:port"`,
 	waiting_rope: string `jsoncomment:"the dedicated waiting-room Rope Run server, host:port"`,
+	waiting_ssm: string `jsoncomment:"the dedicated Super Soldat Mates server, host:port"`,
 	mods_index: string `jsoncomment:"the mods' catalogue the Mods page lists, a mods.json"`,
 	smooth:     i32 `jsoncomment:"milliseconds a correction of another player is smoothed over; 0 snaps"`,
 	interp:     i32 `jsoncomment:"ticks the others are shown behind the newest snapshot, at least, so jitter doesn't show; raised by itself while snapshots come late"`,
@@ -478,6 +479,7 @@ GATHER_MACH_URL :: "soldat.c0ns.gripe:23074" // the Mach (v0.14.0 wire) gather s
 WAITING_DEATHMATCH_URL :: "soldat.c0ns.gripe:23075" // the dedicated waiting-room deathmatch
 WAITING_RUN_URL :: "soldat.c0ns.gripe:23077" // the dedicated waiting-room Run server
 WAITING_ROPE_URL :: "soldat.c0ns.gripe:23078" // the dedicated waiting-room Rope Run server
+WAITING_SSM_URL :: "soldat.c0ns.gripe:23079" // the dedicated Super Soldat Mates server
 OLD_GATHER_URL :: "soldat.c0ns.gripe:23075" // the old public lobby default
 OLD_GATHER_URL_2 :: "soldat.c0ns.gripe:23074"
 OLD_GATHER_BACKUP_URL :: "soldat.c0ns.gripe:23076"
@@ -551,7 +553,7 @@ DEFAULT_CLIENT_CONFIG := Client_Config {
 	sound = {volume = 50, levels = SOUND_LEVELS_DEFAULT},
 	voice = {mode = .Push_To_Talk, input_gain = 100, input_sensitivity = 75, output_volume = 80},
 	demos = {clip_seconds = 0, clip_video_quality = .Medium},
-	network = {server = "127.0.0.1:23073", lobby = LOBBY_URL, platform = PLATFORM_URL, gather = GATHER_URL, gather_mach = GATHER_MACH_URL, gather_protocol_mach = false, gather_backup = GATHER_BACKUP_URL, waiting_deathmatch = WAITING_DEATHMATCH_URL, waiting_run = WAITING_RUN_URL, waiting_rope = WAITING_ROPE_URL, mods_index = MODS_INDEX_URL, smooth = 100},
+	network = {server = "127.0.0.1:23073", lobby = LOBBY_URL, platform = PLATFORM_URL, gather = GATHER_URL, gather_mach = GATHER_MACH_URL, gather_protocol_mach = false, gather_backup = GATHER_BACKUP_URL, waiting_deathmatch = WAITING_DEATHMATCH_URL, waiting_run = WAITING_RUN_URL, waiting_rope = WAITING_ROPE_URL, waiting_ssm = WAITING_SSM_URL, mods_index = MODS_INDEX_URL, smooth = 100},
 	offline = {time_limit = 15, capture_limit = 10, respawn_time = 2, max_grenades = 2, shuriken = true, aimbot_miss_chance = 5, bots = {difficulty = 100, chat = true}},
 	radio = {
 		call_1 = {"Enemy flagger", {"up!", "middle!", "down!"}},

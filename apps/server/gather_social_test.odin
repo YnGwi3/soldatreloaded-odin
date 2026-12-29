@@ -51,7 +51,9 @@ gtest_start_gather :: proc(t: ^testing.T, config: ^res.Server_Config, port: u16,
 	sv = new(Server)
 	ok := server_init(sv, Options{
 		config = config, data_dir = game.DATA_DIR, first_map = "ctf_Guardian",
-		weapons = res.GATHER_WEAPONS, gather = true, gather_db = db_path, protocol = protocol,
+		// The legacy waiting-room tests still exercise the in-gather deathmatch and SSM;
+		// deployment leaves this off and uses the dedicated waiting servers.
+		weapons = res.GATHER_WEAPONS, gather = true, waiting_games = true, gather_db = db_path, protocol = protocol,
 	})
 	testing.expectf(t, ok, "the gather server starts on port %d", port)
 	return
@@ -378,7 +380,7 @@ gather_mvp_rules :: proc(t: ^testing.T) {
 // Social chat
 
 // Off the gather server (a guest on a public one), every social chat command is refused
-// clearly; /dm and /deathmatch stay the waiting-room deathmatch toggle.
+// clearly; /dm points at the dedicated Deathmatch server.
 @(test)
 social_chat_requires_gather :: proc(t: ^testing.T) {
 	gather_test_enter_assets()
@@ -415,7 +417,7 @@ social_chat_requires_gather :: proc(t: ^testing.T) {
 	testing.expect(t, gtest_chat_text_has(guest, "Clan chat is only available on the gather server."), "clan chat is refused off the gather server")
 	testing.expect(t, gtest_chat_text_has(guest, "Faction chat is only available on the gather server."), "faction chat is refused off the gather server")
 	testing.expect(t, gtest_chat_text_has(guest, "Direct messages are only available on the gather server."), "direct messages are refused off the gather server")
-	testing.expect(t, gtest_chat_text_has(guest, "Deathmatch is the gather server's waiting room."), "/dm stays the deathmatch toggle")
+	testing.expect(t, gtest_chat_text_has(guest, "Deathmatch is on the dedicated Deathmatch server now."), "/dm points at the dedicated Deathmatch server")
 	testing.expect_value(t, gtest_chat_count(guest, "hello", true), 0)
 }
 

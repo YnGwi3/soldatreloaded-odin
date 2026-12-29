@@ -18,7 +18,7 @@ import "../online"
 import "../sound"
 import "../ui"
 
-// The Super Soldat Mates (SSM), the gather waiting room's up-to-six
+// The Super Soldat Mates (SSM), the dedicated Super Soldat Mates server's up-to-six
 // movement minigame, on the client:
 //
 //   - The map fills the screen: match_draw renders the chosen real Soldat map (one of

@@ -289,7 +289,7 @@ gather_bar_layout :: proc(match: ^Match, state: ^net.Msg_Gather_State, pui_in: o
 	if hide_keys[0] != "" do bar.hide_hint = strings.to_upper(hide_keys[0], context.temp_allocator)
 
 	signed_in := match.line.hello.token.length > 0
-	can_ssm, _ := online.ssm_can_join(&match.line.ssm, match.line.ssm_known, u8(match.me), signed_in)
+	can_ssm := signed_in // the dedicated SSM server takes signed-in players
 	if bar.kind == .Deathmatch {
 		map_name := gather_map_title(utils.short_string_text(&state.dm_map))
 		if map_name == "" do map_name = gather_map_title(utils.short_string_text(&match.line.map_name))
@@ -314,7 +314,7 @@ gather_bar_layout :: proc(match: ^Match, state: ^net.Msg_Gather_State, pui_in: o
 		bar.primary[3] = false
 		bar.action[3] = .Gather_Menu
 	} else {
-		bar.title = "MINI-GAME  ·  WAITING ROOM"
+		bar.title = "GATHER QUEUE"
 		bar.button_count = 3
 		bar.caption[0] = "LEAVE DEATHMATCH" if state.dm_joined else "JOIN DEATHMATCH"
 		bar.enabled[0] = true
@@ -364,7 +364,13 @@ gather_toggle_deathmatch :: proc(match: ^Match) {
 	if match.mode != .Online || match.line == nil || !match.line.gather_known do return
 	state := &match.line.gather
 	if state.phase != .Idle do return
-	online.line_gather_action(match.line, .Leave_Deathmatch if state.dm_joined else .Join_Deathmatch)
+	if state.dm_joined {
+		online.line_gather_action(match.line, .Leave_Deathmatch)
+		return
+	}
+	// The gather server no longer hosts the waiting deathmatch: open the dedicated one,
+	// keeping the gather queue line and its place.
+	match.request = Play_Waiting{game = .Deathmatch}
 }
 
 gather_toggle_queue :: proc(match: ^Match) {
@@ -387,9 +393,8 @@ gather_toggle_mates :: proc(match: ^Match) {
 		online.line_ssm_action(match.line, .Leave)
 		return
 	}
-	signed_in := match.line.hello.token.length > 0
-	can_join, _ := online.ssm_can_join(&match.line.ssm, match.line.ssm_known, u8(match.me), signed_in)
-	if can_join do online.line_ssm_action(match.line, .Join)
+	// JOIN MATES opens the dedicated Super Soldat Mates server; the gather queue stays.
+	if match.line.hello.token.length > 0 do match.request = Play_Waiting{game = .Ssm}
 }
 
 gather_open_menu :: proc(match: ^Match) {
@@ -912,10 +917,8 @@ gather_limbo_input :: proc(match: ^Match) {
 	case .Play_Mini_Game:
 		match.gather_limbo.open = false
 		switch c.game {
-		case .Deathmatch, .Run, .Rope:
+		case .Deathmatch, .Run, .Rope, .Ssm:
 			match.request = Play_Waiting{game = c.game}
-		case .Ssm:
-			ssm_join(match)
 		case .None:
 		}
 	case .Dismiss:
@@ -989,7 +992,7 @@ gather_panel_input :: proc(match: ^Match) {
 				case .Leave_Queue:     gather_toggle_queue(match)
 				case .Join_Deathmatch: gather_toggle_deathmatch(match)
 				case .Leave_Deathmatch: gather_toggle_deathmatch(match)
-				case .Join_SSM:       ssm_join(match)
+				case .Join_SSM:       gather_toggle_mates(match)
 				case .Gather_Menu:     gather_open_menu(match)
 				}
 				return
