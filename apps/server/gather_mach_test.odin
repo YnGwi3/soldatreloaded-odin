@@ -11,6 +11,7 @@ import res "../../core/resources"
 // Hello, receives the gather state and map pool through extension packets, and joins
 // the public queue with a Mach extension action.
 GATHER_MACH_TEST_PORT :: 40050
+GATHER_MACH_ACCEPT_PORT :: 40058
 
 @(test)
 gather_mach_queue :: proc(t: ^testing.T) {
@@ -71,4 +72,62 @@ gather_mach_queue :: proc(t: ^testing.T) {
 		}
 	}
 	testing.expect(t, left, "and leaving emptied it")
+}
+
+// Six Mach clients queue and accept: the extension-packeted accept actions reach the
+// server, and the gather starts only once all six accept.
+@(test)
+gather_mach_accept_window :: proc(t: ^testing.T) {
+	gather_test_enter_assets()
+	testing.expect(t, net.net_init())
+	defer net.net_shutdown()
+
+	dir, db_path, db, db_ok := gtest_temp_db(t, "soldatreloaded_gather_mach_accept_test")
+	if !db_ok do return
+	defer os.remove_all(dir)
+	now := i64(time.to_unix_seconds(time.now()))
+	names := [6]string{"M1", "M2", "M3", "M4", "M5", "M6"}
+	tokens := [6]string{"ma1", "ma2", "ma3", "ma4", "ma5", "ma6"}
+	for i in 0 ..< 6 {
+		testing.expectf(t, gtest_seed_account(&db, names[i], tokens[i], i32(1000 + i * 10), now) != 0, "seed %s", names[i])
+	}
+	gather_db_close(&db)
+
+	config: res.Server_Config
+	sv := gtest_start_gather(t, &config, GATHER_MACH_ACCEPT_PORT, db_path, .Mach)
+	defer free(sv)
+	defer server_destroy(sv)
+
+	clients: [6]^GTest_Client
+	for i in 0 ..< 6 {
+		c := new(GTest_Client)
+		clients[i] = c
+		testing.expectf(t, gtest_open(c, names[i], tokens[i], GATHER_MACH_ACCEPT_PORT, .Mach), "connect %s", names[i])
+	}
+	defer for c in clients do free(c)
+	defer for c in clients do if c.link.host != nil do net.net_close(&c.link)
+	live := make([dynamic]^GTest_Client)
+	defer delete(live)
+	for c in clients do append(&live, c)
+	testing.expect(t, gtest_clients_ready(sv, live[:], true), "all six Mach clients connected")
+
+	for c in live do gtest_action(c, .Join_Queue, 0)
+	for _ in 0 ..< 120 {
+		gtest_pump(sv, live[:], 1)
+		if sv.gather.phase == .Accept do break
+	}
+	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Accept)
+	testing.expect(t, !sv.gather.active, "the Mach gather waits for acceptance")
+	gtest_pump(sv, live[:], 8)
+	for c in live {
+		testing.expectf(t, c.state.phase == .Accept && c.state.queued, "%s got the Mach accept state", c.name)
+		testing.expectf(t, c.state.my_team == .None && c.state.roster_count == 0, "%s sees no team during accept", c.name)
+	}
+
+	gtest_accept_six(t, sv, live[:])
+	for _ in 0 ..< 120 {
+		gtest_pump(sv, live[:], 1)
+		if sv.gather.active && sv.gather.phase == .Vote do break
+	}
+	testing.expect(t, sv.gather.active && sv.gather.phase == .Vote, "all six Mach clients accepting starts the gather")
 }

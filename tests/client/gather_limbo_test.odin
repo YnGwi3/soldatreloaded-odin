@@ -6,6 +6,7 @@ import "core:testing"
 import menu "../../apps/client/menu"
 import online "../../apps/client/online"
 import queue "../../apps/client/queue"
+import net "../../core/network"
 import res "../../core/resources"
 import "../../core/utils"
 
@@ -69,6 +70,44 @@ gather_limbo_is_queued_idle_and_no_minigame :: proc(t: ^testing.T) {
 	testing.expect(t, !online.line_gather_enter_now(&line), "an ordinary idle queue waits in the hub")
 	line.gather.my_team = .Alpha
 	testing.expect(t, online.line_gather_enter_now(&line), "a seat reconnected into a gather opens the game")
+}
+
+// The accept window belongs to every queue mode, not only the public queue: solos,
+// friend parties and clan parties all see it, including a party member queued through
+// their party rather than the solo queued flag. It needs no team or roster.
+@(test)
+gather_accept_window_covers_every_mode :: proc(t: ^testing.T) {
+	for kind in ([3]net.Gather_Queue_Kind{.Open, .Friends, .Clan}) {
+		line := queued_line()
+		line.gather.phase = .Accept
+		line.gather.queue_kind = kind
+		line.gather.queue_count = 6
+		line.gather.my_team = .None
+		line.gather.roster_count = 0
+		testing.expectf(t, online.line_gather_accepting(&line), "%v queue is accepting", kind)
+		testing.expectf(t, online.line_gather_enter_now(&line), "%v accept opens the game window", kind)
+		m := queue.limbo_model(&line, false, false)
+		testing.expectf(t, m.accepting, "%v queue shows the accept panel", kind)
+		testing.expectf(t, m.accept_count == 0 && !m.accept_ready, "%v accept starts unaccepted", kind)
+	}
+
+	// A clan party member is queued by their party, not by the solo queued flag.
+	line := queued_line()
+	line.gather.phase = .Accept
+	line.gather.queue_kind = .Clan
+	line.gather.queue_count = 6
+	line.gather.queued = false
+	line.gather_party_known = true
+	line.gather_party.kind = .Clan
+	line.gather_party.leader_slot = 1
+	line.gather_party.member_count = 2
+	line.gather_party.members[0] = {slot = 1, leader = true}
+	line.gather_party.members[1] = {slot = 2, leader = false}
+	line.gather_party.queued = true
+	testing.expect(t, online.line_gather_accepting(&line), "a clan party member sees the accept window")
+	testing.expect(t, online.line_gather_enter_now(&line), "a clan party member's game window opens for accept")
+	m := queue.limbo_model(&line, false, false)
+	testing.expect(t, m.accepting, "the clan member gets the same accept panel")
 }
 
 // A party member is queued without the server marking them solo queued: they are in

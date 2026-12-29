@@ -20,14 +20,16 @@ import "../../core/utils"
 // recorded in its own tables for the deathmatch ranking and interrupted when a gather
 // forms.
 //
-//   Idle -> Vote (Alpha, map 1) -> Playing -> Vote (Bravo, map 2) -> Playing
+//   Idle -> Accept -> Vote (Alpha, map 1) -> Playing -> Vote (Bravo, map 2) -> Playing
 //        -> 2-0: Honour; else Vote (all six, map 3) -> Playing map 3 -> Honour
 //   Honour (45 s, all six ready ends it early) -> Results (30 s stats) -> Idle
 //
-// A match is locked once the sixth player queues. A disconnect keeps the seat, team and
-// stats for that account to reconnect; the match continues without them. Only a
-// majority of each team's !cancel aborts a running gather; the queue reopens after the
-// stats screen or an abort.
+// A full queue opens a 20-second accept window for all six players; the match is locked
+// only once they all accept. That applies to the public queue, friend parties, a
+// standalone gather server and the clan 3v3. A disconnect keeps the seat, team and stats
+// for that account to reconnect; the match continues without them. Only a majority of
+// each team's !cancel aborts a running gather; the queue reopens after the stats screen
+// or an abort.
 
 GATHER_QUEUE_SIZE :: 6
 GATHER_TEAM_SIZE :: GATHER_QUEUE_SIZE / 2
@@ -742,23 +744,18 @@ gather_forfeit_command :: proc(sv: ^Server, slot: game.Soldier_Id, text: string)
 // ---------------------------------------------------------------------------------
 // Starting a gather and balancing the teams
 
-// Public-queue start: six queued players (solos and/or whole friend parties) split into
-// two balanced teams keeping every party whole. A clan match starts directly in
-// gather_clan_queue_action with its two parties as the teams.
+// A public queue is full: open its accept window. A lobby waits for a free worker first;
+// a standalone gather server opens it straight away. Teams are balanced only after all
+// six accept. A clan match has its own fixed teams and enters the same window from
+// gather_clan_queue_action.
 gather_start_match :: proc(sv: ^Server) {
 	g := &sv.gather
-	if g.queue_count != GATHER_QUEUE_SIZE || g.active do return
+	if g.queue_count != GATHER_QUEUE_SIZE || g.active || g.phase != .Idle do return
 	if g.queue_kind != .Open do return
-	if g.lobby {
-		if !gather_lobby_assign_available(sv) do return
-		gather_accept_start(sv)
-		return
-	}
-	gather_start_public_ready(sv)
+	if g.lobby && !gather_lobby_assign_available(sv) do return
+	gather_accept_start(sv)
 }
 
-// The public queue is full and at least one worker is free: open the 20-second accept
-// window. Teams are computed only after all six accept, so no team is shown in the popup.
 // How long `slot` must still wait before queueing again after letting the accept window
 // run out; 0 when they may queue now. Kept by account, so reconnecting doesn't help.
 gather_accept_cooldown_left :: proc(sv: ^Server, slot: game.Soldier_Id) -> int {
@@ -808,9 +805,13 @@ gather_accept_cooldown_refuse :: proc(sv: ^Server, slot: game.Soldier_Id) -> boo
 	return true
 }
 
+// A full queue (public or clan) opens the 20-second accept window. Public teams are
+// computed only after all six accept, and a clan's fixed teams are not shown in the popup
+// either, so nobody sees their side during the accept countdown.
 gather_accept_start :: proc(sv: ^Server) {
 	g := &sv.gather
-	if g.phase != .Idle || g.active || g.queue_count != GATHER_QUEUE_SIZE || g.queue_kind != .Open do return
+	if g.phase != .Idle || g.active || g.queue_count != GATHER_QUEUE_SIZE do return
+	if g.queue_kind != .Open && g.queue_kind != .Clan do return
 	for i in 0 ..< GATHER_QUEUE_SIZE {
 		slot := g.queue[i]
 		if player_present(&sv.players[slot]) do continue
@@ -832,26 +833,33 @@ gather_accept_start :: proc(sv: ^Server) {
 
 gather_accept_ready :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	g := &sv.gather
-	if g.phase != .Accept || !g.lobby do return
+	if g.phase != .Accept do return
 	if int(slot) >= MAX_PLAYERS || !sv.players[slot].gather_queued do return
 	g.accept_done[slot] = true
 	g.dirty = true
 	for i in 0 ..< g.queue_count {
 		if !g.accept_done[g.queue[i]] do return
 	}
+	kind := g.queue_kind
 	g.phase = .Idle
 	g.accept_deadline = 0
 	g.accept_done = {}
-	if !gather_start_public_ready(sv) {
-		gather_say(sv, "No gather server is free right now; the queue stays open.")
-		g.dirty = true
+	switch kind {
+	case .Clan:
+		_ = gather_start_clan_ready(sv)
+	case .Open, .Friends:
+		if !gather_start_public_ready(sv) {
+			if g.lobby do gather_say(sv, "No gather server is free right now; the queue stays open.")
+			g.dirty = true
+		}
 	}
 }
 
 gather_accept_decline :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	g := &sv.gather
-	if g.phase != .Accept || !g.lobby do return
+	if g.phase != .Accept do return
 	if int(slot) >= MAX_PLAYERS || !sv.players[slot].gather_queued do return
+	was_clan := g.queue_kind == .Clan
 	name := utils.short_string_text(&sv.players[slot].name)
 	if party, in_party := gather_party_of(g, slot); in_party && party.queued {
 		gather_party_unqueue(sv, party)
@@ -861,7 +869,11 @@ gather_accept_decline :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	g.phase = .Idle
 	g.accept_deadline = 0
 	g.accept_done = {}
-	gather_say(sv, "%s declined the gather; the queue reopened.", name)
+	if was_clan {
+		gather_say(sv, "%s declined the gather; the clan queue reopened.", name)
+	} else {
+		gather_say(sv, "%s declined the gather; the queue reopened.", name)
+	}
 	g.dirty = true
 }
 
@@ -893,7 +905,7 @@ gather_accept_timeout :: proc(sv: ^Server) {
 	g.dirty = true
 }
 
-// The six are ready (or this is a direct gather): balance the public queue and launch.
+// The six have accepted: balance the public queue and launch.
 gather_start_public_ready :: proc(sv: ^Server) -> bool {
 	g := &sv.gather
 	if g.queue_count != GATHER_QUEUE_SIZE || g.active do return false
@@ -945,6 +957,42 @@ gather_start_public_ready :: proc(sv: ^Server) -> bool {
 		if captain^ < 0 || sv.players[slot].mmr > sv.players[roster[captain^]].mmr do captain^ = i
 	}
 	return gather_launch_match(sv, roster, alpha_count, alpha_captain, bravo_captain)
+}
+
+// A clan queue's six accepted: the waiting party is Alpha and the challenger Bravo (no
+// MMR balancing); each party's highest-MMR player is its captain. If the launch fails,
+// both parties are unqueued (keeping them formed) and the clan queue reopens.
+gather_start_clan_ready :: proc(sv: ^Server) -> bool {
+	g := &sv.gather
+	if g.queue_count != GATHER_QUEUE_SIZE || g.queue_kind != .Clan || g.active do return false
+	for i in 0 ..< GATHER_QUEUE_SIZE {
+		if !player_present(&sv.players[g.queue[i]]) do return false
+	}
+	roster: [net.GATHER_ROSTER_MAX]game.Soldier_Id
+	for i in 0 ..< GATHER_QUEUE_SIZE do roster[i] = g.queue[i]
+	alpha_captain := 0
+	for i in 1 ..< net.GATHER_PARTY_MAX {
+		if sv.players[roster[i]].mmr > sv.players[roster[alpha_captain]].mmr do alpha_captain = i
+	}
+	bravo_captain := net.GATHER_PARTY_MAX
+	for i in 1 ..< net.GATHER_PARTY_MAX {
+		idx := net.GATHER_PARTY_MAX + i
+		if sv.players[roster[idx]].mmr > sv.players[roster[bravo_captain]].mmr do bravo_captain = idx
+	}
+	if gather_launch_match(sv, roster, net.GATHER_PARTY_MAX, alpha_captain, bravo_captain) do return true
+	// The launch failed (no free worker or a database error): release both clans from
+	// the queue, keeping their parties formed so they can enter again.
+	for g.queue_count > 0 {
+		slot := g.queue[0]
+		if party, in_party := gather_party_of(g, slot); in_party && party.queued {
+			gather_party_unqueue(sv, party)
+		} else {
+			gather_queue_remove(sv, slot)
+		}
+	}
+	g.dirty = true
+	if g.lobby do gather_say(sv, "No gather server is free right now; the clan queue is open again.")
+	return false
 }
 
 // Start a gather from the six roster slots, Alpha's three first and Bravo's three after.
@@ -2244,6 +2292,7 @@ gather_tick :: proc(sv: ^Server) {
 		return
 	}
 	if g.worker do gather_worker_tick(sv)
+	if g.phase == .Accept && i64(sv.ticks) >= i64(g.accept_deadline) do gather_accept_timeout(sv)
 	gather_discord_queue_check(sv)
 	social_poll(sv) // new social_messages rows, delivered as Chat
 	ssm_tick(sv) // the waiting room's Super Soldat Mates free-for-all
@@ -2285,7 +2334,7 @@ gather_tick :: proc(sv: ^Server) {
 	// The countdown is part of the state, so it is sent as the second changes; anything
 	// that changed the board sets dirty and is sent on the next tick.
 	seconds := gather_seconds_left(g, sv.ticks)
-	if g.dirty || (g.active && (seconds != g.last_second || g.phase != g.last_phase)) {
+	if g.dirty || ((g.active || g.phase == .Accept) && (seconds != g.last_second || g.phase != g.last_phase)) {
 		gather_broadcast(sv)
 		g.dirty = false
 		g.last_second = seconds
@@ -2457,6 +2506,31 @@ gather_broadcast_summary :: proc(sv: ^Server) {
 }
 
 @(private = "file")
+gather_accept_name_order :: proc(sv: ^Server, g: ^Gather) -> (order: [GATHER_QUEUE_SIZE]int) {
+	n := min(g.queue_count, GATHER_QUEUE_SIZE)
+	for i in 0 ..< n do order[i] = i
+	// A clan queue's storage order is the two teams (waiting clan first, challenger
+	// second). The accept panel shows the six names sorted so it never displays which
+	// three are Alpha and which are Bravo; the public queue order is join order and is
+	// kept as it is.
+	if g.phase == .Accept && g.queue_kind == .Clan {
+		for i in 1 ..< n {
+			key := order[i]
+			j := i - 1
+			for j >= 0 && strings.compare(
+				utils.short_string_text(&sv.players[g.queue[order[j]]].name),
+				utils.short_string_text(&sv.players[g.queue[key]].name),
+			) > 0 {
+				order[j + 1] = order[j]
+				j -= 1
+			}
+			order[j + 1] = key
+		}
+	}
+	return
+}
+
+@(private = "file")
 gather_state_of :: proc(sv: ^Server, slot: game.Soldier_Id) -> net.Msg_Gather_State {
 	g := &sv.gather
 	player := &sv.players[slot]
@@ -2537,8 +2611,9 @@ gather_state_of :: proc(sv: ^Server, slot: game.Soldier_Id) -> net.Msg_Gather_St
 		host := g.queue[0]
 		if sv.players[host].joined do m.queue_host = sv.players[host].name
 	}
+	order := gather_accept_name_order(sv, g)
 	for i in 0 ..< min(g.queue_count, net.GATHER_ROSTER_MAX) {
-		queued_slot := g.queue[i]
+		queued_slot := g.queue[order[i]]
 		if sv.players[queued_slot].joined {
 			m.queue_names[i] = sv.players[queued_slot].name
 			if g.phase == .Accept do m.queue_accepts[i] = g.accept_done[queued_slot]

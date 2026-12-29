@@ -10,9 +10,9 @@ import "../../core/utils"
 //
 // The Gather page has three ways in:
 //   - FIND PUBLIC GATHER: a solo queues with .Join_Queue, or the leader of a friend party
-//     queues the whole party with .Join_Queue. Six queued players start a gather, split by
-//     MMR with every friend party kept whole on one team. At most two friend parties may
-//     be in the public queue at once.
+//     queues the whole party with .Join_Queue. Six queued players open the accept window,
+//     then split by MMR with every friend party kept whole on one team. At most two friend
+//     parties may be in the public queue at once.
 //   - PLAY WITH FRIENDS: a leader starts a friend party (.Start_Friend_Party; .Join_Friend_Queue
 //     is an alias), invites online friends (.Party_Invite), who accept or decline
 //     (.Party_Accept with target = the leader's slot, .Party_Decline). Up to three in a
@@ -20,8 +20,9 @@ import "../../core/utils"
 //   - CLAN GATHER: .Join_Clan_Queue with no party starts a clan party (requires a clan);
 //     the leader invites online clan members. Once the party has all three, the leader's
 //     .Join_Clan_Queue enters the clan queue: it waits for another clan's full party. A
-//     second full clan party from a different clan starts a gather at once with the waiting
-//     party as Alpha and the newcomer as Bravo (no MMR balancing).
+//     second full clan party from a different clan opens the accept window with the waiting
+//     party as Alpha and the newcomer as Bravo (no MMR balancing); the gather starts once
+//     all six accept.
 //
 // Only one waiting queue exists at a time: a public queue with players and a waiting clan
 // party cannot coexist. Parties can still be formed alongside either. One party per player;
@@ -71,6 +72,23 @@ gather_queue_reset_mode :: proc(g: ^Gather) {
 	g.queue_clan_id = 0
 }
 
+// A clan queue that just lost one of its two parties (a decline, a timeout, or a player
+// leaving during the accept window) has the other full clan party left. That party is the
+// waiting clan now: point the queue's clan metadata at it so the waiting UI and the next
+// challenger see the right clan.
+@(private = "file")
+gather_clan_queue_normalize :: proc(g: ^Gather) {
+	if g.queue_kind != .Clan || g.queue_count != net.GATHER_PARTY_MAX do return
+	party, ok := gather_party_of(g, g.queue[0])
+	if !ok || party.kind != .Clan || party.member_count != net.GATHER_PARTY_MAX || !party.queued do return
+	for i in 0 ..< net.GATHER_PARTY_MAX {
+		if g.queue[i] != party.members[i] do return
+	}
+	g.queue_clan_id = party.clan_id
+	utils.short_string_set(&g.queue_clan, utils.short_string_text(&party.clan))
+	g.dirty = true
+}
+
 // Remove one slot from whichever queue holds it (a solo player from the public queue, or a
 // member from the public/clan queue) and mark it not queued. Emptying the queue resets its
 // mode. Party bookkeeping is the caller's.
@@ -84,6 +102,7 @@ gather_queue_remove :: proc(sv: ^Server, slot: game.Soldier_Id) {
 	}
 	if int(slot) < MAX_PLAYERS do sv.players[slot].gather_queued = false
 	if g.queue_count == 0 do gather_queue_reset_mode(g)
+	gather_clan_queue_normalize(g)
 	if g.phase == .Accept && g.queue_count < GATHER_QUEUE_SIZE {
 		g.phase = .Idle
 		g.accept_deadline = 0
@@ -450,8 +469,9 @@ gather_clan_queue_action :: proc(sv: ^Server, slot: game.Soldier_Id) {
 		return
 	}
 	if g.queue_kind == .Clan && g.queue_count > 0 {
-		// A clan party is already waiting. The same clan is refused; a different clan fights
-		// it at once: the waiting party is Alpha and this party Bravo.
+		// A clan party is already waiting. The same clan is refused; a different clan
+		// challenges it: the waiting party is Alpha and this party Bravo, and all six
+		// must accept before the gather starts.
 		if g.queue_clan_id == party.clan_id {
 			waiting_name := utils.short_string_text(&g.queue_clan)
 			if waiting_name == "" do waiting_name = "your clan"
@@ -473,21 +493,28 @@ gather_clan_queue_action :: proc(sv: ^Server, slot: game.Soldier_Id) {
 			// A stale wait (normally prevented by disconnect handling): drop it and wait.
 			gather_clan_wait_cancel(sv)
 		} else {
-			roster: [net.GATHER_ROSTER_MAX]game.Soldier_Id
+			if g.lobby && !gather_lobby_assign_available(sv) {
+				tell(sv, slot, "No gather server is free right now; try again in a moment.")
+				return
+			}
+			// Both full parties are in the queue together: the waiting party first (Alpha),
+			// the challenger second (Bravo). The teams are fixed but no match starts until
+			// all six accept; a decline or timeout leaves the other party waiting.
+			gather_party_clear_invites_from(g, slot)
 			for i in 0 ..< net.GATHER_PARTY_MAX {
-				roster[i] = waiting_party.members[i]
-				roster[net.GATHER_PARTY_MAX + i] = party.members[i]
+				g.queue[i] = waiting_party.members[i]
+				g.queue[net.GATHER_PARTY_MAX + i] = party.members[i]
+				sv.players[waiting_party.members[i]].gather_queued = true
+				sv.players[party.members[i]].gather_queued = true
 			}
-			alpha_captain := 0
-			for i in 1 ..< net.GATHER_PARTY_MAX {
-				if sv.players[roster[i]].mmr > sv.players[roster[alpha_captain]].mmr do alpha_captain = i
-			}
-			bravo_captain := net.GATHER_PARTY_MAX
-			for i in 1 ..< net.GATHER_PARTY_MAX {
-				idx := net.GATHER_PARTY_MAX + i
-				if sv.players[roster[idx]].mmr > sv.players[roster[bravo_captain]].mmr do bravo_captain = idx
-			}
-			gather_launch_match(sv, roster, net.GATHER_PARTY_MAX, alpha_captain, bravo_captain)
+			party.queued = true
+			waiting_party.queued = true
+			g.queue_count = GATHER_QUEUE_SIZE
+			g.queue_kind = .Clan
+			g.queue_clan_id = waiting_party.clan_id
+			utils.short_string_set(&g.queue_clan, utils.short_string_text(&waiting_party.clan))
+			g.dirty = true
+			gather_accept_start(sv)
 			return
 		}
 	}

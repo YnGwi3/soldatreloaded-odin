@@ -293,6 +293,7 @@ gather_v039_map_start_hold :: proc(t: ^testing.T) {
 
 	// Six queue; Alpha votes map 0; the map starts held for 10 seconds.
 	for c in live do gtest_action(c, .Join_Queue, 0)
+	gtest_accept_six(t, sv, live[:])
 	for _ in 0 ..< 120 {
 		gtest_pump(sv, live[:], 1)
 		if sv.gather.active && sv.gather.phase == .Vote do break

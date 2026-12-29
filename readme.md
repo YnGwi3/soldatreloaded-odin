@@ -35,8 +35,10 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   players' rounds, map stats and weapon stats are saved to the same deathmatch tables.
   The public server is also the gather **lobby**: it owns the six-player queue, hosts
   Super Soldat Mates while the lobby is idle, and when
-  six queue, opens a **20-second accept window** (teams stay hidden so nobody drops from
-  seeing their side) before sending the six to a free gather match server
+  six queue, opens a **20-second accept window** before sending the six to a free gather
+  match server; every gather mode — public/standalone queues, friend parties and clan
+  3v3 challenges — uses the same window and needs all six to accept before starting,
+  with teams staying hidden so nobody drops from seeing their side
   (`-gather-worker:<address>` on the two gather servers). The queue posts its current
   six slots to the Discord webhook in `DISCORD_QUEUE_WEBHOOK` whenever a player joins or
   leaves; each player name links to its website profile and the embed links to How to
@@ -78,7 +80,8 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   its own size and opacity settings under **Settings → Graphics → QUEUE WIDGET**, dragged
   anywhere on the desktop; **PLAY DEATHMATCH** and **PLAY SUPER SOLDAT MATES** open the game
   and join that mini-game; **NOT NOW** stays in the client. When six are queued the game
-  window returns by itself at the Graphics settings and shows ACCEPT. The queue widget
+  window returns by itself at the Graphics settings and shows ACCEPT; all six must accept
+  before the gather starts. The queue widget
   replaces minimize-to-tray, and its system-tray icon is gone too (Ctrl+F7: the widget
   while queued in limbo, the taskbar otherwise; on Windows the borderless window is a
   normal taskbar/Alt+Tab window, so minimizing leaves it on the taskbar). On Linux the window is an XWayland X11 window: under **Hyprland** it is
@@ -379,7 +382,7 @@ the Gather page's **PROTOCOL** row chooses which one **JOIN PUBLIC GATHER** join
 NMS the default. The client speaks both; a Mach server also accepts a v0.14.0 client.
 See `docs/gather.md`.
 
-The current tree uses wire **VERSION 57**: wire 56 adds the players' self-reported voice mute/deafen state; wire 54 adds each gather roster entry's live voice activity to `Msg_Gather_State` and the soldat-stats-web rating and counted rounds to `Msg_Gather_Summary`; wire 53 adds the gather accept phase and accept actions plus per-team map-vote counts and the acceptance status to `Msg_Gather_State`; wire 52 adds `resume_seconds` to `Msg_Pause` for the 4-second `!up` resume countdown; wire 51 adds the queue player names to `Msg_Gather_State` for the lobby bar, and wire 50 adds the `queue_only` flag to `Msg_Hello` so JOIN PUBLIC GATHER connects and queues without entering the lobby deathmatch, while a direct public-server join enters and respawns in it; wire 49 adds the public lobby's gather redirect (`Msg_Gather_Redirect`), so queued players move automatically from the public deathmatch to a gather match server; wire 48 adds each Super Soldat Mates roster fighter's selected gostek look so remote players render their own skin; wire 47 restored native 1x Soldat movement, gosteks, hitboxes, bullets and weapon size in Super Soldat Mates while scaling the fight maps to 2/3× (1.5× smaller); wire 46 added Super Soldat Mates round points, weapon-drop rotation and hit-blood cues; wire 45 added the Super Soldat Mates killer/victim kill cue and raised the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the
+The current tree uses wire **VERSION 57**: wire 57 adds `auto_resume_seconds` to `Msg_Pause` for the last five seconds of a player's 45-second auto-unpause warning; wire 56 adds the players' self-reported voice mute/deafen state; wire 54 adds each gather roster entry's live voice activity to `Msg_Gather_State` and the soldat-stats-web rating and counted rounds to `Msg_Gather_Summary`; wire 53 adds the gather accept phase and accept actions plus per-team map-vote counts and the acceptance status to `Msg_Gather_State`; wire 52 adds `resume_seconds` to `Msg_Pause` for the 4-second `!up` resume countdown; wire 51 adds the queue player names to `Msg_Gather_State` for the lobby bar, and wire 50 adds the `queue_only` flag to `Msg_Hello` so JOIN PUBLIC GATHER connects and queues without entering the lobby deathmatch, while a direct public-server join enters and respawns in it; wire 49 adds the public lobby's gather redirect (`Msg_Gather_Redirect`), so queued players move automatically from the public deathmatch to a gather match server; wire 48 adds each Super Soldat Mates roster fighter's selected gostek look so remote players render their own skin; wire 47 restored native 1x Soldat movement, gosteks, hitboxes, bullets and weapon size in Super Soldat Mates while scaling the fight maps to 2/3× (1.5× smaller); wire 46 added Super Soldat Mates round points, weapon-drop rotation and hit-blood cues; wire 45 added the Super Soldat Mates killer/victim kill cue and raised the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the
 Super Soldat Mates frame; wire 37 added each fighter's lives and shield state; wire 36 added the
 weapon change/reload input bits; wire 35 added the six-fighter roster, aim input, weapons/kits/bullets/drops in
 the Super Soldat Mates frame, wire 34 added
@@ -601,8 +604,9 @@ and clan invite subviews. While the queue
 fills, play the waiting-room mini-games — **Super Soldat Mates**, or the deathmatch for 2 or more
 players — from the limbo popup or the in-match mini-game bar; **QUEUE OPTIONS** on the
 Gather page reopens the limbo popup; **GATHER MENU** or Esc → Settings → Gather opens the
-in-game Gather tab, and at six the game window returns for ACCEPT. The public queue strip, chat, invite bar and Escape-menu
-leave keep the queue visible; your queue place is kept and at six the gather starts.
+in-game Gather tab, and at six the game window returns for ACCEPT; the gather starts once
+all six accept. The public queue strip, chat, invite bar and Escape-menu
+leave keep the queue visible; your queue place is kept and at six the accept window opens.
 Super Soldat Mates closes the deathmatch until it empties; its **PRACTICE** mode fights an idle
 Training Dummy, its movement is the real Soldat movement with 2x horizontal motion, 6x
 gravity and 4x side-jump lift (the jet is the no-fuel Soldat jet/backflip trigger with

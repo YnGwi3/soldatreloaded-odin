@@ -21,6 +21,7 @@ GATHER_TEST_PORT_14 :: 40046 // two friend parties split
 GATHER_TEST_PORT_15 :: 40047 // clan party 3v3 vs another clan
 GATHER_TEST_PORT_16 :: 40048 // clan waiting/leaving/mutual exclusion
 GATHER_TEST_PORT_17 :: 40049 // friend party leave/disconnect rules
+GATHER_TEST_PORT_18 :: 40068 // clan accept decline/timeout
 
 // Pump until every client is welcomed, has its gather state and pool, and its party state.
 gtest_party_clients_ready :: proc(sv: ^Server, live: []^GTest_Client) -> bool {
@@ -236,15 +237,17 @@ gather_friend_party_public :: proc(t: ^testing.T) {
 	testing.expect(t, f3.state.queue_eligible && s1.state.queue_eligible && s2.state.queue_eligible, "the public queue takes the solos")
 	testing.expect_value(t, f3.party.kind, net.Gather_Party_Kind.None)
 
-	// Three solos fill the public queue: the gather starts at six with the party whole.
+	// Three solos fill the public queue: the accept window opens with the teams still
+	// hidden; once all six accept, the gather starts with the party whole.
 	gtest_action(f3, .Join_Queue, 0)
 	gtest_action(s1, .Join_Queue, 0)
 	gtest_action(s2, .Join_Queue, 0)
+	gtest_accept_six(t, sv, live[:])
 	for _ in 0 ..< 120 {
 		gtest_pump(sv, live[:], 1)
 		if sv.gather.active do break
 	}
-	testing.expect(t, sv.gather.active, "the public queue starts a gather at six")
+	testing.expect(t, sv.gather.active, "the public queue starts a gather after all six accept")
 	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Vote)
 	testing.expect_value(t, sv.gather.roster_count, 6)
 	// The party (size 3) is Alpha; the three solos are Bravo.
@@ -346,14 +349,15 @@ gather_two_friend_parties_split :: proc(t: ^testing.T) {
 	testing.expect_value(t, sv.gather.queue_count, 4)
 	testing.expect_value(t, c1.party.queued, false)
 
-	// Two solos fill the queue to six.
+	// Two solos fill the queue to six; all six accept.
 	gtest_action(s1, .Join_Queue, 0)
 	gtest_action(s2, .Join_Queue, 0)
+	gtest_accept_six(t, sv, live[:])
 	for _ in 0 ..< 120 {
 		gtest_pump(sv, live[:], 1)
 		if sv.gather.active do break
 	}
-	testing.expect(t, sv.gather.active, "six start the gather")
+	testing.expect(t, sv.gather.active, "six accepting starts the gather")
 	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Vote)
 	testing.expect_value(t, sv.gather.roster_count, 6)
 
@@ -495,7 +499,8 @@ gather_clan_party_match :: proc(t: ^testing.T) {
 	testing.expect_value(t, r4.party.queued, false)
 
 	// Blue's full party is formed while Red waits (forming alongside a wait is fine), then
-	// challenges: the gather starts at once, Red as Alpha, Blue as Bravo.
+	// challenges: the accept window opens with the teams still hidden, and once all six
+	// accept the gather starts with Red as Alpha and Blue as Bravo.
 	gtest_party_form(sv, live[:], b1, []^GTest_Client{b2, b3}, .Join_Clan_Queue)
 	testing.expect_value(t, b1.party.member_count, u8(3))
 	testing.expect_value(t, b1.party.queued, false)
@@ -504,9 +509,30 @@ gather_clan_party_match :: proc(t: ^testing.T) {
 	gtest_action(b1, .Join_Clan_Queue, 0)
 	for _ in 0 ..< 120 {
 		gtest_pump(sv, live[:], 1)
-		if sv.gather.active do break
+		if sv.gather.phase == .Accept do break
 	}
-	testing.expect(t, sv.gather.active, "the second clan's full party starts the gather")
+	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Accept)
+	testing.expect(t, !sv.gather.active, "the clan challenge waits for all six to accept")
+	gtest_pump(sv, live[:], 6)
+	// No teams are shown during the accept window: the state has no roster or team, and the
+	// six names are sorted rather than listed as Red (Alpha) then Blue (Bravo).
+	testing.expect_value(t, sv.gather.roster_count, 0)
+	for c in ([6]^GTest_Client{r1, r2, r3, b1, b2, b3}) {
+		testing.expectf(t, c.state.my_team == .None && c.state.roster_count == 0, "%s sees no team during accept", c.name)
+	}
+	testing.expect_value(t, utils.short_string_text(&r1.state.queue_names[0]), "BLU B1")
+	testing.expect_value(t, utils.short_string_text(&r1.state.queue_names[5]), "RED R3")
+	for c in ([6]^GTest_Client{r1, r2, r3, b1, b2, b3}) {
+		testing.expectf(t, c.state.queued && !c.state.accept_ready, "%s is queued for the accept window", c.name)
+	}
+	testing.expect(t, r1.state.queue_kind == .Clan && r1.state.queue_count == 6, "both clan parties are in the accept window")
+
+	gtest_accept_six(t, sv, live[:])
+	for _ in 0 ..< 120 {
+		gtest_pump(sv, live[:], 1)
+		if sv.gather.active && sv.gather.phase == .Vote do break
+	}
+	testing.expect(t, sv.gather.active, "all six accepting starts the clan gather")
 	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Vote)
 	testing.expect_value(t, sv.gather.roster_count, 6)
 	// Red (the waiting party) is Alpha in its party order; Blue (challenger) is Bravo.
@@ -529,6 +555,114 @@ gather_clan_party_match :: proc(t: ^testing.T) {
 	testing.expect_value(t, sv.gather.queue_count, 0)
 	testing.expect_value(t, sv.gather.queue_kind, net.Gather_Queue_Kind.Open)
 	testing.expect_value(t, sv.gather.queue_clan.length, u8(0))
+}
+
+// Clan accept: a challenge opens the accept window; a decline unqueues the declining
+// party and leaves the other clan waiting; when the window times out, the party with a
+// player who didn't accept is unqueued (that player on cooldown) and the fully accepting
+// party stays waiting with the right clan metadata.
+@(test)
+gather_clan_accept_decline_and_timeout :: proc(t: ^testing.T) {
+	gather_test_enter_assets()
+	testing.expect(t, net.net_init())
+	defer net.net_shutdown()
+
+	dir, db_path, db, db_ok := gtest_temp_db(t, "soldatreloaded_clan_accept_test")
+	if !db_ok do return
+	defer os.remove_all(dir)
+	now := i64(time.to_unix_seconds(time.now()))
+	names := [6]string{"R1", "R2", "R3", "B1", "B2", "B3"}
+	tokens := [6]string{"ca1", "ca2", "ca3", "cb1", "cb2", "cb3"}
+	mmrs := [6]i32{1000, 1100, 1200, 1000, 1100, 1200}
+	ids: [6]i64
+	for i in 0 ..< 6 {
+		ids[i] = gtest_seed_account(&db, names[i], tokens[i], mmrs[i], now)
+		testing.expectf(t, ids[i] != 0, "seed %s", names[i])
+	}
+	if _, ok := gtest_seed_clan(&db, "Red", "RED", ids[0], ids[:3], now); !ok {
+		testing.expect(t, false, "seed Red clan")
+	}
+	if _, ok := gtest_seed_clan(&db, "Blue", "BLU", ids[3], ids[3:6], now); !ok {
+		testing.expect(t, false, "seed Blue clan")
+	}
+	gather_db_close(&db)
+
+	config: res.Server_Config
+	sv := gtest_start_gather(t, &config, GATHER_TEST_PORT_18, db_path)
+	defer free(sv)
+	defer server_destroy(sv)
+
+	clients: [6]^GTest_Client
+	for i in 0 ..< 6 {
+		c := new(GTest_Client)
+		clients[i] = c
+		testing.expectf(t, gtest_open(c, names[i], tokens[i], GATHER_TEST_PORT_18), "connect %s", names[i])
+	}
+	defer for c in clients do free(c)
+	defer for c in clients do if c.link.host != nil do net.net_close(&c.link)
+	live := make([dynamic]^GTest_Client)
+	defer delete(live)
+	for c in clients do append(&live, c)
+	testing.expect(t, gtest_party_clients_ready(sv, live[:]), "all six connected")
+	r1, r2, r3, b1, b2, b3 := clients[0], clients[1], clients[2], clients[3], clients[4], clients[5]
+
+	// Red waits; Blue challenges, opening the accept window.
+	gtest_party_form(sv, live[:], r1, []^GTest_Client{r2, r3}, .Join_Clan_Queue)
+	gtest_action(r1, .Join_Clan_Queue, 0)
+	gtest_pump(sv, live[:], 8)
+	gtest_party_form(sv, live[:], b1, []^GTest_Client{b2, b3}, .Join_Clan_Queue)
+	gtest_action(b1, .Join_Clan_Queue, 0)
+	for _ in 0 ..< 120 {
+		gtest_pump(sv, live[:], 1)
+		if sv.gather.phase == .Accept do break
+	}
+	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Accept)
+	testing.expect(t, !sv.gather.active, "the clan challenge waits for acceptance")
+	testing.expect_value(t, sv.gather.queue_count, 6)
+
+	// Blue's B2 declines: Blue is unqueued, Red stays waiting as the clan queue's only party.
+	gtest_action(b2, .Decline_Gather, 0)
+	for _ in 0 ..< 60 {
+		gtest_pump(sv, live[:], 1)
+		if sv.gather.phase == .Idle do break
+	}
+	gtest_pump(sv, live[:], 8)
+	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Idle)
+	testing.expect(t, !sv.gather.active, "a clan decline does not start the gather")
+	testing.expect_value(t, sv.gather.queue_count, 3)
+	testing.expect_value(t, sv.gather.queue_kind, net.Gather_Queue_Kind.Clan)
+	testing.expect_value(t, utils.short_string_text(&r1.state.queue_clan), "Red")
+	testing.expect(t, r1.state.queued && r2.state.queued && r3.state.queued, "Red stays queued for another opponent")
+	testing.expect(t, r1.party.queued && !b1.party.queued, "Red's party stays queued and Blue's is only formed")
+	testing.expect(t, b1.party.kind == .Clan && b1.party.member_count == 3, "Blue's party is still formed")
+	testing.expect(t, !b1.state.queued && !b2.state.queued && !b3.state.queued, "Blue left the clan queue")
+
+	// Blue re-enters; Red and two of Blue accept, but B3 lets the window run out.
+	gtest_action(b1, .Join_Clan_Queue, 0)
+	for _ in 0 ..< 120 {
+		gtest_pump(sv, live[:], 1)
+		if sv.gather.phase == .Accept do break
+	}
+	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Accept)
+	for c in ([5]^GTest_Client{r1, r2, r3, b1, b2}) do gtest_action(c, .Accept_Gather, 0)
+	gtest_pump(sv, live[:], 10)
+	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Accept)
+	b3_slot := b3.slot
+	for _ in 0 ..< GATHER_ACCEPT_SECONDS * game.TICK_RATE + 60 {
+		gtest_pump(sv, live[:], 1)
+		if sv.gather.phase == .Idle do break
+	}
+	gtest_pump(sv, live[:], 8)
+	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Idle)
+	testing.expect(t, !sv.gather.active, "a clan timeout does not start the gather")
+	testing.expect_value(t, sv.gather.queue_count, 3)
+	testing.expect_value(t, sv.gather.queue_kind, net.Gather_Queue_Kind.Clan)
+	testing.expect_value(t, utils.short_string_text(&r1.state.queue_clan), "Red")
+	testing.expect(t, r1.state.queued && r2.state.queued && r3.state.queued, "the fully accepting party stays waiting")
+	testing.expect(t, r1.party.queued && !b1.party.queued, "Red stays queued and Blue is unqueued after the timeout")
+	testing.expect(t, !b1.state.queued && !b2.state.queued && !b3.state.queued, "Blue left the clan queue on the timeout")
+	testing.expectf(t, gather_accept_cooldown_left(sv, b3_slot) > 0, "the player who didn't accept is on cooldown")
+	testing.expectf(t, gather_accept_cooldown_left(sv, b1.slot) == 0, "a player who did accept is not on cooldown")
 }
 
 // Clan waiting and leaving: the leader's .Leave_Queue clears the wait keeping the party;

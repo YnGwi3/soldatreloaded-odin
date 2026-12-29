@@ -590,7 +590,8 @@ gather_accept_input :: proc(match: ^Match, state: ^net.Msg_Gather_State, point: 
 	}
 }
 
-// The twenty-second acceptance popup before a public gather is sent to a worker.
+// The twenty-second acceptance popup before any gather starts (standalone, friends or
+// clan). Only the six queued players see it, and no team is shown while they decide.
 @(private = "file")
 gather_draw_accept :: proc(match: ^Match, u: ^ui.Ui, view_w: f32) {
 	state := match.line.gather
@@ -1089,6 +1090,7 @@ gather_panel_draw :: proc(match: ^Match, u: ^ui.Ui) {
 		match.overlay_tick = match.game.world.tick
 	}
 	view_w := u.width
+	accepting := state.phase == .Accept && online.line_gather_accepting(match.line)
 	switch state.phase {
 	case .Idle:
 		// The compact mini-game bar always shows the public queue and the mini-game
@@ -1101,7 +1103,7 @@ gather_panel_draw :: proc(match: ^Match, u: ^ui.Ui) {
 		}
 		gather_draw_dm_invite(match, u, view_w, &state)
 	case .Accept:
-		gather_draw_accept(match, u, view_w)
+		if accepting do gather_draw_accept(match, u, view_w)
 	case .Vote:
 		gather_draw_vote(match, u, view_w)
 	case .Playing:
@@ -1114,7 +1116,7 @@ gather_panel_draw :: proc(match: ^Match, u: ^ui.Ui) {
 	case .Results:
 		gather_draw_stats(match, u, &state)
 	}
-	if state.phase == .Accept || state.phase == .Vote || state.phase == .Honour || state.phase == .Results {
+	if accepting || state.phase == .Vote || state.phase == .Honour || state.phase == .Results {
 		gather_overlay_veil(u, gather_overlay_fade(match))
 	}
 	voice_notice_draw(match, u) // over the overlay's fade, never taking a click or a key

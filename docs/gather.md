@@ -19,7 +19,8 @@ message kinds in four bits, v0.14.0's field tables and word payloads, and v0.14.
 weapon/loadout numbering. A server chooses one with `-protocol:nms` (the default) or
 `-protocol:mach`; it speaks only that protocol. The deployment runs two standalone
 gather servers, `gather-server` for Mach (UDP 23074) and `gather-server-2` for NMS
-(UDP 23076), each owning its public queue and one gather at a time.
+(UDP 23076), each owning its public queue and one gather at a time; a standalone queue
+opens the same 20-second accept window before its match starts.
 
 The client supports both. On the Gather page the **PROTOCOL** row offers **NMS**
 (the default) and **MACH**; the **NMS address** and **Mach address** settings choose
@@ -40,7 +41,9 @@ only.
 
 This tree carries the **glide-roll movement** and the **Super Soldat Mates** combat rewrite
 (SSM), and uses wire **VERSION 57** (wire 56 and older clients cannot
-connect). Wire 56 adds reliable self-reported voice mute/deafen status to
+connect). Wire 57 adds `auto_resume_seconds` to `Msg_Pause` for the last five seconds of
+a player's 45-second auto-unpause warning; wire 56 adds reliable self-reported voice
+mute/deafen status to
 the player roster; wire 54 adds each gather roster entry's live voice activity to
 `Msg_Gather_State` and the soldat-stats-web rating and counted rounds to
 `Msg_Gather_Summary`; wire 53 adds the gather accept phase, accept actions and per-team
@@ -264,18 +267,32 @@ window, so it stays on the taskbar when minimized; on sway X11 iconify is a no-o
 window stays where it is). A widget
 that loses its queue, or whose line is lost, returns to the screen under it.
 
-When six players are queued, the 20-second **ACCEPT** window starts: the game window comes
-back at the Graphics settings even if the player was in the widget (the match opens on
-the hub's line; while a map is still coming the hub shows the same ACCEPT panel), focused
-and kept on top for the window, with any open settings or HUD menus closed. On Linux,
-fullscreen is EWMH `_NET_WM_STATE_FULLSCREEN` (sway's `fullscreen enable` under sway)
-rather than raylib's borderless toggle, which briefly turned decorations back on when
-leaving fullscreen and let sway restore the hub 4×27 px too small and off-centre. ACCEPT
-is modal: Escape closes an open menu but never opens one over it. If the window runs out or
-someone declines, a still-queued player is back in limbo (the widget if it was left
-there, or the waiting room); declining leaves the queue. A gather redirect from the lobby
-to its worker keeps the game window while the worker is joined; a player already in a
-mini-game has the match open, so ACCEPT appears over the game there as before.
+Every gather requires all six players to accept before it starts, whatever the queue: the
+public/standalone queue (solo, friend party or a mix) or a clan 3v3 challenge. When six
+players are queued, the 20-second **ACCEPT** window starts.
+The game window comes back at the Graphics settings even if the player was in the widget
+(the match opens on the hub's line; while a map is still coming the hub shows the same
+ACCEPT panel), focused and kept on top for the window, with any open settings or HUD
+menus closed. On Linux, fullscreen is EWMH `_NET_WM_STATE_FULLSCREEN` (sway's `fullscreen
+enable` under sway) rather than raylib's borderless toggle, which briefly turned
+decorations back on when leaving fullscreen and let sway restore the hub 4×27 px too
+small and off-centre. ACCEPT is modal: Escape closes an open menu but never opens one
+over it, and only the six queued players see the popup.
+
+Teams are not shown while the six decide: the public split is computed only after the
+sixth accept, and a clan challenge's accept panel lists the six names without team order
+so it does not reveal which party is Alpha and which is Bravo. The panel shows the
+countdown, the six players with their accepted marks, and **ACCEPT** / **DECLINE**.
+
+If someone declines, they leave the queue (a friend or clan party is unqueued whole and
+kept formed); the other public-queue players wait for replacements, and in a clan
+challenge the other party stays waiting for a new challenger. If the window runs out,
+players who did not accept are removed and put on the 30-second queue cooldown; a party
+with a non-accepter is unqueued whole, while fully accepting queued players stay in the
+queue (a fully accepting clan party stays waiting). A still-queued player is back in
+limbo (the widget if it was left there, or the waiting room). A gather redirect from the
+lobby to its worker keeps the game window while the worker is joined; a player already
+in a mini-game has the match open, so ACCEPT appears over the game there as before.
 
 Starting Offline Play or offline Super Soldat Mates practice, or connecting to another
 server, leaves the public queue first (the gather line closes). A hub still connected
@@ -303,10 +320,11 @@ gather server is waited out, and CANCEL or sign-out clears the pending join). On
 connected, **JOIN PUBLIC GATHER** joins the queue directly; a queued solo player or party
 leader sees **LEAVE QUEUE**, and a non-leader party member sees **IN QUEUE**. The first
 six players in the public queue form the next gather (solos, friend parties, or a mix of
-both; at most two friend parties can be in the public queue at once). The lobby writes
-the six accounts to the shared database, sends the six a redirect, and reopens its queue
-straight away; the public deathmatch continues for everyone else. Once the six connect to
-the assigned worker the gather starts there. When its 45-second honour and 30-second
+both; at most two friend parties can be in the public queue at once). When six are queued
+and a worker is free, the accept window opens for them. Once all six accept, the lobby
+writes the six accounts to the shared database, sends the six a redirect, and reopens its
+queue straight away; the public deathmatch continues for everyone else. Once the six
+connect to the assigned worker the gather starts there. When its 45-second honour and 30-second
 stats screens end, the worker sends its six players back to the public lobby and becomes
 idle for the next assignment. All six ready on the honour screen ends that wait early.
 **JOIN CLAN QUEUE** opens the clan party menu for the clan 3v3 below. The old exclusive
@@ -316,7 +334,8 @@ parties are how players group up.
 Waiting-room **mini-games** — the deathmatch (2 or more players, free-for-all) and
 **Super Soldat Mates** (up-to-six-fighter free-for-all) — are secondary to the queue: they run while the public gather
 queue fills, the queue keeps filling while they run, and when the sixth player arrives
-the gather starts and both mini-games end. They can run **at the same time**: the
+the accept window opens; they keep running while the six decide and end when all six
+accept and the gather starts. They can run **at the same time**: the
 deathmatch keeps its own map, clock and pause state while Super Soldat Mates has its own fighters and
 arena. Each player plays one at a time — joining Super Soldat Mates leaves that player's deathmatch
 place (and the deathmatch keeps running for everyone else), while joining the
@@ -375,12 +394,17 @@ the same clan (candidates `INVITE CLAN MEMBERS · x/3`, not already in a party, 
 in a gather), and the party needs all three members from the same clan before its
 leader's **CLAN GATHER** enters the clan queue. Only one clan party waits at a time;
 while it waits, its clan name and size are shown. A full clan party from a **different**
-clan that enters CLAN GATHER starts the gather immediately:
+clan that enters CLAN GATHER opens the 20-second accept window for all six:
 
-- The waiting party is **Alpha** and the newcomer is **Bravo**; there is no MMR balancing
-  because the two clans' parties are the teams. The highest-MMR player on each team is
-  its captain. The rest of the gather is normal: map votes, best of three, stats, honour
-  and MMR.
+- The waiting party will be **Alpha** and the newcomer **Bravo**; there is no MMR
+  balancing because the two clans' parties are the teams. During the accept window the
+  names are listed without team order and no teams are shown; once all six accept, the
+  highest-MMR player on each team is its captain. The rest of the gather is normal: map
+  votes, best of three, stats, honour and MMR.
+- A decline unqueues the declining player's party (it stays formed) and leaves the other
+  clan waiting for a new challenger. When the window times out, a party with a
+  non-accepter is unqueued (its non-accepters go on the 30-second cooldown), while a
+  fully accepting party stays waiting in the clan queue.
 - A challenge from the same clan is refused. A clan party also cannot enter while the
   public queue has players, and the public queue is closed while a clan party waits. The
   two waiting queues therefore never coexist, though parties can still be formed and
@@ -557,15 +581,16 @@ deathmatch."
 | Saved as | one `deathmatch_rounds` row and one `deathmatch_stats` row per participant |
 
 The deathmatch is a waiting-room mini-game, secondary to the public gather queue: the
-queue keeps filling during a round, and when the sixth player queues the gather starts
-and the mini-game ends. There is no player cap: any number of signed-in players can
+queue keeps filling during a round, and when the sixth player queues the accept window
+opens; the deathmatch runs on while the six decide and ends once all six accept and the
+gather starts. There is no player cap: any number of signed-in players can
 join an active deathmatch, and the clock runs from two players up. The round starts
 paused with nobody opted in and resumes when two players are in. It pauses again if the
 room drops below two. At five minutes the clock's end freezes the score, the map is
 saved, and the next random deathmatch map starts after the scoreboard countdown. If a
-gather's sixth player queues while a deathmatch is running, the deathmatch map is saved
-with reason `gather`, the free-for-all ends, and the six go to the gather's team map
-vote. After the gather the waiting room resets to a paused deathmatch map and players
+gather's sixth player queues while a deathmatch is running and all six then accept, the
+deathmatch map is saved with reason `gather`, the free-for-all ends, and the six go to
+the gather's team map vote. After the gather the waiting room resets to a paused deathmatch map and players
 opt in again. Entering Super Soldat Mates is not a reason to cancel the deathmatch: the round keeps
 its map, clock and pause state and can finish and rotate while Super Soldat Mates runs.
 
@@ -831,7 +856,9 @@ the room is all-chat again it shows **WAITING ROOM VOICE** ("Everyone in the lob
 hear you again."). The same notice appears on a public CTF round's start and end.
 
 The wire is **VERSION 57** (this tree): wire 56 and older clients are incompatible and
-must update. Wire 56 adds reliable self-reported voice mute/deafen status to the roster;
+must update. Wire 57 adds `auto_resume_seconds` to `Msg_Pause` for the last five seconds
+of a player's 45-second auto-unpause warning; wire 56 adds reliable self-reported voice
+mute/deafen status to the roster;
 wire 54 adds each gather roster entry's live voice activity to
 `Msg_Gather_State` and the rating/counted rounds to `Msg_Gather_Summary`; wire 53 adds
 the gather accept phase and per-team vote counts; wire 52 adds the `!up` resume countdown
@@ -1202,7 +1229,9 @@ server, the Mach and NMS standalone gather servers and Caddy, with SQLite in the
 ### Compatibility
 
 This tree uses wire **VERSION 57** (`core/network/message.odin`); wire 56 and older clients
-cannot join and must update; the launcher fetches the matching release. Wire 56 adds
+cannot join and must update; the launcher fetches the matching release. Wire 57 adds
+`auto_resume_seconds` to `Msg_Pause` for the last five seconds of a player's 45-second
+auto-unpause warning; wire 56 adds
 reliable self-reported voice mute/deafen status to the roster. Wire 54 adds each gather
 roster entry's live voice activity to `Msg_Gather_State` and the soldat-stats-web
 rating and counted rounds to `Msg_Gather_Summary`; wire 53 adds the accept phase and
