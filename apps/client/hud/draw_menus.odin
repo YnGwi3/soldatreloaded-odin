@@ -112,7 +112,7 @@ draw_menus :: proc(u: ^ui.Ui, art: ^Art, menus: ^Menus, data: ^Hud_Data, dim: bo
 				} else if data.loadout.gear == gear {
 					color = CHOSEN_HOT_COLOR if hover else CHOSEN_COLOR
 				} else if hover {
-					color = CAPTION_HOT_COLOR
+					color = CAPTION_COLOR
 				}
 				write(u, gear_caption(gear), at, SMALL_FONT, color)
 				continue
@@ -127,7 +127,7 @@ draw_menus :: proc(u: ^ui.Ui, art: ^Art, menus: ^Menus, data: ^Hud_Data, dim: bo
 				color = CHOSEN_HOT_COLOR if hover else CHOSEN_COLOR
 			} else if hover {
 				at += {1, -1}
-				color = CAPTION_HOT_COLOR
+				color = CAPTION_COLOR
 			}
 			write(u, weapon_caption(data, i), at, SMALL_FONT, color)
 		}

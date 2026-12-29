@@ -29,6 +29,8 @@ GATHER_PANEL_H :: f32(ui.VIEW_HEIGHT)
 GATHER_VIEW_Y :: f32(480)
 
 GATHER_BLUE :: rl.Color{84, 150, 255, 255}
+GATHER_RED :: rl.Color{251, 67, 53, 255}
+GATHER_VOTE_COUNT :: rl.Color{255, 255, 255, 255}
 GATHER_BUTTON_FILL :: rl.Color{44, 62, 96, 255}
 GATHER_BUTTON_EDGE :: rl.Color{108, 143, 204, 255}
 GATHER_BUTTON_FILL_HOT :: rl.Color{58, 82, 126, 255}
@@ -101,7 +103,7 @@ gather_team_name :: proc(side: net.Gather_Side) -> string {
 
 gather_side_color :: proc(side: net.Gather_Side) -> rl.Color {
 	switch side {
-	case .Alpha: return ui.ACCENT
+	case .Alpha: return GATHER_RED
 	case .Bravo: return GATHER_BLUE
 	case .Draw:  return ui.WARN
 	case .None:  return ui.MUTED
@@ -617,7 +619,7 @@ gather_vote_rect :: proc(view_w: f32) -> (x, y, w, h: f32) {
 	x = (view_w - w) / 2
 	// The top clears the voice-channel notice's place (top-centre, 4..36) so entering
 	// the team channel at the vote does not cover the vote's own heading.
-	y, h = 44, 420
+	y, h = 60, 380
 	return
 }
 
@@ -630,8 +632,8 @@ gather_vote_button_rect :: proc(view_w: f32, index: int) -> (x, y, w, h: f32) {
 	px, py, pw, _ := gather_vote_rect(view_w)
 	colw := (pw - 48) / 3
 	x = px + 12 + f32(index %% 3) * (colw + 12)
-	y = py + 172 + f32(index / 3) * 44
-	w, h = colw, 38
+	y = py + 164 + f32(index / 3) * 38
+	w, h = colw, 34
 	return
 }
 
@@ -674,10 +676,10 @@ gather_vote_side_name :: proc(side: net.Gather_Side) -> string {
 // The map vote's heading: which map of the three it is and who is choosing it. Maps 1
 // and 2 are a team's pick; map 3 is the all-six vote.
 gather_vote_title :: proc(state: ^net.Msg_Gather_State) -> string {
-	if gather_vote_all(state) do return fmt.tprintf("MAP %d OF 3 — ALL SIX PLAYERS VOTE", int(state.map_number))
+	if gather_vote_all(state) do return fmt.tprintf("MAP %d OF 3 - ALL SIX PLAYERS VOTE", int(state.map_number))
 	team := strings.to_upper(gather_vote_side_name(state.vote_team), context.temp_allocator)
-	if team == "" do return fmt.tprintf("MAP %d OF 3 — CAPTAIN'S PICK", int(state.map_number))
-	return fmt.tprintf("MAP %d OF 3 — %s'S PICK", int(state.map_number), team)
+	if team == "" do return fmt.tprintf("MAP %d OF 3 - CAPTAIN'S PICK", int(state.map_number))
+	return fmt.tprintf("MAP %d OF 3 - %s'S PICK", int(state.map_number), team)
 }
 
 // Who may vote in this map's vote and the rule that decides it.
@@ -1177,11 +1179,19 @@ gather_draw_vote_roster :: proc(u: ^ui.Ui, state: ^net.Msg_Gather_State, x, y, w
 			if row >= 3 do break
 			ry := y + 15 + f32(row) * 17
 			name := utils.short_string_text(&entry.name)
-			if entry.captain do name = fmt.tprintf("%s (C)", name)
 			name_w := col_w - 16
-			ui.write(u, ui.BOLD, gather_fit(u, ui.BOLD, name, name_w), {cx, ry}, ui.ACCENT if entry.captain else ui.TEXT)
+			marker_w := f32(0)
+			if entry.captain do marker_w = ui.width_of(u, ui.BOLD, "(C)") + 4
+			name_w -= marker_w
+			name = gather_fit(u, ui.BOLD, name, name_w)
+			ui.write(u, ui.BOLD, name, {cx, ry}, ui.TEXT)
+			name_end := cx + ui.width_of(u, ui.BOLD, name)
+			if entry.captain {
+				ui.write(u, ui.BOLD, "(C)", {name_end + 4, ry}, gather_side_color(side))
+				name_end += marker_w
+			}
 			if entry.voice {
-				gather_draw_mic(u, cx + col_w - 11, ry - 1, ui.GOOD)
+				gather_draw_mic(u, name_end + 4, ry - 1, ui.GOOD)
 			}
 			row += 1
 		}
@@ -1249,7 +1259,7 @@ gather_draw_vote :: proc(match: ^Match, u: ^ui.Ui, view_w: f32) {
 		hovered := eligible && gather_inside(point, bx, by, bw, bh)
 		fill, border := ui.CONTROL, ui.BORDER_HOT if eligible else ui.BORDER
 		if leading do fill, border = ui.with_alpha(role_color, 28), role_color
-		if chosen do fill, border = ui.with_alpha(role_color, 56), role_color
+		if chosen do fill, border = ui.with_alpha(role_color, 56), ui.ACCENT_HOT
 		if hovered {
 			if chosen {
 				border = ui.ACCENT_HOT
@@ -1268,39 +1278,42 @@ gather_draw_vote :: proc(match: ^Match, u: ^ui.Ui, view_w: f32) {
 		ui.box_r(u, badge_x, badge_y, badge, badge, 3, ui.CONTROL_HOT, badge_edge)
 		gather_text_mid(u, ui.TINY, gather_vote_key_label(n), badge_x + badge / 2, badge_y + (badge - ui.height_of(u, ui.TINY)) / 2, ui.TEXT if eligible else ui.MUTED)
 
-		// The map's name, and at its right the current leader's or my own vote's tag.
+		// The map's name and tally on one compact line.
 		name := ""
 		if i < int(match.line.gather_pool.count) {
 			name = gather_map_title(utils.short_string_text(&match.line.gather_pool.maps[i]))
 		}
-		tag := ""
-		if chosen {
-			tag = "YOUR VOTE"
-		} else if leading {
-			tag = "LEADING"
-		}
 		name_x := badge_x + badge + 6
-		tag_w := ui.width_of(u, ui.TINY, tag) if tag != "" else 0
-		tag_gap := f32(6) if tag != "" else 0
-		name_w := (bx + bw - 8 - tag_w - tag_gap) - name_x
-		ui.write(u, ui.BOLD, gather_fit(u, ui.BOLD, name, name_w), {name_x, by + 6}, ui.TEXT if eligible || hovered else ui.MUTED)
-		if tag != "" do gather_text_right(u, ui.TINY, tag, bx + bw - 8, by + 8, role_color)
 
 		// Readable vote counts: whole words for a team's vote, both teams named in full
-		// and coloured for the all-six vote; never "A2 B0".
+		// and white for the all-six vote; never "A2 B0".
+		tally_w := f32(0)
 		if all_vote {
 			ac := int(state.votes_alpha[i])
 			bc := int(state.votes_bravo[i])
-			tx := name_x
 			alpha_text := fmt.tprintf("Alpha %d", ac)
-			ui.write(u, ui.TINY, alpha_text, {tx, by + 22}, ui.ACCENT if ac > 0 else ui.FAINT)
-			tx += ui.width_of(u, ui.TINY, alpha_text)
-			ui.write(u, ui.TINY, " · ", {tx, by + 22}, ui.FAINT)
+			bravo_text := fmt.tprintf("Bravo %d", bc)
+			tally_w = ui.width_of(u, ui.TINY, alpha_text) + ui.width_of(u, ui.TINY, " · ") + ui.width_of(u, ui.TINY, bravo_text)
+		} else {
+			tally_w = ui.width_of(u, ui.TINY, gather_vote_tally_text(&state, i))
+		}
+		name_w := clamp(bx + bw - 8 - name_x - tally_w - 6, 0, bx + bw - name_x - 8)
+		name = gather_fit(u, ui.BOLD, name, name_w)
+		ui.write(u, ui.BOLD, name, {name_x, by + 6}, ui.TEXT if eligible || hovered else ui.MUTED)
+		tally_x := name_x + ui.width_of(u, ui.BOLD, name) + 6
+
+		if all_vote {
+			ac := int(state.votes_alpha[i])
+			bc := int(state.votes_bravo[i])
+			alpha_text := fmt.tprintf("Alpha %d", ac)
+			ui.write(u, ui.TINY, alpha_text, {tally_x, by + 6}, GATHER_VOTE_COUNT if ac > 0 else ui.FAINT)
+			tx := tally_x + ui.width_of(u, ui.TINY, alpha_text)
+			ui.write(u, ui.TINY, " · ", {tx, by + 6}, ui.FAINT)
 			tx += ui.width_of(u, ui.TINY, " · ")
-			ui.write(u, ui.TINY, fmt.tprintf("Bravo %d", bc), {tx, by + 22}, GATHER_BLUE if bc > 0 else ui.FAINT)
+			ui.write(u, ui.TINY, fmt.tprintf("Bravo %d", bc), {tx, by + 6}, GATHER_VOTE_COUNT if bc > 0 else ui.FAINT)
 		} else {
 			votes := int(state.votes[i])
-			ui.write(u, ui.TINY, gather_fit(u, ui.TINY, gather_vote_tally_text(&state, i), bx + bw - 6 - name_x), {name_x, by + 22}, role_color if votes > 0 else ui.FAINT)
+			ui.write(u, ui.TINY, gather_fit(u, ui.TINY, gather_vote_tally_text(&state, i), tally_w), {tally_x, by + 6}, GATHER_VOTE_COUNT if votes > 0 else ui.FAINT)
 		}
 	}
 	// The rule that decides the map, beneath the list: the server draws a tie at random.

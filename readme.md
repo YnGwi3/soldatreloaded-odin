@@ -243,9 +243,10 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   separate WAV. The **Clips** tab's **Clip length** chips (Off / 15s / 30s / 1m / 2m)
   and **Clip video** choice set how much is recorded and how: **Off**, **Low** (480 px
   wide, 15 fps, JPEG 80), **Medium** (720 px, 20 fps, JPEG 82), **High** (960 px, 30 fps,
-  JPEG 85, default), **Very high** (1280 px, 30 fps, JPEG 82) or **Ultra** (1920 px /
-  1080p at 16:9, 30 fps, JPEG 80); height follows the window's shape (the Demos tab keeps
-  demo playback and "Record every game"). Off skips the screen capture and game-audio
+  JPEG 85), **Very high** (1280 px, 30 fps, JPEG 82) or **Ultra** (1920 px /
+  1080p at 16:9, 30 fps, JPEG 80); height follows the window's shape. **Clip length**
+  and **Clip video** are **Off** by default (the Demos tab keeps demo playback and
+  "Record every game"). Off skips the screen capture and game-audio
   capture entirely, saving and uploading only the demo and
   voice (for weak computers); higher settings capture sharper video and create larger
   files, and the video is trimmed from the start if its AVI would exceed 64 MiB. The game

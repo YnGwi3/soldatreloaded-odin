@@ -439,8 +439,8 @@ classic_mouse_setting :: proc(t: ^testing.T) {
 	testing.expect(t, !kept.controls.classic_mouse, "classic mouse off reads back off")
 }
 
-// The clip's screen video preset: High by default, written and read by name; a config
-// without it keeps High, and a value it doesn't take keeps High and is reported.
+// The clip's screen video preset: Off by default, written and read by name; a config
+// without it keeps Off, and a value it doesn't take keeps Off and is reported.
 @(test)
 clip_video_quality_setting :: proc(t: ^testing.T) {
 	dir := scratch(t, "clipvideo")
@@ -449,10 +449,11 @@ clip_video_quality_setting :: proc(t: ^testing.T) {
 
 	fresh := res.client_config_load(path)
 	defer res.client_config_destroy(fresh)
-	testing.expect_value(t, fresh.demos.clip_video_quality, res.Clip_Video_Quality.High)
+	testing.expect_value(t, fresh.demos.clip_seconds, i32(0))
+	testing.expect_value(t, fresh.demos.clip_video_quality, res.Clip_Video_Quality.Off)
 	text := read(path)
 	testing.expect(t, strings.contains(text, "  // the clip's screen video: off saves only the demo and voice, with no screen capture or web video"), "the file explains what Off keeps")
-	testing.expect(t, strings.contains(text, "  clip_video_quality: \"high\"\n"), "High is the default, written by name")
+	testing.expect(t, strings.contains(text, "  clip_video_quality: \"off\"\n"), "Off is the default, written by name")
 	fresh.demos.clip_video_quality = .Medium
 	testing.expect(t, res.client_config_save(fresh, path), "saved")
 	testing.expect(t, strings.contains(read(path), "  clip_video_quality: \"medium\"\n"), "a preset is written by its name")
@@ -470,17 +471,17 @@ clip_video_quality_setting :: proc(t: ^testing.T) {
 		res.client_config_destroy(config)
 	}
 
-	// a config without the field keeps High
+	// a config without the field keeps Off
 	write(path, "demos: {clip_seconds: 30}\n")
 	missing := res.client_config_load(path)
 	defer res.client_config_destroy(missing)
-	testing.expect(t, !missing.broken && missing.demos.clip_seconds == 30 && missing.demos.clip_video_quality == .High, "a config without the field keeps High")
+	testing.expect(t, !missing.broken && missing.demos.clip_seconds == 30 && missing.demos.clip_video_quality == .Off, "a config without the field keeps Off")
 
-	// a value this version doesn't know keeps High and is reported
+	// a value this version doesn't know keeps Off and is reported
 	write(path, "demos: {clip_video_quality: \"extreme\"}\n")
 	bad := res.client_config_load(path)
 	defer res.client_config_destroy(bad)
-	testing.expect(t, !bad.broken && bad.demos.clip_video_quality == .High, "a value it doesn't take keeps High")
+	testing.expect(t, !bad.broken && bad.demos.clip_video_quality == .Off, "a value it doesn't take keeps Off")
 	testing.expect(t, strings.has_prefix(bad.problem, "1 setting"), "and the menu is told")
 }
 
