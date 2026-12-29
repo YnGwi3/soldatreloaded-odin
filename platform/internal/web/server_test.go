@@ -75,7 +75,11 @@ func TestPagesRender(t *testing.T) {
 		{"/tutorial", "quick start guide"},
 		{"/downloads", "quick start guide"},
 		{"/leaderboard", "Leaderboards"},
-		{"/leaderboard", "Deathmatch"},
+		{"/leaderboard/ctf-gather", "Gather"},
+		{"/leaderboard/dm", "Deathmatch"},
+		{"/leaderboard/run-mode", "run-mode"},
+		{"/leaderboard/rope-mode", "rope-mode"},
+		{"/leaderboard/ssm", "Super Soldat Mates"},
 		{"/gathers", "Completed gathers"},
 		{"/stats", "Weapon and map stats"},
 		{"/downloads", "https://github.com/example/soldat/releases/latest/download/soldatreloaded-linux.zip"},
@@ -592,16 +596,16 @@ func TestLeaderboardAndPlayerShowDeathmatch(t *testing.T) {
 	ts, _, st := newTestServer(t)
 	client := ts.Client()
 
-	// Empty states: both headings render and the deathmatch table is replaced by its
-	// empty state.
-	resp := get(t, client, ts.URL+"/leaderboard")
+	// Empty states: the deathmatch tab renders its heading and the table is replaced by
+	// its empty state.
+	resp := get(t, client, ts.URL+"/leaderboard/dm")
 	empty := body(t, resp)
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("empty leaderboard: %d", resp.StatusCode)
+		t.Fatalf("empty deathmatch leaderboard: %d", resp.StatusCode)
 	}
 	for _, want := range []string{"Leaderboards", "Deathmatch", "No deathmatch rounds yet."} {
 		if !strings.Contains(empty, want) {
-			t.Errorf("empty leaderboard missing %q", want)
+			t.Errorf("empty deathmatch leaderboard missing %q", want)
 		}
 	}
 
@@ -610,21 +614,21 @@ func TestLeaderboardAndPlayerShowDeathmatch(t *testing.T) {
 	registerAccount(t, ts, "Carol", "correct horse battery")
 	seedDeathmatch(t, st, alice.Account.ID, bob.Account.ID)
 
-	resp = get(t, client, ts.URL+"/leaderboard")
+	resp = get(t, client, ts.URL+"/leaderboard/dm")
 	text := body(t, resp)
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("leaderboard: %d", resp.StatusCode)
+		t.Fatalf("deathmatch leaderboard: %d", resp.StatusCode)
 	}
 	for _, want := range []string{"Leaderboards", "Deathmatch", "Alice", "Bob", "2.40"} {
 		if !strings.Contains(text, want) {
-			t.Errorf("leaderboard missing %q", want)
+			t.Errorf("deathmatch leaderboard missing %q", want)
 		}
 	}
 	if strings.Contains(text, "No deathmatch rounds yet.") {
-		t.Error("leaderboard still shows the empty deathmatch state")
+		t.Error("deathmatch leaderboard still shows the empty state")
 	}
-	// The deathmatch ranking sits below the gather ladder, ordered by kills.
-	dm := text[strings.Index(text, "Deathmatch"):]
+	// The deathmatch ranking is ordered by kills.
+	dm := text[strings.Index(text, `id="deathmatch"`):]
 	if !strings.Contains(dm, ">12<") || !strings.Contains(dm, ">4<") {
 		t.Error("deathmatch ranking is missing kills")
 	}
@@ -785,11 +789,7 @@ func TestHonourScoreOnLeaderboardProfileAndAPI(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("leaderboard page: %d", resp.StatusCode)
 	}
-	dmAt := strings.Index(text, "Deathmatch")
-	if dmAt < 0 {
-		t.Fatal("leaderboard page lost the deathmatch ranking")
-	}
-	gather := text[:dmAt]
+	gather := text[strings.Index(text, `id="gather"`):]
 	for _, want := range []string{
 		`<th class="num">Honour</th>`,
 		`<td class="num">2</td>`,
@@ -850,7 +850,7 @@ func TestTutorialSSMContent(t *testing.T) {
 		t.Fatal("tutorial page has unfinished template output")
 	}
 	for _, want := range []string{
-		"This development tree uses wire version 56",
+		"This development tree uses wire version 58",
 		"older clients cannot join and must update",
 		"Super Soldat Mates in the waiting room",
 		"JOIN MATES",
@@ -976,8 +976,8 @@ func TestRemovedTabsRedirectAndLeaderboardsInline(t *testing.T) {
 		"/roadmap":            "/",
 		"/servers":            "/tutorial",
 		"/factions":           "/clans",
-		"/ssm":                "/leaderboard",
-		"/super-soldat-mates": "/leaderboard",
+		"/ssm":                "/leaderboard/ssm",
+		"/super-soldat-mates": "/leaderboard/ssm",
 	} {
 		resp := get(t, client, ts.URL+path)
 		if resp.StatusCode != http.StatusOK {
@@ -989,9 +989,14 @@ func TestRemovedTabsRedirectAndLeaderboardsInline(t *testing.T) {
 	}
 	resp = get(t, client, ts.URL+"/leaderboard")
 	lb := body(t, resp)
-	for _, want := range []string{"<h1>Leaderboards</h1>", "<h2>Gather</h2>", "<h2>Deathmatch</h2>", "<h2>Super Soldat Mates</h2>"} {
+	for _, want := range []string{"<h1>Leaderboards</h1>", "<h2>Gather</h2>", ">ctf-gather</a>", ">dm</a>", ">run-mode</a>", ">rope-mode</a>", ">ssm</a>"} {
 		if !strings.Contains(lb, want) {
 			t.Errorf("leaderboard missing %q", want)
+		}
+	}
+	for _, gone := range []string{"<h2>Deathmatch</h2>", "<h2>Super Soldat Mates</h2>"} {
+		if strings.Contains(lb, gone) {
+			t.Errorf("default leaderboard should show only ctf-gather, found %q", gone)
 		}
 	}
 }

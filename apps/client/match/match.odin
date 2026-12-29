@@ -104,6 +104,8 @@ Match :: struct {
 	ssm_offline: Ssm_Offline, // local offline training against the Training Dummy
 	ssm_view: SSM_View, // Super Soldat Mates real-map view, render-only
 	gather_honour_mode: Gather_Honour_Mode, // which pick the Honour screen is making
+	gather_vote_warning_seen: u16, // last map-vote second that played the warning
+	pause_warning_seen: u8, // last pause-resume second that played the warning
 	overlay_phase: net.Gather_Phase, // the gather phase the full-screen overlay fade follows
 	overlay_tick: u32, // world tick when the current full-screen gather overlay appeared
 	gather_limbo: Gather_Limbo, // the public queue's "what next" popup in the waiting room
@@ -127,6 +129,7 @@ Match :: struct {
 	recorder:   demo.Recorder, // online: the game recorded
 	clips:      Clips, // online: the last seconds kept in memory, for the clip key
 	record:     Record_Asked,
+	render:     bool, // a clip is being rendered offline: demo bar hidden, game audio mixed for its MP4
 	request:    Request, // what a command asked of the client, handed over at the frame's end
 	settings:   bool, // the escape menu's Settings chosen: the settings asked of the client at the frame's end
 	in_settings: bool, // the settings are over the match (match_update's held): my typing dots go up, so the others see I am away
@@ -141,6 +144,7 @@ Request :: union {
 	Play_Demo,
 	Open_Settings,
 	Wait_Widget,
+	Play_Waiting,
 }
 
 // Back to the main menu: the line, if any, closed.
@@ -158,6 +162,12 @@ Open_Settings :: struct {
 
 // The window turns into the draggable queue widget while the public queue fills.
 Wait_Widget :: struct {}
+
+// Join a dedicated waiting-room server from the queued match's in-game popup, keeping
+// the gather queue connection alive.
+Play_Waiting :: struct {
+	game: online.Mini_Game,
+}
 
 // Off to the server at `address` (host:port), from here.
 Connect :: struct {
@@ -196,6 +206,41 @@ match_start :: proc(match: ^Match, maps: []string, config: ^res.Client_Config, m
 		return false
 	}
 	art_reload(match) // the first map's, and the sprites
+	if !match.ssm_art_loaded {
+		draw.ssm_art_load(&match.ssm_art)
+		match.ssm_art_loaded = true
+	}
+	view_open(match, sounds)
+	return true
+}
+
+// Local Run or Rope Run practice: the ordinary offline match machinery on one map with
+// no bots. Its normal world carries the run rules and the course; no server or account
+// is involved, so the result stays local.
+match_start_run :: proc(match: ^Match, mode: sim.Game_Mode, map_name: string, config: ^res.Client_Config, mod: res.Mod, sounds: ^sound.Sound) -> bool {
+	if !sim.mode_is_run(mode) do return false
+	match.mode = .Offline
+	match.config = config
+	match.sounds = sounds
+	match.game = new(sim.Game)
+	settings := settings_from(config.offline)
+	settings.mode = mode
+	if !sim.game_init(match.game, settings, authority = true) {
+		free(match.game)
+		match.game = nil
+		return false
+	}
+	match.game.settings.downroll = config.controls.glide_roll
+	match.maps = make([]string, 1)
+	match.maps[0] = strings.clone(map_name)
+	match.map_name = match.maps[0]
+	match.mod = mod
+	match_open(match)
+	if !round_start(match) {
+		match_end(match)
+		return false
+	}
+	art_reload(match)
 	if !match.ssm_art_loaded {
 		draw.ssm_art_load(&match.ssm_art)
 		match.ssm_art_loaded = true
@@ -323,6 +368,7 @@ match_update :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.S
 			protocol := net.Protocol.Mach if config.network.gather_protocol_mach else .NMS
 			return Connect{strings.clone(utils.short_string_text(&redirect.address), context.temp_allocator), protocol}
 		}
+		gather_warning_tick(match, sounds)
 	}
 	if match.mode != .Offline {
 		if !online.line_joined(match.line) do return Leave{} // the line is lost, or the demo over
@@ -345,7 +391,7 @@ match_update :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.S
 		if match.mode == .Demo && !demo_tick_ready(match) do return Leave{} // the demo is over
 		tick(match, config, sounds)
 	}
-	if match.mode == .Demo do clip_audio_follow(match) // its voice, in step after its ticks
+	if match.mode == .Demo && !match.render do clip_audio_follow(match) // its voice, in step after its ticks
 	if match.mode != .Offline do line_second(match, dt)
 
 	offsets: ^[sim.MAX_PLAYERS][2]f32
@@ -423,6 +469,9 @@ match_draw :: proc(match: ^Match, u: ^ui.Ui, config: ^res.Client_Config) {
 	} else {
 		hud.hud_draw(u, &match.hud, &data, &match.minimap)
 		gather_panel_draw(match, u)
+		if match.line != nil && match.line.gather_known && match.line.gather.phase == .Vote && data.prompt.mode != .None {
+			hud.prompt_draw_over(u, &data)
+		}
 	}
 	gather_limbo_draw(match, u) // the queued player's "what next" popup, over the HUD or the SSM screen
 	rlgl.DrawRenderBatchActive()
@@ -587,9 +636,9 @@ shown :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.Sound) {
 		}
 		// heard from whom the camera follows: me, the player I watch, or the free camera.
 		// my own sounds are the point of view's, so a demo hears the watched player's
-		// the clip's game audio is mixed up to this tick's start, before this tick's
-		// sounds; only while clip video is on (Off keeps the demo and voice, no game audio)
-		if match.mode == .Online && clip_video_on(match) && sounds != nil do sound.clip_audio_advance(sounds, match.clips.ticks)
+		// while rendering a clip, its game audio is mixed up to this tick's start, before
+		// this tick's sounds; live play no longer mixes a rolling clip soundtrack
+		if match.render && sounds != nil do sound.clip_audio_advance(sounds, match.clips.ticks)
 		sound.sound_tick(sounds, game, point_of_view(match), watched(match), match.camera.pos, &match.sparks)
 	}
 	match.hud.feed.var_color = rl.Color(config.interface.taunt_var_color)

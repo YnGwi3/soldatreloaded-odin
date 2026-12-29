@@ -603,10 +603,13 @@ clips_editor_commit :: proc(menu: ^Menu, c: ^Clips_Page) {
 		clips_editor_set_error(e, why)
 		return
 	}
+	// The cut media replace the AVI and tracks; the MP4 made from the old ones is stale.
+	// It is encoded again from the edited files when the clip is uploaded or rendered.
+	_ = os.remove(demo.mp4_path(name))
 	clips_editor_close(menu)
 	clips_local_reload(&menu.kit, c)
 	plural := "" if segments == 1 else "s"
-	clips_set_status(c, fmt.tprintf("Edited \"%s\": %d segment%s (%.2f s). The local video and audio were replaced; the demo and any uploaded copy are unchanged.", title, segments, plural, seconds), false)
+	clips_set_status(c, fmt.tprintf("Edited \"%s\": %d segment%s (%.2f s). The local video and audio were replaced; its web video is encoded again on upload. The demo and any uploaded copy are unchanged.", title, segments, plural, seconds), false)
 }
 
 // Draws the editor over the Clips page: the dimmed page, the panel, the video well (the

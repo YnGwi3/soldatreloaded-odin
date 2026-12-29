@@ -92,6 +92,33 @@ func clipVideoJSONPayloadWithGame(t *testing.T, title, mapName string, duration 
 // clipTestAVI builds bytes that pass the upload's MJPEG AVI check: a RIFF header with a
 // little-endian size and "AVI " at bytes 8..12, followed by payload bytes. The stub
 // transcoder does not parse the contents; real ffmpeg tests generate their own AVI.
+// clipVideoJSONPayloadWithMP4 is clipVideoJSONPayloadWithGame plus the client's own
+// encoded MP4 (mp4_base64).
+func clipVideoJSONPayloadWithMP4(t *testing.T, title, mapName string, duration int, demo, voice, game, video, mp4 []byte, startMS int) []byte {
+	t.Helper()
+	req := clipUploadRequest{Title: title, Map: mapName, DurationSeconds: duration, VideoStartMS: startMS}
+	if demo != nil {
+		req.DemoBase64 = base64.StdEncoding.EncodeToString(demo)
+	}
+	if voice != nil {
+		req.VoiceBase64 = base64.StdEncoding.EncodeToString(voice)
+	}
+	if game != nil {
+		req.GameAudioBase64 = base64.StdEncoding.EncodeToString(game)
+	}
+	if video != nil {
+		req.VideoBase64 = base64.StdEncoding.EncodeToString(video)
+	}
+	if mp4 != nil {
+		req.MP4Base64 = base64.StdEncoding.EncodeToString(mp4)
+	}
+	raw, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
 func clipTestAVI(payload ...string) []byte {
 	body := strings.Join(payload, "|")
 	b := make([]byte, 12, 12+len(body))
@@ -1655,6 +1682,115 @@ func TestClipVideoUploadTranscodeAndRange(t *testing.T) {
 		if !strings.Contains(newsHTML, "video unavailable — download the demo") {
 			t.Error("/news featured card missing the video-unavailable note")
 		}
+	}
+}
+
+// New clients encode the MP4 themselves: the platform stores it as the web video and the
+// uploaded AVI as the in-game source, never running ffmpeg. Older clients' AVI-only
+// uploads still use the transcoder (covered below and in the transcode test).
+func TestClipVideoUploadClientMP4(t *testing.T) {
+	ts, _, st := newTestServer(t)
+	base := ts.URL
+	alice := registerAccount(t, ts, "Alice", "correct horse battery")
+	bob := registerAccount(t, ts, "Bob", "correct horse battery")
+	carol := registerAccount(t, ts, "Carol", "correct horse battery")
+
+	original := clipVideoTranscoder
+	defer func() { clipVideoTranscoder = original }()
+	calls := 0
+	clipVideoTranscoder = func(ctx context.Context, ffmpegPath string, avi, voice, game []byte, startMS int) ([]byte, error) {
+		calls++
+		return []byte("SHOULD NOT BE CALLED"), nil
+	}
+
+	demo := []byte("SRDM-client-mp4-demo")
+	wav := []byte("RIFF\x24\x00\x00\x00WAVEfmt voice")
+	game := []byte("RIFF\x24\x00\x00\x00WAVEfmt game")
+	avi := clipTestAVI("frame-one", "frame-two")
+	// An MP4-shaped payload: ftyp at bytes 4..8 is the server's check.
+	mp4 := append([]byte("\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom"), []byte("client-encoded h264/aac video bytes")...)
+
+	resp, text := clipRequest(t, http.MethodPost, base+"/api/clips", alice.Token,
+		clipVideoJSONPayloadWithMP4(t, "Client MP4", "ctf_Mint", 30, demo, wav, game, avi, mp4, 4500))
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("upload client MP4: status %d: %s", resp.StatusCode, text)
+	}
+	var upload clipUploadResponse
+	if err := json.Unmarshal([]byte(text), &upload); err != nil {
+		t.Fatalf("decode upload: %v: %s", err, text)
+	}
+	clip := upload.Clip
+	if !clip.HasVideo || clip.VideoSize != len(mp4) || clip.VideoSize == len(avi) ||
+		!clip.HasSource || clip.SourceSize != len(avi) ||
+		!clip.HasVoice || clip.VoiceSize != len(wav) || clip.DemoSize != len(demo) ||
+		!clip.HasGameAudio || clip.GameAudioSize != len(game) {
+		t.Fatalf("client MP4 clip = %+v, want the MP4 as video and the AVI as source", clip)
+	}
+	if calls != 0 {
+		t.Errorf("transcoder called %d times for a client-encoded MP4, want 0", calls)
+	}
+	if got := clipVideoLengthInDB(t, st, clip.ID); got != len(mp4) {
+		t.Errorf("stored video column = %d bytes, want the client MP4's %d", got, len(mp4))
+	}
+	if got := clipSourceLengthInDB(t, st, clip.ID); got != len(avi) {
+		t.Errorf("stored source column = %d bytes, want the AVI's %d", got, len(avi))
+	}
+	// The video endpoint serves the client's MP4 inline with Range support.
+	videoURL := fmt.Sprintf("%s/api/clips/%d/video", base, clip.ID)
+	resp, raw := clipVideoRequest(t, http.MethodGet, videoURL, nil)
+	if resp.StatusCode != http.StatusOK || !bytes.Equal(raw, mp4) || resp.Header.Get("Content-Type") != "video/mp4" {
+		t.Errorf("client MP4 GET: status %d, %d bytes, type %q", resp.StatusCode, len(raw), resp.Header.Get("Content-Type"))
+	}
+	resp, raw = clipVideoRequest(t, http.MethodGet, videoURL, map[string]string{"Range": "bytes=0-3"})
+	if resp.StatusCode != http.StatusPartialContent || !bytes.Equal(raw, mp4[:4]) {
+		t.Errorf("client MP4 Range 0-3: status %d body %q", resp.StatusCode, raw)
+	}
+
+	// An MP4 without an AVI is still a valid web video; the game replays its demo.
+	resp, text = clipRequest(t, http.MethodPost, base+"/api/clips", bob.Token,
+		clipVideoJSONPayloadWithMP4(t, "MP4 only", "ctf_Rotten", 15, demo, nil, nil, nil, mp4, 0))
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("upload MP4 without AVI: status %d: %s", resp.StatusCode, text)
+	}
+	var upload2 clipUploadResponse
+	if err := json.Unmarshal([]byte(text), &upload2); err != nil {
+		t.Fatal(err)
+	}
+	if !upload2.Clip.HasVideo || upload2.Clip.VideoSize != len(mp4) || upload2.Clip.HasSource || upload2.Clip.SourceSize != 0 {
+		t.Errorf("MP4-only clip = %+v, want web video and no in-game source", upload2.Clip)
+	}
+	if calls != 0 {
+		t.Errorf("transcoder called %d times for MP4-only uploads, want 0", calls)
+	}
+
+	// Bad MP4 fields are rejected like the AVI's: not MP4-shaped, invalid base64 and
+	// over the 28 MiB cap.
+	badMP4s := []struct {
+		name    string
+		payload []byte
+		want    string
+	}{
+		{"not an mp4", clipVideoJSONPayloadWithMP4(t, "Bad MP4", "", 10, demo, nil, nil, avi, []byte("this is not an mp4 file at all"), 0), "mp4_base64"},
+		{"invalid mp4 base64", []byte(`{"title":"Bad mp4 b64","map":"","duration_seconds":10,"demo_base64":"` + base64.StdEncoding.EncodeToString(demo) + `","mp4_base64":"***not-base64***"}`), "mp4_base64"},
+	}
+	for _, tc := range badMP4s {
+		resp, text := clipRequest(t, http.MethodPost, base+"/api/clips", carol.Token, tc.payload)
+		if resp.StatusCode != http.StatusBadRequest || !strings.Contains(text, tc.want) {
+			t.Errorf("%s: status %d: %s (want mention of %q)", tc.name, resp.StatusCode, text, tc.want)
+		}
+	}
+	bigMP4 := make([]byte, maxClipMP4Bytes+1)
+	copy(bigMP4[4:8], "ftyp")
+	resp, text = clipRequest(t, http.MethodPost, base+"/api/clips", carol.Token,
+		clipVideoJSONPayloadWithMP4(t, "Big MP4", "", 10, demo, nil, nil, avi, bigMP4, 0))
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(text, "mp4_base64 is too large") {
+		t.Errorf("oversized MP4: status %d: %s", resp.StatusCode, text)
+	}
+	if calls != 0 {
+		t.Errorf("transcoder called %d times for rejected MP4 uploads, want 0", calls)
+	}
+	if got := clipList(t, base, alice.Token, ""); got.Uploaded != 1 {
+		t.Errorf("rejected MP4 uploads created clips: uploaded %d, want 1", got.Uploaded)
 	}
 }
 

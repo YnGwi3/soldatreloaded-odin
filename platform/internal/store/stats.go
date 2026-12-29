@@ -148,13 +148,15 @@ type Profile struct {
 	Stats      Stats           `json:"stats"`
 	Deathmatch DeathmatchStats `json:"deathmatch"`
 	ProfileDetails
-	Clan              *Clan         `json:"clan"`
-	SSM               SSMRating     `json:"ssm"`
-	Recent            []RecentMatch `json:"recent"`
-	GatherMaps        []MapStat     `json:"gather_maps"`
-	GatherWeapons     []WeaponStat  `json:"gather_weapons"`
-	DeathmatchMaps    []MapStat     `json:"deathmatch_maps"`
-	DeathmatchWeapons []WeaponStat  `json:"deathmatch_weapons"`
+	Clan              *Clan             `json:"clan"`
+	SSM               SSMRating         `json:"ssm"`
+	Recent            []RecentMatch     `json:"recent"`
+	GatherMaps        []MapStat         `json:"gather_maps"`
+	GatherWeapons     []WeaponStat      `json:"gather_weapons"`
+	DeathmatchMaps    []MapStat         `json:"deathmatch_maps"`
+	DeathmatchWeapons []WeaponStat      `json:"deathmatch_weapons"`
+	Run               []RunProfileEntry `json:"run"`
+	RopeRun           []RunProfileEntry `json:"rope_run"`
 }
 
 // Overview is the small set of totals the landing page shows.
@@ -564,9 +566,18 @@ func (s *Store) ProfileByID(ctx context.Context, id int64) (Profile, error) {
 	if err != nil {
 		return Profile{}, err
 	}
+	run, err := s.RunProfile(ctx, id, RunMode)
+	if err != nil {
+		return Profile{}, err
+	}
+	ropeRun, err := s.RunProfile(ctx, id, RopeRunMode)
+	if err != nil {
+		return Profile{}, err
+	}
 	return Profile{
 		Account: a, Stats: st, Deathmatch: dm, ProfileDetails: details, Clan: clan, SSM: ssm, Recent: recent,
 		GatherMaps: gatherMaps, GatherWeapons: gatherWeapons, DeathmatchMaps: dmMaps, DeathmatchWeapons: dmWeapons,
+		Run: run, RopeRun: ropeRun,
 	}, nil
 }
 

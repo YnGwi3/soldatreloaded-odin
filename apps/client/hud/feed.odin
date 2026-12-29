@@ -143,7 +143,7 @@ feed_tick :: proc(feed: ^Feed, game: ^sim.Game, names: ^[sim.MAX_PLAYERS]string,
 
 	// "Time Left:", as the clock beeps: every second of the last ten, every ten of the
 	// last minute, every minute of the last five, every five before
-	if _, playing := game.round.phase.(sim.Playing); playing {
+	if _, playing := game.round.phase.(sim.Playing); playing && !sim.mode_is_run(game.settings.mode) {
 		t := game.round.time_left
 		SECOND :: sim.TICK_RATE
 		due: bool

@@ -17,6 +17,10 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
 
 - **The simulation** is ported and plays capture the flag exactly as the C game does,
   checked tick by tick against it (`tests/compare`).
+- **Run and Rope Run:** two native mini-games on the normal game world and the ten
+  default CTF maps, with versioned routes, a server-side timer and account-backed
+  leaderboards. The client's **Mini-games** page starts local practice; official run
+  servers submit signed-in finishes to the platform's Run boards.
 - **Glide roll:** in the air, holding **Crouch + Left/Right + Jet** starts one forward or
   backward roll per airtime (`Roll` / `Roll_Back`), cutting the gostek's momentum to a
   low sideways drift and gentle fall; it resets on landing. The four tuning constants are
@@ -30,24 +34,30 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   commands, bans and mutes, a listing in the server browser and Lua scripts. Its
   **gather mode** (`-gather`) hosts one account-only 3v3 best-of-three at a time, with
   MMR-balanced teams (TrueSkill for 3v3), one-minute team map votes, a random decider and full per-map
-  stats in SQLite. The deployment's public server, **Gather Lobby Deathmatch**, runs a 10-minute free-for-all
-  deathmatch on Arena, Arena2, Arena3, Rok and Jungle; guests may join, and registered
-  players' rounds, map stats and weapon stats are saved to the same deathmatch tables.
-  The public server is also the gather **lobby**: it owns the six-player queue, hosts
-  Super Soldat Mates while the lobby is idle, and when
-  six queue, opens a **20-second accept window** (teams stay hidden so nobody drops from
-  seeing their side) before sending the six to a free gather match server
-  (`-gather-worker:<address>` on the two gather servers). The queue posts its current
+  stats in SQLite. The deployment runs two standalone gather servers and three dedicated
+  waiting-room servers — **Deathmatch**, **Run** and **Rope Run** — each capped at five
+  players, listed in the server browser, and selectable from the gather queue's limbo
+  popup. The client keeps its queue connection while it plays on one of them; when six
+  are ready, ACCEPT brings it back to the gather. Super Soldat Mates stays on the gather
+  server as the queue-side mini-game. A signed-in player's Run or Rope Run finish on
+  those servers goes to the global leaderboards; offline practice stays unranked. The
+  Deathmatch server runs a 10-minute free-for-all on Arena, Arena2, Arena3, Rok and
+  Jungle; guests may join, and registered players' rounds, map stats and weapon stats
+  are saved to the deathmatch tables.
+  The gather queue opens a **20-second accept window** before the six enter the
+  gather; every gather mode — public/standalone queues, friend parties and clan
+  3v3 challenges — uses the same window and needs all six to accept before starting,
+  with teams staying hidden so nobody drops from seeing their side. The queue posts its current
   six slots to the Discord webhook in `DISCORD_QUEUE_WEBHOOK` whenever a player joins or
   leaves; each player name links to its website profile and the embed links to How to
   play and Download. A player who lets the 20-second accept window run out is removed
-  from the queue and cannot queue again for 30 seconds. The workers start the 3v3 with
-  the lobby's teams and return the six to the
-  public lobby when the match ends. Map votes show every candidate by name with its vote
+  from the queue and cannot queue again for 30 seconds. Map votes show every candidate by name with its vote
   count, and the all-six decider shows each team's count by name (Alpha 2 · Bravo 1) and
-  a summary using map names; a tie is decided at random. While the queue is open, signed-in players can also opt into the
-  waiting-room deathmatch: random five-minute maps (Rok, Jungle, Arena, Arena2, Arena3),
-  no kill limit, teamless, with the top killer winning each map, rounds won, and a
+  a summary using map names; a tie is decided at random. While the queue is open, signed-in players
+  can also choose the dedicated Deathmatch, Run or Rope Run waiting-room server, or play
+  Super Soldat Mates on the gather server. The Deathmatch server's rotation is the
+  ten-minute Arena, Arena2, Arena3, Rok and Jungle maps, with no kill limit, teamless,
+  the top killer winning each map, rounds won, and a
   separate deathmatch TrueSkill MMR; each gather
   map starts with a 10-second `MAP STARTS IN N` countdown; weapon damage is unchanged
   (M79/LAW still one-shot a 150-health soldier), and gather and waiting-room deathmatch
@@ -76,9 +86,11 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   turns the window into a compact always-on-top **queue bar** — a horizontal status line
   (queue, count, players) with **LEAVE QUEUE** and **OPEN** below it, 440×64 at 100% with
   its own size and opacity settings under **Settings → Graphics → QUEUE WIDGET**, dragged
-  anywhere on the desktop; **PLAY DEATHMATCH** and **PLAY SUPER SOLDAT MATES** open the game
-  and join that mini-game; **NOT NOW** stays in the client. When six are queued the game
-  window returns by itself at the Graphics settings and shows ACCEPT. The queue widget
+  anywhere on the desktop; **PLAY DEATHMATCH**, **PLAY RUN** and **PLAY ROPE RUN** connect
+  to the dedicated waiting-room servers while keeping the queue; **PLAY SUPER SOLDAT MATES**
+  opens the queue's match and joins that mini-game; **NOT NOW** stays in the client. When six are queued the game
+  window returns by itself at the Graphics settings and shows ACCEPT; all six must accept
+  before the gather starts. The queue widget
   replaces minimize-to-tray, and its system-tray icon is gone too (Ctrl+F7: the widget
   while queued in limbo, the taskbar otherwise; on Windows the borderless window is a
   normal taskbar/Alt+Tab window, so minimizing leaves it on the taskbar). On Linux the window is an XWayland X11 window: under **Hyprland** it is
@@ -94,13 +106,12 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   three, with friend invites) and **JOIN CLAN QUEUE** (a clan party of three, fighting
   another clan's three in a 3v3); social chat covers friends, clan and faction, with
   `/f`, `/c`, `/faction`, `/w` in game and a shared Social page. It also relays native
-  voice chat and hosts
-  the waiting-room mini-games that run while the public gather queue fills: **Super Soldat
+  voice chat and hosts the queue-side waiting-room mini-game **Super Soldat
   Mates** (SSM), an up-to-six-player free-for-all on six real
   Soldat maps with real Soldat movement at native 60Hz speed, a 0.75% jet tank, 1.5×-smaller
   fight maps with native-size gosteks, weapon drops and bonus kits, mouse aim, offline practice against
-  1–3 bots and its own MMR, and
-  the deathmatch (2 or more players, free-for-all, no player cap).
+  1–3 bots and its own MMR. (The older in-match gather-server deathmatch remains available
+  through `/dm`; the queue's PLAY DEATHMATCH choice joins the dedicated server.)
 - **The client** has its main menu (including a **Super Soldat Mates** offline-practice entry below
   **Customize**), Offline Play against bots, and online play: the
   server browser, joining by address or by a link
@@ -110,10 +121,11 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   to an account, shows the player's record and puts **JOIN PUBLIC GATHER** first/top, with
   **JOIN FRIEND QUEUE** and **JOIN CLAN QUEUE** below it; JOIN PUBLIC GATHER connects when
   needed and, for a signed-in player, automatically queues the public gather and shows the
-  limbo popup (wait in the queue widget, play the deathmatch or Super Soldat Mates, or
-  stay in the client) without joining the lobby deathmatch until the player chooses
-  PLAY DEATHMATCH or joins the public server directly (which enters and respawns in the
-  deathmatch); while the other two open friend and clan invite subviews (parties of
+  limbo popup (wait in the queue widget, join the dedicated Deathmatch, Run or Rope Run
+  waiting-room server, play Super Soldat Mates, or stay in the client); those dedicated
+  choices keep the queue place and open their server once its map is in hand, and a
+  gather ACCEPT returns the client to the gather. The other two buttons open friend and
+  clan invite subviews (parties of
   up to three, kept on one team; clan wars 3v3). The same three buttons and invite
   subviews live in the in-game **Gather** tab under **Esc → Settings →
   Gather** — a clean, dark settings-style page over the game with **RETURN TO GAME**,
@@ -123,10 +135,12 @@ Now that the game is in a decent state, with most issues fixed, a refactor is du
   OPTIONS** and **DISCONNECT**. The gather panel over a match runs the dark
   modal map picker (numbered maps, `1`–`9`/`0` hotkeys, visible pointer), the 10-second
   `MAP STARTS IN N` countdown before each map, the honour grid and the post-gather stats
-  screen; the old top-centre gather score box is gone. The waiting-room **mini-games** are
-  secondary to the queue: **Super Soldat Mates** (up to six fighters) and the **deathmatch** (2 or more players,
-  free-for-all, no player cap) stay playable while the public gather queue fills — at six
-  the gather starts and the mini-game ends. In game an always-visible mini-game bar shows
+  screen; the old top-centre gather score box is gone. The queue's **waiting-room games**
+  are secondary to the gather: the dedicated Deathmatch, Run and Rope Run servers (five
+  players each, also in the server browser) and the gather-server **Super Soldat Mates**
+  (up to six fighters) stay playable while the public gather queue fills — at six the
+  gather's ACCEPT pulls the client back and the gather starts. In game an
+  always-visible mini-game bar shows
   `PUBLIC GATHER QUEUE X/6 · N left` (or `you're in`), the queue player names separated by
   ` - `, and solid JOIN/LEAVE DEATHMATCH (Alt+1), JOIN/LEAVE QUEUE (Alt+2), JOIN MATES
   (Alt+3) and GATHER MENU (Alt+4) buttons (F7 hides/shows the whole bar); a
@@ -238,39 +252,44 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   **Honour**, Deathmatch, Super Soldat Mates — and player profile statistics; it is also
   available in-game under Esc → Settings → Leaderboards. The clip
   key saves the last `demos.clip_seconds` of a match as a demo with its **voice track**
-  (your microphone and the voice you hear) as a WAV beside it, plus a **MJPEG video** of
-  the last min(clip length, 30) seconds on screen and the **game's own sounds** as a
-  separate WAV. The **Clips** tab's **Clip length** chips (Off / 15s / 30s / 1m / 2m)
-  and **Clip video** choice set how much is recorded and how: **Off**, **Low** (480 px
-  wide, 15 fps, JPEG 80), **Medium** (720 px, 20 fps, JPEG 82), **High** (960 px, 30 fps,
-  JPEG 85, default), **Very high** (1280 px, 30 fps, JPEG 82) or **Ultra** (1920 px /
-  1080p at 16:9, 30 fps, JPEG 80); height follows the window's shape (the Demos tab keeps
-  demo playback and "Record every game"). Off skips the screen capture and game-audio
-  capture entirely, saving and uploading only the demo and
-  voice (for weak computers); higher settings capture sharper video and create larger
-  files, and the video is trimmed from the start if its AVI would exceed 64 MiB. The game
-  thread only reads the screen back; resizing and JPEG encoding run on a worker thread
-  with a fast box/bilinear resampler, so capture does not hold up play. The platform mixes
-  the game audio under the voice and transcodes the video to H.264/AAC MP4, so the website
-  plays clips in a normal web video player with game sound and voice. In the game, a clip
-  with video plays in a **windowed video player** — the clip-of-the-week boot popup shows
-  its video with CLOSE / DON'T SHOW AGAIN THIS WEEK / TURN OFF POPUPS, and Play on the
-  Clips tab opens the same player (local clips from their own .avi, community clips
-  downloaded once and cached in `demos/` as
-  `community_<id>.avi`, `.game.wav` and `.wav`, so they are not fetched again). Clips
-  without a video (older clips, or recorded with Clip video Off) fall back to the
-  full-screen demo replay with synced voice. On the Clips tab, **EDIT** on a local clip
-  with a video opens an editor: the original plays as a preview above a timeline bar
-  where several ranges can be selected (drag empty space to add a segment, drag its
-  edges to trim, drag it to move, right-click or Delete to remove one, ALL resets to the
+  (your microphone and the voice you hear) as a WAV beside it; it does not capture or
+  encode video during play. The **Clips** tab's **Clip length** chips (Off / 15s / 30s /
+  1m / 2m) choose how much F5 keeps. A clip's video is made **on demand** from its demo:
+  **RENDER VIDEO** on a local clip replays the demo at the chosen **Video quality**
+  (**Low** 480 px wide/15 fps, **Medium** 720/20, **High** 960/30, **Very high** 1280/30
+  or **Ultra** 1920/30; height follows the window's shape), captures the frames as an
+  MJPEG AVI, rewrites the game's own sounds into a game-audio WAV, and encodes an
+  H.264/AAC MP4 in the client itself (no ffmpeg on a player's machine). **EDIT** renders
+  the video first when the clip doesn't have one, and **UPLOAD** renders or re-encodes it
+  first when its video is missing or stale (as after an edit). A render shows its progress
+  on the loading screen and the window title; Escape cancels it. The MP4 is written to a
+  temporary file and renamed when whole, so a canceled or failed render never leaves a
+  broken `.mp4`. The original MJPEG AVI and WAVs stay beside the demo for the editor and
+  the in-game player; the AVI is trimmed from the start if it would exceed 36 MiB, and a
+  rendered MP4 over 32 MiB is refused with a request to choose a lower quality or a
+  shorter clip. **Clip length** is **Off** and **Video quality** is **Medium** by default.
+  An old config's live-capture **Off** is carried to Medium. Clips from before on-demand
+  rendering still open, and one with an AVI but no MP4 gets its MP4 from that AVI on
+  EDIT/UPLOAD. The website plays the uploaded MP4; an older client's AVI-only upload is
+  still transcoded by the platform's optional ffmpeg. In the game, a clip with video
+  plays in a **windowed video player** — the clip-of-the-week boot popup shows its video
+  with CLOSE / DON'T SHOW AGAIN THIS WEEK / TURN OFF POPUPS, and Play on the Clips tab opens
+  the same player (local clips from their own `.avi`, community clips downloaded once and
+  cached in `demos/` as `community_<id>.avi`, `.game.wav` and `.wav`, so they are not
+  fetched again). Clips without a video keep the full-screen demo replay with synced
+  voice. On the Clips tab, **EDIT** on a local clip opens an editor: the original plays
+  as a preview above a timeline bar where several ranges can be selected (drag empty
+  space to add a segment, drag its edges to trim, drag it to move, right-click or Delete
+  to remove one, ALL resets to the
   whole clip), and **SAVE** asks for confirmation before overwriting the current local
   clip's `.avi`, voice `.wav` and game `.wav` with the selected ranges joined in order
   (the gaps cut out; the original `.srdm` demo stays full, and a copy already uploaded
-  isn't changed). An edited clip is marked `edited` in the list, shows its edited length,
-  and uploads with video and audio starting together and the edited duration. Clips from
-  before the video/game-audio
-  capture still upload and download as demos. The clip of the week is picked from the
-  uploaded clips each ISO week and shown in the boot popup. The **News** page
+  isn't changed); the MP4 made from the old video is removed and is encoded again from
+  the edited files on upload. An edited clip is marked `edited` in the list, shows its
+  edited length, and uploads with video and audio starting together and the edited
+  duration. Older clips with an AVI but no MP4 get one from that AVI when edited or
+  uploaded; older demo-only clips still upload and download as demos. The clip of the
+  week is picked from the uploaded clips each ISO week and shown in the boot popup. The **News** page
   shows the official news and, for registered players, community posts; signed-in players
   can write news from the website's `/news` form or directly from the in-game News page
   (**WRITE NEWS**), and delete their own posts. Games are recorded as demos and played
@@ -286,26 +305,27 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   tutorial, the leaderboards (gather sortable by **MMR**, **Score** or **Honour**, with
   the adapted soldat-stats-web 1–10 score, damage/objective lanes, a CTF role profile,
   record and honour, a compact
-  table plus `/leaderboard/expanded` with every per-round stat, the deathmatch ladder,
-  and the Super Soldat Mates free-for-all ladder on one page), overall `/stats` for
+  table plus `/leaderboard/expanded` with every per-round stat, and the leaderboard tabs
+  `ctf-gather`, `dm`, `run-mode`, `rope-mode` and `ssm`), overall `/stats` for
   gather and deathmatch maps and weapons as averages per round, downloads and the
   server-list lobby. The `/news` and `/clips` pages show the game's news and the
   community clips; the API (`/api/news`, `/api/clips`, `/api/clips/featured`, upload,
   demo/voice/video/source/game-audio download, report and delete) stores each clip's
-  demo, voice, transcoded MP4 video, original MJPEG AVI (`source`) and game-audio WAV
+  demo, voice, web MP4 video, original MJPEG AVI (`source`) and game-audio WAV
   (`game_audio`) in the shared database, lets a player keep at most 1 clip, and removes a
-  clip automatically once 3 distinct players report it. The website uses the MP4; the game
-  downloads `/api/clips/{id}/source`, `/game` and `/voice` to play the windowed video, and
-  caches them in `demos/`. Uploading a clip runs **ffmpeg** to turn the client's MJPEG AVI
-  (Low 480/15 fps, Medium 720/20 fps, High 960/30 fps, Very high 1280/30 fps or Ultra
-  1920/30 fps — the file records which, and the height follows the window's shape),
-  game-audio WAV and voice WAV into a web-playable H.264/AAC MP4 (`FFMPEG_PATH`, default
-  `ffmpeg`; a missing/failing ffmpeg still keeps the clip and its source, just without web
-  video). A clip upload may be a JSON request of up to 128 MiB (base64 expands the
-  payloads) carrying an MJPEG AVI of up to 64 MiB; the client reports a clear error above
-  either limit. Because source and game audio are kept, the database grows with video
-  clips (up to 64 MiB of source AVI plus 10 MiB of game audio per clip, and a player keeps
-  one clip: up to about 75 MiB per player, plus the small MP4 and the demo/voice); see
+  clip automatically once 3 distinct players report it. New clients encode the H.264/AAC
+  MP4 themselves and upload it as `mp4_base64`; the platform stores it as the website's
+  video and the AVI as the in-game source, without running ffmpeg. An AVI-only upload
+  from an older client still goes through the platform's optional **ffmpeg**
+  (`FFMPEG_PATH`, default `ffmpeg`; a missing/failing ffmpeg still keeps the clip and its
+  source, just without web video). The website uses the MP4; the game downloads
+  `/api/clips/{id}/source`, `/game` and `/voice` to play the windowed video, and caches
+  them in `demos/`. A clip upload may be a JSON request of up to 128 MiB (base64 expands
+  the payloads): a new client sends at most a 36 MiB rendered AVI and a 32 MiB MP4, and
+  the platform enforces those caps, the 10 MiB game-audio cap and the 6 MiB demo cap (an
+  older AVI alone may be up to 64 MiB). Because source and game audio are kept, the
+  database grows with video clips (up to 64 MiB of source AVI plus 10 MiB of game audio
+  and 32 MiB of client MP4 per clip, and a player keeps one clip); see
   `docs/deploy.md`.
   Registered accounts can write news (`POST /api/news`,
   `DELETE /api/news/{id}`, and the CSRF-protected website form); community and official
@@ -354,16 +374,19 @@ starting guns, powers, grenades or map pickups. The waiting champion can also ru
 **Training Dummy** on a random fight map (unrated, no stats, continuous; **STOP
 PRACTICE** returns, and a real join ends practice and starts a match). It has its own
 MMR and leaderboard entry using the same free-for-all TrueSkill mechanic as deathmatch,
-and can run concurrently with the deathmatch (joining one leaves the other for that
-player); a gather starting cancels Super Soldat Mates and ends the deathmatch.
- The waiting-room mini-games are secondary to the gather queue:
-**JOIN PUBLIC GATHER** connects and queues you in the public gather automatically without entering the lobby deathmatch (the limbo popup's PLAY DEATHMATCH or a direct join enters it), at six
-the gather starts and the mini-game ends, the deathmatch takes 2 or more players with an
-always-visible mini-game bar (public queue strip, JOIN/LEAVE DEATHMATCH, JOIN PUBLIC
-GATHER/LEAVE QUEUE, JOIN MATES, GATHER MENU; F7 hides/shows it), Super Soldat Mates keeps its own queue
-strip and chat over the overlay, the in-game **Gather** tab (Esc → Settings → Gather)
-holds the queue, friend/clan invites and mini-game toggles, and the Escape menu can
-leave either mini-game. **Voice chat** is native in the game on public and gather servers:
+and can run concurrently with the gather server's older in-match deathmatch (joining one
+leaves the other for that player); a gather starting cancels Super Soldat Mates.
+ The waiting-room games are secondary to the gather queue:
+**JOIN PUBLIC GATHER** connects and queues you automatically, and its limbo popup offers
+the dedicated **Deathmatch**, **Run** and **Rope Run** servers (five players each, also
+in the server browser) and **Super Soldat Mates**; picking a dedicated server keeps your
+queue place, and at six **ACCEPT** brings you back to the gather, while that server keeps
+running for everyone else. The client keeps the queue line open while it plays there, an
+always-visible mini-game bar shows the queue and server state (JOIN/LEAVE QUEUE, JOIN
+MATES, GATHER MENU; F7 hides/shows it), Super Soldat Mates keeps its own queue strip and
+chat over the overlay, the in-game **Gather** tab (Esc → Settings → Gather) holds the
+queue, friend/clan invites and mini-game controls, and the Escape menu can leave the
+waiting game while preserving the queue. **Voice chat** is native in the game on public and gather servers:
 configure off, push-to-talk or open mic, devices, mic gain and voice volume in the
 Settings **Voice** tab; push-to-talk holds `n` by default. Everyone joined hears you in
 the lobby, waiting room and deathmatch, while in team games and active gathers only your
@@ -378,7 +401,7 @@ the Gather page's **PROTOCOL** row chooses which one **JOIN PUBLIC GATHER** join
 NMS the default. The client speaks both; a Mach server also accepts a v0.14.0 client.
 See `docs/gather.md`.
 
-The current tree uses wire **VERSION 56**: wire 56 adds the players' self-reported voice mute/deafen state; wire 54 adds each gather roster entry's live voice activity to `Msg_Gather_State` and the soldat-stats-web rating and counted rounds to `Msg_Gather_Summary`; wire 53 adds the gather accept phase and accept actions plus per-team map-vote counts and the acceptance status to `Msg_Gather_State`; wire 52 adds `resume_seconds` to `Msg_Pause` for the 4-second `!up` resume countdown; wire 51 adds the queue player names to `Msg_Gather_State` for the lobby bar, and wire 50 adds the `queue_only` flag to `Msg_Hello` so JOIN PUBLIC GATHER connects and queues without entering the lobby deathmatch, while a direct public-server join enters and respawns in it; wire 49 adds the public lobby's gather redirect (`Msg_Gather_Redirect`), so queued players move automatically from the public deathmatch to a gather match server; wire 48 adds each Super Soldat Mates roster fighter's selected gostek look so remote players render their own skin; wire 47 restored native 1x Soldat movement, gosteks, hitboxes, bullets and weapon size in Super Soldat Mates while scaling the fight maps to 2/3× (1.5× smaller); wire 46 added Super Soldat Mates round points, weapon-drop rotation and hit-blood cues; wire 45 added the Super Soldat Mates killer/victim kill cue and raised the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the
+The current tree uses wire **VERSION 58**: wire 58 adds the Run and Rope Run game modes to `Msg_Map` (NMS-only); wire 57 adds `auto_resume_seconds` to `Msg_Pause` for the last five seconds of a player's 45-second auto-unpause warning; wire 56 adds the players' self-reported voice mute/deafen state; wire 54 adds each gather roster entry's live voice activity to `Msg_Gather_State` and the soldat-stats-web rating and counted rounds to `Msg_Gather_Summary`; wire 53 adds the gather accept phase and accept actions plus per-team map-vote counts and the acceptance status to `Msg_Gather_State`; wire 52 adds `resume_seconds` to `Msg_Pause` for the 4-second `!up` resume countdown; wire 51 adds the queue player names to `Msg_Gather_State` for the lobby bar, and wire 50 adds the `queue_only` flag to `Msg_Hello` so JOIN PUBLIC GATHER connects and queues without entering the lobby deathmatch, while a direct public-server join enters and respawns in it; wire 49 adds the public lobby's gather redirect (`Msg_Gather_Redirect`), so queued players move automatically from the public deathmatch to a gather match server; wire 48 adds each Super Soldat Mates roster fighter's selected gostek look so remote players render their own skin; wire 47 restored native 1x Soldat movement, gosteks, hitboxes, bullets and weapon size in Super Soldat Mates while scaling the fight maps to 2/3× (1.5× smaller); wire 46 added Super Soldat Mates round points, weapon-drop rotation and hit-blood cues; wire 45 added the Super Soldat Mates killer/victim kill cue and raised the frame's sound-cue capacity; wire 44 added the shuriken-deflection cue; wire 43 added the lightsaber-hit and double/triple/multi-kill cues; wire 42 added the lightsaber weapon value; wire 41 added the corpse/death pose data; wire 40 added the Super Soldat Mates sound cues; wire 39 added the respawn parachute flag and the held weapon's ammo to the
 Super Soldat Mates frame; wire 37 added each fighter's lives and shield state; wire 36 added the
 weapon change/reload input bits; wire 35 added the six-fighter roster, aim input, weapons/kits/bullets/drops in
 the Super Soldat Mates frame, wire 34 added
@@ -547,7 +570,7 @@ with every setting at its default: `client.config.mjson` and `server.config.mjso
 setting with a comment saying what it does. The server's weapons are `weapons.ini`, as
 Soldat's are. `assets/` holds the server's two at their defaults. The server takes
 `-map:<name>`, `-port:<port>`, `-ip:<address>`, `-hostname:<name>`, `-lobby-ip:<IPv4>`,
-`-rcon-ip:<address>`, `-deathmatch`, `-time:<minutes>` and `-maps:<csv>` over its config,
+`-rcon-ip:<address>`, `-deathmatch`, `-run`, `-rope`, `-time:<minutes>`, `-maxplayers:<n>` and `-maps:<csv>` over its config,
 plus `-gather` and `-gather-db:<path>` for a gather match server, `-gather-worker:<host:port>`
 to make that server a lobby match worker, `-gather-lobby:<host:port>` for the public lobby
 it returns players to, `-stats` with `-gather-db:<path>` for a public server that records
@@ -555,6 +578,41 @@ registered players' deathmatch rounds, `-lobby` to make it also own the gather q
 redirect queued players, and `-public` and `-lobby-port:<port>` for a public server whose
 advertised port differs from its listen port, and commands typed at its console
 (`apps/server/console.odin` lists them).
+
+### Run and Rope Run
+
+The two run mini-games use the normal simulation and the normal CTF maps; nothing about
+the map files changes. Run disables guns, grenades, kits and flags, keeps players on the
+same team and puts them at the course's start. Rope Run is the same with the rope gear
+forced instead of the jets. A runner's own timer starts on placement, passes the
+checkpoints in order and resets at the finish, a death, `!fail` or the reload key, which
+self-kills the runner on the server as well as locally now. The finish itself self-kills
+too, as the old run scripts did. On a run server, **`!maps`** lists the maps available,
+**`!vote <map>`** starts a map vote (the starter's yes counts, and a newly joined player
+may start one at once; the usual two-minute cooldown applies after a vote), and **`!top`**
+shows the five fastest signed-in times on the current map. A passed map vote changes the
+map after the countdown; the admin `/map` command still works too.
+
+Each map has one route per mode in `assets/data/routes/<map>.<run|rope>.json`, with the
+start, ordered checkpoints and finish. A route's `revision` is part of the ranked board's
+identity: bump it when changing the course or a map's geometry, and the new revision
+starts a fresh board. The launch maps
+are the ten default CTF maps (Guardian, Rotten, IceBeam, Wretch, newLava, Mint, Pod,
+Spark, Campeche and Blade), with 20 routes in all.
+
+Start a run server with `-run` or `-rope` (or `server.run` / `server.rope_run` in the
+config); `-gather-db:<path>` names the shared account database, default `gather.db`.
+Players may race as guests, but only signed-in accounts are saved. The server registers
+its route revisions and writes `run_runs` and each account's best in `run_bests`; the
+platform's `/leaderboard/run-mode` and `/leaderboard/rope-mode` pages show per-map top threes and
+the global table. On each active map the current top three earn gold, silver and bronze
+worth 3, 2 and 1 points; the global table sorts by points, then golds, silvers and
+bronzes. Route changes hide the old revision's times from the active board.
+
+The client's **Mini-games** page offers local practice on any of the ten maps with no
+server and no leaderboard entry, and shows the current global board from the platform's
+`/api/run` endpoint. The old Lua run-mode scripts remain an unranked practice option on
+servers that choose to run them; they do not feed the native boards.
 
 ### Gathers and the website
 
@@ -564,8 +622,13 @@ The platform runs a website, account API, player profiles and server-list lobby:
 cd platform && go run ./cmd/platform
 ```
 
-Uploading a clip with web video runs `ffmpeg` (H.264 + AAC; libx264). It is installed in
-the platform's Docker image; for a host run install it or point `FFMPEG_PATH` at it.
+The client encodes its clip videos itself with the static `clipmp4` library
+(`third_party/clipmp4`, built from minih264, minimp4 and vo-aacenc on every platform by
+CI's setup action and linked into the game), so players install no codec. For a local
+build, `scripts/build-clipmp4.sh` builds the library and prints the linker flag to pass
+to Odin. The platform's Docker image still carries `ffmpeg`, but only for the fallback
+transcode of AVI-only uploads from older clients; set `FFMPEG_PATH` if you run the
+platform outside the image.
 
 The gather server shares its SQLite database:
 
@@ -583,7 +646,7 @@ keeps their seat and team for that account to reconnect; no other account can jo
 running gather. A running gather is cancelled only by `!cancel` from a majority of each
 team (two of three); all three players of a team can concede the gather with `!ff` or the
 current map with `!ffr` after one minute of round play. Accounts
-are required for gathers and optional for the public lobby. The client opens in its hub window (100% of the display and
+are required for gathers and optional for public servers. The client opens in its hub window (100% of the display and
 opaque by default, configurable under Settings → Graphics → CLIENT HUB) on its
 **Gather** page; the launcher starts it there without a page prompt, and every page is on
 the client's own rail. A game (offline, online, a mini-game or the gather) opens the
@@ -593,15 +656,16 @@ The client also takes `-playdemo:<name>` to open a demo from `demos/` immediatel
 for replaying or capturing a saved clip without clicking through the Demos page).
 On the Gather page, **JOIN PUBLIC GATHER** connects and, when you are signed in,
 automatically queues you in the public gather and shows the limbo popup (wait in the queue
-widget, play the deathmatch or Super Soldat Mates, or stay in the client) without joining
-the lobby deathmatch; it sits
+widget, join the dedicated Deathmatch, Run or Rope Run waiting-room server, play Super
+Soldat Mates, or stay in the client); it sits
 first/top, with **JOIN FRIEND QUEUE** and **JOIN CLAN QUEUE** below it opening the friend
 and clan invite subviews. While the queue
-fills, play the waiting-room mini-games — **Super Soldat Mates**, or the deathmatch for 2 or more
-players — from the limbo popup or the in-match mini-game bar; **QUEUE OPTIONS** on the
+fills, join those dedicated servers or play **Super Soldat Mates** from the limbo popup
+or the in-match mini-game bar; **QUEUE OPTIONS** on the
 Gather page reopens the limbo popup; **GATHER MENU** or Esc → Settings → Gather opens the
-in-game Gather tab, and at six the game window returns for ACCEPT. The public queue strip, chat, invite bar and Escape-menu
-leave keep the queue visible; your queue place is kept and at six the gather starts.
+in-game Gather tab, and at six the game window returns for ACCEPT; the gather starts once
+all six accept. The public queue strip, chat, invite bar and Escape-menu
+leave keep the queue visible; your queue place is kept and at six the accept window opens.
 Super Soldat Mates closes the deathmatch until it empties; its **PRACTICE** mode fights an idle
 Training Dummy, its movement is the real Soldat movement with 2x horizontal motion, 6x
 gravity and 4x side-jump lift (the jet is the no-fuel Soldat jet/backflip trigger with
@@ -614,7 +678,7 @@ v0.42.0 through v0.48.0 need no new reset unless real data has accumulated.
 
 Profile settings are at `https://soldat.c0ns.gripe/settings/profile`; clans, friends and
 your faction are managed at `https://soldat.c0ns.gripe/social`, with clan and faction
-stats at `https://soldat.c0ns.gripe/clans`, the three ladders on `/leaderboard` and the
+stats at `https://soldat.c0ns.gripe/clans`, the five leaderboard tabs at `/leaderboard` and the
 overall weapon and map breakdowns on `/stats`. In game, `!p`/`!up` pause and resume (once per
 player per map; `!up` shows a 4-second resume countdown; a player pause auto-unpauses after 45 seconds), and voice chat is in the Settings **Voice** tab (hold `n` by default to
 push-to-talk); `/f <message>` broadcasts to online friends,

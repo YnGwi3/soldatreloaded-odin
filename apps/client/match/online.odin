@@ -57,6 +57,10 @@ world_make :: proc(match: ^Match) -> bool {
 		log.errorf("could not load the server's map %s", name)
 		return false
 	}
+	if sim.mode_is_run(game.settings.mode) && game.run.has_route && i32(n.limit) != game.run.route.revision {
+		log.errorf("the server's %s route revision %d doesn't match this client's %d: update the game", name, n.limit, game.run.route.revision)
+		return false
+	}
 	sim.clear_output(&game.output)
 	draw.sparks_init(&match.sparks) // the last round's go with it (ChangeMap)
 	if match.sounds != nil do sound.sound_silence(match.sounds) // nor the last round's loops or one-shots
@@ -135,7 +139,12 @@ online_step :: proc(match: ^Match, config: ^res.Client_Config) -> sim.Command {
 	}
 	match.sequence += 1
 	aim := draw.camera_to_world(match.camera, input.input_aim_cursor(&match.input, config.controls.classic_mouse))
+	retry := sim.mode_is_run(game.settings.mode) && input.input_reload_pressed(&match.input)
 	mine := input.input_take_command(&match.input, match.sequence, aim, config.controls.legacy_flag_throw, config.controls.glide_roll, me.active && !me.body.on_ground, config.controls.classic_mouse)
+	if retry {
+		mine.buttons -= {.Reload}
+		mine.buttons += {.Suicide}
+	}
 	commands[match.me] = match.playback.tick.command if playing else mine
 	scoped := scoped_now(match)
 	draw.snapshot_take(&match.before, w)

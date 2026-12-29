@@ -305,6 +305,15 @@ messages :: proc(t: ^testing.T) {
 	testing.expect(t, net.buffer_done(&b))
 	testing.expect_value(t, heard_chat, chat)
 
+	pause := net.Msg_Pause{paused = true, by_slot = 2, by_name = utils.short_string(net.NAME_LEN, "PauseOwner"), resume_seconds = 4, auto_resume_seconds = 5}
+	bytes = net.build(buf[:], .Pause, net.msg_pause, &pause)
+	b = net.buffer_reader(bytes)
+	heard_pause: net.Msg_Pause
+	net.msg_kind(&b, &kind)
+	net.msg_pause(&b, &heard_pause)
+	testing.expect(t, net.buffer_done(&b))
+	testing.expect_value(t, heard_pause, pause)
+
 	// a script's texts: in the world, and on the screen with a clock
 	texts := [2]net.Msg_Text {
 		{place = .World, layer = 255, text = utils.short_string(64, "Finish"), pos = {-1234.5, 678.25}, color = {0, 255, 0, 255}, scale = 0.3, seconds = 90},
@@ -829,7 +838,7 @@ gather_redirect_wire :: proc(t: ^testing.T) {
 // Training Dummy challenger (slot SSM_NO_SLOT) and practice=false.
 @(test)
 ssm_practice_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 56)
+	testing.expect_value(t, net.VERSION, 58)
 	buf: [net.MTU]u8
 
 	action := net.Msg_SSM_Action{action = .Practice, fighter = .Dhalsim, primary_power = .Yoga_Fire, secondary_power = .Yoga_Flame}
@@ -895,7 +904,7 @@ ssm_practice_wire :: proc(t: ^testing.T) {
 // state fits one packet.
 @(test)
 gather_state_queue_players_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 56)
+	testing.expect_value(t, net.VERSION, 58)
 	state: net.Msg_Gather_State
 	state.phase = .Accept
 	state.queue_count = 2
@@ -963,7 +972,7 @@ gather_state_queue_players_wire :: proc(t: ^testing.T) {
 // counted rounds its averages divide by.
 @(test)
 gather_summary_rating_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 56)
+	testing.expect_value(t, net.VERSION, 58)
 	m: net.Msg_Gather_Summary
 	m.count = 1
 	m.mvp_slot = 2
@@ -1033,7 +1042,7 @@ ssm_state_fits_mtu :: proc(t: ^testing.T) {
 // per-fighter frame.jetting flag round-trip.
 @(test)
 ssm_jet_wire :: proc(t: ^testing.T) {
-	testing.expect_value(t, net.VERSION, 56)
+	testing.expect_value(t, net.VERSION, 58)
 	testing.expect_value(t, net.SSM_INPUT_JET, u8(1 << 0))
 	testing.expect_value(t, net.SSM_INPUT_PRONE, u8(1 << 1))
 	buf: [net.MTU]u8

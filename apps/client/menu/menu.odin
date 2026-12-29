@@ -68,6 +68,7 @@ Page :: enum {
 	News,     // the news of the game and the clip of the week
 	Servers,
 	Offline,
+	Mini_Games, // Run and Rope Run local practice on the ten default maps
 	Clips,    // local clips and the community's clips
 	Demos,
 	Ladder,   // the website's leaderboards and player records
@@ -96,6 +97,8 @@ Menu :: struct {
 	bar_x:        Maybe(f32), // where this pass's page wants its scrollbar; nil for the right of its column
 	weapon_names: [res.Weapon]string,
 	ssm_bots:    int, // 1..3 bots for the next offline Super Soldat Mates practice
+	run_rope:    bool, // the Run mini-game page's chosen mode
+	run_map:     i32, // and its chosen course, an index into its ten maps
 	servers:      Servers,
 	join:         Join,
 	offline:      Offline,
@@ -120,7 +123,9 @@ Request :: union {
 	Connect,
 	Disconnect,
 	Play_Demo,
+	Render_Clip,
 	Play_Ssm,
+	Play_Run,
 	Refresh,
 	Use_Mod,
 	Quit,
@@ -152,6 +157,23 @@ Play_Demo :: struct {
 	name: string,
 }
 
+// What follows a local clip's offline video render: nothing (the explicit RENDER VIDEO
+// button), opening the editor on the freshly rendered AVI, or uploading the clip.
+Clip_Render_Then :: enum {
+	None,
+	Edit,
+	Upload,
+}
+
+// The local clip `name` rendered offline: its demo replayed and captured as the AVI, the
+// game's own sounds mixed, and both turned into the website's MP4. `then` is carried out
+// when it succeeds (EDIT and UPLOAD ask for the render themselves when their video is
+// missing). The client owns the render; the Clips page waits for clips_render_finished.
+Render_Clip :: struct {
+	name: string,
+	then: Clip_Render_Then,
+}
+
 // The match opened on the live line, whose map is in hand: the limbo popup's mini-game
 // (`mini_game`), or the hub's switch for ACCEPT (`None`). main sends the mini-game's join
 // action once the match is up.
@@ -169,6 +191,12 @@ Open_Limbo :: struct {}
 // Offline Super Soldat Mates practice, with the currently picked fighter and its bots.
 Play_Ssm :: struct {
 	bots: int,
+}
+
+// Local Run or Rope Run practice on one of the ten default maps. Its result stays local.
+Play_Run :: struct {
+	mode:     sim.Game_Mode,
+	map_name: string,
 }
 
 // The lobby asked for its servers again.
@@ -238,6 +266,7 @@ menu_init :: proc(menu: ^Menu, config: ^res.Client_Config, mod: res.Mod, last_ma
 	news_init(menu)
 	clips_init(menu)
 	ladder_init(menu)
+	run_ui_init(menu)
 	go_page(menu, page)
 }
 
@@ -282,6 +311,7 @@ menu_destroy :: proc(menu: ^Menu) {
 	clips_destroy(menu)
 	clip_playback_destroy(menu) // the shared Player stopped and its finished downloads let go
 	ladder_destroy(menu)
+	run_ui_destroy(menu)
 	voice_page_leave()
 	menu^ = {}
 }
@@ -304,6 +334,7 @@ menu_update :: proc(menu: ^Menu) -> Request {
 	news_update(menu)
 	clips_update(menu)
 	ladder_update(menu)
+	run_ui_update(menu)
 	clip_playback_update(menu) // the windowed player advances once per menu frame (audio included)
 	clip_media_end_frame()     // finished downloads nobody is waiting for are let go
 	request := menu.request
@@ -383,6 +414,7 @@ menu_draw :: proc(menu: ^Menu, u: ^ui.Ui) {
 	case .Gather:   page_gather(menu)
 	case .Servers:  page_servers(menu)
 	case .Offline:  page_offline(menu)
+	case .Mini_Games: page_mini_games(menu)
 	case .Clips:    page_clips(menu)
 	case .Demos:    page_demos(menu)
 	case .Ladder:   page_ladder(menu)
@@ -435,7 +467,7 @@ BODY_TOP :: PANEL_TOP + HEADER_H + 10
 BODY_BOTTOM :: PANEL_BOTTOM - FOOTER_H - 8
 ACTION_CY :: PANEL_BOTTOM - FOOTER_H / 2
 BIG_H :: 30 // the footer's button
-RAIL_ITEM_H :: 15 // fourteen pages in five groups fit above Quit at 480
+RAIL_ITEM_H :: 15 // fifteen pages in five groups fit above Quit at 480
 RAIL_PAD :: 10
 
 @(rodata)
@@ -444,6 +476,7 @@ PAGE_NAMES := [Page]string {
 	.News     = "News",
 	.Servers  = "Online play",
 	.Offline  = "Offline play",
+	.Mini_Games = "Mini-games",
 	.Clips    = "Clips",
 	.Demos    = "Demos",
 	.Ladder   = "Leaderboards",
@@ -462,6 +495,7 @@ PAGE_LINES := [Page]string {
 	.News     = "What is new in Soldat Reloaded, and the clip of the week.",
 	.Servers  = "The games being played now, from the lobby; or a server by its address.",
 	.Offline  = "Capture the flag against bots, on this machine alone.",
+	.Mini_Games = "Run and Rope Run: race a CTF map's route against the clock, with no weapons.",
 	.Clips    = "Your saved clips and the community's. Save one in game, upload it here.",
 	.Demos    = "Games recorded here, to watch again.",
 	.Ladder   = "The website's leaderboards and player records, without leaving the game.",

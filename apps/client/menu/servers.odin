@@ -239,8 +239,9 @@ list_status :: proc(b: ^online.Browser) -> string {
 server_line :: proc(server: ^online.Browser_Server) -> string {
 	info := &server.info
 	if !joinable(server) do return fmt.tprintf("Runs another version of the game (v%d; this is v%d).", info.protocol, network.VERSION)
-	return fmt.tprintf("%s:%d  -  %s  -  %d players, %d bots, %d slots  -  %d ms%s",
-		utils.short_string_text(&server.address.ip), server.address.port, utils.short_string_text(&info.map_name),
+	mode := "Run" if info.mode == network.QUERY_MODE_RUN else "Rope Run" if info.mode == network.QUERY_MODE_ROPE_RUN else "Deathmatch" if info.mode == network.QUERY_MODE_DEATHMATCH else "CTF"
+	return fmt.tprintf("%s:%d  -  %s  -  %s  -  %d players, %d bots, %d slots  -  %d ms%s",
+		utils.short_string_text(&server.address.ip), server.address.port, mode, utils.short_string_text(&info.map_name),
 		info.players, info.bots, info.max_players, server.ping, "  -  password" if info.password else "")
 }
 

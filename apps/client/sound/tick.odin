@@ -37,7 +37,9 @@ sound_tick :: proc(s: ^Sound, game: ^sim.Game, me: sim.Soldier_Id, followed: May
 	}
 	if _, paused := game.round.phase.(sim.Paused); paused do return
 
-	clock_sounds(s, &game.round)
+	// A run round has no countdown: its clock stands at the map's time and would beep
+	// every tick. Only the ordinary timed modes get the time-left signal.
+	if !sim.mode_is_run(game.settings.mode) do clock_sounds(s, &game.round)
 	for event in sa.slice(&game.output.events) do event_sounds(s, event, world, me)
 	for ruling in sa.slice(&game.output.rulings) do ruling_sounds(s, ruling, world, me)
 	// ended, the soldiers stand silent

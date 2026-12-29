@@ -198,10 +198,14 @@ clip_wav_path_is_the_demo_stem :: proc(t: ^testing.T) {
 	testing.expect_value(t, demo.avi_path("demos/community_7.srdm"), "demos/community_7.avi")
 	testing.expect_value(t, demo.game_audio_path("clip_2026-01-02_03-04-05_ctf_Ash"), "demos/clip_2026-01-02_03-04-05_ctf_Ash.game.wav")
 	testing.expect_value(t, demo.game_audio_path("demos/community_7.srdm"), "demos/community_7.game.wav")
+	testing.expect_value(t, demo.mp4_path("clip_2026-01-02_03-04-05_ctf_Ash"), "demos/clip_2026-01-02_03-04-05_ctf_Ash.mp4")
+	testing.expect_value(t, demo.clip_meta_path("demos/community_7.srdm"), "demos/community_7.clip")
 	// and it is a path the filesystem can take
 	_ = os.exists(demo.wav_path("clip_test"))
 	_ = os.exists(demo.avi_path("clip_test"))
 	_ = os.exists(demo.game_audio_path("clip_test"))
+	_ = os.exists(demo.mp4_path("clip_test"))
+	_ = os.exists(demo.clip_meta_path("clip_test"))
 }
 
 // The platform's clip contract, as the client reads it: the list with a featured clip or
@@ -285,6 +289,7 @@ clip_platform_json_shapes :: proc(t: ^testing.T) {
 		demo_base64      = "U1JETQ==",
 		voice_base64      = "UklGRg==",
 		video_base64      = "UklGRg==",
+		mp4_base64        = "AAAA",
 		game_audio_base64 = "UklGRg==",
 		video_start_ms    = 90000,
 	}
@@ -292,6 +297,7 @@ clip_platform_json_shapes :: proc(t: ^testing.T) {
 	testing.expect(t, video_err == nil, "the upload body with video marshals")
 	video_text := string(video_raw)
 	testing.expect(t, strings.contains(video_text, `"video_base64":"UklGRg=="`), "the AVI is sent base64")
+	testing.expect(t, strings.contains(video_text, `"mp4_base64":"AAAA"`), "the client-encoded MP4 is sent base64")
 	testing.expect(t, strings.contains(video_text, `"video_start_ms":90000`), "the video start offset is sent")
 	testing.expect(t, strings.contains(video_text, `"voice_base64":"UklGRg=="`), "the voice is still sent")
 	testing.expect(t, strings.contains(video_text, `"game_audio_base64":"UklGRg=="`), "the game audio is sent with the video")
@@ -307,6 +313,7 @@ clip_platform_json_shapes :: proc(t: ^testing.T) {
 	no_game_raw, no_game_err := json.marshal(no_game, allocator = context.temp_allocator)
 	testing.expect(t, no_game_err == nil, "the video without game audio marshals")
 	testing.expect(t, !strings.contains(string(no_game_raw), "game_audio_base64"), "no game audio field when there is none")
+	testing.expect(t, !strings.contains(string(no_game_raw), "mp4_base64"), "no MP4 field when there is none (an old-style upload)")
 }
 
 // A community clip's cached files in demos/: the paths the windowed player and the older

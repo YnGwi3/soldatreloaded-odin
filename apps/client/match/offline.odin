@@ -104,7 +104,14 @@ offline_step :: proc(match: ^Match, config: ^res.Client_Config) -> sim.Command {
 	match.sequence += 1
 	aim := draw.camera_to_world(match.camera, input.input_aim_cursor(&match.input, config.controls.classic_mouse))
 	me := &game.world.soldiers[match.me]
+	retry := sim.mode_is_run(game.settings.mode) && input.input_reload_pressed(&match.input)
 	commands[match.me] = input.input_take_command(&match.input, match.sequence, aim, config.controls.legacy_flag_throw, config.controls.glide_roll, me.active && !me.body.on_ground, config.controls.classic_mouse)
+	if retry {
+		// Reload is the run's retry: kill myself, and the ordinary respawn starts a new
+		// run at the start with the timer at zero.
+		commands[match.me].buttons -= {.Reload}
+		commands[match.me].buttons += {.Suicide}
+	}
 	if brutal, asked := match.suicide.?; asked { // /kill, as a server asks it for a player
 		sim.world_ask_kill(&game.world, match.me, brutal)
 		match.suicide = nil
@@ -149,6 +156,7 @@ round_start :: proc(match: ^Match) -> bool {
 	config := match.config
 	me := match.me
 	kept := game.world.soldiers[me].team // the team I was on, which I stay on
+	if sim.mode_is_run(game.settings.mode) do kept = .Alpha // a run has no opposing team
 	sim.game_start_round(game, match.map_name, seed = u64(time.time_to_unix_nano(time.now()))) or_return
 	match.dummies = {} // a new round lets them go, its world all new
 	draw.sparks_init(&match.sparks) // the last round's go with it (ChangeMap)
@@ -160,7 +168,14 @@ round_start :: proc(match: ^Match) -> bool {
 	match.loadout.primary = .Punch // the secondary the last picked, the config's at the start
 	// on my team; until I've picked one, watching, the team menu up (limbo_tick) as a
 	// server's spectator just joined is asked
-	if kept == .Alpha || kept == .Bravo do spawn(game, me, kept, match.loadout)
+	if kept == .Alpha || kept == .Bravo {
+		if sim.mode_is_run(game.settings.mode) {
+			// The run's start replaces the team's spawn point, as it does online.
+			sim.soldier_place(game, me, kept, remote = false)
+		} else {
+			spawn(game, me, kept, match.loadout)
+		}
+	}
 	else do sim.soldier_place(game, me, .Spectator, remote = false)
 	// the bots on their teams, each kept as it was (the config's, /addbot's); the slots
 	// with none let go

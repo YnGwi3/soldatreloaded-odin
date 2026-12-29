@@ -25,6 +25,7 @@ package hud
 //   draw_emotes.odin      the emote wheel
 //   draw_pause.odin       the server's pause banner, over the HUD and net graph
 //   draw_status.odin      my ping, whom I watch, the time left, the demo recorded or played
+//   draw_run.odin         the run course's checkpoints, rings and names in the world
 //   draw_scoreboard.odin  the scoreboard, my weapon stats, who won
 //   draw_minimap.odin     the minimap
 //   draw_names.odin       teammates' names, out of view or always
@@ -130,6 +131,7 @@ hud_draw :: proc(u: ^ui.Ui, hud: ^Hud, data: ^Hud_Data, minimap: ^draw.Minimap) 
 	middle := u.width / 2
 	z: Zoom
 
+	draw_run_markers(u, data) // the run course, under the rest
 	draw_world_texts(u, data) // of the world, under the rest
 	z = zoom_around(u, {middle, BIG_MESSAGE_BASELINE}, by)
 	draw_big_message(u, feed)
@@ -212,7 +214,11 @@ hud_draw :: proc(u: ^ui.Ui, hud: ^Hud, data: ^Hud_Data, minimap: ^draw.Minimap) 
 	z = zoom_around(u, {middle, 430}, by)
 	draw_watching(u, data)
 	zoom_end(z)
-	if data.clock && !hud.scoreboard && !hud.stats {
+	if data.run && !hud.scoreboard {
+		z = zoom_around(u, {middle, 0}, by)
+		draw_run_status(u, data)
+		zoom_end(z)
+	} else if data.clock && !hud.scoreboard && !hud.stats {
 		z = zoom_around(u, {middle, 0}, by)
 		draw_time_left(u, data, minimap)
 		zoom_end(z)

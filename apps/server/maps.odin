@@ -7,6 +7,7 @@ import "core:strings"
 import "core:crypto/sha2"
 
 import net "../../core/network"
+import "../../core/game"
 import "../../core/utils"
 
 // The round's map as the players hear of it: its name and its hash, told with the
@@ -116,7 +117,14 @@ map_read :: proc(sv: ^Server) -> ([]u8, bool) {
 
 // The round's map to one peer, its own art after it, and the scripts' texts in it.
 tell_map :: proc(sv: ^Server, peer: net.Peer) {
-	limit := u16(0) if sv.game.settings.mode == .Deathmatch else u16(clamp(sv.game.settings.capture_limit, 0, i32(max(u16))))
+	limit := u16(0)
+	switch {
+	case sv.game.settings.mode == .Deathmatch:
+	case game.mode_is_run(sv.game.settings.mode):
+		if sv.game.run.has_route do limit = u16(clamp(sv.game.run.route.revision, 0, i32(max(u16))))
+	case:
+		limit = u16(clamp(sv.game.settings.capture_limit, 0, i32(max(u16))))
+	}
 	m := net.Msg_Map{round = sv.round, map_name = sv.map_name, mode = sv.game.settings.mode, limit = limit, hash = sv.map_hash, art = u8(len(sv.map_art))}
 	m.grenades = u8(clamp(sv.game.settings.max_grenades, 0, 255))
 	m.guns_off = sv.game.settings.guns_off

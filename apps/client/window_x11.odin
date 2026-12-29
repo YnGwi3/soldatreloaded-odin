@@ -14,12 +14,18 @@ package main
 //     thing to always-on-top), focused and raised through Hyprland's own dispatchers. The
 //     widget's drag follows the pointer with movewindowpixel instead of SetWindowPosition.
 //   - sway ignores SetWindowPosition for managed views and _NET_WM_WINDOW_OPACITY, and its
-//     `move position` is relative to the workspace (the output's x plus the bar); its IPC
-//     socket ($SWAYSOCK) is used for desktop-absolute placement (`move absolute position`),
+//     `move position` is **relative to the workspace** (the output's x plus the bar); its
+//     IPC socket ($SWAYSOCK) is used for desktop-absolute placement (`move absolute position`),
 //     resizing, sticky workspaces, opacity, fullscreen and the widget's client-driven drag.
 //     Workspace rects give the usable area below sway's bar for centring the hub and the
-//     widget's first corner. Other EWMH window managers use SetWindowPosition and EWMH's
-//     _NET_WM_MOVERESIZE drag.
+//     widget's first corner.
+//   - Everywhere else on X11 the client moves the window itself, and the widget's drag is
+//     its own: SetWindowPosition per motion. EWMH's _NET_WM_MOVERESIZE was meant to hand
+//     the drag to the window manager, but a manager that advertises it in _NET_SUPPORTED
+//     can still do nothing with the message (Cinnamon's muffin never starts a move, nor
+//     even a pointer grab, for one) — and with the bar not following, the pointer leaves
+//     it and the button release lands on another window. The client's own drag follows the
+//     pointer everywhere, so the release always comes back to the bar.
 //   - Linux fullscreen is EWMH _NET_WM_STATE_FULLSCREEN (sway's fullscreen command under
 //     sway) rather than raylib's ToggleBorderlessWindowed, whose exit briefly turns GLFW
 //     decorations on and let sway restore the window with titlebar/border space taken out.
@@ -41,9 +47,6 @@ import "vendor:x11/xlib"
 import "hypr"
 import "queue"
 import "sway"
-
-@(private = "file")
-X11_TITLE :: "Soldat Reloaded"
 
 // Whether this process is under Hyprland with its IPC socket, checked once: the window
 // code asks every frame, and the environment doesn't change while the client runs.
@@ -140,7 +143,7 @@ x11_set_fullscreen :: proc(fullscreen: bool) {
 	defer xlib.CloseDisplay(d)
 	root := xlib.DefaultRootWindow(d)
 	if root == 0 do return
-	win := x11_find(d, root)
+	win := x11_own_window(d, root)
 	if win == 0 do return
 	m: xlib.XEvent
 	m.xclient.type = .ClientMessage
@@ -209,7 +212,8 @@ sway_sync_opacity :: proc(opacity: f32, now: f64) {
 
 // Keep a sway window floated where `purpose` asks it, resized to the bar/hub/windowed size,
 // and sticky while it is the queue widget (so the bar follows the player across
-// workspaces). The drag is sway's own EWMH move; it is left alone until the button comes up.
+// workspaces). While the player drags the bar the client's own move is the truth; this is
+// left alone until the button comes up.
 @(private = "file")
 sway_sync_window :: proc(window: ^Window, purpose: Window_Purpose, dragging: bool, now: f64) {
 	if os.get_env("SWAYSOCK", context.temp_allocator) == "" do return
@@ -335,47 +339,49 @@ hypr_self_address :: proc() -> (address: string, ok: bool) {
 	return hypr_address, true
 }
 
-// The client's window on `d`, under `w`, by its title.
+// This process's own window on `d`, under `w`, by `_NET_WM_PID` rather than by its title:
+// GLFW sets the property, and a title match would just as happily return a file manager's
+// window over a folder named like the game — whose position then fed the drag a nonsense
+// offset, so the bar jumped on the first click and followed the pointer from beside it.
+// Found once and kept: the window id doesn't change while the process runs.
 @(private = "file")
-x11_find :: proc(d: ^xlib.Display, w: xlib.Window) -> xlib.Window {
-	name: cstring
-	// XFetchName and XQueryTree return nonzero on success (the Xlib Status type is only
-	// their C signature's, not 0-for-success as the other property calls are).
-	if i32(xlib.FetchName(d, w, &name)) != 0 && name != nil {
-		hit := strings.contains(string(name), X11_TITLE)
-		xlib.Free(cast(rawptr)name)
-		if hit do return w
-	}
+x11_own_window_id: xlib.Window
+
+@(private = "file")
+x11_own_window :: proc(d: ^xlib.Display, root: xlib.Window) -> xlib.Window {
+	if x11_own_window_id != 0 do return x11_own_window_id
+	win := x11_find_own(d, root)
+	if win != 0 do x11_own_window_id = win
+	return win
+}
+
+@(private = "file")
+x11_find_own :: proc(d: ^xlib.Display, w: xlib.Window) -> xlib.Window {
+	if x11_window_pid(d, w) == i32(os.get_pid()) do return w
 	root, parent: xlib.Window
 	children: [^]xlib.Window
 	count: u32
 	if i32(xlib.QueryTree(d, w, &root, &parent, &children, &count)) == 0 do return 0
 	defer if children != nil do xlib.Free(cast(rawptr)children)
 	for i in 0 ..< int(count) {
-		if found := x11_find(d, children[i]); found != 0 do return found
+		if found := x11_find_own(d, children[i]); found != 0 do return found
 	}
 	return 0
 }
 
-// Whether the window manager lists EWMH _NET_WM_MOVERESIZE: sway, KDE, GNOME, Xfce and
-// most others do; a bare X server or a window manager without EWMH does not.
+// The `_NET_WM_PID` of `w`, 0 when it has none (most windows don't set it). A format-32
+// property comes back as Xlib `long`s, so the value is read through the 64-bit Atom type.
 @(private = "file")
-x11_moveresize_supported :: proc(d: ^xlib.Display, root: xlib.Window) -> bool {
-	want := xlib.InternAtom(d, "_NET_WM_MOVERESIZE", false)
-	if want == 0 do return false
-	supported := xlib.InternAtom(d, "_NET_SUPPORTED", false)
-	if supported == 0 do return false
+x11_window_pid :: proc(d: ^xlib.Display, w: xlib.Window) -> i32 {
 	actual_type: xlib.Atom
 	actual_format: i32
 	nitems, after: uint
 	data: rawptr
-	if xlib.GetWindowProperty(d, root, supported, 0, 4096, false, xlib.XA_ATOM, &actual_type, &actual_format, &nitems, &after, &data) != 0 do return false
-	if data == nil do return false
+	if xlib.GetWindowProperty(d, w, xlib.InternAtom(d, "_NET_WM_PID", false), 0, 4, false, xlib.XA_CARDINAL, &actual_type, &actual_format, &nitems, &after, &data) != 0 do return 0
+	if data == nil do return 0
 	defer xlib.Free(data)
-	if actual_format != 32 do return false
-	atoms := cast([^]xlib.Atom)data
-	for i in 0 ..< int(nitems) do if atoms[i] == want do return true
-	return false
+	if actual_format != 32 || nitems == 0 do return 0
+	return i32((cast([^]xlib.Atom)data)[0])
 }
 
 // Keep the Hyprland-floated window where `purpose` asks it, and pinned while it is the
@@ -453,48 +459,7 @@ window_desktop_tick :: proc(window: ^Window, purpose: Window_Purpose, dragging: 
 	hypr_poll_at = now + 0.5
 }
 
-// Whether the window manager owns the drag from `x, y` (pointer root coordinates), with
-// the left button held: true when the EWMH move message was sent, false when the caller's
-// own drag should run instead. Hyprland ignores _NET_WM_MOVERESIZE, so its drag follows the
-// pointer with window_drag_move.
-window_drag_begin :: proc(x, y: i32) -> bool {
-	// Hyprland and sway both have an IPC move the client drives from the pointer; an EWMH
-	// move is left for other window managers.
-	if hypr_is_active() || sway_active() do return false
-	d := xlib.OpenDisplay(nil)
-	if d == nil {
-		log.debugf("queue widget: no X display to drag with")
-		return false
-	}
-	defer xlib.CloseDisplay(d)
-	root := xlib.DefaultRootWindow(d)
-	if root == 0 do return false
-	win := x11_find(d, root)
-	if win == 0 {
-		log.debugf("queue widget: window not found for the drag")
-		return false
-	}
-	if !x11_moveresize_supported(d, root) {
-		log.debugf("queue widget: _NET_WM_MOVERESIZE unsupported, dragging with SetWindowPosition")
-		return false
-	}
-	m: xlib.XEvent
-	m.xclient.type = .ClientMessage
-	m.xclient.window = win
-	m.xclient.message_type = xlib.InternAtom(d, "_NET_WM_MOVERESIZE", false)
-	m.xclient.format = 32
-	m.xclient.data.l[0] = int(x)
-	m.xclient.data.l[1] = int(y)
-	m.xclient.data.l[2] = 8 // _NET_WM_MOVERESIZE_MOVE
-	m.xclient.data.l[3] = 1 // button 1
-	m.xclient.data.l[4] = 1 // source indication: the application
-	xlib.SendEvent(d, root, false, {.SubstructureRedirect, .SubstructureNotify}, &m)
-	xlib.Flush(d)
-	log.debugf("queue widget: the window manager is moving the window")
-	return true
-}
-
-// Move the window during a caller-owned drag: Hyprland's movewindowpixel under Hyprland,
+// Move the window during the widget's drag: Hyprland's movewindowpixel under Hyprland,
 // sway's move absolute position over its IPC under sway, SetWindowPosition elsewhere.
 window_drag_move :: proc(pos: [2]i32) {
 	if hypr_is_active() {
@@ -509,13 +474,18 @@ window_drag_move :: proc(pos: [2]i32) {
 }
 
 // Where the window is now: under Hyprland the widget's kept position is the truth (moves
-// are sent there); elsewhere the X server's own answer (a compositor that moved the window
-// in an EWMH drag doesn't tell raylib promptly), falling back to raylib's.
+// are sent there); elsewhere the X server's own answer (a window manager that moved the
+// window itself doesn't tell raylib promptly), falling back to raylib's.
 window_position_now :: proc(fallback: [2]i32) -> [2]i32 {
 	if hypr_is_active() do return fallback
 	if pos, ok := x11_window_origin(); ok do return pos
 	at := rl.GetWindowPosition()
 	return {i32(at.x), i32(at.y)}
+}
+
+// The X server's own answer, for the `-widgettest` drag trace in main.odin.
+window_origin_probe :: proc() -> (pos: [2]i32, ok: bool) {
+	return x11_window_origin()
 }
 
 // The client window's top-left in root coordinates, as the X server has it.
@@ -526,7 +496,7 @@ x11_window_origin :: proc() -> (pos: [2]i32, ok: bool) {
 	defer xlib.CloseDisplay(d)
 	root := xlib.DefaultRootWindow(d)
 	if root == 0 do return
-	win := x11_find(d, root)
+	win := x11_own_window(d, root)
 	if win == 0 do return
 	x, y: i32
 	child: xlib.Window
@@ -536,9 +506,10 @@ x11_window_origin :: proc() -> (pos: [2]i32, ok: bool) {
 
 // The pointer in screen pixels and whether the left button is down, queried from the X
 // server whenever there is an X display (moving the window through sway/Hyprland doesn't
-// move it under raylib's mouse). During an EWMH compositor-owned drag the release event
-// can go to the compositor instead of the client, leaving raylib's button state stuck
-// down; the X mask clears either way, so the drag ends and the widget buttons work again.
+// move it under raylib's mouse). A release that lands on another window — the pointer
+// leaving the bar, or a window raised over it — never reaches the client, leaving raylib's
+// button state stuck down; the X mask clears either way, so the drag ends and the widget
+// buttons work again.
 // Without an X display (a native Wayland backend) it is `fallback` plus raylib's
 // window-relative mouse under Hyprland, and raylib's window position plus the mouse
 // elsewhere.
@@ -623,7 +594,7 @@ window_restore_raise :: proc() {
 	d := xlib.OpenDisplay(nil)
 	if d != nil {
 		root := xlib.DefaultRootWindow(d)
-		win := x11_find(d, root) if root != 0 else 0
+		win := x11_own_window(d, root) if root != 0 else 0
 		if win != 0 {
 			xlib.MapRaised(d, win)
 			xlib.SetInputFocus(d, win, .RevertToPointerRoot, xlib.CurrentTime)

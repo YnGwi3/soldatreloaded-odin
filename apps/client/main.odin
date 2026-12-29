@@ -76,6 +76,8 @@ Client :: struct {
 	screen:        Screen,
 	accumulator:   f64, // seconds not yet ticked
 	line:          online.Line, // the line to a server, or a demo's
+	waiting_line:  online.Line, // a queued player's waiting-room server (deathmatch, Run or Rope Run)
+	waiting_join:  online.Mini_Game, // the waiting-room server being joined, None otherwise
 	browser:       online.Browser, // the server browser's list
 	catalog:       online.Catalog, // the mods' catalogue, and the mod being installed from it
 	settings:      ^menu.Menu, // the settings over a match, while they are up (the escape menu's Settings)
@@ -87,6 +89,7 @@ Client :: struct {
 	showing_since: i64, // and since when, Unix seconds
 	window_hold_until: f64, // a gather redirect keeps the game window while the worker is joined
 	accept_seen:       bool, // the accept window was on screen last frame (to raise for its start)
+	clip_render:       Clip_Render, // a local clip's video being rendered from the Clips page
 }
 
 // The queue widget: the client turned into the compact always-on-top bar while a public
@@ -94,7 +97,6 @@ Client :: struct {
 Widget :: struct {
 	active:      bool,
 	dragging:    bool,
-	os_dragging: bool, // the window manager owns the drag (EWMH _NET_WM_MOVERESIZE)
 	drag_offset: [2]f32, // the pointer's offset from the window's top left, in pixels
 }
 
@@ -114,6 +116,11 @@ Screen :: union {
 	^match.Match,
 }
 
+// `-widgettest`: the queue widget without a gather line, with the drag's numbers on
+// stderr. For reproducing the drag on a real desktop; nothing else reads it.
+@(private = "file")
+widget_test: bool
+
 main :: proc() {
 	context.logger = log.create_console_logger(.Info, {.Level, .Time})
 
@@ -129,7 +136,9 @@ main :: proc() {
 	client.mod = res.mod_make(res.MODS_DIR, client.config.graphics.mods)
 	client.last_map = strings.clone(menu.FIRST_MAP)
 	client.start_page = menu.page_from_args(os.args[1:])
+	for a in os.args[1:] do if a == "-widgettest" do widget_test = true
 	if !online.line_init(&client.line) do log.error("ENet wouldn't start: there is no playing online")
+	online.line_init_extra(&client.waiting_line)
 	window_open(&client.window, client.config)
 	ui.ui_init(&client.ui, client.mod) // first: the loading screen is written in its faces
 	for step, i in START_STEPS {
@@ -152,6 +161,7 @@ main :: proc() {
 	if name, asked := demo_arg(os.args[1:]); asked {
 		demo_play(&client, name)
 	}
+	if widget_test do widget_enter(&client)
 
 	for client.screen != nil && !rl.WindowShouldClose() {
 		now := rl.GetTime()
@@ -162,7 +172,7 @@ main :: proc() {
 		update(&client, rl.GetFrameTime())
 		// The minimize key: the queue widget while the public gather queue fills, else the
 		// taskbar (as before).
-		if !client.widget.active && input.bound_pressed(client.config, "minimize") {
+		if !client.widget.active && !client.clip_render.active && input.bound_pressed(client.config, "minimize") {
 			if online.line_gather_limbo(&client.line) {
 				widget_enter(&client)
 			} else {
@@ -182,18 +192,17 @@ main :: proc() {
 		rl.BeginDrawing()
 		draw(&client)
 		rl.EndDrawing()
-		// a clip's video: the frame just put on the window, for a clip being recorded
-		if playing, is_match := client.screen.(^match.Match); is_match && client.settings == nil {
-			match.clip_video_capture(playing)
-		}
+		clip_render_after_draw(&client)
 		if shot do screenshot_take()
 		free_all(context.temp_allocator)
 	}
 
+	clip_render_abort(&client)
 	screen_switch(&client, nil)
 	online.discord_close(&client.discord)
 	online.browser_close(&client.browser)
 	online.catalog_close(&client.catalog)
+	online.line_shutdown_extra(&client.waiting_line)
 	online.line_shutdown(&client.line)
 	ui.ui_destroy(&client.ui)
 	sound.sound_destroy(&client.sound)
@@ -269,9 +278,11 @@ update :: proc(client: ^Client, dt: f32) {
 		widget_update(client, now)
 		accept_tick(client, now)
 		online.line_flush(&client.line)
+		online.line_flush(&client.waiting_line)
 		return
 	}
-	online.line_poll(&client.line, line_game(client))
+	online.line_poll(&client.line, line_game(client, &client.line))
+	online.line_poll(&client.waiting_line, line_game(client, &client.waiting_line))
 	if client.window_hold_until > 0 && client.window_hold_until <= now do client.window_hold_until = 0
 	// Keep the gather server a reconnect returns to on disk, not just until this run ends.
 	if online.line_live(&client.line) && client.line.gather_known {
@@ -280,6 +291,20 @@ update :: proc(client: ^Client, dt: f32) {
 			res.client_config_set_gather_last(client.config, address)
 			config_save(client.config)
 		}
+	}
+	if client.clip_render.active {
+		clip_render_update(client, dt)
+		online.line_flush(&client.line)
+		online.line_flush(&client.waiting_line)
+		return
+	}
+	// A waiting-room join opens its match when the server's map is in hand, and a gather
+	// starting on the queue line takes a waiting-room player back to the gather.
+	if waiting_match_tick(client) {
+		accept_tick(client, now)
+		online.line_flush(&client.line)
+		online.line_flush(&client.waiting_line)
+		return
 	}
 	switch screen in client.screen {
 	case ^menu.Menu:
@@ -290,6 +315,7 @@ update :: proc(client: ^Client, dt: f32) {
 			// An offline match takes the client from the gather queue: the line closes, so
 			// the server drops the queue place.
 			online.line_disconnect(&client.line)
+			waiting_drop(client)
 			client.window_hold_until = 0
 			playing := new(match.Match)
 			if match.match_start(playing, request.maps, client.config, client.mod, &client.sound) {
@@ -298,15 +324,22 @@ update :: proc(client: ^Client, dt: f32) {
 				free(playing)
 			}
 		case menu.Connect:
+			waiting_drop(client)
 			if request.redirected do client.window_hold_until = now + REDIRECT_HOLD_SECONDS
 			connect(client, request.address, request.queue_only, request.protocol)
 		case menu.Disconnect:
 			online.line_disconnect(&client.line)
+			waiting_drop(client)
 			client.window_hold_until = 0
 		case menu.Play_Demo:
+			waiting_drop(client)
 			demo_play(client, request.name)
+		case menu.Render_Clip:
+			waiting_drop(client)
+			clip_render_start(client, request.name, request.then)
 		case menu.Play_Ssm:
 			online.line_disconnect(&client.line)
+			waiting_drop(client)
 			client.window_hold_until = 0
 			playing := new(match.Match)
 			if match.match_start_ssm(playing, client.last_map, client.config, client.mod, &client.sound, .Ryu, request.bots) {
@@ -314,8 +347,24 @@ update :: proc(client: ^Client, dt: f32) {
 			} else {
 				free(playing)
 			}
+		case menu.Play_Run:
+			online.line_disconnect(&client.line)
+			waiting_drop(client)
+			client.window_hold_until = 0
+			playing := new(match.Match)
+			if match.match_start_run(playing, request.mode, request.map_name, client.config, client.mod, &client.sound) {
+				screen_switch(client, playing)
+			} else {
+				free(playing)
+			}
 		case menu.Enter_Match:
-			enter_match_on_line(client, request.mini_game, screen)
+			switch request.mini_game {
+			case .Deathmatch, .Run, .Rope:
+				waiting_join_begin(client, request.mini_game, screen)
+			case .Ssm, .None:
+				waiting_drop(client)
+				enter_match_on_line(client, request.mini_game, screen)
+			}
 		case menu.Wait_Widget:
 			widget_enter(client)
 		case menu.Open_Limbo: // the in-game Gather tab's; the hub's popup is already open
@@ -331,6 +380,7 @@ update :: proc(client: ^Client, dt: f32) {
 		// in hand; the public queue's idle limbo waits in the hub for its popup's choice,
 		// while the accept window opens the match (account_take_match).
 		if _, still := client.screen.(^menu.Menu); still && !client.widget.active && menu.account_take_match(screen) {
+			waiting_drop(client)
 			enter_match_on_line(client, .None, screen)
 		}
 		// A redirect that couldn't connect lets the game window go back to the hub.
@@ -365,17 +415,28 @@ update :: proc(client: ^Client, dt: f32) {
 				demo_play(client, request.name)
 			case match.Wait_Widget:
 				widget_enter(client)
+			case match.Play_Waiting:
+				// The queue stays connected while the dedicated waiting server plays.
+				leave_to_menu(client, true)
+				if hub, is_menu := client.screen.(^menu.Menu); is_menu {
+					waiting_join_begin(client, request.game, hub)
+				}
 			}
 		}
 	}
 	accept_tick(client, now)
 	online.line_flush(&client.line) // what the ticks said goes out now, not a tick late
+	online.line_flush(&client.waiting_line)
 }
 
 draw :: proc(client: ^Client) {
 	if client.widget.active {
 		rl.ClearBackground(rl.Color{10, 13, 21, 255})
 		widget_draw_client(client)
+		return
+	}
+	if client.clip_render.active {
+		clip_render_draw(client)
 		return
 	}
 	switch screen in client.screen {
@@ -410,9 +471,8 @@ enter_match_on_line :: proc(client: ^Client, mini_game: online.Mini_Game, menu: 
 	client.window_hold_until = 0
 	screen_switch(client, playing)
 	switch mini_game {
-	case .Deathmatch: online.line_gather_action(&client.line, .Join_Deathmatch)
-	case .Ssm:        online.line_ssm_action(&client.line, .Join)
-	case .None:
+	case .Ssm: online.line_ssm_action(&client.line, .Join)
+	case .Deathmatch, .Run, .Rope, .None:
 	}
 	return true
 }
@@ -456,7 +516,15 @@ settings_update :: proc(client: ^Client) -> bool {
 		return true
 	case menu.Open_Limbo:
 		settings_close(client)
-		if playing, is_match := client.screen.(^match.Match); is_match do playing.gather_limbo.open = true
+		if playing, is_match := client.screen.(^match.Match); is_match {
+			if playing.line == &client.waiting_line {
+				// Over a dedicated waiting server: back to the hub's queue popup, with the
+				// queue place kept, to pick another waiting game.
+				leave(client)
+			} else {
+				playing.gather_limbo.open = true
+			}
+		}
 		return true
 	case menu.Connect:
 		// A gather redirect (or a reconnect) arrived while the settings were over the
@@ -515,25 +583,42 @@ mod_use :: proc(client: ^Client, mods: []string) {
 // The match over, whatever played it: its line closed, and the main menu back, on the
 // map Offline Play last played.
 leave :: proc(client: ^Client) {
+	keep_queue := false
+	if playing, is_match := client.screen.(^match.Match); is_match && playing.line == &client.waiting_line {
+		keep_queue = true
+	}
+	leave_to_menu(client, keep_queue)
+}
+
+// The match over and the main menu back. `keep_queue` leaves the gather queue's own line
+// alone: a waiting-room server match was played beside it and the queue place stays.
+leave_to_menu :: proc(client: ^Client, keep_queue: bool) {
 	if playing, is_match := client.screen.(^match.Match); is_match && playing.mode == .Offline && !playing.ssm_offline.active {
 		delete(client.last_map)
 		client.last_map = strings.clone(playing.map_name)
 	}
-	online.line_disconnect(&client.line)
+	if keep_queue {
+		waiting_drop(client)
+	} else {
+		online.line_disconnect(&client.line)
+		waiting_drop(client)
+	}
 	client.window_hold_until = 0
 	// Close the in-game settings before the new menu is made: its destroy releases the
 	// package-level page state (news, clips, leaderboards) the new menu has just begun.
 	settings_close(client)
-	screen_switch(client, menu_open(client))
+	next := menu_open(client)
+	if keep_queue && online.line_live(&client.line) {
+		if m, is_menu := next.(^menu.Menu); is_menu do m.account.stay_in_hub = true
+	}
+	screen_switch(client, next)
 }
 
-// The line to `target` (host:port, with /password after it if the server asks one: else
-// the config's), saying who I am in the Hello: my name, the password to join with, my
-// look, my secondary; no primary, which the weapons menu picks.
-connect :: proc(client: ^Client, target: string, queue_only := false, protocol := network.Protocol.NMS) {
+// Who I am in the Hello: my name, the password to join with, my look, my secondary; no
+// primary, which the weapons menu picks.
+@(private = "file")
+client_hello :: proc(client: ^Client, password: string, queue_only: bool) -> network.Msg_Hello {
 	config := client.config
-	address, password, has_password := online.target_split(target)
-	if !has_password do password = config.network.password
 	hello := network.Msg_Hello {
 		look      = match.look_of(config),
 		primary   = .Punch,
@@ -544,7 +629,176 @@ connect :: proc(client: ^Client, target: string, queue_only := false, protocol :
 	utils.short_string_set(&hello.name, config.player.name)
 	utils.short_string_set(&hello.password, password)
 	utils.short_string_set(&hello.token, config.account.token) // public servers ignore it; the gather server checks it
-	online.line_connect(&client.line, address, hello, protocol)
+	return hello
+}
+
+// The line to `target` (host:port, with /password after it if the server asks one: else
+// the config's), saying who I am in the Hello.
+connect :: proc(client: ^Client, target: string, queue_only := false, protocol := network.Protocol.NMS) {
+	if !queue_only {
+		// A direct join is not the hub's queue wait: the map as it arrives opens the
+		// match, including after leaving a waiting-room server (which kept the queue).
+		if m, is_menu := client.screen.(^menu.Menu); is_menu {
+			m.account.stay_in_hub = false
+			m.account.limbo_open = false
+			m.account.limbo_was_active = false
+			m.account.limbo_was_accepting = false
+		}
+	}
+	address, password, has_password := online.target_split(target)
+	if !has_password do password = client.config.network.password
+	online.line_connect(&client.line, address, client_hello(client, password, queue_only), protocol)
+}
+
+// The dedicated waiting-room server for `game`, as configured.
+waiting_server_address :: proc(client: ^Client, game: online.Mini_Game) -> string {
+	switch game {
+	case .Deathmatch: return client.config.network.waiting_deathmatch
+	case .Run:        return client.config.network.waiting_run
+	case .Rope:       return client.config.network.waiting_rope
+	case .None, .Ssm:
+	}
+	return ""
+}
+
+waiting_mode_name :: proc(game: online.Mini_Game) -> string {
+	switch game {
+	case .Deathmatch: return "deathmatch"
+	case .Run:        return "Run"
+	case .Rope:       return "Rope Run"
+	case .None, .Ssm:
+	}
+	return "waiting-room"
+}
+
+// Drop the waiting-room server connection and any join to it still pending. The gather
+// queue's line is untouched.
+waiting_drop :: proc(client: ^Client) {
+	online.line_disconnect(&client.waiting_line)
+	client.waiting_join = .None
+}
+
+// A waiting-room join failed: show what the server said (or a fallback) on the hub and
+// put the queue's limbo popup back so another game can be picked.
+waiting_report_failure :: proc(client: ^Client, hub: ^menu.Menu) {
+	reported := false
+	for {
+		said, ok := online.line_take_said(&client.waiting_line)
+		if !ok do break
+		if said.kind != .Warning do continue
+		menu.account_status(hub, utils.short_string_text(&said.text), true)
+		reported = true
+	}
+	if !reported do menu.account_status(hub, "Could not join the waiting-room server.", true)
+	if online.line_gather_limbo(&client.line) || online.line_gather_accepting(&client.line) {
+		hub.account.limbo_open = true
+		hub.account.limbo_was_active = online.line_gather_limbo(&client.line)
+		hub.account.limbo_was_accepting = online.line_gather_accepting(&client.line)
+	}
+}
+
+// Connect the second line to one of the dedicated waiting-room servers. The gather queue
+// line stays connected; the waiting match opens when that line's map is in hand.
+join_waiting_server :: proc(client: ^Client, game: online.Mini_Game) -> bool {
+	online.line_disconnect(&client.waiting_line)
+	client.waiting_join = .None
+	target := waiting_server_address(client, game)
+	if target == "" {
+		log.warnf("no %s waiting-room server is configured", waiting_mode_name(game))
+		return false
+	}
+	address, password, has_password := online.target_split(target)
+	if !has_password do password = client.config.network.password
+	hello := client_hello(client, password, queue_only = false)
+	client.waiting_join = game
+	online.line_connect(&client.waiting_line, address, hello, .NMS)
+	if client.waiting_line.state == .Off {
+		client.waiting_join = .None
+		return false
+	}
+	return true
+}
+
+// Pick a waiting-room server from the hub's limbo popup. On a refused connect, report
+// it and restore the popup; on success, keep the hub open until the map arrives.
+waiting_join_begin :: proc(client: ^Client, game: online.Mini_Game, hub: ^menu.Menu) -> bool {
+	if online.line_gather_enter_now(&client.line) {
+		// The gather started before the waiting server was picked: keep the queue's
+		// ACCEPT path instead of joining a second server.
+		waiting_drop(client)
+		return false
+	}
+	if waiting_server_address(client, game) == "" {
+		menu.account_status(hub, fmt.tprintf("Set the %s waiting-room server address first.", waiting_mode_name(game)), true)
+		return false
+	}
+	if !join_waiting_server(client, game) {
+		waiting_report_failure(client, hub)
+		return false
+	}
+	hub.account.limbo_open = false
+	hub.account.limbo_was_active = true
+	hub.account.limbo_was_accepting = online.line_gather_accepting(&client.line)
+	menu.account_status(hub, fmt.tprintf("Joining %s...", waiting_mode_name(game)), false)
+	return true
+}
+
+// Open the match on one of the client's lines, once its map is in hand. Does not close
+// the line on failure: callers decide whether the line is the queue's, to keep.
+@(private = "file")
+open_match_on :: proc(client: ^Client, n: ^online.Line) -> bool {
+	online.line_hub_clear(n)
+	playing := new(match.Match)
+	if !match.match_join(playing, n, client.config, client.mod, &client.sound) {
+		free(playing)
+		return false
+	}
+	client.window_hold_until = 0
+	screen_switch(client, playing)
+	return true
+}
+
+// The gather queue's ACCEPT while a dedicated waiting-room match is on screen: drop the
+// waiting server and open the gather match on the queue line, keeping its ACCEPT UI.
+// Without the queue's map yet, fall back to the hub where the ACCEPT panel waits for it.
+waiting_accept_switch :: proc(client: ^Client) -> bool {
+	waiting_drop(client)
+	if online.line_live(&client.line) && online.line_has_map(&client.line) {
+		if open_match_on(client, &client.line) do return true
+	}
+	leave(client) // the current match is on the waiting line; the queue line stays
+	return true
+}
+
+// A frame's transition for the dedicated waiting-room connection. Returns true when it
+// opened or closed a match, so the frame's screen switch is skipped.
+waiting_match_tick :: proc(client: ^Client) -> bool {
+	#partial switch screen in client.screen {
+	case ^menu.Menu:
+		if client.waiting_join == .None do return false
+		if online.line_gather_enter_now(&client.line) {
+			waiting_drop(client) // the gather wins; the hub's ACCEPT path takes over
+			return false
+		}
+		if client.waiting_line.state == .Off {
+			waiting_drop(client)
+			waiting_report_failure(client, screen)
+			return true
+		}
+		if online.line_live(&client.waiting_line) && online.line_has_map(&client.waiting_line) {
+			if open_match_on(client, &client.waiting_line) {
+				client.waiting_join = .None
+			} else {
+				waiting_drop(client)
+				waiting_report_failure(client, screen)
+			}
+			return true
+		}
+	case ^match.Match:
+		if screen.mode != .Online || screen.line != &client.waiting_line do return false
+		if online.line_gather_enter_now(&client.line) do return waiting_accept_switch(client)
+	}
+	return false
 }
 
 // The demo `name` played, from the menu; why not, on the menu's demos page, if it can't be.
@@ -561,9 +815,9 @@ demo_play :: proc(client: ^Client, name: string) {
 }
 
 // The world the line's snapshots go into: the match's, while one plays on the line.
-line_game :: proc(client: ^Client) -> ^sim.Game {
+line_game :: proc(client: ^Client, n: ^online.Line) -> ^sim.Game {
 	playing, is_match := client.screen.(^match.Match)
-	return playing.game if is_match && playing.mode != .Offline else nil
+	return playing.game if is_match && playing.mode != .Offline && playing.line == n else nil
 }
 
 // The screen closed and `next` shown in its place, its time starting now, with the
@@ -627,7 +881,6 @@ widget_leave :: proc(client: ^Client, now, raise_seconds: f64) {
 	if !client.widget.active do return
 	client.widget.active = false
 	client.widget.dragging = false
-	client.widget.os_dragging = false
 	if raise_seconds > 0 do window_raise(&client.window, now, raise_seconds)
 	cursor_follow(client.screen)
 }
@@ -639,6 +892,7 @@ widget_restore_for_accept :: proc(client: ^Client, now: f64) {
 	widget_leave(client, now, ACCEPT_ATTENTION_SECONDS)
 	if m, is_menu := client.screen.(^menu.Menu); is_menu {
 		if online.line_has_map(&client.line) {
+			waiting_drop(client)
 			enter_match_on_line(client, .None, m)
 		} else {
 			m.account.limbo_open = true // the hub's ACCEPT panel shows until the map is in hand
@@ -649,16 +903,63 @@ widget_restore_for_accept :: proc(client: ^Client, now: f64) {
 	}
 }
 
-// A frame of the widget: the line's gather state, the drag and the two buttons. Where the
-// client moves the window itself (Windows, other X11, and Hyprland through its IPC) the
-// window follows the pointer and its position is kept in window.widget_pos. Under a
-// window manager that owns the drag (EWMH _NET_WM_MOVERESIZE on other X11 window managers)
-// the manager moves it, and window.widget_pos follows the window as the manager moves it.
-// Either way the bar stays on the desktop's monitors: every placement and drag is clamped
-// to window.widget_areas, their usable rectangles, while a place covered by the monitors
+// One widget frame for `-widgettest`: the drag and its numbers on stderr, no gather line.
+widget_drag_frame :: proc(client: ^Client) {
+	size := queue.widget_window_size(client.config.interface.widget_size)
+	scale := queue.widget_scale(client.config.interface.widget_size)
+	areas := client.window.widget_areas[:client.window.widget_area_count]
+	if client.widget.dragging {
+		pointer, down := window_pointer(client.window.widget_pos)
+		if !down {
+			client.widget.dragging = false
+			fmt.eprintf("wtest: RELEASE pointer=%.0f,%.0f\n", pointer.x, pointer.y)
+			actual := window_position_now(client.window.widget_pos)
+			clamped := queue.widget_position_clamp(actual, size, areas)
+			client.window.widget_pos = clamped
+			if clamped != actual do window_drag_move(clamped)
+			return
+		}
+		target := [2]i32{i32(pointer.x - client.widget.drag_offset.x), i32(pointer.y - client.widget.drag_offset.y)}
+		target = queue.widget_position_clamp(target, size, areas)
+		if target != client.window.widget_pos {
+			window_drag_move(target)
+			client.window.widget_pos = target
+		}
+		truth, ok := window_origin_probe()
+		shown := truth
+		if !ok do shown = {-1, -1}
+		fmt.eprintf("wtest: drag pointer=%.0f,%.0f target=%d,%d x_truth=%d,%d\n", pointer.x, pointer.y, target.x, target.y, shown.x, shown.y)
+		return
+	}
+	win := window_position_now(client.window.widget_pos)
+	if client.window.purpose == .Widget do client.window.widget_pos = win
+	pointer, _ := window_pointer(win)
+	l := queue.widget_layout()
+	mouse := [2]f32{pointer.x - f32(win.x), pointer.y - f32(win.y)} / scale
+	fmt.eprintf("wtest: idle win=%d,%d pointer=%.0f,%.0f mouse=%.0f,%.0f | raylib %dx%d at %.0f,%.0f\n", win.x, win.y, pointer.x, pointer.y, mouse.x, mouse.y, i32(rl.GetScreenWidth()), i32(rl.GetScreenHeight()), rl.GetWindowPosition().x, rl.GetWindowPosition().y)
+	if !rl.IsMouseButtonPressed(.LEFT) do return
+	if !queue.widget_on_button(&l, mouse) {
+		widget_monitors_refresh(&client.window)
+		client.widget.dragging = true
+		client.widget.drag_offset = {pointer.x - f32(win.x), pointer.y - f32(win.y)}
+		fmt.eprintf("wtest: DRAG START win=%d,%d pointer=%.0f,%.0f drag_offset=%.0f,%.0f\n", win.x, win.y, pointer.x, pointer.y, client.widget.drag_offset.x, client.widget.drag_offset.y)
+	}
+}
+
+// A frame of the widget: the line's gather state, the drag and the two buttons. The client
+// moves the window itself everywhere — SetWindowPosition on Windows and plain X11,
+// movewindowpixel under Hyprland, move absolute position over sway's IPC — so the window
+// follows the pointer and its position is kept in window.widget_pos. Either way the bar
+// stays on the desktop's monitors: every placement and drag is clamped to
+// window.widget_areas, their usable rectangles, while a place covered by the monitors
 // (including across a seam) is kept so the drag follows the pointer.
 widget_update :: proc(client: ^Client, now: f64) {
+	if widget_test {
+		widget_drag_frame(client)
+		return
+	}
 	online.line_poll(&client.line, nil) // only the queue's state: the frozen world is left as it was
+	online.line_poll(&client.waiting_line, nil)
 	if !online.line_live(&client.line) {
 		widget_leave(client, now, 0) // the line is gone; the screen under it takes over
 		return
@@ -678,32 +979,20 @@ widget_update :: proc(client: ^Client, now: f64) {
 	size := queue.widget_window_size(client.config.interface.widget_size)
 	scale := queue.widget_scale(client.config.interface.widget_size)
 	areas := client.window.widget_areas[:client.window.widget_area_count]
-	if !client.widget.dragging && client.window.purpose == .Widget {
-		client.window.widget_pos = window_position_now(client.window.widget_pos)
-	}
-	m := queue.widget_model(&client.line)
-	l := queue.widget_layout()
 	if client.widget.dragging {
 		// One pointer query gives both where the pointer is and whether the button is still
 		// held; the window's own position is not needed while it follows the pointer.
 		pointer, down := window_pointer(client.window.widget_pos)
-		if !down { // X11 mask too: a compositor-owned EWMH drag can swallow the release event
-			was_os := client.widget.os_dragging
+		if !down { // the X mask too: a release that lands on another window never reaches the client
 			client.widget.dragging = false
-			client.widget.os_dragging = false
-			// Where the window actually ended (the window manager moved it in an EWMH drag,
-			// or the compositor moved it itself under Hyprland): keep it on the monitors,
-			// and remember that place for the next visit.
+			// Where the window actually ended (the compositor moved it itself under Hyprland):
+			// keep it on the monitors, and remember that place for the next visit.
 			actual := window_position_now(client.window.widget_pos)
 			clamped := queue.widget_position_clamp(actual, size, areas)
 			client.window.widget_pos = clamped
-			if was_os || clamped != actual {
-				window_drag_move(clamped)
-				if was_os do window_move_os(clamped)
-			}
+			if clamped != actual do window_drag_move(clamped)
 			return
 		}
-		if client.widget.os_dragging do return // the window manager is moving the window with the pointer
 		target := [2]i32{i32(pointer.x - client.widget.drag_offset.x), i32(pointer.y - client.widget.drag_offset.y)}
 		target = queue.widget_position_clamp(target, size, areas)
 		if target != client.window.widget_pos {
@@ -712,11 +1001,14 @@ widget_update :: proc(client: ^Client, now: f64) {
 		}
 		return
 	}
-	// Hit-test from the pointer and the window's real origin rather than raylib's window
-	// position and relative mouse: after a compositor-owned EWMH drag (or a move the window
-	// manager made itself) raylib's idea of where the window is can lag.
+	// One window position read a frame: where the bar is remembered, and where the hit test
+	// below measures from. The window's real origin rather than raylib's window position,
+	// which lags behind a move the window manager made itself.
 	win := window_position_now(client.window.widget_pos)
+	if client.window.purpose == .Widget do client.window.widget_pos = win
 	pointer, _ := window_pointer(win)
+	m := queue.widget_model(&client.line)
+	l := queue.widget_layout()
 	mouse := [2]f32{pointer.x - f32(win.x), pointer.y - f32(win.y)} / scale // in the bar's design units
 	if !rl.IsMouseButtonPressed(.LEFT) do return
 	switch queue.widget_action_at(&m, &l, mouse) {
@@ -732,7 +1024,6 @@ widget_update :: proc(client: ^Client, now: f64) {
 			widget_monitors_refresh(&client.window)
 			client.widget.dragging = true
 			client.widget.drag_offset = {pointer.x - f32(win.x), pointer.y - f32(win.y)}
-			client.widget.os_dragging = window_drag_begin(i32(pointer.x), i32(pointer.y))
 		}
 	}
 }
@@ -823,6 +1114,7 @@ Window :: struct {
 // is on screen (or a gather's redirect is connecting the worker), the hub otherwise.
 window_purpose :: proc(client: ^Client, now: f64) -> Window_Purpose {
 	if client.widget.active do return .Widget
+	if client.clip_render.active do return .Game
 	if client.window_hold_until > now do return .Game
 	#partial switch _ in client.screen {
 	case ^match.Match: return .Game

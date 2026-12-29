@@ -572,3 +572,51 @@ clipvideo_decodes_clip_jpeg_frames :: proc(t: ^testing.T) {
 	testing.expect(t, math.abs(f32(pixels[center]) - f32(rgba[center])) <= 32, "decoded red is near the encoded red")
 	testing.expect(t, math.abs(f32(pixels[center + 1]) - f32(rgba[center + 1])) <= 32, "decoded green is near the encoded green")
 }
+
+@(test)
+clipvideo_stereo_wav_and_mix :: proc(t: ^testing.T) {
+	// mono stays mono in both channels; stereo keeps its two sides
+	mono := cv_wav([]i16{1000, -1000}, 16000, 1)
+	defer delete(mono)
+	stereo, mono_rate, mono_ok := clipvideo.wav_decode_stereo(mono, context.temp_allocator)
+	testing.expect(t, mono_ok, "mono WAV decodes as stereo")
+	testing.expect_value(t, mono_rate, 16000)
+	testing.expect_value(t, len(stereo), 4)
+	testing.expect_value(t, stereo[0], i16(1000))
+	testing.expect_value(t, stereo[1], i16(1000))
+	testing.expect_value(t, stereo[2], i16(-1000))
+	testing.expect_value(t, stereo[3], i16(-1000))
+
+	both := cv_wav([]i16{100, 200, 300, 400}, 48000, 2)
+	defer delete(both)
+	wide, wide_rate, wide_ok := clipvideo.wav_decode_stereo(both, context.temp_allocator)
+	testing.expect(t, wide_ok, "stereo WAV decodes")
+	testing.expect_value(t, wide_rate, 48000)
+	testing.expect_value(t, len(wide), 4)
+	testing.expect_value(t, wide[0], i16(100))
+	testing.expect_value(t, wide[1], i16(200))
+	testing.expect_value(t, wide[2], i16(300))
+	testing.expect_value(t, wide[3], i16(400))
+
+	// voice at 1.0, game at 0.9, the sum clamped; each channel keeps its side
+	voice := []i16{1000, 2000, 1000, 2000}
+	game := []i16{1000, 0, 0, 1000}
+	mix := clipvideo.mix_audio_stereo(voice, game, 48000, 48000, 48000, 2, context.temp_allocator)
+	testing.expect_value(t, len(mix), 4)
+	testing.expect_value(t, mix[0], i16(1900))
+	testing.expect_value(t, mix[1], i16(2000))
+	testing.expect_value(t, mix[2], i16(1000))
+	testing.expect_value(t, mix[3], i16(2900))
+
+	// silence when there is neither track
+	silent := clipvideo.mix_audio_stereo(nil, nil, 0, 0, 48000, 3, context.temp_allocator)
+	testing.expect_value(t, len(silent), 6)
+	for v in silent do testing.expect_value(t, v, i16(0))
+
+	// a track longer than the video is tail-aligned by whole frames: 4 seconds of 2 Hz
+	// stereo under a 2-second video keeps its last 2 seconds
+	aligned := clipvideo.tail_align_stereo([]i16{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}, 2, 2.0)
+	testing.expect_value(t, len(aligned), 8)
+	testing.expect_value(t, aligned[0], i16(9))
+	testing.expect_value(t, aligned[7], i16(16))
+}

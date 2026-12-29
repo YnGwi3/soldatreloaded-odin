@@ -1,0 +1,115 @@
+{{template "header" .}}
+<section class="page-head page-head-small">
+  <div class="wrap">
+    <p class="eyebrow">The ladder</p>
+    <h1>Leaderboards</h1>
+    {{template "leaderboardTabs" .ActiveTab}}
+  </div>
+</section>
+<section class="section section-tight" id="global">
+  <div class="wrap">
+    <div class="section-head">
+      <div>
+        <p class="eyebrow">Mini-games</p>
+        <h2>{{.ModeLabel}}</h2>
+      </div>
+    </div>
+    <p>Race a CTF map's route against the clock. Every active map has its own top three:
+      <span style="color:#ffd700">●</span> gold earns 3 points,
+      <span style="color:#c0c0c0">●</span> silver 2 and
+      <span style="color:#cd7f32">●</span> bronze 1. Medals and points move as faster times arrive.</p>
+    <div class="section-head">
+      <h3>Global ranking</h3>
+      <p>Total current podium points across every active map. Ties go to more golds, then silvers, then bronzes.</p>
+    </div>
+    {{if .Ranking}}
+    <div class="table-wrap">
+      <table class="data-table compact">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Player</th>
+            <th class="num"><span style="color:#ffd700">●</span> Gold</th>
+            <th class="num"><span style="color:#c0c0c0">●</span> Silver</th>
+            <th class="num"><span style="color:#cd7f32">●</span> Bronze</th>
+            <th class="num">Points</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range $i, $e := .Ranking}}
+          <tr>
+            <td class="rank">{{add $i 1}}</td>
+            <td><a class="player-cell" href="/player/{{$e.Account.Username}}"><span class="avatar">{{initial $e.Account.Username}}</span>{{$e.Account.Username}}</a></td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{$e.Gold}}{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{$e.Silver}}{{end}}</td>
+            <td class="num">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{$e.Bronze}}{{end}}</td>
+            <td class="num strong">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{$e.Points}}{{end}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <div class="empty-state">
+      <h2>No ranked {{.ModeLabel}} times yet.</h2>
+      <p>Sign in, join an official run server, and complete a map's route. The first three runners on each map take the medals.</p>
+    </div>
+    {{end}}
+  </div>
+</section>
+<section class="section section-tight" id="maps">
+  <div class="wrap">
+    <div class="section-head">
+      <h2>Maps</h2>
+      <p>One official route per map. A route revision starts a fresh board when the course changes.</p>
+    </div>
+    {{if .Maps}}
+    <div class="heat-group" role="group" aria-label="Choose a map" style="margin-bottom: 18px;">
+      {{range .Maps}}
+      <a class="heat-btn{{if eq .Map $.Selected}} is-active{{end}}"
+         href="/leaderboard/{{$.ModeLabel}}?map={{.Map}}"
+         {{if eq .Map $.Selected}}aria-current="true"{{end}}>{{mapName .Map}}</a>
+      {{end}}
+    </div>
+    <h3>{{mapName .Selected}}</h3>
+    {{if .Board.Entries}}
+    <div class="table-wrap">
+      <table class="data-table compact">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Medal</th>
+            <th>Player</th>
+            <th class="num">Time</th>
+            <th>Achieved</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range $i, $e := .Board.Entries}}
+          <tr>
+            <td class="rank">{{$e.Position}}</td>
+            <td>{{if eq $e.Medal "gold"}}<span style="color:#ffd700">●</span> Gold{{else if eq $e.Medal "silver"}}<span style="color:#c0c0c0">●</span> Silver{{else if eq $e.Medal "bronze"}}<span style="color:#cd7f32">●</span> Bronze{{else}}—{{end}}</td>
+            <td><a class="player-cell" href="/player/{{$e.Account.Username}}"><span class="avatar">{{initial $e.Account.Username}}</span>{{$e.Account.Username}}</a></td>
+            <td class="num strong">{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{runTime $e.Ticks}}{{end}}</td>
+            <td>{{if $e.Private}}{{template "privacyLock" .}}{{else}}{{date $e.AchievedAt}}{{end}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    <p class="table-note">Only the current top three earn points. The rest of the board shows who else has a best time on this route. Times tie to the earlier achievement. Revision {{.Board.Revision}} is ranked.</p>
+    {{else}}
+    <div class="empty-state">
+      <h2>No times on {{mapName .Selected}} yet.</h2>
+      <p>This route is active and waiting for its first finishers.</p>
+    </div>
+    {{end}}
+    {{else}}
+    <div class="empty-state">
+      <h2>No active {{.ModeLabel}} routes yet.</h2>
+      <p>An official run server registers its routes when it starts.</p>
+    </div>
+    {{end}}
+  </div>
+</section>
+{{template "footer" .}}

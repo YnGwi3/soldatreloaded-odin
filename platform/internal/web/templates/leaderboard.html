@@ -3,9 +3,10 @@
   <div class="wrap">
     <p class="eyebrow">The ladder</p>
     <h1>Leaderboards</h1>
-
+    {{template "leaderboardTabs" .ActiveTab}}
   </div>
 </section>
+{{if eq .ActiveTab "ctf-gather"}}
 <section class="section section-tight" id="gather">
   <div class="wrap">
     <div class="section-head section-head-split">
@@ -15,9 +16,9 @@
       <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px;">
         <div class="heat-group" role="group" aria-label="Sort the gather leaderboard">
           <span style="align-self: center; color: var(--muted); font-size: 0.8rem;">Sort by</span>
-          <a class="heat-btn{{if eq .Sort "mmr"}} is-active{{end}}" href="/leaderboard?sort=mmr" data-sort="mmr"{{if eq .Sort "mmr"}} aria-current="true"{{end}}>MMR</a>
-          <a class="heat-btn{{if eq .Sort "score"}} is-active{{end}}" href="/leaderboard?sort=score" data-sort="score"{{if eq .Sort "score"}} aria-current="true"{{end}}>Score</a>
-          <a class="heat-btn{{if eq .Sort "honour"}} is-active{{end}}" href="/leaderboard?sort=honour" data-sort="honour"{{if eq .Sort "honour"}} aria-current="true"{{end}}>Honour</a>
+          <a class="heat-btn{{if eq .Sort "mmr"}} is-active{{end}}" href="{{.Path}}?sort=mmr" data-sort="mmr"{{if eq .Sort "mmr"}} aria-current="true"{{end}}>MMR</a>
+          <a class="heat-btn{{if eq .Sort "score"}} is-active{{end}}" href="{{.Path}}?sort=score" data-sort="score"{{if eq .Sort "score"}} aria-current="true"{{end}}>Score</a>
+          <a class="heat-btn{{if eq .Sort "honour"}} is-active{{end}}" href="{{.Path}}?sort=honour" data-sort="honour"{{if eq .Sort "honour"}} aria-current="true"{{end}}>Honour</a>
         </div>
         <a class="button button-ghost button-small" href="/leaderboard/expanded">Expanded stats</a>
       </div>
@@ -69,6 +70,8 @@
     {{end}}
   </div>
 </section>
+{{end}}
+{{if eq .ActiveTab "dm"}}
 <section class="section section-tight" id="deathmatch">
   <div class="wrap">
     <div class="section-head">
@@ -118,6 +121,8 @@
     {{end}}
   </div>
 </section>
+{{end}}
+{{if eq .ActiveTab "ssm"}}
 <section class="section section-tight" id="super-soldat-mates">
   <div class="wrap">
     <div class="section-head">
@@ -167,4 +172,5 @@
     {{end}}
   </div>
 </section>
+{{end}}
 {{template "footer" .}}

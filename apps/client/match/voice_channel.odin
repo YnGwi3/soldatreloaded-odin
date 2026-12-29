@@ -103,8 +103,8 @@ voice_notice_color :: proc(match: ^Match, channel: hud.Voice_Channel) -> rl.Colo
 voice_notice_show :: proc(match: ^Match, channel: hud.Voice_Channel) {
 	n := &match.hud.voice_notice
 	color := voice_notice_color(match, channel)
-	line := "Voice: team channel — only your teammates can hear you now."
-	if channel == .Waiting do line = "Voice: waiting-room channel — everyone in the lobby can hear you now."
+	line := "Voice: team channel - only your teammates can hear you now."
+	if channel == .Waiting do line = "Voice: waiting-room channel - everyone in the lobby can hear you now."
 	now := rl.GetTime()
 	n.active = true
 	n.kind = channel

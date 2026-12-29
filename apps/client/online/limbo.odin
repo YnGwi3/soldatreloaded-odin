@@ -3,7 +3,7 @@ package online
 import "../../../core/network"
 import "../../../core/utils"
 
-// The public gather queue's limbo, as the client's screens see it: the player is queued
+// The gather queue's limbo, as the client's screens see it: the player is queued
 // for the public gather, the queue is still filling (the gather is idle), and the player
 // is in neither waiting-room mini-game. A limbo player chooses what to do while waiting
 // (the widget, the deathmatch or Super Soldat Mates) or stays in the client hub; when six
@@ -19,6 +19,8 @@ import "../../../core/utils"
 Mini_Game :: enum {
 	None,
 	Deathmatch,
+	Run,
+	Rope,
 	Ssm,
 }
 
@@ -35,8 +37,9 @@ line_gather_limbo :: proc(n: ^Line) -> bool {
 	return true
 }
 
-// The six are queued and the twenty-second acceptance window is open: the game restores
-// to show ACCEPT (the hub switches to the match, the widget comes back as the game).
+// Six are queued and the twenty-second acceptance window is open (public queue, friend
+// party or clan challenge): the game restores to show ACCEPT (the hub switches to the
+// match, the widget comes back as the game).
 line_gather_accepting :: proc(n: ^Line) -> bool {
 	if n == nil || !line_live(n) || !n.gather_known do return false
 	state := &n.gather

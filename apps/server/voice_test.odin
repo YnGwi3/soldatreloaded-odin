@@ -546,13 +546,19 @@ voice_gather_lobby_and_teams :: proc(t: ^testing.T) {
 	vtest_voice_deliver(sv, live, clients[0], 13, 13, 0xEE, live[1:])
 	vtest_check_voice(t, live, live[1:], 13, clients[0], 13, "gather idle deathmatch")
 
-	// --- Six solos queue: the gather locks and opens the map vote. ---
+	// --- Six solos queue: the accept window opens; all six accept and the map vote starts. ---
 	for i in 0 ..< 6 do vtest_action(clients[i], .Join_Queue)
+	for _ in 0 ..< 120 {
+		vtest_pump(sv, live, 1)
+		if sv.gather.phase == .Accept do break
+	}
+	if !testing.expect(t, sv.gather.phase == .Accept, "six solos open the accept window") do return
+	for i in 0 ..< 6 do vtest_action(clients[i], .Accept_Gather)
 	for _ in 0 ..< 180 {
 		vtest_pump(sv, live, 1)
 		if sv.gather.active && sv.gather.phase == .Vote do break
 	}
-	if !testing.expect(t, sv.gather.active && sv.gather.phase == .Vote, "six solos start the gather's vote") do return
+	if !testing.expect(t, sv.gather.active && sv.gather.phase == .Vote, "all six accepting starts the gather's vote") do return
 	testing.expect_value(t, sv.gather.roster_count, 6)
 
 	alpha_slots := sv.gather.roster[:3]

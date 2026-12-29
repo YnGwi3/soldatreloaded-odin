@@ -177,6 +177,30 @@ vote_command :: proc(sv: ^Server, slot: game.Soldier_Id, word, rest: string) {
 	}
 }
 
+// The run server's !vote <map>: start the same twenty-second map vote, counting the
+// starter's yes so a lone player can change the map. A vote already running for another
+// map is refused with a message instead of being ignored.
+vote_map_from_chat :: proc(sv: ^Server, slot: game.Soldier_Id, map_name: string) {
+	if sv.vote.kind != .None {
+		if sv.vote.kind == .Map && utils.short_string_text(&sv.vote.target) == map_name {
+			vote_count(sv, slot)
+		} else {
+			tell(sv, slot, "A vote is already running.")
+		}
+		return
+	}
+	if !map_known(sv, map_name) {
+		tell(sv, slot, fmt.tprintf("Map not found (%s)", map_name))
+		return
+	}
+	if sv.vote_cooldown[slot] >= 0 {
+		tell(sv, slot, "Can't vote for 2:00 minutes after joining game or last vote")
+		return
+	}
+	vote_start(sv, slot, .Map, map_name, 0, "---")
+	vote_count(sv, slot)
+}
+
 // A map vote passed since last asked (or an admin's /map): the map, once.
 vote_take_map :: proc(sv: ^Server) -> (map_name: string, passed: bool) {
 	if sv.vote_map.length == 0 do return

@@ -4,10 +4,11 @@ import sa "core:container/small_array"
 
 import res "../resources"
 
-// A round: one map, capture the flag or teamless deathmatch, played from the start until
-// the scoreboard has stood. The clock, the captures (CTF only), and the end: at the
-// capture limit in CTF, or when the clock runs out. Updated where the game has authority;
-// a client learns its round from the snapshots.
+// A round: one map, capture the flag, teamless deathmatch, or a run race, played from
+// the start until the scoreboard has stood. The clock, the captures (CTF only), and the
+// end: at the capture limit in CTF, or when the clock runs out. A run round has no
+// winning score or clock: it lasts until the host changes the map. Updated where the game
+// has authority; a client learns its round from the snapshots.
 
 ROUND_END_TICKS :: 5 * TICK_RATE + 20 // the scores stand this long before the next round
 
@@ -54,6 +55,10 @@ round_update :: proc(round: ^Round, settings: ^Game_Settings, world: ^World, res
 	}
 
 	judge_lives(world, resources, out)
+
+	// A run race has no winning score and no clock of its own: the course is the game,
+	// and the host changes the map when the players have had enough.
+	if mode_is_run(settings.mode) do return
 
 	won := false
 	if settings.mode == .CTF {
@@ -130,18 +135,23 @@ round_leader :: proc(round: ^Round) -> res.Team {
 // What the round decides that the world plays by.
 round_rules :: proc(round: ^Round, settings: ^Game_Settings) -> Rules {
 	_, playing := round.phase.(Playing)
+	run := mode_is_run(settings.mode)
 	return {
 		frozen           = !playing,
-		flags            = settings.mode == .CTF,
+		flags            = settings.mode == .CTF && !run,
+		run              = run,
+		run_rope         = settings.mode == .Rope_Run,
+		force_rope       = settings.mode == .Rope_Run,
+		pickups          = !run,
 		kits_collide     = settings.kits_collide,
 		guns_collide     = settings.guns_collide,
-		respawn_time     = settings.respawn_time,
-		respawn_min_wave = settings.respawn_min_wave,
-		respawn_max_wave = settings.respawn_max_wave,
-		max_grenades     = settings.max_grenades,
-		rope             = settings.rope,
+		respawn_time     = 0 if run else settings.respawn_time,
+		respawn_min_wave = 0 if run else settings.respawn_min_wave,
+		respawn_max_wave = 0 if run else settings.respawn_max_wave,
+		max_grenades     = 0 if run else settings.max_grenades,
+		rope             = settings.mode == .Rope_Run || (settings.rope && !run),
 		downroll         = settings.downroll,
-		guns_off         = settings.guns_off,
+		guns_off         = run_all_guns_off() if run else settings.guns_off,
 		medikit_cooldown = settings.medikit_cooldown * TICK_RATE,
 	}
 }

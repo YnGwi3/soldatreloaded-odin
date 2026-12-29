@@ -17,6 +17,8 @@ description: >
 # duplicates them; the link lets the linker keep one copy (Linux
 # --allow-multiple-definition, Windows /FORCE:MULTIPLE). It is also copied into Odin's
 # vendor/miniaudio/lib, where Odin releases whose bindings link it by path look.
+# clipmp4, the offline clip video encoder (third_party/clipmp4), is built here as a static
+# library on every platform and linked into the game and its tests: no codec is installed.
 #
 # Windows' raylib is built here too, over Odin's: the one Odin ships is raylib's own
 # release, whose Visual Studio project asks for AVX2, and a game built on it dies at its
@@ -258,6 +260,18 @@ runs:
         flags="$flags winmm.lib ole32.lib dsound.lib /FORCE:MULTIPLE /OPT:REF"
         echo "ODIN_FLAGS=$flags" >> "$GITHUB_ENV"
 
+    - name: build clipmp4
+      if: runner.os == 'Windows'
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p "$HOME/clipmp4-lib"
+        cmake -S third_party/clipmp4 -B "$RUNNER_TEMP/clipmp4-build" -A x64
+        cmake --build "$RUNNER_TEMP/clipmp4-build" --config Release -j
+        cp "$RUNNER_TEMP/clipmp4-build/Release/clipmp4.lib" "$HOME/clipmp4-lib/"
+        flags="$ODIN_FLAGS /LIBPATH:$(cygpath -w "$HOME/clipmp4-lib")"
+        echo "ODIN_FLAGS=$flags" >> "$GITHUB_ENV"
+
     - name: versions
       if: runner.os == 'Linux' || runner.os == 'macOS'
       shell: bash
@@ -404,3 +418,17 @@ runs:
           cp "$STATIC_LIBS/lib/libminiaudio.a" "$(odin root)/vendor/miniaudio/lib/miniaudio.a"
         fi
         echo "ODIN_FLAGS=-extra-linker-flags:-L$STATIC_LIBS/lib -Wl,--allow-multiple-definition" >> "$GITHUB_ENV"
+
+    - name: build clipmp4
+      if: runner.os == 'Linux' || runner.os == 'macOS'
+      shell: bash
+      run: |
+        set -euo pipefail
+        args=(-DCMAKE_BUILD_TYPE=Release)
+        if [ "$RUNNER_OS" = macOS ]; then
+          args+=(-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0)
+        fi
+        cmake -S third_party/clipmp4 -B "$RUNNER_TEMP/clipmp4-build" "${args[@]}"
+        cmake --build "$RUNNER_TEMP/clipmp4-build" -j
+        cp "$RUNNER_TEMP/clipmp4-build/libclipmp4.a" "$STATIC_LIBS/lib/"
+        if [ "$RUNNER_OS" = macOS ]; then lipo -info "$STATIC_LIBS/lib/libclipmp4.a"; fi

@@ -2,12 +2,22 @@ package game
 
 import res "../resources"
 
-// What is played: capture the flag with alpha and bravo, or a deathmatch in which every
-// soldier is on its own and the most kills at the clock wins the map. CTF is zero so a
-// settings value made without the field is the game's existing mode.
+// What is played: capture the flag with alpha and bravo, a deathmatch in which every
+// soldier is on its own and the most kills at the clock wins the map, or a run race
+// against the clock in which one or more runners pass a map's course in order. The two
+// run modes share the ordinary simulation: Run is the normal soldier with no weapons and
+// no rope, Rope_Run replaces the boots with the rope gear and has no weapons either.
+// CTF is zero so a settings value made without the field is the game's existing mode.
 Game_Mode :: enum u8 {
 	CTF,
 	Deathmatch,
+	Run,
+	Rope_Run,
+}
+
+// Whether the mode is one of the two run races.
+mode_is_run :: proc(mode: Game_Mode) -> bool {
+	return mode == .Run || mode == .Rope_Run
 }
 
 DEATHMATCH_TIME_LIMIT :: 5 * 60 * TICK_RATE

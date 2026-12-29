@@ -1,7 +1,8 @@
 package menu
 
 // The Clips page: the clips saved here in demos/ (the clip key's `clip_*.srdm` with the
-// voice track beside them), their upload to the website, and the community's clips with
+// voice track beside them), their on-demand video render (RENDER VIDEO, or first when
+// EDIT/UPLOAD needs one), their upload to the website, and the community's clips with
 // the clip of the week.
 //
 // Playing a clip:
@@ -42,6 +43,7 @@ import rl "vendor:raylib"
 
 import "../../../core/http"
 import sim "../../../core/game"
+import res "../../../core/resources"
 import "../../../core/utils"
 import "../demo"
 import "../ui"
@@ -53,6 +55,7 @@ CLIP_DEMO_MAX_BYTES :: 6 << 20
 CLIP_VOICE_MAX_BYTES :: 8 << 20
 CLIP_GAME_AUDIO_MAX_BYTES :: 10 << 20 // the platform's game WAV cap
 CLIPS_VIDEO_MAX_BYTES :: 64 << 20 // the platform's decoded MJPEG AVI cap
+CLIPS_MP4_MAX_BYTES :: 32 << 20 // the client-encoded MP4's cap in an upload
 CLIPS_REQUEST_MAX_BYTES :: 128 << 20 // the platform's whole JSON request cap
 CLIPS_WEEK_MAX :: 16
 LCLIP_ROW_H :: 44
@@ -64,10 +67,10 @@ CLIP_CARD_H :: 96
 CLIP_CHOICES := [?]i32{0, 15, 30, 60, 120}
 @(rodata)
 CLIP_CHOICE_NAMES := [?]string{"Off", "15s", "30s", "1m", "2m"}
-// The clip video presets, in res.Clip_Video_Quality's order.
+// The clip video render presets, in res.Clip_Video_Quality's order without the old Off
+// (configs carrying it are read as Medium).
 @(private = "file", rodata)
-CLIP_VIDEO_NAMES := [6]string{
-	"Off",
+CLIP_VIDEO_NAMES := [5]string{
 	"Low (480 px, 15 fps)",
 	"Medium (720 px, 20 fps)",
 	"High (960 px, 30 fps)",
@@ -114,7 +117,7 @@ Clips_Info :: struct {
 	source_size:      i64,
 	game_audio_size:  i64,
 	has_voice:        bool,
-	has_video:        bool, // the website's transcoded MP4
+	has_video:        bool, // the website's MP4 (encoded by the client)
 	has_source:       bool, // the original MJPEG AVI the in-game player plays
 	has_game_audio:   bool, // the game-sounds WAV the in-game player mixes under the voice
 	mine:             bool,
@@ -127,6 +130,7 @@ Clips_Local :: struct {
 	listing:        demo.Listing,
 	has_voice:      bool,
 	has_video:      bool,
+	has_mp4:        bool,
 	has_game_audio: bool,
 	edited:         bool, // cut by the editor: upload starts video and audio together
 	edited_seconds: i32, // the cut video's length, as its .edit marker records it
@@ -224,6 +228,10 @@ Clips_Page :: struct {
 	// an EDIT button pressed this pass, taken by the next clips_update
 	edit_wanted: bool,
 	edit_name:   utils.Short_String(96),
+	// an offline video render asked for this pass, taken by the next clips_update
+	render_wanted: bool,
+	render_name:   utils.Short_String(96),
+	render_then:   Clip_Render_Then,
 	// an older community clip's demo download (the full-screen replay) on its way
 	demo_pending:    bool,
 	demo_name:       utils.Short_String(96),
@@ -290,6 +298,7 @@ Clips_Wire_Upload_Video :: struct {
 	demo_base64:      string `json:"demo_base64"`,
 	voice_base64:     string `json:"voice_base64,omitempty"`,
 	video_base64:     string `json:"video_base64"`,
+	mp4_base64:       string `json:"mp4_base64,omitempty"`,
 	game_audio_base64: string `json:"game_audio_base64,omitempty"`,
 	video_start_ms:   i32    `json:"video_start_ms"`,
 }
@@ -629,6 +638,7 @@ clips_local_reload :: proc(k: ^ui.Kit, c: ^Clips_Page) {
 			listing        = l,
 			has_voice      = utils.file_exists(demo.wav_path(l.name)),
 			has_video      = utils.file_exists(demo.avi_path(l.name)),
+			has_mp4        = utils.file_exists(demo.mp4_path(l.name)),
 			has_game_audio = utils.file_exists(demo.game_audio_path(l.name)),
 			edited         = utils.file_exists(demo.edit_path(l.name)),
 			edited_seconds = clips_edit_marker_seconds(l.name) if utils.file_exists(demo.edit_path(l.name)) else 0,
@@ -657,6 +667,55 @@ clips_local_reload :: proc(k: ^ui.Kit, c: ^Clips_Page) {
 	}
 }
 
+// Ask the client to render `name`'s video offline; the Clips page's next update hands
+// Render_Clip to main, and clips_render_finished carries out `then` when it succeeds.
+clips_request_render :: proc(c: ^Clips_Page, name: string, then: Clip_Render_Then) {
+	utils.short_string_set(&c.render_name, name)
+	c.render_then = then
+	c.render_wanted = true
+	switch then {
+	case .None:   clips_set_status(c, fmt.tprintf("Rendering video for \"%s\"...", name), false)
+	case .Edit:   clips_set_status(c, "Rendering the clip's video before opening it...", false)
+	case .Upload: clips_set_status(c, "Rendering the clip's video before upload...", false)
+	}
+}
+
+// A render asked for from the page is over: success (show it, open the editor, or start
+// the upload), failure (leave the list refreshed and explain), or cancel.
+clips_render_finished :: proc(menu: ^Menu, name: string, then: Clip_Render_Then, ok: bool, message: string, cancelled: bool) {
+	c := &clips_page
+	if !c.initialized do return
+	c.render_wanted = false
+	// the rendered AVI/MP4 are now beside the demo; refresh what the rows know
+	clips_local_reload(&menu.kit, c)
+	c.local_listed = true
+	index := clips_local_find(c, name)
+	if index >= 0 {
+		c.selected_local = index
+		if !c.title_edited || c.title == "" do clips_select_local(&menu.kit, c, index)
+	}
+	if !ok {
+		if cancelled {
+			clips_set_status(c, "Render cancelled.", false)
+		} else if message != "" {
+			clips_set_error(c, message)
+		} else {
+			clips_set_error(c, "The clip's video couldn't be rendered.")
+		}
+		return
+	}
+	switch then {
+	case .None:
+		title := name
+		if index >= 0 && c.title != "" do title = c.title
+		clips_set_status(c, fmt.tprintf("Rendered video for \"%s\".", title), false)
+	case .Edit:
+		clips_editor_open(menu, c, name)
+	case .Upload:
+		clips_start_upload(menu, c)
+	}
+}
+
 // The local clip's files gone: its demo, its voice track and its video, if any.
 @(private = "file")
 clips_delete_local_files :: proc(name: string) -> bool {
@@ -664,8 +723,10 @@ clips_delete_local_files :: proc(name: string) -> bool {
 	if err := os.remove(demo.demo_path(name)); err != nil do ok = false
 	_ = os.remove(demo.wav_path(name))
 	_ = os.remove(demo.avi_path(name))
+	_ = os.remove(demo.mp4_path(name))
 	_ = os.remove(demo.game_audio_path(name))
 	_ = os.remove(demo.edit_path(name))
+	_ = os.remove(demo.clip_meta_path(name))
 	return ok
 }
 
@@ -747,6 +808,22 @@ clips_build_upload :: proc(lc: ^Clips_Local, title: string) -> (body: string, ok
 			video_start = 0 if lc.edited else clips_video_start_ms(lc.listing.header.ticks, frames, rate, scale)
 		}
 	}
+	// the web video the client encoded from that AVI (and the WAVs), sent beside the AVI
+	// the in-game player and the editor use
+	mp4_b64 := ""
+	defer if len(mp4_b64) > 0 do delete(mp4_b64)
+	if video_b64 != "" {
+		mp4_data, merr := os.read_entire_file(demo.mp4_path(lc.listing.name), context.allocator)
+		if merr != nil || len(mp4_data) == 0 {
+			delete(mp4_data)
+			return "", false, "That clip's web video hasn't been encoded yet. Render it on the Clips page first."
+		}
+		defer delete(mp4_data)
+		if len(mp4_data) > CLIPS_MP4_MAX_BYTES do return "", false, fmt.tprintf("That clip's web video is too large to upload: %d KiB, the limit is %d KiB. Render a lower video quality or a shorter clip.", len(mp4_data) / 1024, CLIPS_MP4_MAX_BYTES / 1024)
+		if len(mp4_data) < 12 || string(mp4_data[4:8]) != "ftyp" do return "", false, "That clip's .mp4 video couldn't be read; render it again on the Clips page."
+		mp4_b64 = base64.encode(mp4_data, allocator = context.allocator)
+		if mp4_b64 == "" do return "", false, "The client couldn't encode the clip's web video."
+	}
 	// the game's own sounds, when the clip has a video to play them behind (a silent
 	// match has none, and older clips have no .game.wav)
 	game_b64 := ""
@@ -777,6 +854,7 @@ clips_build_upload :: proc(lc: ^Clips_Local, title: string) -> (body: string, ok
 			demo_base64      = demo_b64,
 			voice_base64     = voice_b64,
 			video_base64     = video_b64,
+			mp4_base64       = mp4_b64,
 			game_audio_base64 = game_b64,
 			video_start_ms   = video_start,
 		}
@@ -817,6 +895,11 @@ clips_start_upload :: proc(menu: ^Menu, c: ^Clips_Page) {
 		return
 	}
 	lc := &c.local[c.selected_local]
+	if !lc.has_video || !lc.has_mp4 {
+		// EDIT and UPLOAD render what they need before they start.
+		clips_request_render(c, lc.listing.name, .Upload)
+		return
+	}
 	title := strings.trim_space(c.title)
 	if title == "" do title = clips_default_title(&lc.listing)
 	title = strings.trim_space(clips_truncate(title, CLIP_TITLE_MAX))
@@ -1070,6 +1153,7 @@ clips_update :: proc(menu: ^Menu) {
 		c.play_featured_wanted = false
 		c.play_request = {}
 		c.edit_wanted = false
+		c.render_wanted = false
 		if c.editor.open do clips_editor_close(menu)
 		if c.demo_pending {
 			// the download keeps caching into demos/; the replay is not started off the page
@@ -1089,6 +1173,10 @@ clips_update :: proc(menu: ^Menu) {
 	if !c.local_listed {
 		clips_local_reload(k, c)
 		c.local_listed = true
+	}
+	if c.render_wanted && menu.request == nil {
+		c.render_wanted = false
+		menu.request = Render_Clip{utils.short_string_text(&c.render_name), c.render_then}
 	}
 	if c.fetch == nil && c.list_wanted && !c.demo_pending {
 		c.list_wanted = false
@@ -1238,6 +1326,7 @@ clips_local_meta :: proc(lc: ^Clips_Local) -> string {
 	media := clips_media_text(lc.has_voice, lc.has_video, lc.has_game_audio)
 	if media == "" do media = "none"
 	if lc.edited do media = fmt.tprintf("%s  ·  edited", media)
+	if lc.has_video && !lc.has_mp4 do media = fmt.tprintf("%s  ·  video not encoded yet", media)
 	length := demo.ticks_text(lc.listing.header.ticks)
 	if lc.edited && lc.edited_seconds > 0 do length = clips_duration_text(lc.edited_seconds)
 	return fmt.tprintf("%s  ·  %s  ·  %s  ·  %s",
@@ -1587,7 +1676,7 @@ clips_overlay_draw :: proc(menu: ^Menu, u: ^ui.Ui) {
 // The page
 
 @(private = "file")
-clips_action_widths :: proc(k: ^ui.Kit, captions: []string) -> (widths: [3]f32, total: f32) {
+clips_action_widths :: proc(k: ^ui.Kit, captions: []string) -> (widths: [4]f32, total: f32) {
 	for caption, i in captions {
 		widths[i] = max(ui.width_of(k.ui, ui.BUTTON, caption) + 20, 44)
 		total += widths[i]
@@ -1694,10 +1783,13 @@ clips_recording_draw :: proc(menu: ^Menu) {
 	}
 	k.y = y + ui.CTRL_H + 6
 
-	// the clip's screen video: its preset, and what each choice keeps
-	ui.enum_select(k, "Clip video", &menu.config.demos.clip_video_quality, CLIP_VIDEO_NAMES[:])
+	// the clip's video quality, used when a clip is rendered from its demo on demand
+	current := max(int(menu.config.demos.clip_video_quality) - 1, 0)
+	if picked := ui.select_box(k, "Video quality", CLIP_VIDEO_NAMES[:], nil, current); picked >= 0 {
+		menu.config.demos.clip_video_quality = res.Clip_Video_Quality(picked + 1)
+	}
 	y = k.y
-	note := "Off keeps demo+voice clips without screen capture or web video. Higher settings capture sharper video and bigger files; width in pixels, height follows the window's shape (1920 wide is 1080p at 16:9)."
+	note := "Videos are rendered on demand from the saved demo (RENDER VIDEO, EDIT, UPLOAD); nothing is captured during play. Higher settings render sharper video and larger files; width in pixels, height follows the window's shape (1920 wide is 1080p at 16:9)."
 	k.y = y + ui.text_wrap(k, ui.BODY, note, x + 2, y, w - 4, ui.FAINT) + 8
 }
 
@@ -1733,14 +1825,24 @@ clips_local_row :: proc(menu: ^Menu, c: ^Clips_Page, index: int) {
 	play_caption := "PLAY"
 	edit_caption := "EDIT"
 	delete_caption := "CONFIRM" if confirming else "DELETE"
-	captions: [3]string
-	count := 2
-	captions[0] = play_caption
-	if lc.has_video {
-		captions[1] = edit_caption
-		count = 3
+	needs_render := !lc.has_video || !lc.has_mp4
+	captions: [4]string
+	count := 0
+	captions[count] = play_caption
+	count += 1
+	render_index := -1
+	if needs_render {
+		render_index = count
+		captions[count] = "RENDER VIDEO"
+		count += 1
 	}
-	captions[count - 1] = delete_caption
+	// EDIT is always offered: a clip without its AVI is rendered first, then opens.
+	edit_index := count
+	captions[count] = edit_caption
+	count += 1
+	delete_index := count
+	captions[count] = delete_caption
+	count += 1
 	widths, total := clips_action_widths(k, captions[:count])
 	x := r.x + r.w - 8 - total
 	text_w := x - (r.x + 12) - 8
@@ -1761,17 +1863,30 @@ clips_local_row :: proc(menu: ^Menu, c: ^Clips_Page, index: int) {
 
 	action_play := ui.button_at(k, x, r.y + 4, widths[0], 20, play_caption, selected, busy)
 	x += widths[0] + 5
-	action_edit := false
-	if lc.has_video {
-		action_edit = ui.button_at(k, x, r.y + 4, widths[1], 20, edit_caption, false, busy)
-		x += widths[1] + 5
+	action_render := false
+	if render_index >= 0 {
+		action_render = ui.button_at(k, x, r.y + 4, widths[render_index], 20, "RENDER VIDEO", false, busy)
+		x += widths[render_index] + 5
 	}
-	action_delete := ui.button_at(k, x, r.y + 4, widths[count - 1], 20, delete_caption, false, busy)
+	action_edit := false
+	if edit_index >= 0 {
+		action_edit = ui.button_at(k, x, r.y + 4, widths[edit_index], 20, edit_caption, false, busy)
+		x += widths[edit_index] + 5
+	}
+	action_delete := ui.button_at(k, x, r.y + 4, widths[delete_index], 20, delete_caption, false, busy)
 
+	if action_render {
+		clips_request_render(c, lc.listing.name, .None)
+	}
 	if action_edit {
-		// Taken by the next clips_update: the editor opens over the Clips tab.
-		utils.short_string_set(&c.edit_name, lc.listing.name)
-		c.edit_wanted = true
+		// A clip without its AVI is rendered first, then the editor opens; one with it
+		// opens at once.
+		if !lc.has_video {
+			clips_request_render(c, lc.listing.name, .Edit)
+		} else {
+			utils.short_string_set(&c.edit_name, lc.listing.name)
+			c.edit_wanted = true
+		}
 	}
 	if action_play {
 		// Taken by the next clips_update: a clip with its .avi opens the windowed overlay,
@@ -1790,7 +1905,7 @@ clips_local_row :: proc(menu: ^Menu, c: ^Clips_Page, index: int) {
 			c.delete_local_wanted = true
 		} else {
 			utils.short_string_set(&c.confirm_local, lc.listing.name)
-			clips_set_status(c, "Press CONFIRM to delete this local clip and its voice track.", true) // shown as a warning
+			clips_set_status(c, "Press CONFIRM to delete this local clip, its video and its tracks.", true) // shown as a warning
 		}
 	}
 	if ui.take(k, r.id, r.x, r.y, r.w, r.h) || ui.take_enter(k, r.focused) {
@@ -1827,14 +1942,14 @@ clips_local_draw :: proc(menu: ^Menu, c: ^Clips_Page) {
 		case len(c.local) == 0:      note = "Save a clip in game with the clip key first."
 		case c.busy == .Upload:      note = "Sending the selected clip and its voice track..."
 		case busy:                   note = "Wait for the current request to finish."
-		case:                        note = "The selected clip and its voice track are uploaded to the website."
+		case:                        note = "The selected clip's video is rendered first if needed, then the clip and its tracks are uploaded."
 		}
 		if note != "" do ui.text_fit(k, ui.TINY, note, r.x + 10, r.y + 13, r.w - uw - 24, ui.WARN if (!signed || c.uploaded >= limit) else ui.MUTED)
 	}
 	if len(c.local) == 0 {
 		empty_row := ui.row(k, 28, false)
 		if empty_row.shown {
-			ui.text_fit(k, ui.BODY, "No clips saved yet. In an online game press the clip key (F5 by default) to save the last seconds here, with the voice that was being heard and the screen video.", empty_row.x + 10, empty_row.y + 14, empty_row.w - 20, ui.MUTED)
+			ui.text_fit(k, ui.BODY, "No clips saved yet. In an online game press the clip key (F5 by default) to save the last seconds here with the voice that was being heard; RENDER VIDEO makes its video on demand.", empty_row.x + 10, empty_row.y + 14, empty_row.w - 20, ui.MUTED)
 		}
 	} else {
 		for i in 0 ..< len(c.local) do clips_local_row(menu, c, i)

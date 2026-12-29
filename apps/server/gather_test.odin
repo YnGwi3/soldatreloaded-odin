@@ -285,6 +285,24 @@ gtest_find_client :: proc(clients: []^GTest_Client, slot: game.Soldier_Id) -> ^G
 	return nil
 }
 
+// Wait for the full queue's accept window and have every queued client accept. Pumps
+// until the window closes (the vote on a launch, or idle when no worker is free).
+gtest_accept_six :: proc(t: ^testing.T, sv: ^Server, live: []^GTest_Client, max_ticks := 300) {
+	for _ in 0 ..< max_ticks {
+		if sv.gather.phase == .Accept do break
+		gtest_pump(sv, live, 1)
+	}
+	if !testing.expect(t, sv.gather.phase == .Accept, "the full queue opens the accept window") do return
+	for i in 0 ..< sv.gather.queue_count {
+		c := gtest_find_client(live, sv.gather.queue[i])
+		if c != nil do gtest_action(c, .Accept_Gather, 0)
+	}
+	for _ in 0 ..< max_ticks {
+		gtest_pump(sv, live, 1)
+		if sv.gather.phase != .Accept do break
+	}
+}
+
 @(test)
 gather_flow :: proc(t: ^testing.T) {
 	gather_test_enter_assets()
@@ -367,13 +385,15 @@ gather_flow :: proc(t: ^testing.T) {
 		testing.expectf(t, c.has_state && c.state.phase == .Idle, "%s got the idle state", c.name)
 	}
 
-	// All six queue: the gather forms immediately, with the best-balanced MMR split.
+	// All six queue: the accept window opens, and once all six accept the gather forms
+	// with the best-balanced MMR split.
 	for c in clients do gtest_action(c, .Join_Queue, 0)
+	gtest_accept_six(t, sv, live)
 	for _ in 0 ..< 120 {
 		gtest_pump(sv, live, 1)
 		if sv.gather.active && sv.gather.phase == .Vote do break
 	}
-	testing.expect(t, sv.gather.active, "the sixth queue join starts the gather")
+	testing.expect(t, sv.gather.active, "all six accepting starts the gather")
 	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Vote)
 	testing.expect_value(t, sv.gather.roster_count, 6)
 	alpha_slots := sv.gather.roster[:3]
@@ -772,6 +792,7 @@ gather_two_zero_reconnect_and_cancel :: proc(t: ^testing.T) {
 
 	queue_and_start_vote :: proc(t: ^testing.T, sv: ^Server, live: []^GTest_Client) {
 		for c in live do gtest_action(c, .Join_Queue, 0)
+		gtest_accept_six(t, sv, live)
 		for _ in 0 ..< 120 {
 			gtest_pump(sv, live, 1)
 			if sv.gather.active && sv.gather.phase == .Vote do break
@@ -1128,14 +1149,19 @@ gather_deathmatch_waiting_room :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, sv.game.round.time_left > 5 * 60 * game.TICK_RATE - 120, "the next map gets a full five minutes")
 
-	// The other four queue; the sixth starts a gather, which interrupts and records the
-	// deathmatch waiting-room map and pulls everyone into the team map vote.
+	// The other four queue; the accept window opens while the deathmatch carries on, and
+	// once all six accept the gather interrupts and records the deathmatch waiting-room map
+	// and pulls everyone into the team map vote.
 	for i in 2 ..< 6 do gtest_action(clients[i], .Join_Queue, 0)
 	for _ in 0 ..< 240 {
 		gtest_pump(sv, live, 1)
-		if sv.gather.active do break
+		if sv.gather.phase == .Accept do break
 	}
-	testing.expect(t, sv.gather.active, "the sixth queue join starts a gather")
+	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Accept)
+	testing.expect(t, sv.players[clients[0].slot].dm_joined && sv.players[clients[1].slot].dm_joined,
+		"the waiting-room deathmatch continues while the six decide")
+	gtest_accept_six(t, sv, live)
+	testing.expect(t, sv.gather.active, "all six accepting starts the gather")
 	testing.expect_value(t, sv.gather.phase, net.Gather_Phase.Vote)
 	testing.expect_value(t, sv.gather.dm_player_count, 0)
 	for c in clients do testing.expectf(t, !sv.players[c.slot].dm_joined, "%s left the waiting room for the gather", c.name)
@@ -1203,6 +1229,7 @@ gather_forfeit_commands :: proc(t: ^testing.T) {
 
 	// Start map 1.
 	for c in live do gtest_action(c, .Join_Queue, 0)
+	gtest_accept_six(t, sv, live)
 	for _ in 0 ..< 120 {
 		gtest_pump(sv, live, 1)
 		if sv.gather.active && sv.gather.phase == .Vote do break

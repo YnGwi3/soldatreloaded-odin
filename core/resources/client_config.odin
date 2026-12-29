@@ -388,6 +388,9 @@ Network_Settings :: struct {
 	gather_protocol_mach: bool `jsoncomment:"join the Mach (v0.14.0 wire) gather server; off joins the current NMS protocol"`,
 	gather_backup: string `jsoncomment:"a fallback gather lobby, used when the first is unreachable; empty for none"`,
 	gather_last: string `jsoncomment:"the gather server last joined, so a reconnect returns to its match first"`,
+	waiting_deathmatch: string `jsoncomment:"the dedicated waiting-room deathmatch server, host:port"`,
+	waiting_run: string `jsoncomment:"the dedicated waiting-room Run server, host:port"`,
+	waiting_rope: string `jsoncomment:"the dedicated waiting-room Rope Run server, host:port"`,
 	mods_index: string `jsoncomment:"the mods' catalogue the Mods page lists, a mods.json"`,
 	smooth:     i32 `jsoncomment:"milliseconds a correction of another player is smoothed over; 0 snaps"`,
 	interp:     i32 `jsoncomment:"ticks the others are shown behind the newest snapshot, at least, so jitter doesn't show; raised by itself while snapshots come late"`,
@@ -405,9 +408,9 @@ Account_Settings :: struct {
 	token:    string `jsoncomment:"the session token from signing in on the Gather page; empty for signed out or a guest"`,
 }
 
-// The clip's screen video, for the website's player and the game's own window. Off saves
-// only the demo and the voice track; Low, Medium, High, Very high and Ultra capture the
-// screen too, at 480, 720, 960, 1280 or 1920 wide.
+// The clip's video quality, used when its video is rendered on demand from the demo.
+// Low, Medium, High, Very high and Ultra render at 480, 720, 960, 1280 or 1920 wide.
+// Off is the old live-capture setting, carried to Medium when such a config is read.
 Clip_Video_Quality :: enum {
 	Off,
 	Low,
@@ -420,7 +423,7 @@ Clip_Video_Quality :: enum {
 Demo_Settings :: struct {
 	record_rounds: bool `jsoncomment:"a demo of every round joined, into demos/"`,
 	clip_seconds:  i32 `jsoncomment:"the clip key (clip) saves about this many seconds of the game just played as a demo, into demos/: 10 to 120; 0 keeps none, and no clip is taken"`,
-	clip_video_quality: Clip_Video_Quality `jsoncomment:"the clip's screen video: off saves only the demo and voice, with no screen capture or web video; low/medium/high/very_high/ultra capture at 480/720/960/1280/1920 wide and 15/20/30/30/30 fps (JPEG 80/82/85/82/80); height follows the window's shape; lower settings do less work and make smaller files"`,
+	clip_video_quality: Clip_Video_Quality `jsoncomment:"the video's quality when rendered on demand from a clip's demo (RENDER VIDEO, EDIT, UPLOAD); nothing is captured while playing: low/medium/high/very_high/ultra render at 480/720/960/1280/1920 wide and 15/20/30/30/30 fps; height follows the window's shape; lower settings make smaller files"`,
 }
 
 CLIP_SECONDS_MAX :: 120
@@ -472,6 +475,9 @@ OLD_LOBBY_URL_2 :: "https://sr-lobby.fly.dev"
 PLATFORM_URL :: "https://soldat.c0ns.gripe"
 GATHER_URL :: "soldat.c0ns.gripe:23076" // the current NMS gather server
 GATHER_MACH_URL :: "soldat.c0ns.gripe:23074" // the Mach (v0.14.0 wire) gather server
+WAITING_DEATHMATCH_URL :: "soldat.c0ns.gripe:23075" // the dedicated waiting-room deathmatch
+WAITING_RUN_URL :: "soldat.c0ns.gripe:23077" // the dedicated waiting-room Run server
+WAITING_ROPE_URL :: "soldat.c0ns.gripe:23078" // the dedicated waiting-room Rope Run server
 OLD_GATHER_URL :: "soldat.c0ns.gripe:23075" // the old public lobby default
 OLD_GATHER_URL_2 :: "soldat.c0ns.gripe:23074"
 OLD_GATHER_BACKUP_URL :: "soldat.c0ns.gripe:23076"
@@ -544,8 +550,8 @@ DEFAULT_CLIENT_CONFIG := Client_Config {
 	},
 	sound = {volume = 50, levels = SOUND_LEVELS_DEFAULT},
 	voice = {mode = .Push_To_Talk, input_gain = 100, input_sensitivity = 75, output_volume = 80},
-	demos = {clip_seconds = 15, clip_video_quality = .High},
-	network = {server = "127.0.0.1:23073", lobby = LOBBY_URL, platform = PLATFORM_URL, gather = GATHER_URL, gather_mach = GATHER_MACH_URL, gather_protocol_mach = false, gather_backup = GATHER_BACKUP_URL, mods_index = MODS_INDEX_URL, smooth = 100},
+	demos = {clip_seconds = 0, clip_video_quality = .Medium},
+	network = {server = "127.0.0.1:23073", lobby = LOBBY_URL, platform = PLATFORM_URL, gather = GATHER_URL, gather_mach = GATHER_MACH_URL, gather_protocol_mach = false, gather_backup = GATHER_BACKUP_URL, waiting_deathmatch = WAITING_DEATHMATCH_URL, waiting_run = WAITING_RUN_URL, waiting_rope = WAITING_ROPE_URL, mods_index = MODS_INDEX_URL, smooth = 100},
 	offline = {time_limit = 15, capture_limit = 10, respawn_time = 2, max_grenades = 2, shuriken = true, aimbot_miss_chance = 5, bots = {difficulty = 100, chat = true}},
 	radio = {
 		call_1 = {"Enemy flagger", {"up!", "middle!", "down!"}},
@@ -678,7 +684,14 @@ client_config_load :: proc(path: string, old_path := "") -> ^Client_Config {
 		lobby_moved := gather_lobby_moved(config)
 		if lobby_moved do log.infof("%s: the gather lobby is %s now", path, GATHER_URL)
 		bar_bound := lobby_bar_bind_carried(config)
-		if from != path || carried || unbound || dropped_keys || backup_carried || lobby_moved || bar_bound do client_config_save(config, path)
+		// Clips are rendered on demand now, so the old live-capture Off no longer means
+		// anything: an existing Off becomes the default render quality, Medium.
+		clip_quality_carried := config.demos.clip_video_quality == .Off
+		if clip_quality_carried {
+			config.demos.clip_video_quality = .Medium
+			log.infof("%s: clip video is rendered on demand now; its old Off becomes Medium", path)
+		}
+		if from != path || carried || unbound || dropped_keys || backup_carried || lobby_moved || bar_bound || clip_quality_carried do client_config_save(config, path)
 		if dropped > 0 {
 			config.problem = fmt.aprintf("%d settings weren't understood and are at their defaults; the file as it was is %s.bak", dropped, from, allocator = arena)
 		}

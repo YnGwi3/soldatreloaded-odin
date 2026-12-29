@@ -17,15 +17,18 @@ import (
 )
 
 // Upload limits for clips. The request cap covers the JSON envelope (base64 expands the
-// binary payloads): the worst case is a 64 MiB video, 10 MiB of game audio, 8 MiB of voice
-// and a 6 MiB demo, about 117 MiB once base64-encoded. The decoded caps apply to the
-// actual demo, voice, audio and video bytes.
+// binary payloads). New clients render the website's MP4 themselves: their AVI is at
+// most 36 MiB and the MP4 at most 32 MiB, with 10 MiB of game audio, 8 MiB of voice and
+// a 6 MiB demo, under 121 MiB once base64-encoded. Older clients send only the AVI
+// (up to 64 MiB) and the platform transcodes it. The decoded caps apply to the actual
+// demo, voice, audio, AVI and MP4 bytes.
 const (
 	maxClipUploadBody     = 128 << 20 // JSON request body at most 128 MiB
 	maxClipDemoBytes      = 6 << 20   // decoded demo (.srdm) at most 6 MiB
 	maxClipVoiceBytes     = 8 << 20   // decoded voice (WAV) at most 8 MiB
 	maxClipGameAudioBytes = 10 << 20  // decoded game audio (WAV) at most 10 MiB
 	maxClipVideoBytes     = 64 << 20  // decoded uploaded video (MJPEG AVI) at most 64 MiB
+	maxClipMP4Bytes       = 32 << 20  // decoded client-encoded web video (MP4) at most 32 MiB
 	maxClipVideoStartMS   = 120000    // video_start_ms: where in the clip the video starts
 	maxClipTitleRunes     = 80
 	maxClipMapRunes       = 64
@@ -48,6 +51,7 @@ type clipUploadRequest struct {
 	VoiceBase64     string `json:"voice_base64"`
 	GameAudioBase64 string `json:"game_audio_base64"`
 	VideoBase64     string `json:"video_base64"`
+	MP4Base64       string `json:"mp4_base64"`
 	VideoStartMS    int    `json:"video_start_ms"`
 }
 
@@ -59,6 +63,7 @@ type clipUploadInput struct {
 	Voice        []byte
 	GameAudio    []byte
 	Video        []byte
+	MP4          []byte
 	VideoStartMS int
 }
 
@@ -250,9 +255,25 @@ func validateClipUpload(w http.ResponseWriter, req clipUploadRequest) (clipUploa
 	in.Demo = demo
 	in.Voice = voice
 	in.Video = video
+	// The client's own offline MP4 (H.264/AAC, faststart), when it has one: the platform
+	// stores it as the website's video without running ffmpeg.
+	if strings.TrimSpace(req.MP4Base64) != "" {
+		decoded, message := decodeClipBase64("mp4_base64", req.MP4Base64, maxClipMP4Bytes)
+		if message != "" {
+			writeError(w, http.StatusBadRequest, message)
+			return in, false
+		}
+		if len(decoded) > 0 {
+			if len(decoded) < 12 || !bytes.Equal(decoded[4:8], []byte("ftyp")) {
+				writeError(w, http.StatusBadRequest, "mp4_base64 must be an MP4: the decoded video must have ftyp at bytes 4..8")
+				return in, false
+			}
+			in.MP4 = decoded
+		}
+	}
 	in.VideoStartMS = req.VideoStartMS
 	// The game's own sounds (48 kHz stereo WAV), optional: it is mixed under the voice in
-	// the transcoded MP4 and also stored so the game client can replay the clip's audio.
+	// the web video and also stored so the game client can replay the clip's audio.
 	var gameAudio []byte
 	if strings.TrimSpace(req.GameAudioBase64) != "" {
 		decoded, message := decodeClipBase64("game_audio_base64", req.GameAudioBase64, maxClipGameAudioBytes)
@@ -352,7 +373,7 @@ func (s *Server) apiClipUpload(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxClipUploadBody)
 	dec := json.NewDecoder(r.Body)
 	if err := dec.Decode(&req); err != nil {
-		writeClipJSONError(w, err, "send a JSON object with title, map, duration_seconds, demo_base64 and optional voice_base64, video_base64, game_audio_base64 and video_start_ms")
+		writeClipJSONError(w, err, "send a JSON object with title, map, duration_seconds, demo_base64 and optional voice_base64, video_base64, mp4_base64, game_audio_base64 and video_start_ms")
 		return
 	}
 	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
@@ -363,11 +384,14 @@ func (s *Server) apiClipUpload(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	// A video is optional and transcoding is best-effort: if ffmpeg is missing or fails,
-	// the upload still succeeds and the clip is stored without a web video. The original
+	// The client's MP4 is stored as it came, with no ffmpeg run. An older client's AVI
+	// alone still goes through ffmpeg, best-effort: if ffmpeg is missing or fails, the
+	// upload still succeeds and the clip is stored without a web video. The original
 	// MJPEG AVI and game audio are stored either way, so the game client can still play it.
 	video := input.Video
-	if len(video) > 0 {
+	if len(input.MP4) > 0 {
+		video = input.MP4
+	} else if len(video) > 0 {
 		mp4, transcodeErr := clipVideoTranscoder(ctx, s.cfg.FFmpegPath, video, input.Voice, input.GameAudio, input.VideoStartMS)
 		switch {
 		case transcodeErr != nil:

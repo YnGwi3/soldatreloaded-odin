@@ -19,7 +19,8 @@ message kinds in four bits, v0.14.0's field tables and word payloads, and v0.14.
 weapon/loadout numbering. A server chooses one with `-protocol:nms` (the default) or
 `-protocol:mach`; it speaks only that protocol. The deployment runs two standalone
 gather servers, `gather-server` for Mach (UDP 23074) and `gather-server-2` for NMS
-(UDP 23076), each owning its public queue and one gather at a time.
+(UDP 23076), each owning its public queue and one gather at a time; a standalone queue
+opens the same 20-second accept window before its match starts.
 
 The client supports both. On the Gather page the **PROTOCOL** row offers **NMS**
 (the default) and **MACH**; the **NMS address** and **Mach address** settings choose
@@ -39,8 +40,10 @@ the same game. A Mach server runs standalone: `-lobby` and `-gather-worker` are 
 only.
 
 This tree carries the **glide-roll movement** and the **Super Soldat Mates** combat rewrite
-(SSM), and uses wire **VERSION 56** (wire 55 and older clients cannot
-connect). Wire 56 adds reliable self-reported voice mute/deafen status to
+(SSM), and uses wire **VERSION 58** (wire 57 and older clients cannot
+connect). Wire 58 adds the Run and Rope Run game modes to `Msg_Map` (NMS-only); wire 57 adds `auto_resume_seconds` to `Msg_Pause` for the last five seconds of
+a player's 45-second auto-unpause warning; wire 56 adds reliable self-reported voice
+mute/deafen status to
 the player roster; wire 54 adds each gather roster entry's live voice activity to
 `Msg_Gather_State` and the soldat-stats-web rating and counted rounds to
 `Msg_Gather_Summary`; wire 53 adds the gather accept phase, accept actions and per-team
@@ -196,9 +199,14 @@ the hub (or over the in-match waiting room when the player joined from a match) 
 offers:
 
 - **WAIT & MINIMIZE TO WIDGET** — the window becomes the queue widget;
-- **PLAY DEATHMATCH** and **PLAY SUPER SOLDAT MATES** — the game window opens on the
-  match and joins that mini-game (any later mini-game added to `queue/limbo.odin`'s table
-  is offered here too);
+- **PLAY DEATHMATCH**, **PLAY RUN** and **PLAY ROPE RUN** — join the dedicated waiting-room
+  server for that mode. Each is an ordinary public server, capped at five players and also
+  listed in the server browser. The gather queue's line stays connected, so the player's
+  queue place is kept while they play there; when six are ready, ACCEPT brings them back
+  to the gather;
+- **PLAY SUPER SOLDAT MATES** — the game window opens on the queue's match and joins the
+  gather server's fighting mini-game (any later queue-side mini-game added to
+  `queue/limbo.odin`'s table is offered here too);
 - **NOT NOW** — stay where you are; the queue keeps filling. **QUEUE OPTIONS** on the
   Gather page (out of game, or in game where it closes the settings first) reopens the
   popup, and the minimize key (Ctrl+F7 by default) also goes to the widget while in
@@ -250,8 +258,11 @@ it returns.
   `GetCursorPos` and the window with `GetWindowRect` (physical screen pixels), so moving
   the window never feeds raylib's window-relative mouse back into the drag and makes the
   bar race toward the corners; each monitor's work area comes from `GetMonitorInfoW`,
-  excluding the taskbar. Other X11 window managers use EWMH
-  `_NET_WM_MOVERESIZE` for the drag when they support it. Other Wayland compositors have
+  excluding the taskbar. On X11 the drag is the client's own everywhere: EWMH
+  `_NET_WM_MOVERESIZE` was meant to hand it to the window manager, but a manager can list
+  it in `_NET_SUPPORTED` and still do nothing with the message (Cinnamon's muffin starts
+  neither a move nor a pointer grab for one), and with the bar not following, the pointer
+  leaves it and the release lands on another window. Other Wayland compositors have
   no common window-positioning protocol for XWayland clients: the client asks through
   EWMH/`SetWindowPosition` and the compositor may keep its own placement, drag or
   top-most choice.
@@ -264,66 +275,85 @@ window, so it stays on the taskbar when minimized; on sway X11 iconify is a no-o
 window stays where it is). A widget
 that loses its queue, or whose line is lost, returns to the screen under it.
 
-When six players are queued, the 20-second **ACCEPT** window starts: the game window comes
-back at the Graphics settings even if the player was in the widget (the match opens on
-the hub's line; while a map is still coming the hub shows the same ACCEPT panel), focused
-and kept on top for the window, with any open settings or HUD menus closed. On Linux,
-fullscreen is EWMH `_NET_WM_STATE_FULLSCREEN` (sway's `fullscreen enable` under sway)
-rather than raylib's borderless toggle, which briefly turned decorations back on when
-leaving fullscreen and let sway restore the hub 4×27 px too small and off-centre. ACCEPT
-is modal: Escape closes an open menu but never opens one over it. If the window runs out or
-someone declines, a still-queued player is back in limbo (the widget if it was left
-there, or the waiting room); declining leaves the queue. A gather redirect from the lobby
-to its worker keeps the game window while the worker is joined; a player already in a
-mini-game has the match open, so ACCEPT appears over the game there as before.
+Every gather requires all six players to accept before it starts, whatever the queue: the
+public/standalone queue (solo, friend party or a mix) or a clan 3v3 challenge. When six
+players are queued, the 20-second **ACCEPT** window starts.
+The game window comes back at the Graphics settings even if the player was in the widget
+(the match opens on the hub's line; while a map is still coming the hub shows the same
+ACCEPT panel), focused and kept on top for the window, with any open settings or HUD
+menus closed. On Linux, fullscreen is EWMH `_NET_WM_STATE_FULLSCREEN` (sway's `fullscreen
+enable` under sway) rather than raylib's borderless toggle, which briefly turned
+decorations back on when leaving fullscreen and let sway restore the hub 4×27 px too
+small and off-centre. ACCEPT is modal: Escape closes an open menu but never opens one
+over it, and only the six queued players see the popup.
 
-Starting Offline Play or offline Super Soldat Mates practice, or connecting to another
-server, leaves the public queue first (the gather line closes). A hub still connected
+Teams are not shown while the six decide: the public split is computed only after the
+sixth accept, and a clan challenge's accept panel lists the six names without team order
+so it does not reveal which party is Alpha and which is Bravo. The panel shows the
+countdown, the six players with their accepted marks, and **ACCEPT** / **DECLINE**.
+
+If someone declines, they leave the queue (a friend or clan party is unqueued whole and
+kept formed); the other public-queue players wait for replacements, and in a clan
+challenge the other party stays waiting for a new challenger. If the window runs out,
+players who did not accept are removed and put on the 30-second queue cooldown; a party
+with a non-accepter is unqueued whole, while fully accepting queued players stay in the
+queue (a fully accepting clan party stays waiting). A still-queued player is back in
+limbo (the widget if it was left there, or the waiting room). A gather redirect from the
+lobby to its worker keeps the game window while the worker is joined; a player already
+in a mini-game has the match open, so ACCEPT appears over the game there as before.
+
+Starting Offline Play or offline Super Soldat Mates practice, or connecting the main line
+to another server, leaves the public queue first (the gather line closes). Picking a
+dedicated waiting-room server does not: it uses a second connection while the queue line
+stays open. A hub still connected
 after leaving the queue shows **DISCONNECT** on the Gather page, and the last server
 warning or chat line (a refusal, the accept cooldown, "Gather ready!") is shown there too.
 
 ### Queue, parties and teams
 
-The public server owns **one queue**, stays in deathmatch while it fills, and hands the
-six queued players to a free gather match server; the deployment runs two match workers
-(so two gathers can run at once) and a finished gather returns its players to the public
-lobby. The out-of-game Gather page (account, server addresses and queue) and the in-game **Gather** tab under **Esc → Settings** — a
+The gather server owns **one queue** and runs the 3v3 when six are ready; the deployment
+runs two standalone gather servers (NMS and Mach), each with its own queue. A finished
+gather returns its players to its queue. The three dedicated waiting-room servers run
+beside them for the queue's waiting games. The out-of-game Gather page (account, server
+addresses and queue) and the in-game **Gather** tab under **Esc → Settings** — a
 clean, dark, semi-transparent page over the game like the other Settings pages, with
 **RETURN TO GAME** — put **JOIN PUBLIC GATHER** first/top on its own, with **JOIN
 FRIEND QUEUE** and **JOIN CLAN QUEUE** below it; the main page's account and
 server-address settings sit below those. **JOIN PUBLIC GATHER** joins
 the public queue, as a solo player or as the leader of a Friends party queueing the whole
-party. Outside a connection it connects to the public lobby with `queue_only` and, for a
+party. Outside a connection it connects to the gather server with `queue_only` and, for a
 signed-in player, automatically queues the public gather; the player stays in the hub's
-limbo where the popup offers the widget, the deathmatch, Super Soldat Mates or staying
-in the client (joining the public server directly enters and respawns in the deathmatch
-automatically, and so does PLAY DEATHMATCH; the page notes "Joining the public gather
+limbo where the popup offers the widget, the dedicated Deathmatch/Run/Rope Run waiting
+servers, Super Soldat Mates or staying in the client (the page notes "Joining the public gather
 queue..." while the connection and queue state come up; a full queue or a wait for a free
 gather server is waited out, and CANCEL or sign-out clears the pending join). Once
 connected, **JOIN PUBLIC GATHER** joins the queue directly; a queued solo player or party
 leader sees **LEAVE QUEUE**, and a non-leader party member sees **IN QUEUE**. The first
 six players in the public queue form the next gather (solos, friend parties, or a mix of
-both; at most two friend parties can be in the public queue at once). The lobby writes
-the six accounts to the shared database, sends the six a redirect, and reopens its queue
-straight away; the public deathmatch continues for everyone else. Once the six connect to
-the assigned worker the gather starts there. When its 45-second honour and 30-second
-stats screens end, the worker sends its six players back to the public lobby and becomes
-idle for the next assignment. All six ready on the honour screen ends that wait early.
+both; at most two friend parties can be in the public queue at once). When six are queued
+and a gather server is free, the accept window opens for them. Once all six accept, the
+gather starts on that server (a standalone server starts it itself; the older lobby
+handoff redirects the six to a worker). A queued player on a dedicated waiting-room
+server is pulled back to the gather; that waiting server stays up for everyone else. When
+the gather's 45-second honour and 30-second stats screens end, its players return to its
+queue. All six ready on the honour screen ends that wait early.
 **JOIN CLAN QUEUE** opens the clan party menu for the clan 3v3 below. The old exclusive
 Open, Clan and Friend queue modes are gone: only one waiting queue exists at a time, and
 parties are how players group up.
 
-Waiting-room **mini-games** — the deathmatch (2 or more players, free-for-all) and
-**Super Soldat Mates** (up-to-six-fighter free-for-all) — are secondary to the queue: they run while the public gather
-queue fills, the queue keeps filling while they run, and when the sixth player arrives
-the gather starts and both mini-games end. They can run **at the same time**: the
-deathmatch keeps its own map, clock and pause state while Super Soldat Mates has its own fighters and
-arena. Each player plays one at a time — joining Super Soldat Mates leaves that player's deathmatch
-place (and the deathmatch keeps running for everyone else), while joining the
-deathmatch while in Super Soldat Mates is refused with a message; leaving either does not stop the
-other. Playing a mini-game never takes away a queue place. They are joined from the
-limbo popup, the in-match mini-game bar or the in-game **Gather** tab; Super Soldat
-Mates fighters are picked inside the Super Soldat Mates overlay.
+Waiting-room **games** are secondary to the queue: the dedicated **Deathmatch**,
+**Run** and **Rope Run** servers (five players each) and the gather server's
+**Super Soldat Mates** (up-to-six-fighter free-for-all). They run while the public
+gather queue fills, and the queue keeps filling while they run; when the sixth player
+arrives the accept window opens, and when all six accept the gather starts. A queued
+player on a dedicated server leaves it and returns to the gather, while that server stays
+up for everyone else. Super Soldat Mates ends with the gather. The dedicated waiting
+servers are also ordinary public servers, so players may join them directly from the
+server browser. Playing a waiting game never takes away a queue place. The queue's
+limbo popup and the in-game Gather tab choose them; Super Soldat Mates fighters are
+picked inside the Super Soldat Mates overlay. The gather server's older in-match
+deathmatch (`/dm`) still exists, but the client's queue choices use the dedicated
+Deathmatch server.
 
 The server splits the six into teams of three by choosing the split whose two MMR sums
 are closest, **keeping every friend party whole on one team**. The highest-MMR player on
@@ -375,12 +405,17 @@ the same clan (candidates `INVITE CLAN MEMBERS · x/3`, not already in a party, 
 in a gather), and the party needs all three members from the same clan before its
 leader's **CLAN GATHER** enters the clan queue. Only one clan party waits at a time;
 while it waits, its clan name and size are shown. A full clan party from a **different**
-clan that enters CLAN GATHER starts the gather immediately:
+clan that enters CLAN GATHER opens the 20-second accept window for all six:
 
-- The waiting party is **Alpha** and the newcomer is **Bravo**; there is no MMR balancing
-  because the two clans' parties are the teams. The highest-MMR player on each team is
-  its captain. The rest of the gather is normal: map votes, best of three, stats, honour
-  and MMR.
+- The waiting party will be **Alpha** and the newcomer **Bravo**; there is no MMR
+  balancing because the two clans' parties are the teams. During the accept window the
+  names are listed without team order and no teams are shown; once all six accept, the
+  highest-MMR player on each team is its captain. The rest of the gather is normal: map
+  votes, best of three, stats, honour and MMR.
+- A decline unqueues the declining player's party (it stays formed) and leaves the other
+  clan waiting for a new challenger. When the window times out, a party with a
+  non-accepter is unqueued (its non-accepters go on the 30-second cooldown), while a
+  fully accepting party stays waiting in the clan queue.
 - A challenge from the same clan is refused. A clan party also cannot enter while the
   public queue has players, and the public queue is closed while a clan party waits. The
   two waiting queues therefore never coexist, though parties can still be formed and
@@ -428,18 +463,21 @@ waiting for the minute.
 
 The map picker is a modal, dark settings-like overlay: the map
 is dimmed behind a strong dark panel, and the in-game pointer is shown so clicks are
-visible. Its title says whose pick it is (`MAP 1 OF 3 — ALPHA'S PICK`, `MAP 2 OF 3 —
-BRAVO'S PICK`, or `MAP 3 OF 3 — ALL SIX PLAYERS VOTE`) and the line under it says who
-may vote and how. Every candidate map is a two-line button with a key badge as its
+visible. Its title says whose pick it is (`MAP 1 OF 3 - ALPHA'S PICK`, `MAP 2 OF 3 -
+BRAVO'S PICK`, or `MAP 3 OF 3 - ALL SIX PLAYERS VOTE`) and the line under it says who
+may vote and how. Every candidate map is a compact button with a key badge as its
 hotkey hint (1..9, 0, Q, W, E, R, T in pool order; the list is compacted for later maps,
-keeping badges and keys equal), the map's name, a `YOUR VOTE` or `LEADING` tag, and a
-plain count: `No votes yet`, `1 vote` or `2 votes` on a team's pick, or `Alpha 2 · Bravo 1`
-on the all-six vote. A summary above the list names the voted maps rather than showing
+keeping badges and keys equal), the map's name, and a plain count to the right of the name:
+`No votes yet`, `1 vote` or `2 votes` on a
+team's pick, or `Alpha 2 · Bravo 1` on the all-six vote. A summary above the list names
+the voted maps rather than showing
 code-like numbers (`Alpha: Guardian (2 votes), Mint (1 vote)`). The
+selected map has a bright accent border, so the choice remains clear without a text tag.
 eligible players vote by clicking a map or pressing **1–9**, **0** or
 **Q/W/E/R/T** (keypad digits count too); the vote goes to the displayed map and can be
 changed until the timer runs out. On map 3 the hint says the two played maps are out. The
-other players follow the count. The old top-centre
+other players follow the count. The last five seconds of map voting play the map
+countdown signal. The old top-centre
 `GATHER #… · MAP #… · ALPHA x - y BRAVO` score box is gone; the series score is on the
 scoreboard (`F1`) and the gather screens. The footer reads "Most votes wins. A tied team
 vote goes to its captain's pick; an all-six tie is random."
@@ -528,9 +566,36 @@ screen marks the MVP with a banner and highlights the row. Assists are also save
 `player_map_stats`, so the profile and leaderboard show career assists alongside kills
 and deaths; they do not themselves move MMR.
 
-### Waiting-room deathmatch
+### Dedicated waiting-room servers
 
-While the gather is idle (the queue is open), any signed-in player connected to the
+The deployment runs three separate public servers for the queue's waiting games. They
+are ordinary game servers — the same ones players join directly from the server browser
+— and each is capped at five players (`max_players` in `server.config.mjson`, or
+`-maxplayers:5` on the command line):
+
+| Server | Default address | Mode |
+|---|---|---|
+| Deathmatch | `soldat.c0ns.gripe:23075` | `-deathmatch -time:10 -maps:Arena,Arena2,Arena3,Rok,Jungle -maxplayers:5 -stats` |
+| Run | `soldat.c0ns.gripe:23077` | `-run -maxplayers:5 -gather-db:<path>` |
+| Rope Run | `soldat.c0ns.gripe:23078` | `-rope -maxplayers:5 -gather-db:<path>` |
+
+The Run and Rope Run servers use the ten default CTF maps with their routes. A
+signed-in player's finished run is recorded on the global Run or Rope Run leaderboard;
+offline Run/Rope practice stays local and unranked. The Deathmatch server records its
+rounds in the same `deathmatch_rounds`, `deathmatch_stats` and `deathmatch_ratings`
+tables as the gather server's older deathmatch.
+
+A queued player chooses one of the three from the limbo popup. The client connects a
+second line to that server and leaves its gather queue line open, so the queue place is
+kept. When six are ready and the gather starts, the client drops the waiting server and
+opens the gather match (or its ACCEPT panel). Leaving the waiting server normally also
+keeps the queue. The three servers are independent: a player on one never blocks
+another, and the server continues for everyone else when one player returns to a gather.
+
+### Gather-server deathmatch (`/dm`)
+
+The gather server still has its older in-match waiting-room deathmatch. While the gather
+is idle (the queue is open), any signed-in player connected to the
 gather server who is not in Super Soldat Mates can opt into the waiting-room **deathmatch** from the
 in-match mini-game bar or the in-game Gather tab under **Esc → Settings → Gather**.
 Opting in does **not** leave the gather queue. The deathmatch runs alongside Super Soldat Mates: Super Soldat Mates
@@ -554,15 +619,16 @@ deathmatch."
 | Saved as | one `deathmatch_rounds` row and one `deathmatch_stats` row per participant |
 
 The deathmatch is a waiting-room mini-game, secondary to the public gather queue: the
-queue keeps filling during a round, and when the sixth player queues the gather starts
-and the mini-game ends. There is no player cap: any number of signed-in players can
+queue keeps filling during a round, and when the sixth player queues the accept window
+opens; the deathmatch runs on while the six decide and ends once all six accept and the
+gather starts. There is no player cap: any number of signed-in players can
 join an active deathmatch, and the clock runs from two players up. The round starts
 paused with nobody opted in and resumes when two players are in. It pauses again if the
 room drops below two. At five minutes the clock's end freezes the score, the map is
 saved, and the next random deathmatch map starts after the scoreboard countdown. If a
-gather's sixth player queues while a deathmatch is running, the deathmatch map is saved
-with reason `gather`, the free-for-all ends, and the six go to the gather's team map
-vote. After the gather the waiting room resets to a paused deathmatch map and players
+gather's sixth player queues while a deathmatch is running and all six then accept, the
+deathmatch map is saved with reason `gather`, the free-for-all ends, and the six go to
+the gather's team map vote. After the gather the waiting room resets to a paused deathmatch map and players
 opt in again. Entering Super Soldat Mates is not a reason to cancel the deathmatch: the round keeps
 its map, clock and pause state and can finish and rotate while Super Soldat Mates runs.
 
@@ -597,45 +663,43 @@ win. The win is stored on the players' `deathmatch_stats.won` rows. The separate
 kills and fewer deaths; `DEATHMATCH` MMR is recalculated for all participants from the
 round's kill order, pairwise against every other participant (ties are draws), and never
 moves gather MMR. Deathmatch kills and deaths do **not** affect gather MMR. The website's
-`/leaderboard` page shows the Deathmatch ranking, `/api/deathmatch` exposes the same
+**`dm`** leaderboard tab (`/leaderboard/dm`) shows the Deathmatch ranking, `/api/deathmatch` exposes the same
 list, and `/api/me` and player profiles include a `deathmatch` career block with its
 MMR, rounds, wins, win rate and headshot rate. The DM map pool lives under
 `assets/data/maps` and is separate from the 15-map gather pool.
 
-### Public lobby server, gather workers and deathmatch
+### Gather servers and the old lobby handoff
 
-The deployment's public server, **Gather Lobby Deathmatch**, runs a 10-minute free-for-all deathmatch on
-**Arena, Arena2, Arena3, Rok and Jungle** (`-deathmatch -time:10
--maps:Arena,Arena2,Arena3,Rok,Jungle`) and is the gather **lobby** (`-stats -lobby
--gather-db:<path>`). Guests can join and play, but only signed-in players can queue. A
-signed-in player's token identifies their account and their deathmatch rounds are saved
-in the same `deathmatch_rounds`, `deathmatch_stats` and `deathmatch_ratings` tables as the
-waiting-room deathmatch. Only registered participants are recorded in `deathmatch_stats`
-and `deathmatch_weapon_stats`; a round with no registered players writes nothing. A
-registered player who joins mid-round is recorded from that point. Weapon rows are written
-for every weapon with a shot, hit, damage or kill during the map/round in
-`gather_weapon_stats` and `deathmatch_weapon_stats`.
+The deployment's two gather servers are **standalone** (`-gather`): each owns its public,
+friends and clan queue and runs one gather at a time. The NMS server speaks the current
+wire at `soldat.c0ns.gripe:23076`; the Mach server speaks v0.14.0's wire at
+`soldat.c0ns.gripe:23074`. They share the SQLite database with the platform and the three
+dedicated waiting-room servers. Only signed-in players can queue; guests may still join
+the public servers. A signed-in player's token identifies their account and their
+deathmatch and run results are saved in the shared tables. Only registered participants
+are recorded in `deathmatch_stats` and `deathmatch_weapon_stats`; a round with no
+registered players writes nothing. A registered player who joins mid-round is recorded
+from that point. Weapon rows are written for every weapon with a shot, hit, damage or
+kill during the map/round in `gather_weapon_stats` and `deathmatch_weapon_stats`.
 
-The lobby owns the public, friends and clan queues. When six players are ready, the lobby
-picks an idle gather worker, writes the six accounts in roster order to
-`gather_assignments`, and sends each player a redirect (`Msg_Gather_Redirect`). The players
-reconnect to the worker; once all six are connected the worker starts the normal gather
-with the lobby's teams and captains. The public deathmatch and Super Soldat Mates stay
-available while the lobby is idle, and the lobby queue reopens. When the match ends (or is aborted, or its assignment expires), the worker sends
-its six players back to the public lobby and becomes idle again. A worker rejects
-connections from accounts that are not in its assigned six. The two gather servers in the
-deployment are workers: `-gather-worker:<public host:port> -gather-lobby:<lobby address>`.
-Workers advertise themselves in `gather_workers`, heartbeat every second, and the lobby
-only assigns workers whose heartbeat is recent and whose state is idle. The coordination
-rows are transient and are not part of the competitive stats reset.
+The older **lobby** mode (`-lobby`) and **worker** assignment handoff are still supported
+for other deployments. A lobby owns the queue; when six players are ready it writes their
+accounts to `gather_assignments` and sends each a redirect (`Msg_Gather_Redirect`) to an
+idle worker (`-gather-worker:<public host:port> -gather-lobby:<lobby address>`). The six
+reconnect to the worker and it starts the gather with the lobby's teams and captains.
+Workers advertise themselves in `gather_workers`, heartbeat every second, and a lobby
+only assigns a recent, idle worker. When the match ends, or is aborted, or its assignment
+expires, the worker sends its six players back to the lobby and becomes idle. The
+coordination rows are transient and are not part of the competitive stats reset.
 
 ### Super Soldat Mates: waiting-room fighting minigame
 
 **Super Soldat Mates** (SSM) is the waiting room's
 free-for-all fighting mini-game for signed-in players, and the main menu's offline
 practice mode. The name is **Super Soldat Mates**; SSM is the internal identifier in source, wire
-messages and API/DB names. Its leaderboard is on the website's `/leaderboard` page
-(the `/ssm` and `/super-soldat-mates` URLs redirect there).
+messages and API/DB names. Its leaderboard is the **`ssm`** tab of the website's
+Leaderboards page at `/leaderboard/ssm` (the `/ssm` and `/super-soldat-mates` URLs
+redirect there).
 
 **Format and stage.** Up to **six fighters** share one round on one of six real Soldat
 maps, chosen at random: **Peach's Castle**, **Sector Z**, **Dream Land**, **Hyrule
@@ -741,7 +805,7 @@ and all the same weapons, kits, ragdolls, sounds and rules above; no server, acc
 queue or rating. Practice is continuous: a stock loss respawns after 5 seconds, and a
 fighter who loses all stocks starts another three. **BACK TO MENU** or Escape leaves.
 
-**Rating and website.** `/leaderboard` ranks Super Soldat Mates accounts by
+**Rating and website.** The **`ssm`** leaderboard tab (`/leaderboard/ssm`) ranks Super Soldat Mates accounts by
 Super Soldat Mates TrueSkill MMR, then wins, then kills, then fewer deaths, then username —
 the same ordering and columns as the deathmatch ladder; only accounts with at least one
 finished match appear. `GET /api/ssm` returns the same ladder; player pages and
@@ -794,8 +858,8 @@ other players in the lobby and deathmatch), `Shift+F4` mutes every companion or,
 again, unmutes them all, and `Shift+F5` deafens or restores both your microphone and
 received voices. They are local to your client and print what changed in the console.
 The F1 scoreboard shows a mic/deafen icon for a player's self-reported status in gray;
-your own local mute of someone is red on your screen only. The gather vote screen shows
-each player's team and captain, and a green microphone
+your own local mute of someone is red on your screen only. The gather vote screen shows each player's team and captain: Alpha uses red,
+Bravo uses blue, and only a captain's `(C)` marker uses that team's color. A green microphone
 beside anyone whose voice frames are arriving; activity fades after half a second
 without frames.
 
@@ -827,8 +891,11 @@ console line ("Only your teammates can hear you now."), and when the gather ends
 the room is all-chat again it shows **WAITING ROOM VOICE** ("Everyone in the lobby can
 hear you again."). The same notice appears on a public CTF round's start and end.
 
-The wire is **VERSION 56** (this tree): wire 55 and older clients are incompatible and
-must update. Wire 56 adds reliable self-reported voice mute/deafen status to the roster;
+The wire is **VERSION 58** (this tree): wire 57 and older clients are incompatible and
+must update. Wire 58 adds the Run and Rope Run game modes to `Msg_Map` (NMS-only);
+wire 57 adds `auto_resume_seconds` to `Msg_Pause` for the last five seconds
+of a player's 45-second auto-unpause warning; wire 56 adds reliable self-reported voice
+mute/deafen status to the roster;
 wire 54 adds each gather roster entry's live voice activity to
 `Msg_Gather_State` and the rating/counted rounds to `Msg_Gather_Summary`; wire 53 adds
 the gather accept phase and per-team vote counts; wire 52 adds the `!up` resume countdown
@@ -997,7 +1064,8 @@ in-game stats screen and MVP). Older rows saved before the extra columns existed
 as zero for them; availability keeps those missing actions from distorting the score.
 `scripts/backfill-gather-scoring.py` derives the historical flag inputs from
 `match_map_events` (see the deploy notes for its estimate rules).
-The website leaderboard is ordered by **MMR** and compact: `#`, player, gathers, MMR,
+The website's **`ctf-gather`** leaderboard tab (`/leaderboard` and
+`/leaderboard/ctf-gather`) is ordered by **MMR** and compact: `#`, player, gathers, MMR,
 profile, score, honour, W–D–L, damage score and objective score. `/leaderboard/expanded`
 shows every stat per counted map (K/D/A, damage ratio, flag numbers, MVP and profile),
 and the profile carries the same full per-round breakdown. The leaderboard API includes
@@ -1017,7 +1085,7 @@ across players with counted rounds:
 - **objective** — the objective lane is strongest without one role dominating.
 - **balanced** — no role is far enough above average.
 
-The compact `/leaderboard` shows the profile next to each player; profiles also appear
+The compact `ctf-gather` tab shows the profile next to each player; profiles also appear
 on `/leaderboard/expanded` and player pages. The API returns it as `stats.rating.profile`
 with `stats.rating.style` kept as a compatibility alias.
 
@@ -1165,20 +1233,25 @@ The current NMS gather server is the same binary with the default protocol:
 ../build/soldatreloaded-server -gather -protocol:nms -gather-db:../build/gather.db -port:23076
 ```
 
-The public deathmatch server is the same binary without `-gather`:
+The dedicated waiting-room servers are the same binary without `-gather`:
 
 ```bash
 ../build/soldatreloaded-server -public -stats -gather-db:../build/gather.db \
-  -deathmatch -time:10 -maps:Arena,Arena2,Arena3,Rok,Jungle -port:23075
+  -deathmatch -time:10 -maps:Arena,Arena2,Arena3,Rok,Jungle -maxplayers:5 -port:23075
+../build/soldatreloaded-server -public -gather-db:../build/gather.db \
+  -run -maxplayers:5 -port:23077
+../build/soldatreloaded-server -public -gather-db:../build/gather.db \
+  -rope -maxplayers:5 -port:23078
 ```
 
-That is a local three-server setup: one Mach gather server (23074), one NMS gather
-server (23076) and a public deathmatch server (23075). Each gather server owns its
-public queue and runs one gather at a time. `-protocol:nms` is the default;
+That is a local five-server setup: one Mach gather server (23074), one NMS gather
+server (23076) and the dedicated Deathmatch (23075), Run (23077) and Rope Run (23078)
+waiting servers. Each is capped at five players. Each gather server owns its public
+queue and runs one gather at a time. `-protocol:nms` is the default;
 `-protocol:mach` speaks v0.14.0's wire. `-stats` opens the shared account database.
 Signed-in players are identified by their session token, guests may
-still join the public lobby, and registered players' deathmatch rounds are saved. The
-public server's config defaults remain capture-the-flag unless the flags or
+still join the public servers, and registered players' deathmatch rounds and run times
+are saved. The waiting servers' config defaults remain capture-the-flag unless the flags or
 `server.config.mjson` say otherwise. The site's overall `/stats` page and `/api/stats`
 sum these rows for gathers and deathmatch separately, and player profiles carry the
 same map and weapon breakdowns; historical rounds before these tables existed have no
@@ -1186,20 +1259,24 @@ weapon rows.
 
 The client's Gather page defaults to `https://soldat.c0ns.gripe` for accounts,
 `soldat.c0ns.gripe:23076` for the NMS gather server and `soldat.c0ns.gripe:23074` for
-the Mach gather server; all are editable on that page for local testing
-(`http://127.0.0.1:8080`, `127.0.0.1:23076` and `127.0.0.1:23074`). The old official
+the Mach gather server; the **WAITING-ROOM SERVERS** section holds Deathmatch
+(`soldat.c0ns.gripe:23075`), Run (`soldat.c0ns.gripe:23077`) and Rope Run
+(`soldat.c0ns.gripe:23078`). All are editable on that page for local testing. The old official
 defaults are migrated by the client config loader; custom addresses are left alone.
 
 ### Docker
 
-See [deploy.md](deploy.md). The compose stack starts the platform, a public deathmatch
-server, the Mach and NMS standalone gather servers and Caddy, with SQLite in the shared
-`sr-data` volume.
+See [deploy.md](deploy.md). The compose stack starts the platform, the Mach and NMS
+standalone gather servers, the three dedicated waiting-room servers (Deathmatch, Run and
+Rope Run) and Caddy, with SQLite in the shared `sr-data` volume.
 
 ### Compatibility
 
-This tree uses wire **VERSION 56** (`core/network/message.odin`); wire 55 and older clients
-cannot join and must update; the launcher fetches the matching release. Wire 56 adds
+This tree uses wire **VERSION 58** (`core/network/message.odin`); wire 57 and older clients
+cannot join and must update; the launcher fetches the matching release. Wire 58 adds the
+Run and Rope Run game modes to `Msg_Map` (NMS-only); wire 57 adds
+`auto_resume_seconds` to `Msg_Pause` for the last five seconds of a player's 45-second
+auto-unpause warning; wire 56 adds
 reliable self-reported voice mute/deafen status to the roster. Wire 54 adds each gather
 roster entry's live voice activity to `Msg_Gather_State` and the soldat-stats-web
 rating and counted rounds to `Msg_Gather_Summary`; wire 53 adds the accept phase and
@@ -1265,7 +1342,9 @@ On any game server:
   **auto-unpauses after 45 seconds** (the pause overlay says so, and the server
   announces why it resumed). A pauser's `!up` starts a **4-second resume countdown**
   (the overlay shows `RESUMING IN N` and the server announces it); admin unpause is
-  immediate. Spectators and bots cannot pause. Admin `/pause` and
+  immediate. The last five seconds of this resume countdown and the last five seconds of
+  a player's 45-second !p auto-unpause window play the map countdown signal.
+  Spectators and bots cannot pause. Admin `/pause` and
   `/unpause` still work and override a player pause; admin pauses and the
   waiting-room deathmatch's automatic pause have no 45-second limit. While paused, the
   server freezes the round and shows a pause overlay to everyone, including a player
@@ -1275,6 +1354,12 @@ On any game server:
 - **Voice chat** works on public and gather servers: set the mode and devices in
   Settings → Voice, and hold the key bound to **Push to talk** (`+voice`, `n` by
   default) to speak in push-to-talk mode (see Voice chat above).
+- On a **run-mode** or **rope-mode** server, `!maps` lists the maps available, `!vote
+  <map>` starts a map vote (the starter's yes is counted; a newly joined player may start
+  one at once, then the usual two-minute vote cooldown applies), and `!top` shows the five
+  fastest signed-in times on the map being played. A passed map vote changes the map
+  after the round countdown; the admin `/map` command still works. These servers have no
+  automatic map clock of their own.
 
 On the gather server, signed-in players also have social chat:
 
@@ -1335,8 +1420,8 @@ the website's tutorial for the full default key list.
 | `core/resources/client_config.odin` | client config, including `Voice_Settings` defaults, the `+voice` key bind, the `Shift+F1`–`Shift+F5` voice mute/deafen commands and Super Soldat Mates keybinds (`ssm_binds` / `SSM_DEFAULT_BINDS`: left/right/jump/crouch, jet, prone, light, heavy, block, secondary) |
 | `platform/internal/store/schema.sql` | shared database schema (including `clips` and `clip_reports`), kept identical to `apps/server/gather_schema.odin` |
 | `platform/internal/store/clips.go` | community clips: upload/list/download, the 1-clip-per-account limit, reports with auto-removal at 3 distinct reporters, owner delete, stored MP4 video plus original AVI source and game-audio WAV, and the deterministic weekly clip of the week |
-| `platform/internal/web/clips.go` | `/api/clips` (list, featured, upload of a JSON request up to 128 MiB carrying an MJPEG AVI of at most 64 MiB, demo/voice/video/source/game-audio download, report, delete) and the website `/clips` page and its forms |
-| `platform/internal/web/transcode.go` | ffmpeg transcoding of an uploaded MJPEG AVI (at most 30 s, up to 1920 px wide at 30 fps), game-audio WAV and voice WAV into a web-playable H.264/AAC MP4 (both audio tracks mixed and trimmed by `video_start_ms`; 120 s timeout; best-effort) |
+| `platform/internal/web/clips.go` | `/api/clips` (list, featured, upload of a JSON request up to 128 MiB carrying the client's H.264/AAC MP4 as `mp4_base64` (at most 32 MiB) and the MJPEG AVI source (at most 64 MiB), or an older client's AVI alone; demo/voice/video/source/game-audio download, report, delete) and the website `/clips` page and its forms |
+| `platform/internal/web/transcode.go` | fallback ffmpeg transcoding for an older client's AVI-only upload into H.264/AAC MP4 (both audio tracks mixed and trimmed by `video_start_ms`; 120 s timeout; best-effort); uploads carrying `mp4_base64` skip it |
 | `platform/internal/store/news.go` | community news rows: create, list (newest first), owner-aware delete |
 | `platform/internal/web/news.go` | the eight official news items, community news merge and newest-first ordering by exact publication time, `/api/news` create/delete and the website `/news` page and form |
 | `platform/internal/store/social.go` | profile, avatar, clan and friend data and queries |
@@ -1384,21 +1469,24 @@ the website's tutorial for the full default key list.
 | `apps/client/main.odin` | the client loop, the screen switch, the window's three purposes (hub sized as `interface.hub_size` of its display with `hub_opacity`, game per Graphics settings, queue bar scaled by `widget_size` with `widget_opacity`), the bar's drag and auto-restore to ACCEPT, the gather redirect's game-window hold |
 | `apps/client/hypr/` | Hyprland's IPC socket: `j/clients` and `j/monitors` parsed into the client's address/place/size/float/pin state and the monitors' reserved areas, and the dispatchers the window code sends (`movewindowpixel`, `resizewindowpixel`, `setfloating`, `pin`, `focuswindow`, `alterzorder`); unit-tested in `tests/client/hypr_test.odin` |
 | `apps/client/sway/` | sway's i3-ipc socket: `RUN_COMMAND` (placement, opacity, sticky, fullscreen, drag moves) and simple queries, with command-reply parsing; unit-tested in `tests/client/sway_test.odin` |
-| `apps/client/window_x11.odin`, `window_windows.odin`, `window_other.odin` | window-manager helpers raylib doesn't wrap: the Hyprland path (float/move/resize/pin/focus/raise, reserved area, pointer drag), the sway path (`move absolute position`, resize, sticky, opacity, fullscreen, usable workspace area, pointer drag over sway IPC), EWMH `_NET_WM_MOVERESIZE` for other X11 window managers, restore-and-raise for ACCEPT/OPEN, Linux fullscreen via EWMH/sway, platform drag/opacity/work-area hooks, and the Windows taskbar style (`WS_EX_APPWINDOW`) |
+| `apps/client/window_x11.odin`, `window_windows.odin`, `window_other.odin` | window-manager helpers raylib doesn't wrap: the Hyprland path (float/move/resize/pin/focus/raise, reserved area, pointer drag), the sway path (`move absolute position`, resize, sticky, opacity, fullscreen, usable workspace area, pointer drag over sway IPC), the client's own `SetWindowPosition` drag on other X11 window managers, the client's own X window found by `_NET_WM_PID` (a title match would return a file manager's window over a like-named folder and feed the drag a nonsense offset), restore-and-raise for ACCEPT/OPEN, Linux fullscreen via EWMH/sway, platform drag/opacity/work-area hooks, and the Windows taskbar style (`WS_EX_APPWINDOW`) |
 | `apps/client/online/ssm.odin` | client Super Soldat Mates state (including `practice`), fighter data (including secondary powers), roles, status, fighter-picker rules and button state |
 | `apps/client/match/gather.odin` | in-match mini-game bar (public queue state, waiting-room and deathmatch controls with hover labels, F7 hide/show), dark modal map picker with readable map names, full team-name vote counts, key badges and 1-9-0/Q-W-E-R-T hotkeys, voice-channel notice, honour grid and post-gather stats/MVP overlays (full-screen overlays fade in capped at 90% opacity) |
 | `apps/client/match/voice_channel.odin` | detects the waiting-room ↔ team voice channel change and shows the transient banner and console line |
-| `apps/client/match/clips.odin` | the clip key's demo segments and the clip's voice timeline (16 kHz mono s16: microphone sent + voice heard), WAV writing and reading |
-| `apps/client/match/clip_video.odin` | rolling JPEG screen frames, MJPEG AVI writing and segment sampling for the clip's web video; quality presets Off, Low 480 px/15 fps, Medium 720 px/20 fps, High 960 px/30 fps (default), Very high 1280 px/30 fps and Ultra 1920 px/30 fps (1920 wide is 1080p at 16:9; height follows the window), with the AVI trimmed from the start to stay within 64 MiB; the screen readback stays on the game thread while a worker thread resizes and JPEG-encodes each frame (at most one in flight) |
-| `apps/client/match/clip_video_resize.odin` | the fast RGBA resampler the clip worker runs: 2x2 box halvings while both sides are at least twice the target, then a fixed-point bilinear step |
-| `apps/client/sound/clip_audio.odin` | mixes the sound engine's sounding voices into a rolling 48 kHz stereo game-audio timeline for the clip's web video (saved as `.game.wav`) |
+| `apps/client/match/clips.odin` | the clip key's demo segments and the clip's voice timeline (16 kHz mono s16: microphone sent + voice heard), WAV writing and reading; F5 saves the demo, voice WAV and a `.clip` hint only (no live video or game-audio capture) |
+| `apps/client/match/clip_video.odin` | the on-demand video quality presets (Low 480 px/15 fps, Medium 720 px/20 fps, High 960 px/30 fps, Very high 1280 px/30 fps and Ultra 1920 px/30 fps; 1920 wide is 1080p at 16:9), frame sizing/JPEG/AVI helpers and resampler used by the offline renderer; the old rolling capture helpers stay for tests but no match calls them |
+| `apps/client/match/clip_video_resize.odin` | the fast RGBA resampler the renderer uses: 2x2 box halvings while both sides are at least twice the target, then a fixed-point bilinear step |
+| `apps/client/sound/clip_audio.odin` | mixes the sound engine's sounding voices into a 48 kHz stereo game-audio timeline while a clip is rendered (saved as `.game.wav` for its video window), also without an audio device |
 | `apps/client/menu/demos.odin` | the Demos tab: "Record every game" and the demo list/playback; clip recording, quality and editing are on the Clips tab |
 | `apps/client/match/clip_playback.odin` | plays a clip's WAV in step with its demo (start, pause, resume, seek, end) |
 | `apps/client/menu/news.odin` | the News page (Gather is the default page now), community author bylines, the in-game Write News composer and the clip-of-the-week boot popup, which plays the clip in a windowed video with CLOSE / DON'T SHOW AGAIN THIS WEEK / TURN OFF POPUPS |
-| `apps/client/menu/clips.odin` | the Clips tab: Clip length / Clip video recording settings (moved from Demos), local clip list (with edited length/marker and EDIT buttons), title + upload (one clip per player; edited clips upload with `video_start_ms` 0 and the cut length), community clips, featured clip, play/report/delete and downloads; windowed video overlay for clips with video, full-screen demo fallback |
-| `apps/client/menu/clip_edit.odin` | the Clips tab's multi-segment clip editor: preview player, timeline drag bar (add, trim, move, right-click/Delete remove, ALL/CLEAR), save + overwrite confirmation, atomic `.avi`/`.wav`/`.game.wav`/`.edit` writes, reload and status |
+| `apps/client/menu/clips.odin` | the Clips tab: Clip length and Video quality settings, local clip list (with edited length/marker, RENDER VIDEO, EDIT), title + UPLOAD (renders missing/stale video first; sends `mp4_base64` and the AVI source; one clip per player), community clips, featured clip, play/report/delete and downloads; windowed video overlay for clips with video, full-screen demo fallback |
+| `apps/client/menu/clip_edit.odin` | the Clips tab's multi-segment clip editor: preview player, timeline drag bar (add, trim, move, right-click/Delete remove, ALL/CLEAR), save + overwrite confirmation, atomic `.avi`/`.wav`/`.game.wav`/`.edit` writes (and removes the stale `.mp4`), reload and status |
 | `apps/client/clipvideo/edit.odin` | pure clip-edit helpers: normalize/merge selected frame ranges, join selected AVI frames in order, cut voice/game WAVs to the same spans (tail-aligned like playback) |
-| `apps/client/clipvideo/` | in-game windowed clip player and clip media tools: MJPEG AVI parser/writer, WAV decode/cut, voice+game mix, raylib texture/audio playback, letterboxed draw |
+| `apps/client/clipvideo/` | in-game windowed clip player and clip media tools: MJPEG AVI parser/writer, WAV decode/cut, mono and stereo voice+game mixes, raylib texture/audio playback, letterboxed draw |
+| `apps/client/clipvideo/mp4.odin` | the offline MP4 encoder's Odin side: reads the AVI and WAVs, mixes the 48 kHz stereo soundtrack, feeds RGBA frames and PCM to the static `clipmp4` C library, and steps one frame at a time for progress/cancel; tested in `tests/client/clip_mp4_test.odin` |
+| `apps/client/clip_render.odin` | the Clips page's offline render: replays the demo in its own line/match, seeks the video window, captures JPEG frames into an AVI, re-simulates game audio to `.game.wav`, runs the MP4 pass, shows progress/cancel, and carries out EDIT/UPLOAD follow-ups |
+| `third_party/clipmp4/` | vendored minih264 (CC0), minimp4 (CC0) and vo-aacenc (Apache 2.0), plus the `clipmp4` wrapper/CMake static library: H.264 Constrained Baseline + AAC-LC MP4 with `moov` before `mdat` (faststart); built by the CI setup action and linked into the client and tests |
 | `apps/client/menu/clip_playback.odin` | community clip media cache and downloads (`demos/community_<id>.avi/.game.wav/.wav/.srdm`, reused once fetched) and the modal player used by the popup and Clips tab |
 | `apps/client/menu/ladder.odin` | the Leaderboards page (Gather sortable by MMR/Score/Honour, Deathmatch, Super Soldat Mates) and player profile statistics, also in game |
 | `apps/client/menu/web_client.odin` | threaded website requests and JSON shapes for news, clips, ladders and profiles |

@@ -96,9 +96,53 @@ draw_watching :: proc(u: ^ui.Ui, data: ^Hud_Data) {
 // the scoreboard (InterfaceGraphics.pas, "Time %.2d:%.2d"), whose colour it keeps unless
 // the settings give it another.
 draw_time_left :: proc(u: ^ui.Ui, data: ^Hud_Data, minimap: ^draw.Minimap) {
+	if data.run do return
 	if data.ended do return
 	y: f32 = 26
 	if data.minimap && minimap.image.texture.id != 0 do y = max(y, MINIMAP_AT.y + minimap.size.y + 3)
 	text := fmt.tprintf("%d:%02d", data.time_left / 60, data.time_left % 60)
 	write(u, text, {(u.width - text_width(u, text, MENU_FONT)) / 2, y}, MENU_FONT, data.time_color)
+}
+
+// The run race's own timer, at the top where the round clock would be: the mode and the
+// running time, then the next checkpoint (or Finish), and for a moment above them the
+// time of the run just finished.
+@(private = "file")
+run_clock_text :: proc(ticks: i32) -> string {
+	ms := (max(ticks, 0) * 1000 + 30) / 60
+	if ms >= 60_000 do return fmt.tprintf("%d:%02d.%03d", ms / 60_000, ms / 1000 % 60, ms % 1000)
+	return fmt.tprintf("%d.%03d", ms / 1000, ms % 1000)
+}
+
+draw_run_status :: proc(u: ^ui.Ui, data: ^Hud_Data) {
+	if !data.run do return
+	label := "ROPE RUN" if data.mode == .Rope_Run else "RUN"
+	timer_color := rl.Color{120, 255, 140, 255}
+	ticks := i32(0)
+	switch {
+	case data.run_running:
+		ticks = data.run_elapsed
+	case data.run_has_last && data.run_last_age < 3 * 60:
+		ticks = data.run_last_ticks
+		timer_color = {255, 215, 0, 255}
+	case:
+		timer_color = {210, 210, 210, 255}
+	}
+	text := fmt.tprintf("%s  %s", label, run_clock_text(ticks))
+	write(u, text, {(u.width - text_width(u, text, MENU_FONT)) / 2, 26}, MENU_FONT, timer_color)
+
+	progress := "Ready at the start"
+	if data.run_running {
+		checkpoints := data.run_points - 2
+		if data.run_next >= data.run_points - 1 {
+			progress = "Finish ahead"
+		} else if checkpoints > 0 {
+			progress = fmt.tprintf("Checkpoint %d/%d", data.run_next, checkpoints)
+		}
+	}
+	write(u, progress, {(u.width - text_width(u, progress, SMALL_FONT)) / 2, 46}, SMALL_FONT, {225, 225, 225, 255})
+	if data.run_has_last && data.run_last_age < 3 * 60 && (!data.run_running || data.run_elapsed > 0) {
+		last := fmt.tprintf("Last %s", run_clock_text(data.run_last_ticks))
+		write(u, last, {(u.width - text_width(u, last, SMALL_FONT)) / 2, 62}, SMALL_FONT, {255, 215, 0, 255})
+	}
 }

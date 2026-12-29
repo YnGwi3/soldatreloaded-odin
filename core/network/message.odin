@@ -18,7 +18,7 @@ Protocol :: enum u8 {
 	Mach,
 }
 
-VERSION :: 56 // of the NMS wire: a client of another can't join
+VERSION :: 58 // of the NMS wire: a client of another can't join
 MACH_VERSION :: 9 // of the Mach wire: v0.14.0's
 DEFAULT_PORT :: 23073
 
@@ -193,7 +193,7 @@ Msg_Map :: struct {
 	map_name: Map_Name,
 	hostname: Name,              // the server's, for the scoreboard
 	mode:     game.Game_Mode,    // capture the flag, or deathmatch
-	limit:    u16,               // the captures that win the round, for the HUD
+	limit:    u16,               // the captures that win the round; for a run, its route revision
 	grenades: u8,                // the grenades a soldier carries at most: none, and no grenade kits, for 0
 	guns_off: res.Weapon_Set,    // the guns the server gives nobody, for the weapons menu
 	rope:     bool,              // the rope gear is allowed (sv_rope): the weapons menu offers the boots row
@@ -668,6 +668,7 @@ Msg_Pause :: struct {
 	by_slot:        u8,
 	by_name:        Name,
 	resume_seconds: u8, // !up countdown before the round resumes; 0 when not resuming
+	auto_resume_seconds: u8, // player's !p auto-unpause warning; 0 outside the last five seconds
 }
 
 msg_pause :: proc(b: ^Buffer, m: ^Msg_Pause) {
@@ -675,6 +676,7 @@ msg_pause :: proc(b: ^Buffer, m: ^Msg_Pause) {
 	net_u8(b, &m.by_slot)
 	net_string(b, &m.by_name)
 	net_u8(b, &m.resume_seconds)
+	net_u8(b, &m.auto_resume_seconds)
 }
 
 // ---------------------------------------------------------------------------------

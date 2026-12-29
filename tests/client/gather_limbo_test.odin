@@ -6,6 +6,7 @@ import "core:testing"
 import menu "../../apps/client/menu"
 import online "../../apps/client/online"
 import queue "../../apps/client/queue"
+import net "../../core/network"
 import res "../../core/resources"
 import "../../core/utils"
 
@@ -71,6 +72,44 @@ gather_limbo_is_queued_idle_and_no_minigame :: proc(t: ^testing.T) {
 	testing.expect(t, online.line_gather_enter_now(&line), "a seat reconnected into a gather opens the game")
 }
 
+// The accept window belongs to every queue mode, not only the public queue: solos,
+// friend parties and clan parties all see it, including a party member queued through
+// their party rather than the solo queued flag. It needs no team or roster.
+@(test)
+gather_accept_window_covers_every_mode :: proc(t: ^testing.T) {
+	for kind in ([3]net.Gather_Queue_Kind{.Open, .Friends, .Clan}) {
+		line := queued_line()
+		line.gather.phase = .Accept
+		line.gather.queue_kind = kind
+		line.gather.queue_count = 6
+		line.gather.my_team = .None
+		line.gather.roster_count = 0
+		testing.expectf(t, online.line_gather_accepting(&line), "%v queue is accepting", kind)
+		testing.expectf(t, online.line_gather_enter_now(&line), "%v accept opens the game window", kind)
+		m := queue.limbo_model(&line, false, false)
+		testing.expectf(t, m.accepting, "%v queue shows the accept panel", kind)
+		testing.expectf(t, m.accept_count == 0 && !m.accept_ready, "%v accept starts unaccepted", kind)
+	}
+
+	// A clan party member is queued by their party, not by the solo queued flag.
+	line := queued_line()
+	line.gather.phase = .Accept
+	line.gather.queue_kind = .Clan
+	line.gather.queue_count = 6
+	line.gather.queued = false
+	line.gather_party_known = true
+	line.gather_party.kind = .Clan
+	line.gather_party.leader_slot = 1
+	line.gather_party.member_count = 2
+	line.gather_party.members[0] = {slot = 1, leader = true}
+	line.gather_party.members[1] = {slot = 2, leader = false}
+	line.gather_party.queued = true
+	testing.expect(t, online.line_gather_accepting(&line), "a clan party member sees the accept window")
+	testing.expect(t, online.line_gather_enter_now(&line), "a clan party member's game window opens for accept")
+	m := queue.limbo_model(&line, false, false)
+	testing.expect(t, m.accepting, "the clan member gets the same accept panel")
+}
+
 // A party member is queued without the server marking them solo queued: they are in
 // limbo too, and the widget's LEAVE QUEUE is the leader's alone.
 @(test)
@@ -110,10 +149,10 @@ gather_worker_is_not_the_lobby :: proc(t: ^testing.T) {
 }
 
 // The limbo popup's content and clicks: the queue count and names, WAIT & MINIMIZE TO
-// WIDGET, PLAY DEATHMATCH, PLAY SUPER SOLDAT MATES and NOT NOW. The pack's own
-// `live` state is the server's; only its choices are tested here.
+// WIDGET, the three dedicated waiting-room servers, PLAY SUPER SOLDAT MATES and NOT NOW.
+// The pack's own `live` state is the server's; only its choices are tested here.
 @(test)
-limbo_popup_offers_widget_deathmatch_and_mates :: proc(t: ^testing.T) {
+limbo_popup_offers_widget_waiting_servers_and_mates :: proc(t: ^testing.T) {
 	line := queued_line()
 	m := queue.limbo_model(&line, false, true)
 	testing.expect_value(t, m.count, 3)
@@ -122,46 +161,56 @@ limbo_popup_offers_widget_deathmatch_and_mates :: proc(t: ^testing.T) {
 	testing.expect_value(t, m.names[1], "Bob")
 	testing.expect(t, !m.accepting)
 	testing.expect(t, len(m.wait_note) > 0)
-	testing.expect_value(t, m.game_count, 2)
+	testing.expect_value(t, m.game_count, 4)
 	testing.expect_value(t, m.games[0].game, online.Mini_Game.Deathmatch)
 	testing.expect(t, m.games[0].enabled)
-	testing.expect(t, strings.contains(m.games[0].note, "Arena"), "the deathmatch row names the map")
-	testing.expect(t, strings.contains(m.games[0].note, "2 players"), "and how many are in it")
-	testing.expect_value(t, m.games[1].game, online.Mini_Game.Ssm)
+	testing.expect(t, strings.contains(m.games[0].note, "5 players"), "the deathmatch server has a five-player cap")
+	testing.expect(t, strings.contains(m.games[0].note, "queue stays"), "the queue place is kept")
+	testing.expect_value(t, m.games[1].game, online.Mini_Game.Run)
 	testing.expect(t, m.games[1].enabled)
+	testing.expect_value(t, m.games[2].game, online.Mini_Game.Rope)
+	testing.expect(t, m.games[2].enabled)
+	testing.expect_value(t, m.games[3].game, online.Mini_Game.Ssm)
+	testing.expect(t, m.games[3].enabled)
 
 	l := queue.limbo_layout(&m, 853)
 	click := proc(m: ^queue.Limbo_Model, l: ^queue.Limbo_Layout, b: queue.Limbo_Box) -> queue.Limbo_Click {
 		return queue.limbo_click(m, l, {b.x + b.w / 2, b.y + b.h / 2})
 	}
 	testing.expect_value(t, click(&m, &l, l.wait).action, queue.Limbo_Action.Wait_Widget)
-	c := click(&m, &l, l.games[1])
+	c := click(&m, &l, l.games[3])
 	testing.expect_value(t, c.action, queue.Limbo_Action.Play_Mini_Game)
 	testing.expect_value(t, c.game, online.Mini_Game.Ssm)
 	c = click(&m, &l, l.games[0])
 	testing.expect_value(t, c.game, online.Mini_Game.Deathmatch)
+	c = click(&m, &l, l.games[1])
+	testing.expect_value(t, c.game, online.Mini_Game.Run)
+	c = click(&m, &l, l.games[2])
+	testing.expect_value(t, c.game, online.Mini_Game.Rope)
 	testing.expect_value(t, click(&m, &l, l.dismiss).action, queue.Limbo_Action.Dismiss)
 	testing.expect_value(t, queue.limbo_click(&m, &l, {5, 5}).action, queue.Limbo_Action.None)
 }
 
-// While the hub's map is still loading the mini-game rows wait (the widget and NOT NOW
-// still work); without the Super Soldat Mates state its row says why it is off.
+// The dedicated waiting-room servers can be joined before the hub's map is ready; only
+// Super Soldat Mates needs the queue line's map. Without the Super Soldat Mates state
+// its row says why it is off.
 @(test)
 limbo_choices_wait_for_the_map_and_the_mates_state :: proc(t: ^testing.T) {
 	line := queued_line()
 	m := queue.limbo_model(&line, false, false)
-	testing.expect(t, !m.games[0].enabled)
-	testing.expect(t, strings.contains(m.games[0].note, "Loading"), "the deathmatch row says the map is coming")
-	testing.expect(t, !m.games[1].enabled)
-	testing.expect(t, strings.contains(m.games[1].note, "Loading"))
+	testing.expect(t, m.games[0].enabled, "the deathmatch server needs no queue map")
+	testing.expect(t, m.games[1].enabled, "the Run server needs no queue map")
+	testing.expect(t, m.games[2].enabled, "the Rope Run server needs no queue map")
+	testing.expect(t, !m.games[3].enabled)
+	testing.expect(t, strings.contains(m.games[3].note, "Loading"), "the mates row waits for the map")
 	l := queue.limbo_layout(&m, 853)
-	testing.expect(t, queue.limbo_click(&m, &l, {l.games[0].x + 4, l.games[0].y + 4}).action == .None, "a waiting row does not act")
+	testing.expect_value(t, queue.limbo_click(&m, &l, {l.games[0].x + 4, l.games[0].y + 4}).game, online.Mini_Game.Deathmatch)
 	testing.expect_value(t, queue.limbo_click(&m, &l, {l.wait.x + 4, l.wait.y + 4}).action, queue.Limbo_Action.Wait_Widget)
 
 	line.ssm_known = false
 	m = queue.limbo_model(&line, false, true)
-	testing.expect(t, !m.games[1].enabled)
-	testing.expect(t, strings.contains(m.games[1].note, "Waiting for the Super Soldat Mates"), "the mates row says why it is off")
+	testing.expect(t, !m.games[3].enabled)
+	testing.expect(t, strings.contains(m.games[3].note, "Waiting for the Super Soldat Mates"), "the mates row says why it is off")
 	testing.expect(t, m.games[0].enabled, "the deathmatch row is ready without it")
 }
 

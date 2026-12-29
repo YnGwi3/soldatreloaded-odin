@@ -99,6 +99,7 @@ judge_respawn :: proc(world: ^World, resources: ^Resources, id: Soldier_Id, out:
 	soldier := &world.soldiers[id]
 	pos := soldier_spawn_point(world, id, soldier.team)
 	loadout := loadout_allowed(soldier.loadout, world.rules.guns_off)
+	if world.rules.force_rope do loadout.gear = .Rope
 	respawn := Respawn {
 		target    = id,
 		life      = soldier.vitals.life + 1,

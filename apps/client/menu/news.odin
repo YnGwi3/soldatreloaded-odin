@@ -105,7 +105,7 @@ News_Clip :: struct {
 	created_at:       i64,
 	week:             string,
 	has_voice:        bool,
-	has_video:        bool, // the website's transcoded MP4 (not played in game)
+	has_video:        bool, // the website's MP4 (not played in game)
 	has_source:       bool, // the original MJPEG AVI the popup's windowed player plays
 	has_game_audio:   bool, // the game-sounds WAV the player mixes under the voice
 }

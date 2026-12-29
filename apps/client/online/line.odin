@@ -88,6 +88,7 @@ Line :: struct {
 	pause_by_slot: u8, // who paused, or network.PAUSE_NO_PLAYER for an admin
 	pause_by_name: network.Name, // their name; empty for an admin
 	pause_resume_seconds: u8, // !up countdown before the round resumes; 0 when not resuming
+	pause_auto_resume_seconds: u8, // player's !p auto-unpause warning; 0 outside the last five seconds
 	map_dir:     string, // where the round's map was found: the data's, or the downloads'
 	mapped:      bool, // a Map not yet taken (line_take_map)
 	fetch:       Fetch, // the round's map, while it comes from the server
@@ -126,20 +127,40 @@ Line :: struct {
 
 // Once per program; false if ENet wouldn't start.
 line_init :: proc(n: ^Line) -> bool {
-	n^ = {}
-	network.client_stream_init(&n.stream)
-	n.voice_inbox = make([]network.Msg_Voice, VOICE_INBOX)
+	line_init_common(n)
 	return network.net_init()
 }
 
+// A second line beside the main one (a queued player's waiting-room server): the network
+// itself is already up, so only the line's own state is made.
+line_init_extra :: proc(n: ^Line) {
+	line_init_common(n)
+}
+
+@(private = "file")
+line_init_common :: proc(n: ^Line) {
+	n^ = {}
+	network.client_stream_init(&n.stream)
+	n.voice_inbox = make([]network.Msg_Voice, VOICE_INBOX)
+}
+
 line_shutdown :: proc(n: ^Line) {
+	line_shutdown_common(n)
+	network.net_shutdown()
+}
+
+line_shutdown_extra :: proc(n: ^Line) {
+	line_shutdown_common(n)
+}
+
+@(private = "file")
+line_shutdown_common :: proc(n: ^Line) {
 	network.net_close(&n.link)
 	fetch_stop(&n.fetch)
 	network.client_stream_destroy(&n.stream)
 	delete(n.voice_inbox)
 	n.voice_inbox = nil
 	n.voice_head, n.voice_count = 0, 0
-	network.net_shutdown()
 }
 
 // No pause, and no pauser.
@@ -149,6 +170,7 @@ line_clear_pause :: proc(n: ^Line) {
 	n.pause_by_slot = network.PAUSE_NO_PLAYER
 	n.pause_by_name = {}
 	n.pause_resume_seconds = 0
+	n.pause_auto_resume_seconds = 0
 }
 
 // The line to `address` (host:port, the port the game's own if none), saying `hello`
@@ -707,6 +729,7 @@ heard :: proc(n: ^Line, game: ^sim.Game, data: []u8) {
 			n.pause_by_slot = m.by_slot
 			n.pause_by_name = m.by_name
 			n.pause_resume_seconds = m.resume_seconds
+			n.pause_auto_resume_seconds = m.auto_resume_seconds
 		} else {
 			line_clear_pause(n)
 		}
