@@ -29,7 +29,9 @@ GATHER_PANEL_H :: f32(ui.VIEW_HEIGHT)
 GATHER_VIEW_Y :: f32(480)
 
 GATHER_BLUE :: rl.Color{84, 150, 255, 255}
-GATHER_RED :: rl.Color{251, 67, 53, 255}
+GATHER_RED :: rl.Color{222, 54, 54, 255}
+GATHER_BLUE_HOT :: rl.Color{128, 190, 255, 255}
+GATHER_RED_HOT :: rl.Color{255, 96, 96, 255}
 GATHER_VOTE_COUNT :: rl.Color{255, 255, 255, 255}
 GATHER_BUTTON_FILL :: rl.Color{44, 62, 96, 255}
 GATHER_BUTTON_EDGE :: rl.Color{108, 143, 204, 255}
@@ -111,6 +113,16 @@ gather_side_color :: proc(side: net.Gather_Side) -> rl.Color {
 	return ui.MUTED
 }
 
+gather_side_hot_color :: proc(side: net.Gather_Side) -> rl.Color {
+	switch side {
+	case .Alpha: return GATHER_RED_HOT
+	case .Bravo: return GATHER_BLUE_HOT
+	case .Draw:  return ui.WARN
+	case .None:  return ui.MUTED
+	}
+	return ui.MUTED
+}
+
 @(private = "file")
 gather_text_mid :: proc(u: ^ui.Ui, style: ui.Style, text: string, cx, y: f32, color: rl.Color) {
 	ui.write(u, style, text, {cx - ui.width_of(u, style, text) / 2, y}, color)
@@ -131,7 +143,7 @@ gather_panel_box :: proc(u: ^ui.Ui, x, y, w, h: f32) {
 // whatever the map underneath looks like.
 @(private = "file")
 gather_modal_backdrop :: proc(u: ^ui.Ui) {
-	ui.rect(u, 0, 0, u.width, ui.VIEW_HEIGHT, {0, 0, 0, 155})
+	ui.rect(u, 0, 0, u.width, ui.VIEW_HEIGHT, {0, 0, 0, 40})
 }
 
 @(private = "file")
@@ -615,8 +627,8 @@ gather_draw_accept :: proc(match: ^Match, u: ^ui.Ui, view_w: f32) {
 }
 
 gather_vote_rect :: proc(view_w: f32) -> (x, y, w, h: f32) {
-	w = clamp(view_w - 110, 440, 600)
-	x = (view_w - w) / 2
+	w = 392
+	x = clamp(view_w - w - 23, 0, view_w - w)
 	// The top clears the voice-channel notice's place (top-centre, 4..36) so entering
 	// the team channel at the vote does not cover the vote's own heading.
 	y, h = 60, 380
@@ -625,14 +637,14 @@ gather_vote_rect :: proc(view_w: f32) -> (x, y, w, h: f32) {
 
 gather_vote_roster_top :: proc(view_w: f32) -> f32 {
 	_, y, _, _ := gather_vote_rect(view_w)
-	return y + 100
+	return y + 92
 }
 
 gather_vote_button_rect :: proc(view_w: f32, index: int) -> (x, y, w, h: f32) {
 	px, py, pw, _ := gather_vote_rect(view_w)
 	colw := (pw - 48) / 3
 	x = px + 12 + f32(index %% 3) * (colw + 12)
-	y = py + 164 + f32(index / 3) * 38
+	y = py + 172 + f32(index / 3) * 38
 	w, h = colw, 34
 	return
 }
@@ -694,7 +706,7 @@ gather_vote_rule :: proc(state: ^net.Msg_Gather_State) -> string {
 // who is choosing instead.
 gather_vote_hint :: proc(state: ^net.Msg_Gather_State) -> string {
 	if gather_vote_eligible(state) {
-		return "Click a map or press its key badge (1-9, 0, Q/W/E/R/T) to vote; you can change it until time runs out."
+		return "Press key badge to vote; change until time runs out."
 	}
 	if gather_vote_all(state) do return "You can follow the count; the six players choose map 3."
 	if team := gather_vote_side_name(state.vote_team); team != "" {
@@ -1168,6 +1180,7 @@ gather_draw_mic :: proc(u: ^ui.Ui, x, y: f32, color: rl.Color) {
 @(private = "file")
 gather_draw_vote_roster :: proc(u: ^ui.Ui, state: ^net.Msg_Gather_State, x, y, w: f32) {
 	col_w := (w - 36) / 2
+	ui.rect(u, x + 14, y - 8, x + w - 14, y - 7, ui.BORDER_HOT)
 	for side_index in 0 ..< 2 {
 		side := net.Gather_Side.Alpha if side_index == 0 else net.Gather_Side.Bravo
 		cx := x + 14 + f32(side_index) * (col_w + 8)
@@ -1196,6 +1209,7 @@ gather_draw_vote_roster :: proc(u: ^ui.Ui, state: ^net.Msg_Gather_State, x, y, w
 			row += 1
 		}
 	}
+	ui.rect(u, x + 14, y + 68, x + w - 14, y + 69, ui.BORDER_HOT)
 }
 
 @(private = "file")
@@ -1249,32 +1263,37 @@ gather_draw_vote :: proc(match: ^Match, u: ^ui.Ui, view_w: f32) {
 	// Each map: a key badge that is only the hotkey hint, its name, the readable vote
 	// count and a highlight for the leader and for my own vote.
 	leaders := gather_vote_leaders(&state)
+	role_side := state.vote_team
+	if all_vote do role_side = state.my_team
 	role_color := ui.ACCENT
-	if !all_vote && (state.vote_team == .Alpha || state.vote_team == .Bravo) do role_color = gather_side_color(state.vote_team)
+	role_hot := ui.ACCENT_HOT
+	if role_side == .Alpha || role_side == .Bravo {
+		role_color = gather_side_color(role_side)
+		role_hot = gather_side_hot_color(role_side)
+	}
 	for n in 0 ..< count {
 		i := pool[n]
 		bx, by, bw, bh := gather_vote_button_rect(view_w, n)
 		chosen := int(state.my_vote) == i + 1
 		leading := leaders[i]
+		voted := !all_vote && int(state.votes[i]) > 0
 		hovered := eligible && gather_inside(point, bx, by, bw, bh)
 		fill, border := ui.CONTROL, ui.BORDER_HOT if eligible else ui.BORDER
+		if voted do fill, border = ui.with_alpha(role_color, 28), role_color
 		if leading do fill, border = ui.with_alpha(role_color, 28), role_color
-		if chosen do fill, border = ui.with_alpha(role_color, 56), ui.ACCENT_HOT
 		if hovered {
-			if chosen {
-				border = ui.ACCENT_HOT
-			} else {
-				fill, border = ui.CONTROL_HOT, ui.ACCENT_HOT
+			if !chosen {
+				fill, border = ui.CONTROL_HOT, role_color
 			}
 		}
 		ui.box(u, bx, by, bw, bh, fill, border)
 
 		// The key badge at the left: the key that votes for this map, as a keycap.
-		badge := f32(18)
-		badge_x, badge_y := bx + 6, by + 5
+		badge := f32(16)
+		badge_x, badge_y := bx + 6, by + 4
 		badge_edge := ui.BORDER_HOT if eligible else ui.BORDER
 		if leading || chosen do badge_edge = role_color
-		if hovered do badge_edge = ui.ACCENT_HOT
+		if hovered do badge_edge = role_color
 		ui.box_r(u, badge_x, badge_y, badge, badge, 3, ui.CONTROL_HOT, badge_edge)
 		gather_text_mid(u, ui.TINY, gather_vote_key_label(n), badge_x + badge / 2, badge_y + (badge - ui.height_of(u, ui.TINY)) / 2, ui.TEXT if eligible else ui.MUTED)
 
@@ -1297,28 +1316,39 @@ gather_draw_vote :: proc(match: ^Match, u: ^ui.Ui, view_w: f32) {
 		} else {
 			tally_w = ui.width_of(u, ui.TINY, gather_vote_tally_text(&state, i))
 		}
-		name_w := clamp(bx + bw - 8 - name_x - tally_w - 6, 0, bx + bw - name_x - 8)
-		name = gather_fit(u, ui.BOLD, name, name_w)
-		ui.write(u, ui.BOLD, name, {name_x, by + 6}, ui.TEXT if eligible || hovered else ui.MUTED)
-		tally_x := name_x + ui.width_of(u, ui.BOLD, name) + 6
+		name_w := clamp(bx + bw - 8 - name_x, 0, bx + bw - name_x - 8)
+		name = gather_fit(u, ui.TINY, name, name_w)
+		ui.write(u, ui.TINY, name, {name_x, by + 5}, ui.TEXT if eligible || hovered else ui.MUTED)
+		tally_x := name_x
 
 		if all_vote {
 			ac := int(state.votes_alpha[i])
 			bc := int(state.votes_bravo[i])
 			alpha_text := fmt.tprintf("Alpha %d", ac)
-			ui.write(u, ui.TINY, alpha_text, {tally_x, by + 6}, GATHER_VOTE_COUNT if ac > 0 else ui.FAINT)
+			ui.write(u, ui.TINY, alpha_text, {tally_x, by + 19}, GATHER_VOTE_COUNT if ac > 0 else ui.FAINT)
 			tx := tally_x + ui.width_of(u, ui.TINY, alpha_text)
-			ui.write(u, ui.TINY, " · ", {tx, by + 6}, ui.FAINT)
+			ui.write(u, ui.TINY, " · ", {tx, by + 19}, ui.FAINT)
 			tx += ui.width_of(u, ui.TINY, " · ")
-			ui.write(u, ui.TINY, fmt.tprintf("Bravo %d", bc), {tx, by + 6}, GATHER_VOTE_COUNT if bc > 0 else ui.FAINT)
+			ui.write(u, ui.TINY, fmt.tprintf("Bravo %d", bc), {tx, by + 19}, GATHER_VOTE_COUNT if bc > 0 else ui.FAINT)
 		} else {
 			votes := int(state.votes[i])
-			ui.write(u, ui.TINY, gather_fit(u, ui.TINY, gather_vote_tally_text(&state, i), tally_w), {tally_x, by + 6}, GATHER_VOTE_COUNT if votes > 0 else ui.FAINT)
+			ui.write(u, ui.TINY, gather_fit(u, ui.TINY, gather_vote_tally_text(&state, i), bx + bw - 6 - name_x), {tally_x, by + 19}, GATHER_VOTE_COUNT if votes > 0 else ui.FAINT)
+		}
+		if chosen {
+			tag := "YOUR VOTE"
+			tag_style := ui.TINY
+			tag_style.size *= 0.72
+			tag_w := ui.width_of(u, tag_style, tag) + 6
+			tag_h := f32(8)
+			tag_x := bx + bw - tag_w - 3
+			tag_y := by + 21 - (tag_h - ui.height_of(u, tag_style)) / 2
+			ui.box_r(u, tag_x, tag_y, tag_w, tag_h, 3, ui.CONTROL_HOT, role_hot)
+			gather_text_mid(u, tag_style, tag, tag_x + tag_w / 2, tag_y + (tag_h - ui.height_of(u, tag_style)) / 2, GATHER_VOTE_COUNT)
 		}
 	}
 	// The rule that decides the map, beneath the list: the server draws a tie at random.
-	tie_rule :: "Most votes wins. A tied team vote goes to its captain's pick; an all-six tie is random."
-	ui.write(u, ui.TINY, gather_fit(u, ui.TINY, tie_rule, w - 28), {x + 14, y + h - 24}, ui.FAINT)
+	tie_rule :: "Most votes wins. Ties are decided by the captain."
+	ui.write(u, ui.TINY, gather_fit(u, ui.TINY, tie_rule, w - 28), {x + 14, y + h - 16}, ui.FAINT)
 	gather_draw_pointer(match, u)
 }
 
