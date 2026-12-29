@@ -15,6 +15,7 @@ import "../hud"
 import "../input"
 import "../online"
 import "../queue"
+import "../sound"
 import "../ui"
 
 // The gather panels, drawn over the HUD while connected to a gather server: the queue,
@@ -1080,6 +1081,7 @@ gather_panel_draw :: proc(match: ^Match, u: ^ui.Ui) {
 		if .Escape not_in match.hud.menus.open do voice_notice_draw(match, u)
 		return
 	}
+
 	if .Escape in match.hud.menus.open do return
 	state := match.line.gather
 	if state.phase != match.overlay_phase {
@@ -1116,6 +1118,34 @@ gather_panel_draw :: proc(match: ^Match, u: ^ui.Ui) {
 		gather_overlay_veil(u, gather_overlay_fade(match))
 	}
 	voice_notice_draw(match, u) // over the overlay's fade, never taking a click or a key
+}
+
+gather_warning_tick :: proc(match: ^Match, sounds: ^sound.Sound) {
+	if match.mode != .Online || match.line == nil do return
+	state := &match.line.gather
+	vote_seconds := u16(0)
+	if state.phase == .Vote do vote_seconds = state.vote_seconds
+	if vote_seconds <= 5 && vote_seconds > 0 && match.gather_vote_warning_seen != vote_seconds {
+		sound.sound_flat(sounds, "signal.wav")
+		match.gather_vote_warning_seen = vote_seconds
+	} else if vote_seconds > 5 || state.phase != .Vote {
+		match.gather_vote_warning_seen = 0
+	}
+
+	pause_seconds := match.line.pause_resume_seconds
+	if pause_seconds <= 5 && pause_seconds > 0 && match.pause_warning_seen != pause_seconds {
+		sound.sound_flat(sounds, "signal.wav")
+		match.pause_warning_seen = pause_seconds
+	}
+
+	auto_pause_seconds := match.line.pause_auto_resume_seconds
+	if auto_pause_seconds <= 5 && auto_pause_seconds > 0 && match.pause_warning_seen != auto_pause_seconds {
+		sound.sound_flat(sounds, "signal.wav")
+		match.pause_warning_seen = auto_pause_seconds
+	}
+	if pause_seconds == 0 && auto_pause_seconds == 0 {
+		match.pause_warning_seen = 0
+	}
 }
 
 // The compact mini-game bar: the mini-game and its map/players, the public queue's
