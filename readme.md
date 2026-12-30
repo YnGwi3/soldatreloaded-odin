@@ -713,7 +713,9 @@ The website has its own `/admin` panel, separate from the game's `/login` and rc
 admin: set `ADMIN_PASSWORD_HASH` (generated with `platform/cmd/adminhash`) to enable it.
 It can delete completed gathers and ban or unban accounts from playing. Bans are read by
 every database-backed game server, which refuses the account at join and kicks it if it
-is already connected; the account can still sign in to the website. See
+is already connected; the account can still sign in to the website. Deleting a completed
+TrueSkill-era gather rebuilds the surviving TrueSkill MMR, per-match MMRs and rated-game
+counts; pre-TrueSkill gathers are refused and a live gather blocks deletion. See
 [docs/deploy.md](docs/deploy.md) for the setup and the guest-play caveat.
 
 ## Tests

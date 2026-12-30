@@ -10,6 +10,9 @@ var (
 	ErrNotFound      = errors.New("not found")
 	ErrSessionGone   = errors.New("session has expired")
 	ErrGatherLive    = errors.New("a live gather cannot be deleted")
+	ErrGatherActive  = errors.New("a gather is currently live; wait for it to finish before deleting a completed gather")
+	ErrGatherLegacy  = errors.New("a gather rated before TrueSkill cannot be recalculated")
+	ErrRatingHistory = errors.New("the TrueSkill history could not be reconstructed")
 
 	// Profile customisation.
 	ErrInvalidFaction = errors.New("faction must be empty, communists or fascists")

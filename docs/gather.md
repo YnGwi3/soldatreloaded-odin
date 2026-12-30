@@ -1105,6 +1105,13 @@ their own `sigma²`; a draw uses a standardized draw margin. The updated `mmr_mu
 the new MMR is recorded on the match row. The match is one transaction, so a failed
 write leaves both the ratings and the match untouched.
 
+The website admin panel's gather deletion replays this TrueSkill history from the first
+TrueSkill-rated match, rewriting each surviving TrueSkill-era match's stored MMR
+before/after and the affected accounts' mean, uncertainty and rated-game count in one
+transaction. Matches from before TrueSkill (the old Elo era) are refused, and a live
+gather blocks deleting a completed gather. A client already connected to a server keeps
+the rating it joined with until it reconnects.
+
 The lobby and workers read the session's account at Hello. The queue is stored in the
 public lobby's memory; the handoff assignment is written to the shared SQLite database
 (`gather_assignments`), and the two workers share the account and match database. A

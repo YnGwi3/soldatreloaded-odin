@@ -32,7 +32,7 @@ type adminPageData struct {
 }
 
 var adminNotices = map[string]string{
-	"gather_deleted":   "Gather deleted. Its linked stats are gone; account ratings were left unchanged.",
+	"gather_deleted":   "Gather deleted. Surviving TrueSkill ratings, per-match MMRs, stats and honours now follow the remaining gathers.",
 	"account_banned":   "Account banned from playing. Running game servers kick it within a couple of seconds.",
 	"account_unbanned": "Account unbanned. It can play again.",
 }
@@ -41,6 +41,9 @@ var adminErrors = map[string]string{
 	"csrf":            "That form expired. Please try again.",
 	"gather_missing":  "That gather no longer exists.",
 	"gather_live":     "A live gather cannot be deleted while the game server is running it.",
+	"gather_active":   "A live gather is running. Wait for it to finish before deleting a completed gather so the ratings stay consistent.",
+	"gather_legacy":   "That gather predates TrueSkill, so its removal cannot be recalculated safely. Nothing was deleted.",
+	"rating_history":  "The TrueSkill history could not be reconstructed, so nothing was deleted.",
 	"account_missing": "That account no longer exists.",
 	"bad_id":          "That request was not valid.",
 	"server":          "Something went wrong. Check the server log.",
@@ -254,6 +257,12 @@ func (s *Server) adminGatherDelete(w http.ResponseWriter, r *http.Request) {
 		adminRedirect(w, r, "", "gather_missing", "")
 	case errors.Is(err, store.ErrGatherLive):
 		adminRedirect(w, r, "", "gather_live", "")
+	case errors.Is(err, store.ErrGatherActive):
+		adminRedirect(w, r, "", "gather_active", "")
+	case errors.Is(err, store.ErrGatherLegacy):
+		adminRedirect(w, r, "", "gather_legacy", "")
+	case errors.Is(err, store.ErrRatingHistory):
+		adminRedirect(w, r, "", "rating_history", "")
 	case err != nil:
 		s.log.Error("admin delete gather", "id", id, "err", err)
 		adminRedirect(w, r, "", "server", "")

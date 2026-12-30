@@ -287,12 +287,17 @@ func TestAdminBanAndUnbanAccount(t *testing.T) {
 	}
 }
 
-// seedAdminGathers seeds one completed gather with linked tables and one live gather.
-func seedAdminGathers(t *testing.T, ts *httptest.Server, st *store.Store) (aliceID, bobID int64) {
+// seedAdminGathers seeds one completed 3v3 gather with linked tables and one live
+// gather. The completed gather is a valid TrueSkill match (equal 1000 teams, Alpha wins),
+// so its deletion exercises the rating rebuild.
+func seedAdminGathers(t *testing.T, ts *httptest.Server, st *store.Store) []int64 {
 	t.Helper()
-	alice := registerAccount(t, ts, "Alice", "correct horse battery")
-	bob := registerAccount(t, ts, "Bob", "correct horse battery")
-	aliceID, bobID = alice.Account.ID, bob.Account.ID
+	names := []string{"Alice", "Bob", "Carol", "Dave", "Eve", "Frank"}
+	ids := make([]int64, 0, len(names))
+	for _, name := range names {
+		ids = append(ids, registerAccount(t, ts, name, "correct horse battery").Account.ID)
+	}
+	aliceID, bobID, carolID, daveID, eveID, frankID := ids[0], ids[1], ids[2], ids[3], ids[4], ids[5]
 	exec := func(query string, args ...any) {
 		t.Helper()
 		if _, err := st.DB().ExecContext(context.Background(), query, args...); err != nil {
@@ -302,8 +307,24 @@ func seedAdminGathers(t *testing.T, ts *httptest.Server, st *store.Store) (alice
 	now := int64(1_800_000_000)
 	exec(`INSERT INTO matches (id, started_at, ended_at, status, alpha_wins, bravo_wins, drawn_maps, maps_played, winner_team, map1, pick1_team)
 		VALUES (1, ?, ?, 'completed', 1, 0, 0, 1, 'alpha', 'ctf_Guardian', 'alpha')`, now, now+600)
-	exec(`INSERT INTO match_players (match_id, account_id, username, team, captain, mmr_before, mmr_after)
-		VALUES (1, ?, 'Alice', 'alpha', 1, 1000, 1010), (1, ?, 'Bob', 'bravo', 1, 1000, 990)`, aliceID, bobID)
+	exec(`INSERT INTO match_players (match_id, account_id, username, team, captain, mmr_before, mmr_after) VALUES
+		(1, ?, 'Alice', 'alpha', 1, 1000, 1021),
+		(1, ?, 'Carol', 'alpha', 0, 1000, 1021),
+		(1, ?, 'Eve', 'alpha', 0, 1000, 1021),
+		(1, ?, 'Bob', 'bravo', 1, 1000, 979),
+		(1, ?, 'Dave', 'bravo', 0, 1000, 979),
+		(1, ?, 'Frank', 'bravo', 0, 1000, 979)`,
+		aliceID, carolID, eveID, bobID, daveID, frankID)
+	// The TrueSkill values of the equal-team 3v3 above (Alpha wins).
+	const (
+		alphaMu = 27.676595194489245
+		bravoMu = 22.323404805510755
+		sigma   = 7.956805233846696
+	)
+	exec(`UPDATE accounts SET mmr = 1021, mmr_mu = ?, mmr_sigma = ?, mmr_games = 1 WHERE id IN (?, ?, ?)`,
+		alphaMu, sigma, aliceID, carolID, eveID)
+	exec(`UPDATE accounts SET mmr = 979, mmr_mu = ?, mmr_sigma = ?, mmr_games = 1 WHERE id IN (?, ?, ?)`,
+		bravoMu, sigma, bobID, daveID, frankID)
 	exec(`INSERT INTO match_maps (match_id, map_number, map_name, pick_team, pick_kind, winner_team, alpha_caps, bravo_caps, duration_seconds, ended_at)
 		VALUES (1, 1, 'ctf_Guardian', 'alpha', 'pick', 'alpha', 3, 1, 600, ?)`, now+600)
 	exec(`INSERT INTO player_map_stats (match_id, map_number, account_id, team, kills, deaths, captures, shots_fired, shots_hit)
@@ -316,12 +337,12 @@ func seedAdminGathers(t *testing.T, ts *httptest.Server, st *store.Store) (alice
 		VALUES (1, ?, ?, 'honour', ?)`, bobID, aliceID, now+610)
 	// A second, live row: the admin panel must refuse to delete it.
 	exec(`INSERT INTO matches (id, started_at, status) VALUES (2, ?, 'live')`, now+700)
-	return aliceID, bobID
+	return ids
 }
 
 func TestAdminDeleteGatherCascadesAndRefusesLive(t *testing.T) {
 	ts, _, st, password := newAdminTestServer(t)
-	seedAdminGathers(t, ts, st)
+	ids := seedAdminGathers(t, ts, st)
 
 	admin := newWebClient(t)
 	adminLogin(t, ts, admin, password)
@@ -340,6 +361,28 @@ func TestAdminDeleteGatherCascadesAndRefusesLive(t *testing.T) {
 		t.Fatalf("live gather was deleted: %d", got)
 	}
 
+	// While that live gather exists, a completed gather cannot be deleted: the running
+	// server's in-memory ratings could otherwise overwrite the rebuild.
+	active, err := admin.PostForm(ts.URL+"/admin/gathers/1/delete", url.Values{"csrf": {csrf}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body(t, active)
+	if active.StatusCode != http.StatusSeeOther || !strings.Contains(active.Header.Get("Location"), "error=gather_active") {
+		t.Fatalf("delete completed gather during live gather: %d %q", active.StatusCode, active.Header.Get("Location"))
+	}
+	if got := scalarInt(t, st, `SELECT COUNT(*) FROM matches WHERE id = 1`); got != 1 {
+		t.Fatalf("completed gather was deleted while a live gather existed: %d", got)
+	}
+	// Simulate the live gather finishing (it has no rating rows).
+	exec := func(query string) {
+		t.Helper()
+		if _, err := st.DB().ExecContext(context.Background(), query); err != nil {
+			t.Fatalf("seed cleanup: %v", err)
+		}
+	}
+	exec(`DELETE FROM matches WHERE id = 2`)
+
 	// A completed gather is removed together with every linked row.
 	del, err := admin.PostForm(ts.URL+"/admin/gathers/1/delete", url.Values{"csrf": {csrf}})
 	if err != nil {
@@ -357,6 +400,17 @@ func TestAdminDeleteGatherCascadesAndRefusesLive(t *testing.T) {
 	}
 	if got := scalarInt(t, st, `SELECT COUNT(*) FROM matches WHERE id = 1`); got != 0 {
 		t.Errorf("match row after delete: %d", got)
+	}
+	// The six accounts roll back to their pre-TrueSkill baseline, and the honour that
+	// depended on the gather is gone.
+	for _, id := range ids {
+		a, err := st.AccountByID(context.Background(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.MMR != 1000 || a.MMRGames != 0 || a.Honour != 0 {
+			t.Errorf("account %d after deletion = MMR %d games %d honour %d, want 1000/0/0", id, a.MMR, a.MMRGames, a.Honour)
+		}
 	}
 
 	// The public gather list and page no longer show it.

@@ -53,9 +53,13 @@ func (s *Store) AdminGathers(ctx context.Context, limit int) ([]AdminGather, err
 
 // DeleteGather removes a completed (or aborted) gather and, through the foreign-key
 // cascades, its roster, maps, player stats, weapon stats, heatmap events and honours.
-// The account ratings those matches awarded are deliberately not recalculated: TrueSkill
-// before/after snapshots are not stored per match, and the reset tool is the supported
-// way to roll ratings back. Live matches are refused because their server still owns them.
+// For a completed gather it rebuilds the surviving TrueSkill-era history from the
+// detected TrueSkill epoch: every surviving gather's MMR before/after and each affected
+// account's MMR, uncertainty and rated-game count are recalculated in the same
+// transaction. Pre-TrueSkill Elo-era gathers are refused because there is no TrueSkill
+// baseline to rebuild from, and a live gather blocks completed-gather deletion so a
+// running server cannot write ratings from stale in-memory values. Live targets are
+// always refused; an aborted target has no ratings to rebuild.
 func (s *Store) DeleteGather(ctx context.Context, id int64) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -63,6 +67,11 @@ func (s *Store) DeleteGather(ctx context.Context, id int64) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	// Acquire the write lock before the rating history is read, so a gather completing
+	// on another server cannot interleave a ratings update with the rebuild.
+	if _, err := tx.ExecContext(ctx, `UPDATE matches SET status = status WHERE id = ?`, id); err != nil {
+		return err
+	}
 	var status string
 	if err := tx.QueryRowContext(ctx, `SELECT status FROM matches WHERE id = ?`, id).Scan(&status); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -73,7 +82,46 @@ func (s *Store) DeleteGather(ctx context.Context, id int64) error {
 	if status == "live" {
 		return ErrGatherLive
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM matches WHERE id = ?`, id); err != nil {
+	if status == "aborted" {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM matches WHERE id = ?`, id); err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
+
+	var live int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM matches WHERE status = 'live'`).Scan(&live); err != nil {
+		return err
+	}
+	if live > 0 {
+		return ErrGatherActive
+	}
+	matches, err := loadCompletedGathers(ctx, tx)
+	if err != nil {
+		return err
+	}
+	accounts, err := loadGatherRatingAccounts(ctx, tx)
+	if err != nil {
+		return err
+	}
+	epoch, anchors, err := detectTrueSkillEpoch(matches, accounts)
+	if err != nil {
+		return err
+	}
+	targetIndex := -1
+	for i := range matches {
+		if matches[i].ID == id {
+			targetIndex = i
+			break
+		}
+	}
+	if targetIndex < 0 {
+		return ErrNotFound
+	}
+	if targetIndex < epoch {
+		return ErrGatherLegacy
+	}
+	if err := deleteGatherAndRebuildRatings(ctx, tx, matches, epoch, anchors, id); err != nil {
 		return err
 	}
 	return tx.Commit()

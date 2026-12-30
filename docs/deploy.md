@@ -134,9 +134,15 @@ the hash invalidates every old admin session.
 The panel can:
 
 - **Delete gathers** that are completed or aborted. This removes the match, roster, maps,
-  per-player stats, weapon stats, heatmap events and honours. It leaves account MMR and
-  rated-game counts untouched; use `scripts/reset-gather-stats.py` when ratings must be
-  rolled back. Live matches are refused because their game server still owns them.
+  per-player stats, weapon stats, heatmap events and honours. For a completed TrueSkill-era
+  gather it also replays the surviving TrueSkill history from the first TrueSkill-rated
+  gather and rewrites every surviving TrueSkill-era match's MMR before/after and each
+  affected account's MMR, TrueSkill mean/uncertainty and rated-game count in the same
+  transaction. Accounts' stats and honour sums are derived from the surviving gather rows.
+  A gather from the old Elo era before TrueSkill is refused because its history cannot be
+  rebuilt, and a live gather blocks deleting a completed gather. A player already connected
+  to a game server keeps the MMR they joined with until they reconnect; delete while nobody
+  is connected, or have connected players reconnect before the next gather.
 - **Ban or unban accounts from playing.** The game servers read `accounts.banned_at` and
   `accounts.ban_reason`: a banned signed-in account is refused at Hello, and players
   already connected are kicked by the twice-a-second poll. A ban does not block website

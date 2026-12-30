@@ -43,7 +43,7 @@
           <h2>Gathers</h2>
           <p class="muted">Newest match records first. Completed gathers also have a public page.</p>
         </div>
-        <p class="admin-note"><strong>Delete gather</strong> removes the match, its roster, maps, per-player stats, weapon stats, heatmap events and honours. It does not recalculate account MMR or games played; use the existing stats reset tool if you need to roll ratings back.</p>
+        <p class="admin-note"><strong>Delete gather</strong> removes the match, its roster, maps, per-player stats, weapon stats, heatmap events and honours. It also rebuilds every remaining TrueSkill-era gather's MMR before/after and each affected account's MMR, uncertainty and rated-game count; stats and honours then follow the remaining gathers. Pre-TrueSkill Elo-era gathers are refused, and a live gather blocks deletion. Players already connected to a game server keep the rating they joined with, so ask them to reconnect or delete while nobody is connected.</p>
         {{if .Gathers}}
         <div class="table-wrap">
           <table class="data-table admin-table">
