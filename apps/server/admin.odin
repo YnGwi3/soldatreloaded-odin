@@ -179,7 +179,7 @@ admin_command :: proc(sv: ^Server, from: Caller, text: string) -> bool {
 		} else if !soldier.active || soldier.vitals.dead {
 			reply(sv, from, fmt.tprintf("%s isn't alive.", utils.short_string_text(&sv.players[slot].name)))
 		} else {
-			sv.suicides[slot] = false // as a /kill of its own
+			sv.suicides[slot] = Suicide_Ask{} // a plain death, on the wave running
 			log.infof("%s killed %s", by, utils.short_string_text(&sv.players[slot].name))
 		}
 	case "reloadwm": // the weapons mod read again from weapons.ini, and everyone told

@@ -180,6 +180,32 @@ wave_respawn :: proc(t: ^testing.T) {
 	testing.expect_value(t, kill(g, 1), 1 + 120)
 }
 
+// A /kill (full_wave) waits the whole longest wave by itself: it does not join the wave
+// running, nor move it or anyone else's wait. A death in the same tick still takes the
+// running wave and the minimum.
+@(test)
+kill_full_wave_alone :: proc(t: ^testing.T) {
+	g := make_game(authority = true)
+	defer {game.game_destroy(g); free(g)}
+	place(g, 0, .Alpha)
+	place(g, 1, .Bravo)
+	place(g, 2, .Alpha)
+	for g.world.wave != 100 do run(g, 1, {})
+	game.world_ask_kill(&g.world, 0, false) // an ordinary death: the running wave
+	game.world_ask_kill(&g.world, 1, false, full_wave = true) // /kill
+	run(g, 1, {})
+	waits: [game.MAX_PLAYERS]i32
+	for ruling in sa.slice(&g.output.rulings) {
+		if k, is_kill := ruling.(game.Kill); is_kill do waits[k.target] = k.respawn
+	}
+	testing.expect_value(t, waits[0], 100 + g.world.rules.respawn_min_wave)
+	testing.expect_value(t, waits[1], g.world.rules.respawn_max_wave)
+	testing.expect_value(t, g.world.wave, 99) // the wave the others keep
+	testing.expect_value(t, g.world.soldiers[0].vitals.respawn_counter, 99 + g.world.rules.respawn_min_wave)
+	testing.expect_value(t, g.world.soldiers[1].vitals.respawn_counter, g.world.rules.respawn_max_wave - 1)
+	testing.expect_value(t, g.world.soldiers[2].vitals.respawn_counter, 0) // untouched
+}
+
 // Kills a soldier, by its own hand, and tells how long the ruling has it wait.
 @(private = "file")
 kill :: proc(g: ^game.Game, id: game.Soldier_Id) -> i32 {

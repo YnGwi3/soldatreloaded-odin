@@ -27,7 +27,7 @@ judge :: proc(world: ^World, resources: ^Resources, authority: ^Authority, out: 
 			weapon  = .Punch, // none: the original's HealthHit with a What of -1 (ServerCommands.pas)
 			amount  = BRUTAL_KILL_WOUND if asked.brutal else KILL_WOUND,
 			pos     = soldier.body.pos,
-		}, out)
+		}, out, full_wave = asked.full_wave)
 	}
 	sa.clear(&world.kills_asked)
 
@@ -121,26 +121,29 @@ rule :: proc(world: ^World, resources: ^Resources, ruling: Ruling, out: ^Tick_Ou
 // A hit lands (the C game's damage_apply): its shove and spray on every machine, then,
 // where this machine decides, its wound.
 @(private = "file")
-hit_land :: proc(world: ^World, resources: ^Resources, authority: ^Authority, hit: Hit, out: ^Tick_Output) {
+hit_land :: proc(world: ^World, resources: ^Resources, authority: ^Authority, hit: Hit, out: ^Tick_Output, full_wave := false) {
 	if !world.soldiers[hit.target].active do return
 	soldier_shove(world, resources, hit)
-	if authority != nil do judge_hit(world, resources, hit, out)
+	if authority != nil do judge_hit(world, resources, hit, out, full_wave)
 }
 
 // A death asked for from outside the step: by the player's own word (/kill), or an
 // admin's. The original's /kill is a wound of 150 by the gun in hand, which kills
 // without tearing the body apart; /brutalkill one of 3423, which does. Landed by the
-// referee at the next step; nothing for one not alive.
+// referee at the next step; nothing for one not alive. full_wave makes that death wait
+// the whole respawn_max_wave alone, instead of joining the wave running, without
+// moving anyone else's wait: /kill's.
 Kill_Asked :: struct {
-	soldier: Soldier_Id,
-	brutal:  bool,
+	soldier:   Soldier_Id,
+	brutal:    bool,
+	full_wave: bool,
 }
 
 KILL_WOUND :: 150.0
 BRUTAL_KILL_WOUND :: 3423.0
 
-world_ask_kill :: proc(world: ^World, id: Soldier_Id, brutal: bool) {
-	if sa.space(world.kills_asked) > 0 do sa.push_back(&world.kills_asked, Kill_Asked{id, brutal})
+world_ask_kill :: proc(world: ^World, id: Soldier_Id, brutal: bool, full_wave := false) {
+	if sa.space(world.kills_asked) > 0 do sa.push_back(&world.kills_asked, Kill_Asked{id, brutal, full_wave})
 }
 
 // Suicide is a hit on oneself, applied like any other, and a brutal one.
@@ -219,7 +222,7 @@ hit_damage :: proc(world: ^World, hit: Hit) -> f32 {
 // regenerating polygon's, as the original's HealthHit takes its -2 (soldier_hurt keeps
 // the health at its fullest).
 @(private = "file")
-judge_hit :: proc(world: ^World, resources: ^Resources, hit: Hit, out: ^Tick_Output) {
+judge_hit :: proc(world: ^World, resources: ^Resources, hit: Hit, out: ^Tick_Output, full_wave := false) {
 	if hit.amount == 0 || !wounds(world, hit) do return
 	target := &world.soldiers[hit.target]
 	damage := Damage {
@@ -253,6 +256,10 @@ judge_hit :: proc(world: ^World, resources: ^Resources, hit: Hit, out: ^Tick_Out
 	// the killer's tally with this kill, a suicide's one less (soldier_kill)
 	kills := world.soldiers[hit.shooter].tally.kills
 	kills = kills + 1 if hit.shooter != hit.target else max(kills - 1, 0)
+	// a death joins the wave running; a /kill waits the whole longest wave instead,
+	// leaving the wave and everyone else's wait where they are
+	respawn := world.wave + world.rules.respawn_min_wave
+	if full_wave do respawn = world.rules.respawn_max_wave
 	rule(world, resources, Kill {
 		killer    = hit.shooter,
 		target    = hit.target,
@@ -264,7 +271,7 @@ judge_hit :: proc(world: ^World, resources: ^Resources, hit: Hit, out: ^Tick_Out
 		distance  = hit.distance,
 		airtime   = hit.airtime,
 		ricochets = hit.ricochets,
-		respawn   = world.wave + world.rules.respawn_min_wave,
+		respawn   = respawn,
 		kills     = kills,
 	}, out)
 }

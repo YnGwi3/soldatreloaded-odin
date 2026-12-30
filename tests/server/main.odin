@@ -904,7 +904,7 @@ respawn_at_once :: proc(t: ^testing.T) {
 	}
 	if !testing.expect(t, !soldier.vitals.dead, "the bot is placed") do return
 	life := soldier.vitals.life
-	sv.suicides[slot] = false
+	sv.suicides[slot] = server.Suicide_Ask{}
 	ticks := 0
 	for ticks < game.TICK_RATE {
 		server.server_pump(sv, server.TICK_SECONDS)
@@ -913,6 +913,39 @@ respawn_at_once :: proc(t: ^testing.T) {
 	}
 	testing.expectf(t, soldier.vitals.life > life && !soldier.vitals.dead, "placed again after %d ticks", ticks)
 	testing.expectf(t, ticks <= 3, "at once, not after %d ticks", ticks)
+}
+
+// /kill waits the whole longest wave for the one who says it; the wave and everyone
+// else's wait stay where they were.
+@(test)
+kill_waits_full_wave_alone :: proc(t: ^testing.T) {
+	testing.expect(t, net.net_init())
+	defer net.net_shutdown()
+	sv := new(server.Server)
+	defer free(sv)
+	config := res.DEFAULT_SERVER_CONFIG
+	config.server.port = PORT
+	if !testing.expect(t, server.server_init(sv, {config = &config, data_dir = game.DATA_DIR, first_map = "ctf_Ash"})) do return
+	defer server.server_destroy(sv)
+
+	a, add_a := server.server_add_bot(sv, .Alpha)
+	b, add_b := server.server_add_bot(sv, .Alpha) // same team: nobody to shoot
+	c, add_c := server.server_add_bot(sv, .Alpha)
+	if !testing.expect(t, add_a && add_b && add_c, "three bots") do return
+	for _ in 0 ..< 10 * game.TICK_RATE {
+		server.server_pump(sv, server.TICK_SECONDS)
+		if !sv.game.world.soldiers[a].vitals.dead && !sv.game.world.soldiers[b].vitals.dead && !sv.game.world.soldiers[c].vitals.dead do break
+	}
+	if !testing.expect(t, !sv.game.world.soldiers[a].vitals.dead && !sv.game.world.soldiers[b].vitals.dead && !sv.game.world.soldiers[c].vitals.dead, "the bots are placed") do return
+	wave_before := sv.game.world.wave
+	testing.expectf(t, wave_before > 1, "a wave not about to turn over (wave %d)", wave_before)
+	server.player_command(sv, a, "kill")
+	server.server_pump(sv, server.TICK_SECONDS)
+	testing.expect(t, sv.game.world.soldiers[a].vitals.dead, "the /kill kills its speaker")
+	testing.expect_value(t, sv.game.world.soldiers[a].vitals.respawn_counter, sv.game.settings.respawn_max_wave - 1)
+	testing.expect_value(t, sv.game.world.wave, wave_before - 1)
+	testing.expect_value(t, sv.game.world.soldiers[b].vitals.respawn_counter, 0)
+	testing.expect_value(t, sv.game.world.soldiers[c].vitals.respawn_counter, 0)
 }
 
 // A loadout as the guns on allow it: a gun that's off gives way to the first of its column
@@ -967,7 +1000,7 @@ no_guns :: proc(t: ^testing.T) {
 	testing.expect_value(t, soldier.arsenal.secondary.weapon, res.Weapon.Punch)
 
 	// and placed again after a death, the same
-	sv.suicides[slot] = false
+	sv.suicides[slot] = server.Suicide_Ask{}
 	life := soldier.vitals.life
 	for _ in 0 ..< 10 * game.TICK_RATE {
 		server.server_pump(sv, server.TICK_SECONDS)

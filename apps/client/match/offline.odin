@@ -113,7 +113,7 @@ offline_step :: proc(match: ^Match, config: ^res.Client_Config) -> sim.Command {
 		commands[match.me].buttons += {.Suicide}
 	}
 	if brutal, asked := match.suicide.?; asked { // /kill, as a server asks it for a player
-		sim.world_ask_kill(&game.world, match.me, brutal)
+		sim.world_ask_kill(&game.world, match.me, brutal, full_wave = true)
 		match.suicide = nil
 	}
 	game.world.soldiers[match.me].player.typing = typing_shown(match)

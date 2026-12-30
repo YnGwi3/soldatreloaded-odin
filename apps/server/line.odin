@@ -78,7 +78,7 @@ line_commands :: proc(sv: ^Server, commands: ^[game.MAX_PLAYERS]game.Command) {
 		// controls. Soldier commands clear one-shot buttons below, so take this one out
 		// here and let the server's own suicide queue hand it to the world this tick.
 		if run && soldier.active && !soldier.vitals.dead && .Suicide in soldier.controls.buttons {
-			sv.suicides[i] = false
+			sv.suicides[i] = Suicide_Ask{}
 			soldier.controls.buttons -= {.Suicide}
 		}
 		commands[i] = game.soldier_last_command(soldier, net.server_stream_quiet(&sv.streams[i], sv.game.world.tick))

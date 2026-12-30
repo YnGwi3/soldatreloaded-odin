@@ -44,7 +44,7 @@ Kill :: struct {
 	distance:  f32,        // the shot's, for the killer's readout
 	airtime:   i32,
 	ricochets: u8,
-	respawn:   i32,        // ticks the dead waits: to its wave, as the server judged it
+	respawn:   i32,        // ticks the dead waits: to its wave (the whole max wave for a /kill), as the server judged it
 	kills:     i32,        // the killer's kills with this one, as the server counts them: the kill feed's
 }
 

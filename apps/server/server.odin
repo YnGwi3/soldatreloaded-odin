@@ -79,6 +79,15 @@ Options :: struct {
 	protocol:    net.Protocol, // the wire this server speaks: NMS (current) or Mach (v0.14.0)
 }
 
+// A death asked for from outside the tick: in the chat (/kill, /brutalkill), or by an
+// admin's pkill, a script's server.kill, or a run's retry. full_wave waits the whole
+// respawn_max_wave on its own, without moving the wave running: /kill's and
+// /brutalkill's.
+Suicide_Ask :: struct {
+	brutal:    bool,
+	full_wave: bool,
+}
+
 // What a server script hangs on the server (server_set_hooks): it hears a line of chat
 // before it is relayed and may keep it, a /command the server doesn't know, who came and
 // went, every tick once it has run, the round's ending (before the next map loads, with
@@ -131,7 +140,7 @@ Server :: struct {
 	end_why:     string,                       // "limit", "nextmap" or "vote", for the hooks; "" until known
 	password:    Maybe(net.Password),          // set while running (/password, a script), over the config's until the server stops
 	hooks:       Hooks,
-	suicides:    [MAX_PLAYERS]Maybe(bool), // a death asked for in the chat (/kill, /brutalkill: brutal) or by an admin (pkill), for the next tick
+	suicides:    [MAX_PLAYERS]Maybe(Suicide_Ask), // a death asked for in the chat (/kill, /brutalkill) or by an admin (pkill), for the next tick
 	last_joined: Maybe(Slot),             // the person who joined last, for kicklast
 	last_ban:    Maybe(Last_Ban),          // the ban made last, for unbanlast
 	chat_hold:   bool,                     // a script hears a player's line: the server's chat held until the line has gone (chat_release)
@@ -343,7 +352,7 @@ server_pump :: proc(sv: ^Server, dt: f64) -> bool {
 		line_commands(sv, &commands)
 		bots.bots_commands(&sv.bots, sv.game, &names, &commands)
 		for &asked, i in sv.suicides { // a player's /kill, or an admin's pkill of anyone, bots too
-			if brutal, is_asked := asked.?; is_asked do game.world_ask_kill(&sv.game.world, game.Soldier_Id(i), brutal)
+			if ask, is_asked := asked.?; is_asked do game.world_ask_kill(&sv.game.world, game.Soldier_Id(i), ask.brutal, ask.full_wave)
 			asked = nil
 		}
 		game.game_tick(sv.game, &commands)

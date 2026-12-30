@@ -64,7 +64,7 @@ run_reload_suicide_is_taken_from_client_controls :: proc(t: ^testing.T) {
 	commands: [MAX_PLAYERS]game.Command
 	line_commands(sv, &commands)
 	asked, set := sv.suicides[0].?
-	testing.expect(t, set && !asked, "the server queues the run retry death")
+	testing.expect(t, set && !asked.brutal && !asked.full_wave, "the server queues the run retry death on the wave running")
 	testing.expect(t, .Suicide not_in soldier.controls.buttons, "the retry button is taken once")
 	testing.expect_value(t, run_mode_label("rope"), "rope-mode")
 }
