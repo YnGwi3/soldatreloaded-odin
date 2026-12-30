@@ -9,6 +9,7 @@ var (
 	ErrUsernameTaken = errors.New("username is already taken")
 	ErrNotFound      = errors.New("not found")
 	ErrSessionGone   = errors.New("session has expired")
+	ErrGatherLive    = errors.New("a live gather cannot be deleted")
 
 	// Profile customisation.
 	ErrInvalidFaction = errors.New("faction must be empty, communists or fascists")

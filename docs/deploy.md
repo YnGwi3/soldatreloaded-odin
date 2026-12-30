@@ -106,6 +106,49 @@ Pruning only deletes `match_map_events` rows of non-live matches; MMR, profiles,
 leaderboards, per-map stats and Deathmatch/SSM history stay intact. Old gather pages
 lose their heatmap points, so keep a backup if they matter.
 
+## Admin panel
+
+The website's `/admin` panel is disabled until `ADMIN_PASSWORD_HASH` is set. It uses one
+shared panel password (no player account is an administrator), a separate `sr_admin`
+HttpOnly/SameSite=Strict session cookie, CSRF-protected forms, a 10-attempts/15-minutes
+login limit per client address, and a 12-hour session. Admin pages and the login form are
+marked `noindex, nofollow`.
+
+Generate a hash without putting the password in shell history:
+
+```bash
+read -rs ADMIN_PASSWORD
+printf '%s' "$ADMIN_PASSWORD" | (cd platform && go run ./cmd/adminhash)
+```
+
+Put the result in `.env` **single-quoted**: the hash contains `$`, which Compose must not
+expand.
+
+```dotenv
+ADMIN_PASSWORD_HASH='pbkdf2-sha256$600000$...'
+```
+
+Then rebuild/recreate the web service (`docker compose up -d --build web`). Changing
+the hash invalidates every old admin session.
+
+The panel can:
+
+- **Delete gathers** that are completed or aborted. This removes the match, roster, maps,
+  per-player stats, weapon stats, heatmap events and honours. It leaves account MMR and
+  rated-game counts untouched; use `scripts/reset-gather-stats.py` when ratings must be
+  rolled back. Live matches are refused because their game server still owns them.
+- **Ban or unban accounts from playing.** The game servers read `accounts.banned_at` and
+  `accounts.ban_reason`: a banned signed-in account is refused at Hello, and players
+  already connected are kicked by the twice-a-second poll. A ban does not block website
+  sign-in; the account sees a banner there and can still use the site. It also does not
+  stop an anonymous guest: the dedicated Deathmatch, Run and Rope Run servers accept
+  guests, so use the game server's `/ban`/rcon for an address or hardware-ID ban when a
+  guest must be kept out too. Gathers and Super Soldat Mates require sign-in and refuse
+  the banned account.
+
+Successful admin sign-ins and every ban, unban and deletion are written to the web
+service's log with the client address.
+
 ## Backfilling historical flag stats
 
 The scoring update adds `clean_caps`, `flag_carry_seconds`, `carrier_kills` and
@@ -149,6 +192,7 @@ at zero, and maps already carrying any non-zero scoring column are skipped (use
 | `PUBLIC_IP` | empty | optional public IPv4 the waiting-room servers advertise to the lobby; needed when their heartbeats reach the website from a private Docker address |
 | `WEB_PORT` | `8080` | host loopback-only port for the web service (local debugging) |
 | `DISCORD_QUEUE_WEBHOOK` | empty | incoming Discord webhook for the public gather queue status updates |
+| `ADMIN_PASSWORD_HASH` | empty | PBKDF2 hash for `/admin`; empty disables the admin panel |
 
 The client's **Gather** page has two addresses: **NMS address** defaults to
 `soldat.c0ns.gripe:23076` and **Mach address** to `soldat.c0ns.gripe:23074`; both can be

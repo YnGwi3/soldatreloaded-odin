@@ -30,17 +30,19 @@ var staticFiles embed.FS
 
 var pageNames = []string{
 	"home", "news", "clips", "guide", "tutorial", "leaderboard", "leaderboard_expanded", "run_leaderboard", "clans", "clan", "player", "stats", "gather", "gathers", "social", "settings", "downloads", "login", "register", "notfound",
+	"admin_login", "admin",
 }
 
 type Server struct {
-	cfg     Config
-	store   *store.Store
-	log     *slog.Logger
-	pages   map[string]*template.Template
-	mux     *http.ServeMux
-	limiter *authLimiter
-	lobby   *lobbyRegistry
-	dummy   string // a hash verified for unknown usernames, so a miss costs a login
+	cfg          Config
+	store        *store.Store
+	log          *slog.Logger
+	pages        map[string]*template.Template
+	mux          *http.ServeMux
+	limiter      *authLimiter
+	adminLimiter *authLimiter
+	lobby        *lobbyRegistry
+	dummy        string // a hash verified for unknown usernames, so a miss costs a login
 }
 
 func New(cfg Config, st *store.Store, log *slog.Logger) (*Server, error) {
@@ -49,6 +51,9 @@ func New(cfg Config, st *store.Store, log *slog.Logger) (*Server, error) {
 	}
 	if cfg.SessionTTL <= 0 {
 		cfg.SessionTTL = 30 * 24 * time.Hour
+	}
+	if cfg.AdminSessionTTL <= 0 {
+		cfg.AdminSessionTTL = 12 * time.Hour
 	}
 	if cfg.LobbyTTL <= 0 {
 		cfg.LobbyTTL = 95 * time.Second
@@ -60,13 +65,14 @@ func New(cfg Config, st *store.Store, log *slog.Logger) (*Server, error) {
 		cfg.LobbyMaxPerIP = 16
 	}
 	s := &Server{
-		cfg:     cfg,
-		store:   st,
-		log:     log,
-		pages:   map[string]*template.Template{},
-		mux:     http.NewServeMux(),
-		limiter: newAuthLimiter(24, 15*time.Minute),
-		lobby:   newLobbyRegistry(cfg.LobbyTTL, cfg.LobbyMaxPerIP),
+		cfg:          cfg,
+		store:        st,
+		log:          log,
+		pages:        map[string]*template.Template{},
+		mux:          http.NewServeMux(),
+		limiter:      newAuthLimiter(24, 15*time.Minute),
+		adminLimiter: newAuthLimiter(10, 15*time.Minute),
+		lobby:        newLobbyRegistry(cfg.LobbyTTL, cfg.LobbyMaxPerIP),
 	}
 	dummy, err := auth.HashPassword("a dummy password used only for timing")
 	if err != nil {
@@ -146,6 +152,9 @@ func New(cfg Config, st *store.Store, log *slog.Logger) (*Server, error) {
 	if err := st.PurgeExpiredSessions(context.Background(), time.Now().Unix()); err != nil {
 		log.Warn("purge sessions", "err", err)
 	}
+	if err := st.PurgeExpiredAdminSessions(context.Background(), time.Now().Unix()); err != nil {
+		log.Warn("purge admin sessions", "err", err)
+	}
 	return s, nil
 }
 
@@ -224,6 +233,13 @@ func (s *Server) routes(static http.Handler) {
 	s.mux.HandleFunc("GET /register", s.pageRegister)
 	s.mux.HandleFunc("POST /register", s.registerPost)
 	s.mux.HandleFunc("POST /logout", s.logoutPost)
+	s.mux.HandleFunc("GET /admin/login", s.adminLoginPage)
+	s.mux.HandleFunc("POST /admin/login", s.adminLoginPost)
+	s.mux.HandleFunc("GET /admin", s.requireAdmin(s.adminPage))
+	s.mux.HandleFunc("POST /admin/logout", s.requireAdmin(s.adminLogout))
+	s.mux.HandleFunc("POST /admin/gathers/{id}/delete", s.requireAdmin(s.adminGatherDelete))
+	s.mux.HandleFunc("POST /admin/accounts/{id}/ban", s.requireAdmin(s.adminAccountBan))
+	s.mux.HandleFunc("POST /admin/accounts/{id}/unban", s.requireAdmin(s.adminAccountUnban))
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte("ok\n"))

@@ -53,6 +53,7 @@ func main() {
 	cfg.TrustProxy = envBool("TRUST_PROXY", cfg.TrustProxy)
 	cfg.CookieSecure = envBool("COOKIE_SECURE", cfg.CookieSecure)
 	cfg.FFmpegPath = env("FFMPEG_PATH", cfg.FFmpegPath)
+	cfg.AdminPasswordHash = env("ADMIN_PASSWORD_HASH", cfg.AdminPasswordHash)
 
 	if cfg.DatabasePath != ":memory:" {
 		if dir := filepath.Dir(cfg.DatabasePath); dir != "." && dir != "" {

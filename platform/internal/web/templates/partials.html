@@ -8,8 +8,8 @@
   <meta name="description" content="{{.Description}}">
   <meta name="theme-color" content="#0b1220">
   <link rel="icon" type="image/png" href="/static/icon.png">
-  <link rel="stylesheet" href="/static/site.css?v=6">
-  <script src="/static/site.js?v=2" defer></script>
+  <link rel="stylesheet" href="/static/site.css?v=7">
+  <script src="/static/site.js?v=3" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -47,6 +47,14 @@
       </div>
     </div>
   </header>
+  {{if .Account}}{{if .Account.BannedAt}}
+  <div class="ban-banner" role="alert">
+    <div class="wrap">
+      <strong>Banned from playing.</strong>
+      <span>{{if .Account.BanReason}}{{.Account.BanReason}}{{else}}Your account is banned from playing on Soldat Reloaded servers.{{end}}</span>
+    </div>
+  </div>
+  {{end}}{{end}}
   <main id="main">
 {{end}}
 

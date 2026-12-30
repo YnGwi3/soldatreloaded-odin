@@ -19,6 +19,12 @@ import (
 )
 
 func newTestServer(t *testing.T) (*httptest.Server, *Server, *store.Store) {
+	return newTestServerWithConfig(t, nil)
+}
+
+// newTestServerWithConfig is newTestServer with a hook to adjust the server config
+// before New runs: the admin tests set an admin password hash this way.
+func newTestServerWithConfig(t *testing.T, configure func(*Config)) (*httptest.Server, *Server, *store.Store) {
 	t.Helper()
 	st, err := store.Open(filepath.Join(t.TempDir(), "gather.db"))
 	if err != nil {
@@ -31,6 +37,9 @@ func newTestServer(t *testing.T) (*httptest.Server, *Server, *store.Store) {
 	cfg.GitHubRepository = "example/soldat"
 	cfg.TrustProxy = false
 	cfg.LobbyTTL = 150 * time.Millisecond
+	if configure != nil {
+		configure(&cfg)
+	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	srv, err := New(cfg, st, log)
 	if err != nil {

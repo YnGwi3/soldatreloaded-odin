@@ -108,6 +108,12 @@ document.addEventListener("DOMContentLoaded", () => {
     if (refresh) refresh.addEventListener("click", load);
   }
 
+  document.querySelectorAll("form[data-confirm]").forEach((form) => {
+    form.addEventListener("submit", (event) => {
+      if (!window.confirm(form.dataset.confirm || "Are you sure?")) event.preventDefault();
+    });
+  });
+
   document.querySelectorAll("[data-heat-panel]").forEach((panel) => {
     const dots = panel.querySelectorAll(".heat-dot");
     const teams = panel.querySelectorAll(".heat-team");

@@ -900,6 +900,11 @@ and required for gathers.
   Game Hello and looking for a live row in `sessions`. It never sees a password.
 - The website keeps the same token in an HttpOnly, SameSite=Lax cookie. API clients use
   `Authorization: Bearer <token>`.
+- A website admin **play-ban** is stored on the account as `accounts.banned_at` and
+  `accounts.ban_reason`. The gather/SSM server refuses that account at Hello, and all
+  database-backed game servers poll the table and kick a connected banned account. The
+  ban does not sign the account out of the website; public servers that allow guests can
+  still be joined anonymously.
 
 The client's **Gather** page signs in (or creates an account) and stores the token and
 username. Signing out deletes the server session and clears the stored token.
@@ -1125,8 +1130,10 @@ creates it on startup. `apps/server/gather_schema.odin` is a copy the Odin serve
 with `CREATE TABLE IF NOT EXISTS` so it can also start alone. Keep the two in step.
 
 - `accounts` — username, password hash, displayed MMR, rated games, TrueSkill `mu` and
-  `sigma`, timestamps.
+  `sigma`, timestamps, and the admin play-ban (`banned_at`, `ban_reason`).
 - `sessions` — token hash, account, expiry.
+- `admin_sessions` — the website admin panel's separate token hashes, bound to the
+  configured admin password hash and expiry.
 - `matches` — start/end, status (`live`, `completed`, `aborted`), map picks, score and
   winner.
 - `match_players` — the six players, team, captain, MMR before and after.
@@ -1398,6 +1405,8 @@ the website's tutorial for the full default key list.
 | `platform/internal/store/chat.go` | social chat messages and validation |
 | `platform/internal/store/clanstats.go` | clan and faction stats aggregates |
 | `platform/internal/store/gather.go` | gather list and detail reads: players, maps, per-map stats, heatmap events |
+| `platform/internal/store/admin.go` | admin reads/actions: recent gathers, gather deletion, account search and play-ban/unban; `admin_sessions.go` holds separate website-admin sessions |
+| `platform/internal/web/admin.go` | the `/admin` panel: password login, separate session cookie, CSRF-protected gather deletion and account ban/unban; `cmd/adminhash` prints `ADMIN_PASSWORD_HASH` from a password on stdin |
 | `platform/internal/store/rating.go` | the soldat-stats-web two-lane player score, per-round averages, rating leaderboard and score calibration |
 | `platform/internal/store/ssm.go` | Super Soldat Mates rating reads and the Super Soldat Mates leaderboard query |
 | `platform/internal/web/settings.go` | profile settings and avatar serving |

@@ -140,6 +140,14 @@ func migrateSchema(db *sql.DB) error {
 	if err != nil {
 		return err
 	}
+	hasBannedAt, err := columnExists(db, "accounts", "banned_at")
+	if err != nil {
+		return err
+	}
+	hasBanReason, err := columnExists(db, "accounts", "ban_reason")
+	if err != nil {
+		return err
+	}
 
 	addedMu := false
 	if !hasMu {
@@ -174,6 +182,16 @@ func migrateSchema(db *sql.DB) error {
 	}
 	if !hasProfilePrivacy {
 		if _, err := db.Exec(`ALTER TABLE account_profiles ADD COLUMN privacy_level TEXT NOT NULL DEFAULT 'public' CHECK (privacy_level IN ('public', 'friends', 'private'))`); err != nil {
+			return err
+		}
+	}
+	if !hasBannedAt {
+		if _, err := db.Exec(`ALTER TABLE accounts ADD COLUMN banned_at INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return err
+		}
+	}
+	if !hasBanReason {
+		if _, err := db.Exec(`ALTER TABLE accounts ADD COLUMN ban_reason TEXT NOT NULL DEFAULT ''`); err != nil {
 			return err
 		}
 	}
@@ -285,12 +303,14 @@ type Account struct {
 	Honour      int    `json:"honour"`
 	Dishonour   int    `json:"dishonour"`
 	HonourScore int    `json:"honour_score"`
+	BannedAt    int64  `json:"-"` // > 0 when banned from playing by the admin panel
+	BanReason   string `json:"-"` // shown to the account and the admin panel, not public APIs
 }
 
 // accountColumns is the SELECT list every query feeding Account uses. Such queries alias
 // accounts to a and include accountHonourJoin, so the honour totals are always filled in.
 const accountColumns = `a.id, a.username, a.mmr, a.mmr_games, a.created_at, a.last_seen_at,
-		COALESCE(h.honours, 0), COALESCE(h.dishonours, 0)`
+		COALESCE(h.honours, 0), COALESCE(h.dishonours, 0), a.banned_at, a.ban_reason`
 
 // accountHonourJoin sums each account's received honours and dishonours over
 // gather_honours. Accounts with no votes get zeroes from the COALESCEs in accountColumns.
@@ -305,7 +325,7 @@ const accountHonourJoin = `LEFT JOIN (
 // accountScanTargets is the scan order matching accountColumns, followed by the extra
 // columns a query selects after them.
 func accountScanTargets(a *Account, extra ...any) []any {
-	targets := []any{&a.ID, &a.Username, &a.MMR, &a.MMRGames, &a.CreatedAt, &a.LastSeenAt, &a.Honour, &a.Dishonour}
+	targets := []any{&a.ID, &a.Username, &a.MMR, &a.MMRGames, &a.CreatedAt, &a.LastSeenAt, &a.Honour, &a.Dishonour, &a.BannedAt, &a.BanReason}
 	return append(targets, extra...)
 }
 

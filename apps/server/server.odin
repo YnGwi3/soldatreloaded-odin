@@ -352,6 +352,7 @@ server_pump :: proc(sv: ^Server, dt: f64) -> bool {
 		bots.bots_hear(&sv.bots, sv.game)
 		gather_observe_tick(sv)
 		line_snapshots(sv)
+		account_bans_poll(sv)
 		pause_tick(sv)
 		gather_tick(sv)
 		sv.accumulator -= TICK_SECONDS

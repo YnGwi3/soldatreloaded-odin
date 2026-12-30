@@ -15,7 +15,9 @@ CREATE TABLE IF NOT EXISTS accounts (
 	mmr_games     INTEGER NOT NULL DEFAULT 0,
 	mmr_mu        REAL NOT NULL DEFAULT 25.0,
 	mmr_sigma     REAL NOT NULL DEFAULT 8.333333333333334,
-	last_seen_at  INTEGER NOT NULL DEFAULT 0
+	last_seen_at  INTEGER NOT NULL DEFAULT 0,
+	banned_at     INTEGER NOT NULL DEFAULT 0, -- when an admin banned it from playing; 0 means active
+	ban_reason    TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -28,6 +30,19 @@ CREATE TABLE IF NOT EXISTS sessions (
 
 CREATE INDEX IF NOT EXISTS sessions_account ON sessions(account_id);
 CREATE INDEX IF NOT EXISTS sessions_expires ON sessions(expires_at);
+
+-- The website admin panel's own sessions, separate from player accounts. password_tag
+-- binds a session to the configured admin password hash: changing that password
+-- invalidates every old admin session even before its expiry.
+CREATE TABLE IF NOT EXISTS admin_sessions (
+	token_hash   BLOB PRIMARY KEY,
+	password_tag BLOB NOT NULL,
+	created_at   INTEGER NOT NULL,
+	expires_at   INTEGER NOT NULL,
+	user_agent   TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS admin_sessions_expires ON admin_sessions(expires_at);
 
 CREATE TABLE IF NOT EXISTS matches (
 	id             INTEGER PRIMARY KEY AUTOINCREMENT,

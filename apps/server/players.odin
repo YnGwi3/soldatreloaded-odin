@@ -28,6 +28,7 @@ Kick_Why :: enum {
 	Voted,
 	Console,
 	Flooding,
+	Banned,
 }
 
 Player :: struct {
@@ -235,6 +236,7 @@ announce_leave :: proc(sv: ^Server, name: string, team: res.Team, why: Kick_Why)
 	case why == .Voted:    announce(sv, .Client, fmt.tprintf("%s has been voted to leave the game", name))
 	case why == .Console:  announce(sv, .Client, fmt.tprintf("%s has been kicked from console", name))
 	case why == .Flooding: announce(sv, .Client, fmt.tprintf("%s has been kicked for flooding", name))
+	case why == .Banned:   announce(sv, .Client, fmt.tprintf("%s has been banned from playing", name))
 	case team == .Alpha:   announce(sv, .Alpha, fmt.tprintf("%s has left alpha team", name))
 	case team == .Bravo:   announce(sv, .Bravo, fmt.tprintf("%s has left bravo team", name))
 	case team == .Spectator: announce(sv, .Spectator, fmt.tprintf("%s has left spectators", name))
@@ -314,6 +316,12 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 		account_ok = true
 	} else if (sv.gather.lobby || sv.gather.stats_enabled) && token != "" && gather_authenticate(sv, token, &account) {
 		account_ok = true
+	}
+	if account_ok && account.banned_at != 0 {
+		reason := "Your account is banned from playing."
+		if account.ban_reason != "" do reason = fmt.tprintf("%s Reason: %s", reason, account.ban_reason)
+		deny(sv, peer, reason)
+		return
 	}
 	if account_ok {
 		for &other in sv.players {
@@ -537,6 +545,38 @@ player_kick :: proc(sv: ^Server, slot: game.Soldier_Id, reason: string) {
 	if player.peer == nil do return
 	log.infof("%s kicked: %s", utils.short_string_text(&player.name), reason)
 	deny(sv, player.peer, reason)
+}
+
+// Kick connected players whose accounts the admin panel has banned from playing. This
+// is the live enforcement for players already in a match or queue; the Hello handler
+// above refuses them at the door. The shared accounts table is checked twice a second.
+account_bans_poll :: proc(sv: ^Server) {
+	if sv.gather.db.conn == nil do return
+	if sv.ticks % u32(2 * game.TICK_RATE) != 0 do return
+	any := false
+	for &player in sv.players {
+		if player.joined && player.account_id != 0 {
+			any = true
+			break
+		}
+	}
+	if !any do return
+	stmt, prepared := gdb_prepare(sv.gather.db.conn, `SELECT id, ban_reason FROM accounts WHERE banned_at != 0`)
+	if !prepared || stmt == nil do return
+	defer gdb_finalize(stmt)
+	for {
+		row, ok := gdb_step(stmt)
+		if !ok || !row do break
+		id := gdb_col_i64(stmt, 0)
+		reason := gdb_col_text(stmt, 1)
+		for &player, i in sv.players {
+			if !player.joined || player.account_id != id || player.peer == nil do continue
+			text := "Your account is banned from playing."
+			if reason != "" do text = fmt.tprintf("%s Reason: %s", text, reason)
+			player.kick_why = .Banned
+			player_kick(sv, game.Soldier_Id(i), text)
+		}
+	}
 }
 
 // The player in `slot` barred by address and machine for `seconds` (0 for ever), with a

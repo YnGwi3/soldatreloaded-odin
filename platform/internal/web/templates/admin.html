@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin — Soldat Reloaded</title>
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#0b1220">
+  <link rel="icon" type="image/png" href="/static/icon.png">
+  <link rel="stylesheet" href="/static/site.css?v=7">
+  <script src="/static/site.js?v=3" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="/" aria-label="Soldat Reloaded home">
+        <img src="/static/icon.png" width="36" height="36" alt="">
+        <span>Soldat <b>Reloaded</b></span>
+      </a>
+      <div class="admin-header-actions">
+        <a href="/">View site</a>
+        <form method="post" action="/admin/logout">
+          <input type="hidden" name="csrf" value="{{.CSRF}}">
+          <button class="link-button" type="submit">Sign out</button>
+        </form>
+      </div>
+    </div>
+  </header>
+  <main id="main" class="admin-main">
+    <div class="wrap">
+      <div class="admin-title-row">
+        <div>
+          <p class="eyebrow">Administration</p>
+          <h1>Admin panel</h1>
+        </div>
+        <a class="button button-small button-ghost" href="#accounts">Accounts</a>
+      </div>
+      {{if .Notice}}<p class="form-notice" role="status">{{.Notice}}</p>{{end}}
+      {{if .Error}}<p class="form-error" role="alert">{{.Error}}</p>{{end}}
+
+      <section class="admin-section" id="gathers">
+        <div class="admin-section-head">
+          <h2>Gathers</h2>
+          <p class="muted">Newest match records first. Completed gathers also have a public page.</p>
+        </div>
+        <p class="admin-note"><strong>Delete gather</strong> removes the match, its roster, maps, per-player stats, weapon stats, heatmap events and honours. It does not recalculate account MMR or games played; use the existing stats reset tool if you need to roll ratings back.</p>
+        {{if .Gathers}}
+        <div class="table-wrap">
+          <table class="data-table admin-table">
+            <thead>
+              <tr>
+                <th>Gather</th>
+                <th>Started</th>
+                <th>Status</th>
+                <th>Result</th>
+                <th>Players</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {{range .Gathers}}
+              <tr>
+                <td><b>#{{.ID}}</b></td>
+                <td><time datetime="{{.StartedAt}}">{{datetime .StartedAt}}</time></td>
+                <td><span class="status-badge admin-status admin-status-{{.Status}}">{{.Status}}</span></td>
+                <td>
+                  {{if eq .Status "completed"}}
+                    {{if eq .Winner "draw"}}Draw{{else}}{{team .Winner}}{{end}} {{.AlphaWins}}–{{.BravoWins}}
+                    {{if .DrawnMaps}}<span class="muted">· {{.DrawnMaps}} drawn</span>{{end}}
+                  {{else}}—{{end}}
+                </td>
+                <td class="admin-players">{{if .PlayersText}}{{.PlayersText}}{{else}}—{{end}}</td>
+                <td class="admin-row-actions">
+                  {{if eq .Status "completed"}}
+                  <a class="button button-small button-ghost" href="/gather/{{.ID}}">View</a>
+                  {{end}}
+                  {{if ne .Status "live"}}
+                  <form method="post" action="/admin/gathers/{{.ID}}/delete" data-confirm="Delete gather #{{.ID}}? This removes its stats and honours and cannot be undone.">
+                    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                    <button class="button button-small button-danger" type="submit">Delete</button>
+                  </form>
+                  {{else}}
+                  <span class="status-badge admin-status-live">live</span>
+                  {{end}}
+                </td>
+              </tr>
+              {{end}}
+            </tbody>
+          </table>
+        </div>
+        {{else}}
+        <div class="empty-state"><h3>No gathers yet.</h3></div>
+        {{end}}
+      </section>
+
+      <section class="admin-section" id="accounts">
+        <div class="admin-section-head">
+          <h2>Accounts</h2>
+          <p class="muted">Search by username or account ID. Bans apply to playing, not to signing in to this website.</p>
+        </div>
+        <p class="admin-note"><strong>Ban from playing</strong> makes every game server refuse the account on join and kick it from running servers within a couple of seconds. The account can still sign in here and use the site. <strong>Unban</strong> restores play.</p>
+        <form class="admin-search" method="get" action="/admin#accounts">
+          <label for="admin-account-q">Find accounts</label>
+          <div class="admin-search-row">
+            <input id="admin-account-q" type="search" name="q" value="{{.Query}}" placeholder="Username or account ID" maxlength="80">
+            <button class="button button-small" type="submit">Search</button>
+            {{if .Query}}<a class="button button-small button-ghost" href="/admin#accounts">Clear</a>{{end}}
+          </div>
+        </form>
+        <p class="admin-result-count">{{.AccountTotal}} account{{if ne .AccountTotal 1}}s{{end}}{{if .Query}} matching “{{.Query}}”{{end}}{{if gt .AccountTotal (len .Accounts)}}. Showing the newest {{len .Accounts}}; search to narrow it down.{{end}}</p>
+        {{if .Accounts}}
+        <div class="table-wrap">
+          <table class="data-table admin-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Account</th>
+                <th>Created</th>
+                <th>Last seen</th>
+                <th>Playing</th>
+                <th>Moderation</th>
+              </tr>
+            </thead>
+            <tbody>
+              {{range .Accounts}}
+              <tr>
+                <td>{{.ID}}</td>
+                <td>
+                  <a class="player-cell" href="/player/{{.Username}}">{{.Username}}</a>
+                  <span class="admin-account-meta">{{.MMR}} MMR · {{.MMRGames}} gather{{if ne .MMRGames 1}}s{{end}}</span>
+                </td>
+                <td><time datetime="{{.CreatedAt}}">{{date .CreatedAt}}</time></td>
+                <td><time datetime="{{.LastSeenAt}}">{{datetime .LastSeenAt}}</time></td>
+                <td>
+                  {{if .BannedAt}}
+                  <span class="status-badge admin-status-banned">Banned</span>
+                  <span class="admin-ban-meta">since {{datetime .BannedAt}}</span>
+                  {{if .BanReason}}<span class="admin-ban-reason">{{.BanReason}}</span>{{end}}
+                  {{else}}
+                  <span class="status-badge admin-status-active">Active</span>
+                  {{end}}
+                </td>
+                <td>
+                  {{if .BannedAt}}
+                  <form method="post" action="/admin/accounts/{{.ID}}/unban" data-confirm="Unban {{.Username}} from playing?">
+                    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                    <input type="hidden" name="q" value="{{$.Query}}">
+                    <button class="button button-small button-ghost" type="submit">Unban</button>
+                  </form>
+                  {{else}}
+                  <form class="admin-ban-form" method="post" action="/admin/accounts/{{.ID}}/ban" data-confirm="Ban {{.Username}} from playing?">
+                    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                    <input type="hidden" name="q" value="{{$.Query}}">
+                    <input type="text" name="reason" maxlength="200" placeholder="Reason (optional)" aria-label="Ban reason for {{.Username}}">
+                    <button class="button button-small button-danger" type="submit">Ban</button>
+                  </form>
+                  {{end}}
+                </td>
+              </tr>
+              {{end}}
+            </tbody>
+          </table>
+        </div>
+        {{else}}
+        <div class="empty-state">
+          <h3>No accounts found.</h3>
+          <p>{{if .Query}}Try a different username or the account ID.{{else}}No player accounts exist yet.{{end}}</p>
+        </div>
+        {{end}}
+      </section>
+    </div>
+  </main>
+</body>
+</html>

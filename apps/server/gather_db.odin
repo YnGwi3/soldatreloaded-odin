@@ -25,6 +25,8 @@ Gather_Account :: struct {
 	mmr:      i32,
 	mmr_mu:    f64,
 	mmr_sigma: f64,
+	banned_at: i64,
+	ban_reason: string,
 }
 
 gather_db_open :: proc(path: string) -> (db: Gather_DB, ok: bool) {
@@ -130,6 +132,12 @@ gather_db_migrate_schema :: proc(conn: ^Sqlite) -> bool {
 	}
 	if !gather_db_table_has_column(conn, "PRAGMA table_info(accounts)", "mmr_sigma") {
 		if !gdb_exec(conn, "ALTER TABLE accounts ADD COLUMN mmr_sigma REAL NOT NULL DEFAULT 8.333333333333334;") do return false
+	}
+	if !gather_db_table_has_column(conn, "PRAGMA table_info(accounts)", "banned_at") {
+		if !gdb_exec(conn, "ALTER TABLE accounts ADD COLUMN banned_at INTEGER NOT NULL DEFAULT 0;") do return false
+	}
+	if !gather_db_table_has_column(conn, "PRAGMA table_info(accounts)", "ban_reason") {
+		if !gdb_exec(conn, "ALTER TABLE accounts ADD COLUMN ban_reason TEXT NOT NULL DEFAULT '';") do return false
 	}
 	if !gather_db_table_has_column(conn, "PRAGMA table_info(player_map_stats)", "assists") {
 		if !gdb_exec(conn, "ALTER TABLE player_map_stats ADD COLUMN assists INTEGER NOT NULL DEFAULT 0;") do return false
@@ -423,7 +431,7 @@ gather_db_authenticate :: proc(db: ^Gather_DB, token: string) -> (account: Gathe
 	sha2.update(&ctx, transmute([]u8)token)
 	sha2.final(&ctx, hash[:])
 	stmt := gdb_prepare(db.conn, `
-		SELECT a.id, a.username, a.mmr, a.mmr_mu, a.mmr_sigma, COALESCE(c.tag, '')
+		SELECT a.id, a.username, a.mmr, a.mmr_mu, a.mmr_sigma, COALESCE(c.tag, ''), a.banned_at, a.ban_reason
 		FROM sessions s
 		JOIN accounts a ON a.id = s.account_id
 		LEFT JOIN clan_members cm ON cm.account_id = a.id
@@ -441,6 +449,8 @@ gather_db_authenticate :: proc(db: ^Gather_DB, token: string) -> (account: Gathe
 		mmr_mu    = gdb_col_f64(stmt, 3),
 		mmr_sigma = gdb_col_f64(stmt, 4),
 		clan_tag  = gdb_col_text(stmt, 5),
+		banned_at = gdb_col_i64(stmt, 6),
+		ban_reason = gdb_col_text(stmt, 7),
 	}
 	return account, true
 }

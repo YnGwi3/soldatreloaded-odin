@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin sign in — Soldat Reloaded</title>
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#0b1220">
+  <link rel="icon" type="image/png" href="/static/icon.png">
+  <link rel="stylesheet" href="/static/site.css?v=7">
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="/" aria-label="Soldat Reloaded home">
+        <img src="/static/icon.png" width="36" height="36" alt="">
+        <span>Soldat <b>Reloaded</b></span>
+      </a>
+      <div class="admin-header-actions">
+        <a href="/">Back to site</a>
+      </div>
+    </div>
+  </header>
+  <main id="main" class="admin-login">
+    <div class="wrap narrow">
+      <form class="auth-card" method="post" action="/admin/login">
+        <p class="eyebrow">Administration</p>
+        <h1 class="admin-login-title">Admin panel</h1>
+        <p class="muted">Enter the panel password to delete gathers and ban accounts from playing.</p>
+        {{if .Error}}<p class="form-error" role="alert">{{.Error}}</p>{{end}}
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <label for="admin-password">Admin password</label>
+        <input id="admin-password" name="password" type="password" autocomplete="current-password" required autofocus maxlength="1024" placeholder="Panel password">
+        <button class="button button-block" type="submit">Sign in</button>
+        <p class="form-note">This page is separate from player accounts. The password is not the admin login for the game server.</p>
+      </form>
+    </div>
+  </main>
+</body>
+</html>

@@ -343,7 +343,9 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   breakdowns; `/api/ssm` and `/api/stats` expose those tables. It shares one SQLite
   database with the gather server; `scripts/db-report.py` reports its growth and can
   checkpoint, vacuum or prune old heatmap points, and `scripts/backfill-gather-scoring.py`
-  derives the historical flag stats from saved map events.
+  derives the historical flag stats from saved map events. A separate, password-protected
+  `/admin` panel (enabled by `ADMIN_PASSWORD_HASH`) deletes gathers and bans or unbans
+  accounts from playing; see `docs/deploy.md`.
 - **Releases** are built and published by tagging (docs/git.md), each package with a
   manifest of its files. **The launcher** keeps a player's install at the newest
   release by them, then starts the client in its **hub** window (100% of the display and
@@ -706,6 +708,13 @@ networks you trust (`rcon: false` turns it off).
 ```bash
 telnet my.server 23073
 ```
+
+The website has its own `/admin` panel, separate from the game's `/login` and rcon
+admin: set `ADMIN_PASSWORD_HASH` (generated with `platform/cmd/adminhash`) to enable it.
+It can delete completed gathers and ban or unban accounts from playing. Bans are read by
+every database-backed game server, which refuses the account at join and kicks it if it
+is already connected; the account can still sign in to the website. See
+[docs/deploy.md](docs/deploy.md) for the setup and the guest-play caveat.
 
 ## Tests
 
